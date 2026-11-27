@@ -288,12 +288,26 @@ macro_rules! navigation {
     ($($link:expr),* $(,)?) => {{
         static NAVIGATION_STATE_KEY: u8 = 0;
         let state_key = (&NAVIGATION_STATE_KEY as *const u8) as usize;
-        $crate::views::NavigationView::new_with_state_key(($($link,)*), state_key)
+        $crate::views::NavigationView::new_with_state_key([$($link,)*], state_key)
     }};
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn navigation_accepts_more_than_seven_destinations() {
+        use crate::views::{NavigationLink, Text};
+
+        let link = |name: &'static str| NavigationLink::new(name, move || Text::new(name));
+        let nav = navigation! {
+            link("A"), link("B"), link("C"), link("D"), link("E"),
+            link("F"), link("G"), link("H"), link("I"),
+        };
+        nav.selected_index_state().set(8);
+        assert_eq!(nav.links()[nav.selected_index_state().get()].label(), "I");
+        assert!(nav.links()[8].build_content().as_any().is::<Text>());
+    }
+
     #[test]
     fn test_vstack_macro() {
         // Test that the macro expands correctly

@@ -1,7 +1,7 @@
 //! NavigationLinkTuple trait and implementations
 //!
 //! This module defines the trait for tuples of NavigationLinks and provides
-//! implementations for tuples of size 0-16.
+//! implementations for fixed-size arrays and existing tuple callers.
 
 use super::NavigationHeader;
 use crate::view::View;
@@ -102,6 +102,32 @@ pub trait NavigationLinkTuple {
 
 // Import Icon type for use in trait methods
 use crate::icon::Icon;
+
+impl<const N: usize> NavigationLinkTuple for [NavigationLink; N] {
+    fn count(&self) -> usize {
+        N
+    }
+
+    fn get_label(&self, index: usize) -> &str {
+        self[index].label()
+    }
+
+    fn get_icon(&self, index: usize) -> Option<Icon> {
+        self[index].get_icon()
+    }
+
+    fn build_content(&self, index: usize) -> Box<dyn View> {
+        self[index].build_content()
+    }
+
+    fn get_on_select(&self, index: usize) -> Option<Rc<dyn Fn()>> {
+        self[index].selection_callback()
+    }
+
+    fn get_header(&self, index: usize) -> Option<NavigationHeader> {
+        self[index].header.clone()
+    }
+}
 
 // Implement NavigationLinkTuple for unit type (empty tuple)
 impl NavigationLinkTuple for () {
