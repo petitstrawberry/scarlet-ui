@@ -44,7 +44,7 @@ use scarlet_ui_core::event::{
     Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, ScrollSource, WheelPhase, WindowEvent,
 };
 use scarlet_ui_core::geometry::{EdgeInsets, Point, Rect, Size};
-use scarlet_ui_core::input_environment::{InputEnvironment, WindowingMode};
+use scarlet_ui_core::input_environment::InputEnvironment;
 use scarlet_ui_core::platform::{
     PlatformBackend, PlatformWindow, PlatformWindowDefaults, WindowCreateRequest, WindowDecoration,
     WindowPlacement,
@@ -1024,14 +1024,6 @@ fn map_sws_input_environment(environment: sws::InputEnvironment) -> InputEnviron
         environment.has_pen(),
     )
     .with_gamepad(environment.has_gamepad())
-    .with_system_mode(
-        environment.windowing_mode().map(|mode| match mode {
-            sws::WindowingMode::Freeform => WindowingMode::Freeform,
-            sws::WindowingMode::Focused => WindowingMode::Focused,
-        }),
-        environment.tablet_mode_override_active(),
-        environment.windowing_mode_override_active(),
-    )
 }
 
 fn validate_window_decoration(decoration: WindowDecoration) -> Result<()> {
