@@ -90,6 +90,14 @@ Use a Rust toolchain supporting edition 2024. Native Linux builds also need
 for build requirements, or [try the browser samples](https://ui.scarlet-os.org/try/)
 with an available WebGPU adapter.
 
+The flake publishes Scarlet builds for Scarlet images to compose:
+`scarlet-aarch64-window` (`lib/libscarlet_ui_window.so`) and
+`scarlet-aarch64-widget-factory` (`bin/scarlet-ui-widget-factory`).
+
+```sh
+nix build .#scarlet-aarch64-window
+```
+
 ## Documentation
 
 | Topic | Guide |
