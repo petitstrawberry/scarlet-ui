@@ -1047,13 +1047,7 @@ impl WidgetFactory {
 
     fn navigation(
         &self,
-    ) -> NavigationView<(
-        NavigationLink,
-        NavigationLink,
-        NavigationLink,
-        NavigationLink,
-        NavigationLink,
-    )> {
+    ) -> NavigationView<[NavigationLink; 5]> {
         let overview = self.clone();
         let sgfx = self.clone();
         let controls = self.clone();

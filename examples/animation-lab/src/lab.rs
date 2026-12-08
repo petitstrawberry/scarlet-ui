@@ -127,7 +127,7 @@ impl AnimationLab {
             SURFACE
         }
     }
-    fn navigation(&self) -> NavigationView<(NavigationLink, NavigationLink, NavigationLink)> {
+    fn navigation(&self) -> NavigationView<[NavigationLink; 3]> {
         let play = self.clone();
         let basics = self.clone();
         let layout = self.clone();
