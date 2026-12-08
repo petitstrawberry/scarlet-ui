@@ -27,6 +27,7 @@
       forAllSystems = f: lib.genAttrs supportedSystems (system: f system);
       triples = {
         aarch64 = "aarch64-unknown-scarlet";
+        riscv64 = "riscv64gc-unknown-scarlet";
       };
 
       mkShell = system:
@@ -137,6 +138,8 @@
         {
           scarlet-aarch64-window = window "aarch64";
           scarlet-aarch64-widget-factory = widgetFactory "aarch64";
+          scarlet-riscv64-window = window "riscv64";
+          scarlet-riscv64-widget-factory = widgetFactory "riscv64";
         }
       );
     };
