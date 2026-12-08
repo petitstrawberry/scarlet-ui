@@ -2,22 +2,6 @@
   "nodes": {
     "nixpkgs": {
       "locked": {
-        "lastModified": 1781607440,
-        "narHash": "sha256-rxO+uc/KFbSJp+pgyXRuAX6QlG9hJdnt0BXpEQRXY+U=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "3e41b24abd260e8f71dbe2f5737d24122f972158",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_2": {
-      "locked": {
         "lastModified": 1780365719,
         "narHash": "sha256-QfWfccTN+70ZQ4m2qlU9PiKfz2Yppq94058iJyARNwc=",
         "owner": "NixOS",
@@ -34,7 +18,10 @@
     },
     "root": {
       "inputs": {
-        "nixpkgs": "nixpkgs",
+        "nixpkgs": [
+          "scarlet-rust-toolchain",
+          "nixpkgs"
+        ],
         "scarlet-rust-toolchain": "scarlet-rust-toolchain"
       }
     },
@@ -61,20 +48,21 @@
     },
     "scarlet-rust-toolchain": {
       "inputs": {
-        "nixpkgs": "nixpkgs_2",
+        "nixpkgs": "nixpkgs",
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1781616333,
-        "narHash": "sha256-oMWBZAa3GkcJHBkdcWcSf99x8Nu0azHa8ilvaLVP5Cc=",
+        "lastModified": 1796128118,
+        "narHash": "sha256-ZaxNEPdA/pjVgatvYmqViFbJG1VGpCtgXQ3ieMmCyio=",
         "owner": "petitstrawberry",
         "repo": "scarlet-rust-nix",
-        "rev": "4aabad72da5827cdc992b51c671effed586015fb",
+        "rev": "4fc8f51c28700bcdf99d3e6a9df8efe7345ccef7",
         "type": "github"
       },
       "original": {
         "owner": "petitstrawberry",
         "repo": "scarlet-rust-nix",
+        "rev": "4fc8f51c28700bcdf99d3e6a9df8efe7345ccef7",
         "type": "github"
       }
     }

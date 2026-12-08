@@ -1,5 +1,5 @@
 {
-  description = "Scarlet UI development environment";
+  description = "Scarlet UI";
 
   nixConfig = {
     extra-substituters = [ "https://scarlet-rust-toolchain.cachix.org" ];
@@ -9,23 +9,29 @@
   };
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    scarlet-rust-toolchain.url = "github:petitstrawberry/scarlet-rust-nix";
+    # The Scarlet toolchain and its Cargo builder.
+    scarlet-rust-toolchain.url = "github:petitstrawberry/scarlet-rust-nix/4fc8f51c28700bcdf99d3e6a9df8efe7345ccef7";
+    # The toolchain's own package set, so its cached builds are reused.
+    nixpkgs.follows = "scarlet-rust-toolchain/nixpkgs";
   };
 
   outputs =
-    { self, nixpkgs, scarlet-rust-toolchain }:
+    { nixpkgs, scarlet-rust-toolchain, ... }:
     let
+      lib = nixpkgs.lib;
       supportedSystems = [
         "x86_64-linux"
         "aarch64-linux"
         "aarch64-darwin"
       ];
-      forAllSystems = f: nixpkgs.lib.genAttrs supportedSystems (system: f system);
+      forAllSystems = f: lib.genAttrs supportedSystems (system: f system);
+      triples = {
+        aarch64 = "aarch64-unknown-scarlet";
+      };
 
       mkShell = system:
         let
-          pkgs = import nixpkgs { inherit system; };
+          pkgs = nixpkgs.legacyPackages.${system};
           rustToolchain = scarlet-rust-toolchain.packages.${system}.scarlet-rust-toolchain;
 
           rustHostTriple = {
@@ -70,5 +76,68 @@
       devShells = forAllSystems (system: {
         default = mkShell system;
       });
+
+      # Scarlet artifacts, for Scarlet images to compose:
+      #
+      #   scarlet-<arch>-window          the window chrome C ABI for natively
+      #                                  rendered content, lib/libscarlet_ui_window.so
+      #   scarlet-<arch>-widget-factory  the widget gallery,
+      #                                  bin/scarlet-ui-widget-factory
+      packages = forAllSystems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./Cargo.toml
+              ./Cargo.lock
+              ./LICENSE
+              ./crates
+              ./examples
+              ./tools
+            ];
+          };
+          # One set of offline sources for the workspace lock.
+          cargoDeps = scarlet-rust-toolchain.lib.vendorCargoDeps {
+            inherit pkgs;
+            name = "scarlet-ui";
+            lockFile = "${src}/Cargo.lock";
+            hash = "sha256-pNvR7zK+buBoOptF2ZyTj71CJ54ly+NP2ZAv3zBw0X4=";
+          };
+          build =
+            arch: args:
+            scarlet-rust-toolchain.lib.buildRustPackage (
+              {
+                inherit pkgs src cargoDeps;
+                target = triples.${arch};
+                postInstall = ''
+                  install -Dm644 ${src}/LICENSE $out/share/licenses/scarlet-ui/LICENSE
+                '';
+              }
+              // args
+            );
+
+          window =
+            arch:
+            build arch {
+              name = "scarlet-ui-scarlet-${arch}-window";
+              package = "scarlet-ui-window-c";
+              libraries = [ "scarlet_ui_window" ];
+            };
+
+          widgetFactory =
+            arch:
+            build arch {
+              name = "scarlet-ui-scarlet-${arch}-widget-factory";
+              package = "scarlet-ui-widget-factory";
+              bins = [ "scarlet-ui-widget-factory" ];
+            };
+        in
+        {
+          scarlet-aarch64-window = window "aarch64";
+          scarlet-aarch64-widget-factory = widgetFactory "aarch64";
+        }
+      );
     };
 }
