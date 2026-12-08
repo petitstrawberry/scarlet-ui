@@ -15,7 +15,7 @@ env:
   # Use system Git for pinned dependencies; libgit2 TLS is unreliable on runners.
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   # Match SGFX CI: adjacent Scarlet TLS-ownership fix, unchanged public ABI.
-  SCARLET_TOOLCHAIN: github:petitstrawberry/scarlet-rust-nix/79f356924d1a93b55904c6b2733d0b3da5ce0de5#scarlet-rust-toolchain
+  SCARLET_TOOLCHAIN: github:petitstrawberry/scarlet-rust-nix/4fc8f51c28700bcdf99d3e6a9df8efe7345ccef7#scarlet-rust-toolchain
 
 jobs:
   build:
