@@ -1229,10 +1229,17 @@ fn retained_revisions_and_partial_backdrop_reconstruction_match_full_frames() {
                 .unwrap();
             let a = a_resources.read_texture(a_target).unwrap();
             let b = b_resources.read_texture(b_target).unwrap();
-            let max = a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            // The whole frame is glass, so small blur rounding is widespread.
+            // Fixed-pipeline blur may round a few channels 3 apart (Mesa 26.2
+            // lavapipe does when the radius changes). A revision read with a
+            // stale tile grid changes many channels by more than 2.
+            let difference = PixelDifference::between(&a, &b);
+            let max = if analytic { 2 } else { 3 };
             assert!(
-                max <= 2,
-                "revision or partial replay changed pixels: scale={scale} analytic={analytic} step={step} max={max}"
+                difference.max <= max
+                    && difference.alpha_max <= 2
+                    && difference.channels_over_two * 1000 <= a.len(),
+                "revision or partial replay changed pixels: scale={scale} analytic={analytic} step={step} {difference:?}"
             );
             previous = Some(layer);
         }
