@@ -3,6 +3,7 @@
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 use core::marker::PhantomData;
@@ -290,6 +291,18 @@ pub trait Application: Clone + 'static {
     /// Handle idle ticks on the application main thread.
     fn on_idle(&mut self) {}
 
+    /// Receive a handle that runs [`Self::on_idle`] promptly from any thread.
+    ///
+    /// Called on the main thread when the runner starts waiting on a platform
+    /// window, and again if that window is replaced. Work finished elsewhere is
+    /// otherwise only noticed by the next idle tick, up to 16 ms later.
+    ///
+    /// # Arguments
+    ///
+    /// * `_waker` - Replaces any handle passed before. It may outlive its
+    ///   window, in which case waking has no effect.
+    fn on_waker_changed(&mut self, _waker: ApplicationWaker) {}
+
     /// A standard text widget clipboard operation failed. No destructive edit
     /// has been applied. Override to display an application-specific message.
     fn on_clipboard_error(
@@ -476,7 +489,7 @@ impl ApplicationRunner {
         is_primary: bool,
     ) -> Result<WindowSlot<A>> {
         let window_id = WindowId::generate();
-        let pipeline_id = PipelineId::new(window_id.get());
+        let pipeline_id = PipelineId::generate();
         let mut pipeline = RenderingPipeline::with_pipeline_id(pipeline_id);
 
         let root = Box::new(SceneWindowRootElement::new(
@@ -647,6 +660,15 @@ impl ApplicationRunner {
         if slots.is_empty() && app.exit_when_all_windows_closed() {
             app.on_shutdown();
             return Ok(None);
+        }
+
+        if let Some(slot) = slots.first()
+            && state.waker_window != Some(slot.context.window_id)
+        {
+            state.waker_window = Some(slot.context.window_id);
+            if let Some(waker) = slot.window.waker() {
+                app.on_waker_changed(waker);
+            }
         }
 
         poll_file_dialogs(slots);
@@ -832,11 +854,36 @@ impl ApplicationRunner {
     }
 }
 
+/// Wakes an application's event loop from any thread.
+#[derive(Clone)]
+pub struct ApplicationWaker(Arc<dyn Fn() + Send + Sync>);
+
+impl ApplicationWaker {
+    /// Wrap a platform notification. It must be callable from any thread and
+    /// remain pending until the event loop observes it.
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(wake))
+    }
+
+    /// Request one prompt event-loop turn. Requests may be coalesced.
+    pub fn wake(&self) {
+        (self.0)();
+    }
+}
+
+impl core::fmt::Debug for ApplicationWaker {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("ApplicationWaker")
+    }
+}
+
 struct RunnerLoopState {
     app_wheel_coalesce_enabled: bool,
     timing_enabled: bool,
     applied_environment: InputEnvironment,
     spin_without_present: u32,
+    /// Window whose waker the application holds: the one the loop waits on.
+    waker_window: Option<WindowId>,
 }
 
 impl RunnerLoopState {
@@ -846,6 +893,7 @@ impl RunnerLoopState {
             timing_enabled: crate::debug::frame_log_enabled(),
             applied_environment: current_input_environment(),
             spin_without_present: 0,
+            waker_window: None,
         }
     }
 }
@@ -2018,6 +2066,66 @@ mod tests {
     }
 
     #[test]
+    fn application_holds_the_waker_of_the_window_the_loop_waits_on() {
+        #[derive(Clone)]
+        struct WakerApp(Vec<ApplicationWaker>);
+        impl View for WakerApp {
+            fn create_element(&self) -> Box<dyn Element> {
+                Text::new("waker").create_element()
+            }
+            fn listenables(&self) -> Vec<&dyn Listenable> {
+                vec![]
+            }
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+        }
+        impl Application for WakerApp {
+            fn scenes(&self) -> impl Scene {
+                (
+                    Window::new("first", Text::new("first")).scene_key("first"),
+                    Window::new("second", Text::new("second")).scene_key("second"),
+                )
+            }
+            fn on_waker_changed(&mut self, waker: ApplicationWaker) {
+                self.0.push(waker);
+            }
+        }
+
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut app = WakerApp(Vec::new());
+        let platform = Rc::new(RefCell::new(EnvironmentRunnerProbe {
+            quit_emitted: [true; 2],
+            ..Default::default()
+        }));
+        let mut runner = ApplicationRunner::new(Box::new(EnvironmentTestBackend {
+            probe: platform.clone(),
+            next_window: 0,
+            negotiated_size: None,
+        }));
+        let mut slots: Vec<_> = collect_scene_declarations(&app)
+            .unwrap()
+            .into_iter()
+            .map(|declaration| runner.create_slot(&mut app, declaration, false).unwrap())
+            .collect();
+        let mut state = RunnerLoopState::new();
+        for _ in 0..2 {
+            ApplicationRunner::run_cycle(runner.backend.as_mut(), &mut app, &mut slots, &mut state)
+                .unwrap();
+        }
+        assert_eq!(app.0.len(), 1, "one waker per waited-on window");
+        app.0[0].wake();
+        assert_eq!(platform.borrow().wakes.lock().unwrap().as_slice(), [0]);
+
+        slots.remove(0);
+        ApplicationRunner::run_cycle(runner.backend.as_mut(), &mut app, &mut slots, &mut state)
+            .unwrap();
+        assert_eq!(app.0.len(), 2, "the surviving window is waited on now");
+        app.0[1].clone().wake();
+        assert_eq!(platform.borrow().wakes.lock().unwrap().as_slice(), [0, 1]);
+    }
+
+    #[test]
     fn clean_render_deferral_rearms_pacing_without_render_failure_notification() {
         let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
         let mut app = RenderFailureApp(Rc::new(RefCell::new(Vec::new())));
@@ -2166,6 +2274,7 @@ mod tests {
         in_native_tick: bool,
         native_created: Vec<usize>,
         wait_calls: usize,
+        wakes: Arc<std::sync::Mutex<Vec<usize>>>,
         environment_emitted: bool,
         quit_emitted: [bool; 2],
         poll_calls: [usize; 2],
@@ -2342,6 +2451,13 @@ mod tests {
                 return Some(Event::Quit);
             }
             None
+        }
+
+        fn waker(&self) -> Option<ApplicationWaker> {
+            let (index, wakes) = (self.index, Arc::clone(&self.probe.borrow().wakes));
+            Some(ApplicationWaker::new(move || {
+                wakes.lock().unwrap().push(index);
+            }))
         }
 
         fn sync_text_input(&mut self, _state: Option<&crate::element::TextInputElementState>) {

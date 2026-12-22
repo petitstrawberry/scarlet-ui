@@ -3053,6 +3053,7 @@ mod tests {
     }
     #[test]
     fn slider_notifications_preserve_unrelated_scroll_recordings_and_cache_lineage() {
+        let _navigation_guard = NAVIGATION_TEST_LOCK.lock().unwrap();
         use scarlet_ui::renderer::{
             BackendFrame, DisplayList, PaintBackend, PaintCommand, PaintContext,
         };

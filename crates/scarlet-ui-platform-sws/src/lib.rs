@@ -35,6 +35,7 @@ pub use backend::{
 };
 use backing_refresh::BackingRefresh;
 use core::sync::atomic::{AtomicBool, Ordering};
+use scarlet_ui_core::ApplicationWaker;
 use scarlet_ui_core::buffer::Buffer;
 use scarlet_ui_core::color::Color;
 use scarlet_ui_core::compositor::DamageRect;
@@ -54,8 +55,8 @@ use scarlet_ui_core::renderer::{
 };
 pub use scarlet_ui_renderer_sgfx::{
     ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SgfxCanvas, SgfxCanvasDraw,
-    SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxMesh,
-    SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
+    SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxFrameLease,
+    SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
 };
 use sgfx::ImageRef;
 pub use shared_image::{
@@ -550,6 +551,7 @@ impl SgfxFrameSink for SwsSgfxFrameSink {
         identity: SgfxBufferIdentity,
         damage: &[DamageRect],
         submissions: Vec<sgfx::Submission>,
+        leases: Vec<SgfxFrameLease>,
     ) -> SgfxSinkResult<SgfxCommitToken> {
         self.pump_lifecycle()?;
         self.validate_identity(identity)?;
@@ -569,11 +571,11 @@ impl SgfxFrameSink for SwsSgfxFrameSink {
         let token = self.next_commit_token(identity)?;
         // Reserve the image before the worker can publish it or receive release.
         self.retained.push(token);
-        if let Err(error) = self
-            .presentation
-            .as_ref()
-            .unwrap()
-            .send(token, damage, submissions)
+        if let Err(error) =
+            self.presentation
+                .as_ref()
+                .unwrap()
+                .send(token, damage, submissions, leases)
         {
             Self::release_retained(&mut self.retained, token);
             return Err(error);
@@ -2114,6 +2116,11 @@ impl PlatformWindow for SWSPlatformWindow {
         {
             self.mark_transport_failed();
         }
+    }
+
+    fn waker(&self) -> Option<ApplicationWaker> {
+        let waker = self.conn.event_waker();
+        Some(ApplicationWaker::new(move || waker.wake()))
     }
 
     fn renderer_backend(&self) -> RendererBackendKind {

@@ -39,7 +39,7 @@ use crate::canvas::{
     SgfxCanvasFrame, SgfxCanvasPaint, SgfxCanvasVertex, SgfxMesh, SgfxTexture, SgfxTextureSource,
 };
 use crate::error::{Error, FrameError, Result, Stage};
-use crate::external_surface::ExternalGpuSurfacePaint;
+use crate::external_surface::{ExternalGpuSurfacePaint, SgfxFrameLease};
 use crate::geometry::{
     FloatRect, GeometryRange, MAX_FRAME_VERTICES, PixelBounds, Tessellator, Vertex,
 };
@@ -3135,6 +3135,31 @@ impl SgfxPaintEncoder {
     }
 }
 
+/// Leases of every external image sampled by this frame. The caller retains
+/// them until the frame's accepted GPU work has completed.
+pub fn external_frame_leases(paint: &PaintContext<'_>) -> Vec<SgfxFrameLease> {
+    fn visit(paint: &PaintContext<'_>, out: &mut Vec<SgfxFrameLease>) {
+        for command in paint.commands() {
+            match command {
+                PaintCommand::Extension { payload, .. } => out.extend(
+                    payload
+                        .as_ref()
+                        .as_any()
+                        .downcast_ref::<ExternalGpuSurfacePaint>()
+                        .and_then(|surface| surface.lease.clone()),
+                ),
+                PaintCommand::DrawDisplayList { list, .. } if list.has_extensions() => {
+                    visit(list.context(), out);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut leases = Vec::new();
+    visit(paint, &mut leases);
+    leases
+}
+
 fn extension_context(paint: &PaintContext<'_>) -> PaintContext<'static> {
     let mut extensions = PaintContext::new();
     fn visit(
@@ -4683,7 +4708,10 @@ mod tests {
         let mut paint = PaintContext::new();
         paint.draw_extension(
             Rect::from_xywh(2.0, 3.0, 12.0, 10.0),
-            Arc::new(ExternalGpuSurfacePaint { texture }),
+            Arc::new(ExternalGpuSurfacePaint {
+                texture,
+                lease: None,
+            }),
         );
         let mut encoder = SgfxPaintEncoder::new(16, 16, false).unwrap();
 

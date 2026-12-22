@@ -4,7 +4,9 @@
 //! prevents reuse of presented targets. Legacy frame callbacks remain ordered
 //! after commits; independently negotiated draw credits bypass this worker.
 
-use super::{SgfxCommitToken, SgfxSinkError, SgfxSinkResult, SwsSgfxFrameSink, sws};
+use super::{
+    SgfxCommitToken, SgfxFrameLease, SgfxSinkError, SgfxSinkResult, SwsSgfxFrameSink, sws,
+};
 use sgfx::backend::{Completion, CompletionStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -151,6 +153,9 @@ struct Frame<R> {
     token: SgfxCommitToken,
     damage: Vec<sws::SgfxDamageRect>,
     submissions: Vec<R>,
+    /// External images sampled by `submissions`, returned to their producer
+    /// once those have completed.
+    leases: Vec<SgfxFrameLease>,
     queued: Instant,
 }
 
@@ -450,6 +455,10 @@ fn run_worker<R: Completion>(
                         }
                     }
                 }
+                if completed {
+                    // The GPU has finished sampling: producers may write again.
+                    frame.leases.clear();
+                }
                 let retired = Instant::now();
                 if damage_trace {
                     use std::fmt::Write as _;
@@ -580,12 +589,14 @@ impl FrameHandoff {
         token: SgfxCommitToken,
         damage: Vec<sws::SgfxDamageRect>,
         submissions: Vec<sgfx::Submission>,
+        leases: Vec<SgfxFrameLease>,
     ) -> SgfxSinkResult<()> {
         self.state.enqueue_frame(token, || {
             self.enqueue(Work::Frame(Frame {
                 token,
                 damage,
                 submissions,
+                leases,
                 queued: Instant::now(),
             }))
         })
@@ -736,6 +747,7 @@ mod tests {
             },
             damage: Vec::new(),
             submissions,
+            leases: Vec::new(),
             queued: Instant::now(),
         })
     }
@@ -769,6 +781,7 @@ mod tests {
                 height: 10,
             }],
             submissions: vec![receipt],
+            leases: Vec::new(),
             queued: Instant::now(),
         })
     }
@@ -802,6 +815,43 @@ mod tests {
     }
 
     #[test]
+    fn external_image_leases_outlive_gpu_work_and_return_before_publication() {
+        let trace = Trace::default();
+        let drops = Arc::new(AtomicUsize::new(0));
+        let (gate, retired) = sync_channel(1);
+        let (entered, waiting) = sync_channel(1);
+        let mut pending = receipt(&trace, &drops);
+        pending.gate = Some(Mutex::new(retired));
+        pending.entered = Some(entered);
+        let image = Arc::new(());
+        let Work::Frame(mut submitted) = frame(vec![pending]) else {
+            unreachable!()
+        };
+        submitted.leases = vec![SgfxFrameLease::new(image.clone())];
+        let (sender, receiver) = sync_channel(QUEUE_CAPACITY);
+        sender.send(Work::Frame(submitted)).unwrap();
+        drop(sender);
+        let published = image.clone();
+        let worker = std::thread::spawn(move || {
+            run_worker(
+                receiver,
+                Arc::default(),
+                |_, _| {
+                    assert_eq!(Arc::strong_count(&published), 2);
+                    Ok(())
+                },
+                |_, _| panic!("no callback"),
+                false,
+            );
+        });
+        waiting.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(Arc::strong_count(&image), 3, "the GPU still samples it");
+        gate.send(()).unwrap();
+        worker.join().unwrap();
+        assert_eq!(Arc::strong_count(&image), 1);
+    }
+
+    #[test]
     fn pending_newer_frame_does_not_delay_ready_publication_or_release_its_lease() {
         let trace = Trace::default();
         let drops = Arc::new(AtomicUsize::new(0));
@@ -818,6 +868,7 @@ mod tests {
                 token: token(2, 1),
                 damage: Vec::new(),
                 submissions: vec![next],
+                leases: Vec::new(),
                 queued: Instant::now(),
             }))
             .unwrap();
@@ -957,6 +1008,7 @@ mod tests {
                             token,
                             damage: Vec::new(),
                             submissions: vec![receipt],
+                            leases: Vec::new(),
                             queued: Instant::now(),
                         }))
                         .map_err(|_| SgfxSinkError::Protocol)

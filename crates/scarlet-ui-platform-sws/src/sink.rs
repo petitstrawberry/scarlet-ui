@@ -3,6 +3,7 @@
 use core::fmt;
 
 use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_renderer_sgfx::SgfxFrameLease;
 use sgfx::ImageRef;
 
 /// Complete identity of one SWS shared SGFX buffer registration.
@@ -194,12 +195,15 @@ pub trait SgfxFrameSink {
     /// Take ownership of a successfully submitted frame and its receipts.
     /// Implementations may queue retirement on a dedicated worker. They must
     /// publish in acceptance order, keep the target retained while queued, and
-    /// never commit a pending or failed GPU result. The default is synchronous.
+    /// never commit a pending or failed GPU result. `leases` are the external
+    /// images this frame samples: drop them only after every receipt completes.
+    /// The default is synchronous.
     fn commit_tracked_image(
         &mut self,
         identity: SgfxBufferIdentity,
         damage: &[DamageRect],
         submissions: alloc::vec::Vec<sgfx::Submission>,
+        leases: alloc::vec::Vec<SgfxFrameLease>,
     ) -> SgfxSinkResult<SgfxCommitToken> {
         use sgfx::backend::{Completion, CompletionStatus};
         for receipt in submissions {
@@ -209,6 +213,7 @@ pub trait SgfxFrameSink {
                 return Err(SgfxSinkError::Protocol);
             }
         }
+        drop(leases);
         self.commit_shared_image(identity, damage)
     }
 

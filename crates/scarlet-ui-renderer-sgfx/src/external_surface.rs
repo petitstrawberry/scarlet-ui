@@ -14,6 +14,29 @@ use scarlet_ui_core::view::View;
 
 use crate::SgfxTexture;
 
+/// Shared ownership of one use of an externally produced image.
+///
+/// A producer that recycles its images attaches one lease per completed image.
+/// The surface keeps the lease while the image is current, and every submitted
+/// frame that samples it keeps another reference until its GPU work completes.
+/// Dropping the last reference therefore means that the image may be written
+/// again. That can happen on the platform's presentation thread.
+#[derive(Clone)]
+pub struct SgfxFrameLease(#[allow(dead_code)] Arc<dyn Any + Send + Sync>);
+
+impl SgfxFrameLease {
+    /// Wrap the producer's owner of one image use.
+    pub fn new(owner: Arc<dyn Any + Send + Sync>) -> Self {
+        Self(owner)
+    }
+}
+
+impl core::fmt::Debug for SgfxFrameLease {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("SgfxFrameLease")
+    }
+}
+
 /// ScarletUI view that composites an imported GPU image directly.
 ///
 /// This is the lightweight path for an image produced by Vulkan, a video
@@ -26,6 +49,7 @@ pub struct ExternalGpuSurface {
     source: ExternalGpuSurfaceSource,
     placeholder: Color,
     damage: Option<State<Option<Rect>>>,
+    lease: Option<State<Option<SgfxFrameLease>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -72,6 +96,7 @@ impl ExternalGpuSurface {
             source: ExternalGpuSurfaceSource::Snapshot(texture),
             placeholder: Color::rgb(0.025, 0.035, 0.055),
             damage: None,
+            lease: None,
         }
     }
 
@@ -87,6 +112,7 @@ impl ExternalGpuSurface {
             source: ExternalGpuSurfaceSource::State(ExternalTextureState(texture)),
             placeholder: Color::rgb(0.025, 0.035, 0.055),
             damage: None,
+            lease: None,
         }
     }
 
@@ -103,11 +129,24 @@ impl ExternalGpuSurface {
         self.damage = Some(damage);
         self
     }
+
+    /// Lease of the image currently in the texture state. Set this before
+    /// changing the texture state.
+    ///
+    /// The SWS platform retains it with every submitted frame until the GPU has
+    /// finished sampling; its presentation callback gives no such guarantee.
+    /// Other platforms retain only the current lease, so producers there must
+    /// synchronize reused images themselves.
+    pub fn lease(mut self, lease: State<Option<SgfxFrameLease>>) -> Self {
+        self.lease = Some(lease);
+        self
+    }
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct ExternalGpuSurfacePaint {
     pub(crate) texture: Arc<SgfxTexture>,
+    pub(crate) lease: Option<SgfxFrameLease>,
 }
 
 impl View for ExternalGpuSurface {
@@ -119,6 +158,7 @@ impl View for ExternalGpuSurface {
                 source: self.source.clone(),
                 placeholder: self.placeholder,
                 damage: self.damage.clone(),
+                lease: self.lease.clone(),
             },
         ))
     }
@@ -141,6 +181,7 @@ pub struct ExternalGpuSurfaceRenderObject {
     source: ExternalGpuSurfaceSource,
     placeholder: Color,
     damage: Option<State<Option<Rect>>>,
+    lease: Option<State<Option<SgfxFrameLease>>>,
 }
 
 impl ElementRenderObject for ExternalGpuSurfaceRenderObject {
@@ -196,6 +237,7 @@ impl ElementRenderObject for ExternalGpuSurfaceRenderObject {
             rect,
             Arc::new(ExternalGpuSurfacePaint {
                 texture: self.source.texture(),
+                lease: self.lease.as_ref().and_then(State::get),
             }),
             crate::canvas::image_dependencies(rect),
         );
@@ -222,6 +264,7 @@ impl ElementRenderObject for ExternalGpuSurfaceRenderObject {
         self.source = surface.source.clone();
         self.placeholder = surface.placeholder;
         self.damage = surface.damage.clone();
+        self.lease = surface.lease.clone();
         UpdateResult::Updated
     }
 
@@ -264,6 +307,39 @@ mod tests {
         );
         damage.set(None);
         assert_eq!(render.self_paint_bounds(Point::ZERO), None);
+    }
+
+    #[test]
+    fn frames_retain_the_lease_of_the_image_they_sample() {
+        #[derive(Debug)]
+        struct Image;
+        let texture = SgfxTexture::external_bgra8(16, 16, Arc::new(Image));
+        let state = State::new(generate_state_id(), Arc::clone(&texture));
+        let owner = Arc::new(());
+        let lease = State::new(
+            generate_state_id(),
+            Some(SgfxFrameLease::new(owner.clone())),
+        );
+        let view = ExternalGpuSurface::from_state(16.0, 16.0, state).lease(lease.clone());
+        let mut element = view.create_element();
+        element.layout(LayoutConstraints::tight(16.0, 16.0));
+        let paint = |element: &dyn Element| {
+            let mut paint = PaintContext::new();
+            element
+                .render_object()
+                .unwrap()
+                .paint(&mut paint, Point::ZERO);
+            crate::external_frame_leases(&paint)
+        };
+        let submitted = paint(element.as_ref());
+        assert_eq!(submitted.len(), 1);
+
+        // The producer replaced the image, but this frame still samples it.
+        lease.set(None);
+        assert_eq!(Arc::strong_count(&owner), 2);
+        assert!(paint(element.as_ref()).is_empty());
+        drop(submitted);
+        assert_eq!(Arc::strong_count(&owner), 1);
     }
 
     #[test]
