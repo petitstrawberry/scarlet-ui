@@ -364,6 +364,13 @@ pub trait PlatformWindow: Any {
         std::thread::sleep(timeout);
     }
 
+    /// Handle that ends the current or next [`Self::wait_for_event`] early,
+    /// from any thread. Platforms without one only notice other threads when
+    /// the runner's idle timeout expires.
+    fn waker(&self) -> Option<crate::application::ApplicationWaker> {
+        None
+    }
+
     /// Return the window output scale in milli-units.
     fn output_scale_milli(&self) -> u32 {
         1000

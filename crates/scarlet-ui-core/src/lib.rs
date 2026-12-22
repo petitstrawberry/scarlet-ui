@@ -113,7 +113,7 @@ pub use animation::{
     Animatable, AnimatedValue, Animation, Transaction, with_animation, with_transaction,
     without_animation,
 };
-pub use application::{Application, ApplicationRunner};
+pub use application::{Application, ApplicationRunner, ApplicationWaker};
 pub use buffer::Buffer;
 pub use color::system::{
     BlueColors, GrayColors, GreenColors, OrangeColors, PinkColors, PurpleColors, RedColors,

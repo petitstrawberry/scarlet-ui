@@ -35,6 +35,7 @@ pub use backend::{
 };
 use backing_refresh::BackingRefresh;
 use core::sync::atomic::{AtomicBool, Ordering};
+use scarlet_ui_core::ApplicationWaker;
 use scarlet_ui_core::buffer::Buffer;
 use scarlet_ui_core::color::Color;
 use scarlet_ui_core::compositor::DamageRect;
@@ -2115,6 +2116,11 @@ impl PlatformWindow for SWSPlatformWindow {
         {
             self.mark_transport_failed();
         }
+    }
+
+    fn waker(&self) -> Option<ApplicationWaker> {
+        let waker = self.conn.event_waker();
+        Some(ApplicationWaker::new(move || waker.wake()))
     }
 
     fn renderer_backend(&self) -> RendererBackendKind {
