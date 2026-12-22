@@ -104,7 +104,7 @@
             inherit pkgs;
             name = "scarlet-ui";
             lockFile = "${src}/Cargo.lock";
-            hash = "sha256-pNvR7zK+buBoOptF2ZyTj71CJ54ly+NP2ZAv3zBw0X4=";
+            hash = "sha256-bPq066WXTSgfoC8f2yOUMx7QesDApbslLd14dRsSB1I=";
           };
           build =
             arch: args:
