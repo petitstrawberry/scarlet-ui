@@ -476,7 +476,7 @@ impl ApplicationRunner {
         is_primary: bool,
     ) -> Result<WindowSlot<A>> {
         let window_id = WindowId::generate();
-        let pipeline_id = PipelineId::new(window_id.get());
+        let pipeline_id = PipelineId::generate();
         let mut pipeline = RenderingPipeline::with_pipeline_id(pipeline_id);
 
         let root = Box::new(SceneWindowRootElement::new(

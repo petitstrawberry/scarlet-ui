@@ -74,6 +74,24 @@ impl View for TargetedSceneApp {
 }
 
 #[test]
+fn window_pipelines_do_not_share_an_id_with_other_pipelines() {
+    let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+    let mut app = TargetedSceneApp::new();
+    let declarations = collect_scene_declarations(&app).unwrap();
+    // Dirty queues are global and keyed by this ID: an owner of the same one
+    // would consume the updates of the window.
+    let before = PipelineId::generate();
+    let slots = scene_contract_runner()
+        .create_slots(&mut app, declarations)
+        .unwrap();
+    let after = PipelineId::generate();
+    for slot in &slots {
+        let id = slot.pipeline.pipeline_id();
+        assert!(before < id && id < after, "{before:?} {id:?} {after:?}");
+    }
+}
+
+#[test]
 fn targeted_scene_rebuild_constructs_only_its_body_and_preserves_live_state() {
     let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
     let mut app = TargetedSceneApp::new();
