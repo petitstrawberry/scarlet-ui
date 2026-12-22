@@ -70,15 +70,15 @@ pub use scarlet_ui_platform_web::{
 pub use scarlet_ui_platform_sws::{
     ChromaLocation, ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SWSPlatformWindow,
     SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject,
-    SgfxCanvasVertex, SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle, SharedImageError,
-    SwsBackend, YcbcrConversion, YcbcrMatrix, YcbcrRange, shared_bgra8_texture,
+    SgfxCanvasVertex, SgfxFrameLease, SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
+    SharedImageError, SwsBackend, YcbcrConversion, YcbcrMatrix, YcbcrRange, shared_bgra8_texture,
     shared_bgra8_texture_from_raw, shared_nv12_texture,
 };
 #[cfg(all(feature = "platform-winit", not(target_os = "scarlet")))]
 pub use scarlet_ui_platform_winit::{
     ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SgfxCanvas, SgfxCanvasDraw,
-    SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxMesh,
-    SgfxMeshHandle, SgfxTexture, SgfxTextureHandle, WinitBackend, WinitPlatformWindow,
+    SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxFrameLease,
+    SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle, WinitBackend, WinitPlatformWindow,
 };
 
 /// Extension methods for running applications with the selected backend.

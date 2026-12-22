@@ -649,7 +649,12 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
         let damage = self.commit_damage(slot, physical_damage)?;
         let retained = self
             .sink
-            .commit_tracked_image(identity, &damage, submissions)
+            .commit_tracked_image(
+                identity,
+                &damage,
+                submissions,
+                scarlet_ui_renderer_sgfx::external_frame_leases(paint),
+            )
             .map_err(|source| Error::Sink {
                 stage: Stage::CommitImage,
                 source,

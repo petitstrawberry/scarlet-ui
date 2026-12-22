@@ -239,6 +239,7 @@ impl SgfxTexture {
             rect,
             Arc::new(crate::external_surface::ExternalGpuSurfacePaint {
                 texture: Arc::clone(self),
+                lease: None,
             }),
             image_dependencies(rect),
         );

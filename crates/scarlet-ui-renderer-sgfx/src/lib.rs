@@ -28,9 +28,10 @@ pub use canvas::{
     SgfxCanvasVertex, SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
 };
 pub use error::{Error, FrameError, Result, Stage};
-pub use external_surface::{ExternalGpuSurface, ExternalGpuSurfaceRenderObject};
+pub use external_surface::{ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SgfxFrameLease};
 pub use lowering::SgfxExternalTextureBinding;
 pub use lowering::SgfxPaintEncoder;
+pub use lowering::external_frame_leases;
 pub use submission::{FrameExecutor, FrameSubmissionError};
 pub use upload::upload_texture;
 pub use scaled_buffer::paint_scaled_buffer;
