@@ -8,6 +8,7 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
+const WARM_UP: Duration = Duration::from_secs(3);
 #[derive(Clone)]
 struct Stress {
     items: State<Vec<usize>>,
@@ -20,7 +21,6 @@ struct Metrics {
     previous: Option<Instant>,
     samples: Vec<Duration>,
     frames: usize,
-    finished: bool,
 }
 impl Application for Stress {
     fn scenes(&self) -> impl Scene {
@@ -34,19 +34,17 @@ impl Application for Stress {
             }.spacing(8.).padding(2.)
         }).frame(1200., 800.)).scene_key("stress").size(Size::new(1200., 850.))
     }
-    fn on_idle(&mut self) {
-        let m = self.metrics.borrow();
-        if m.finished {
-            scarlet_ui::dismiss_window("stress");
-        } else if m.previous.is_none() && m.startup.elapsed() > Duration::from_secs(3) {
-            self.selected.set(Some(30));
-        } else if m.startup.elapsed() > Duration::from_secs(30) {
-            panic!("Scroll stress did not finish within 30 seconds");
-        }
+    fn init(&mut self) {
+        let selected = self.selected.clone();
+        after(WARM_UP, move || selected.set(Some(30))).detach();
+        after(Duration::from_secs(30), || {
+            panic!("Scroll stress did not finish within 30 seconds")
+        })
+        .detach();
     }
     fn on_frame_presented(&mut self, _: &WindowContext) {
         let mut m = self.metrics.borrow_mut();
-        if m.startup.elapsed() < Duration::from_secs(3) {
+        if m.startup.elapsed() < WARM_UP {
             return;
         }
         let now = Instant::now();
@@ -71,7 +69,7 @@ impl Application for Stress {
             warm.last().unwrap().as_secs_f64() * 1000.,
             warm.len()
         );
-        m.finished = true;
+        scarlet_ui::dismiss_window("stress");
     }
 }
 impl View for Stress {
@@ -101,7 +99,6 @@ fn main() {
             previous: None,
             samples: Vec::new(),
             frames: 0,
-            finished: false,
         })),
     };
     app.run().unwrap();

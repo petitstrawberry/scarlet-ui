@@ -15,6 +15,10 @@ impl Instant {
         Self(unsafe { std::syscall::syscall0(std::syscall::Syscall::MonotonicTime) } as u64)
     }
 
+    pub(crate) fn duration_since(self, earlier: Self) -> core::time::Duration {
+        core::time::Duration::from_nanos(self.0.saturating_sub(earlier.0))
+    }
+
     pub(crate) fn elapsed(self) -> core::time::Duration {
         core::time::Duration::from_nanos(Self::now().0.saturating_sub(self.0))
     }

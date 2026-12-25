@@ -103,6 +103,11 @@ struct DirtyQueues {
 /// Global dirty element IDs for State change callbacks, partitioned by pipeline.
 static GLOBAL_DIRTY: Mutex<BTreeMap<PipelineId, DirtyQueues>> = Mutex::new(BTreeMap::new());
 
+fn queue_dirty(owner: PipelineId, mark: impl FnOnce(&mut DirtyQueues)) {
+    mark(GLOBAL_DIRTY.lock().entry(owner).or_default());
+    crate::activity::wake_application();
+}
+
 /// Mark an element as dirty for rebuild (called from ComponentElement callbacks)
 ///
 /// This function is called from State change callbacks in ComponentElement
@@ -127,37 +132,38 @@ pub fn mark_element_dirty(owner: PipelineId, id: ElementId) {
     if crate::debug::is_enabled() {
         println!("[PipelineOwner] Dirty count: {}", queue.build.len());
     }
+    drop(queues);
+    crate::activity::wake_application();
 }
 
 /// Mark an element as needing paint only (no build/layout).
 pub fn mark_element_needs_paint(owner: PipelineId, id: ElementId) {
-    let mut queues = GLOBAL_DIRTY.lock();
-    queues.entry(owner).or_default().paint.insert(id);
+    queue_dirty(owner, |queue| {
+        queue.paint.insert(id);
+    });
 }
 
 /// Virtualization changed the mounted children without changing retained rows.
 pub fn mark_element_children_changed(owner: PipelineId, id: ElementId) {
-    GLOBAL_DIRTY
-        .lock()
-        .entry(owner)
-        .or_default()
-        .children
-        .insert(id);
+    queue_dirty(owner, |queue| {
+        queue.children.insert(id);
+    });
 }
 
 /// Mark an element as needing retained recomposition only.
 pub fn mark_element_needs_composite(owner: PipelineId, id: ElementId) {
-    let mut queues = GLOBAL_DIRTY.lock();
-    let composite = &mut queues.entry(owner).or_default().composite;
-    if !composite.contains(&id) {
-        composite.push(id);
-    }
+    queue_dirty(owner, |queue| {
+        if !queue.composite.contains(&id) {
+            queue.composite.push(id);
+        }
+    });
 }
 
 /// Mark an element as needing layout and paint.
 pub fn mark_element_needs_layout(owner: PipelineId, id: ElementId) {
-    let mut queues = GLOBAL_DIRTY.lock();
-    queues.entry(owner).or_default().layout.insert(id);
+    queue_dirty(owner, |queue| {
+        queue.layout.insert(id);
+    });
 }
 
 /// Mark an element as needing paint for its own buffer only.
@@ -165,8 +171,9 @@ pub fn mark_element_needs_layout(owner: PipelineId, id: ElementId) {
 /// This is for render objects whose internal state changed without changing
 /// their descendants, such as a window titlebar hover state.
 pub fn mark_element_needs_self_paint(owner: PipelineId, id: ElementId) {
-    let mut queues = GLOBAL_DIRTY.lock();
-    queues.entry(owner).or_default().self_paint.insert(id);
+    queue_dirty(owner, |queue| {
+        queue.self_paint.insert(id);
+    });
 }
 
 pub(crate) fn clear_global_dirty(owner: PipelineId) {

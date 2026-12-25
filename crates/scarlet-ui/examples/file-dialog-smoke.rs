@@ -2,21 +2,23 @@
 //! Run with `cargo run -p scarlet-ui --example file-dialog-smoke --features platform-winit`.
 use scarlet_ui::{PlatformWindow, WindowContext, WindowId, file_dialog::*, prelude::*};
 use std::{
-    cell::RefCell,
-    rc::Rc,
-    time::{Duration, Instant},
+    sync::{Arc, Mutex},
+    time::Duration,
 };
 
-#[derive(Clone)]
+const PAUSE: Duration = Duration::from_secs(2);
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Default)]
 struct Probe {
-    inner: Rc<RefCell<Model>>,
+    inner: Arc<Mutex<Model>>,
 }
+#[derive(Default)]
 struct Model {
     owner: Option<WindowId>,
     receipt: Option<FileDialogHandle>,
     stage: usize,
-    started: Instant,
-    shutdown_at: Option<Instant>,
+    timer: Option<TimerHandle>,
 }
 impl Application for Probe {
     fn scenes(&self) -> impl Scene {
@@ -28,35 +30,17 @@ impl Application for Probe {
         .size(Size::new(520., 180.))
     }
     fn on_window_created(&mut self, ctx: &WindowContext, _: &mut dyn PlatformWindow) {
-        self.inner.borrow_mut().owner = Some(ctx.window_id);
+        self.inner.lock().unwrap().owner = Some(ctx.window_id);
+        self.show_after_pause();
     }
-    fn on_idle(&mut self) {
-        let mut m = self.inner.borrow_mut();
-        if let Some(end) = m.shutdown_at {
-            if end.elapsed() > Duration::from_secs(2) {
-                scarlet_ui::dismiss_window("probe");
-            }
-            return;
-        }
-        if let Some(receipt) = &m.receipt {
-            if let Some(result) = receipt.take_result() {
-                println!("dialog stage {}: {:?}", m.stage, result);
-                m.receipt = None;
-                m.stage += 1;
-                m.started = Instant::now();
-                if m.stage == 4 {
-                    m.shutdown_at = Some(Instant::now());
-                }
-            } else if m.stage == 3 && m.started.elapsed() > Duration::from_secs(2) {
-                scarlet_ui::dismiss_window("probe");
-            } else if m.started.elapsed() > Duration::from_secs(30) {
-                receipt.cancel();
-            }
-            return;
-        }
-        if m.started.elapsed() < Duration::from_secs(2) {
-            return;
-        }
+}
+impl Probe {
+    fn show_after_pause(&self) {
+        let probe = self.clone();
+        self.inner.lock().unwrap().timer = Some(after(PAUSE, move || probe.show()));
+    }
+    fn show(&self) {
+        let mut m = self.inner.lock().unwrap();
         let mode = [
             FileDialogMode::Open,
             FileDialogMode::OpenMultiple,
@@ -80,8 +64,32 @@ impl Application for Probe {
             extensions: vec!["wav".into()],
         }];
         println!("opening stage {}: {mode:?}", m.stage);
-        m.receipt = Some(options.show(m.owner.unwrap()));
-        m.started = Instant::now();
+        let receipt = options.show(m.owner.unwrap());
+        let probe = self.clone();
+        receipt.on_complete(move |result| probe.finish_stage(result));
+        m.timer = Some(if m.stage == 3 {
+            // Close the owner while its dialog is open.
+            after(PAUSE, || scarlet_ui::dismiss_window("probe"))
+        } else {
+            let receipt = receipt.clone();
+            after(TIMEOUT, move || receipt.cancel())
+        });
+        m.receipt = Some(receipt);
+    }
+    fn finish_stage(&self, result: FileDialogResult) {
+        let stage = {
+            let mut m = self.inner.lock().unwrap();
+            println!("dialog stage {}: {result:?}", m.stage);
+            m.receipt = None;
+            m.stage += 1;
+            m.stage
+        };
+        if stage < 4 {
+            self.show_after_pause();
+        } else {
+            self.inner.lock().unwrap().timer =
+                Some(after(PAUSE, || scarlet_ui::dismiss_window("probe")));
+        }
     }
 }
 impl View for Probe {
@@ -93,18 +101,10 @@ impl View for Probe {
     }
 }
 fn main() {
-    let mut app = Probe {
-        inner: Rc::new(RefCell::new(Model {
-            owner: None,
-            receipt: None,
-            stage: 0,
-            started: Instant::now(),
-            shutdown_at: None,
-        })),
-    };
+    let mut app = Probe::default();
     app.run().unwrap();
-    if let Some(receipt) = &app.inner.borrow().receipt {
-        println!("owner teardown: {:?}", receipt.take_result());
+    if let Some(receipt) = &app.inner.lock().unwrap().receipt {
+        println!("owner closed: {}", receipt.is_finished());
     }
     println!("file-dialog smoke finished");
 }

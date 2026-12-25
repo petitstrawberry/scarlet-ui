@@ -3993,6 +3993,11 @@ impl RenderingPipeline {
             .advance(self.pipeline_id(), &mut self.element_tree, elapsed, false)
     }
 
+    /// Whether scrolling motion, a held button or a drag needs regular ticks.
+    pub(crate) fn has_interaction_animation(&self) -> bool {
+        self.event_dispatcher.has_active_animation()
+    }
+
     pub(crate) fn advance_interaction_animations(&mut self, elapsed: core::time::Duration) -> bool {
         self.event_dispatcher
             .advance_animations(&mut self.element_tree, elapsed)

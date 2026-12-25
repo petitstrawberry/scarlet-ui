@@ -15,7 +15,26 @@ pub enum ApplicationCommand {
     DismissWindow(SceneWindowKey),
 }
 
-static APPLICATION_COMMANDS: Mutex<Vec<ApplicationCommand>> = Mutex::new(Vec::new());
+#[cfg(not(test))]
+fn commands() -> &'static Mutex<Vec<ApplicationCommand>> {
+    static COMMANDS: Mutex<Vec<ApplicationCommand>> = Mutex::new(Vec::new());
+    &COMMANDS
+}
+
+/// Unit tests run in parallel, so each test thread observes only itself.
+#[cfg(test)]
+fn commands() -> &'static Mutex<Vec<ApplicationCommand>> {
+    std::thread_local! {
+        static COMMANDS: &'static Mutex<Vec<ApplicationCommand>> =
+            std::boxed::Box::leak(std::boxed::Box::new(Mutex::new(Vec::new())));
+    }
+    COMMANDS.with(|commands| *commands)
+}
+
+fn queue(command: ApplicationCommand) {
+    commands().lock().push(command);
+    crate::activity::wake_application();
+}
 
 /// Request that a declared scene window be opened.
 ///
@@ -30,9 +49,7 @@ static APPLICATION_COMMANDS: Mutex<Vec<ApplicationCommand>> = Mutex::new(Vec::ne
 ///
 /// Nothing. This queues a request, not an acknowledgment of window creation.
 pub fn open_window(key: impl Into<SceneWindowKey>) {
-    APPLICATION_COMMANDS
-        .lock()
-        .push(ApplicationCommand::OpenWindow(key.into()));
+    queue(ApplicationCommand::OpenWindow(key.into()));
 }
 
 /// Request that a new runtime instance of a declared scene window be opened.
@@ -50,9 +67,7 @@ pub fn open_window(key: impl Into<SceneWindowKey>) {
 /// Nothing. The runner creates a fresh runtime identity when it handles the
 /// request; an undeclared key is a no-op.
 pub fn open_new_window(key: impl Into<SceneWindowKey>) {
-    APPLICATION_COMMANDS
-        .lock()
-        .push(ApplicationCommand::OpenNewWindow(key.into()));
+    queue(ApplicationCommand::OpenNewWindow(key.into()));
 }
 
 /// Request that a declared scene window be dismissed.
@@ -68,11 +83,9 @@ pub fn open_new_window(key: impl Into<SceneWindowKey>) {
 ///
 /// Nothing. This queues a request, not an acknowledgment from the window system.
 pub fn dismiss_window(key: impl Into<SceneWindowKey>) {
-    APPLICATION_COMMANDS
-        .lock()
-        .push(ApplicationCommand::DismissWindow(key.into()));
+    queue(ApplicationCommand::DismissWindow(key.into()));
 }
 
 pub(crate) fn take_application_commands() -> Vec<ApplicationCommand> {
-    core::mem::take(&mut *APPLICATION_COMMANDS.lock())
+    core::mem::take(&mut *commands().lock())
 }

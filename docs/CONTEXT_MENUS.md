@@ -63,7 +63,7 @@ The winit backend's [clipboard notes](../crates/scarlet-ui-platform-winit/README
 describe OS support and manual verification.
 
 Custom runners install `RenderingPipeline::set_text_clipboard` and call
-`poll_text_clipboard` from idle ticks, then retrieve errors with
+`poll_text_clipboard` in each cycle, then retrieve errors with
 `take_text_clipboard_error`. These APIs do not substitute an in-memory clipboard
 when the system service is unavailable.
 

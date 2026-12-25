@@ -46,6 +46,7 @@ extern crate scarlet_std as std;
 // Import procedural macros crate (derives work automatically)
 extern crate scarlet_ui_macros;
 
+mod activity;
 pub mod animation;
 pub mod application;
 pub mod buffer;
@@ -76,6 +77,7 @@ pub mod preview;
 pub mod render;
 pub mod renderer;
 pub mod scene;
+mod schedule;
 pub mod state;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -109,6 +111,7 @@ macro_rules! logln {
 pub(crate) use logln;
 
 // Re-exports for convenience
+pub use activity::wake_application;
 pub use animation::{
     Animatable, AnimatedValue, Animation, Transaction, with_animation, with_transaction,
     without_animation,
@@ -161,6 +164,7 @@ pub use renderer::{
     RendererBackendKind,
 };
 pub use scene::{Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId};
+pub use schedule::{TimerHandle, after, every, run_on_ui_thread};
 pub use state::{InvalidationKind, Listenable, State, StateId, SubscriptionId, generate_state_id};
 pub use view::{View, ViewExt, ViewKey};
 pub use views::modifiers::{
@@ -230,6 +234,7 @@ pub mod prelude {
     pub use crate::scene::{
         Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId,
     };
+    pub use crate::schedule::{TimerHandle, after, every, run_on_ui_thread};
     pub use crate::state::{InvalidationKind, Listenable, State, StateId, SubscriptionId};
     pub use crate::view::{View, ViewExt, ViewKey};
     pub use crate::views::modifiers::SafeArea;

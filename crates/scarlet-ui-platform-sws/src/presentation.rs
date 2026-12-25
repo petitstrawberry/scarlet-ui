@@ -174,9 +174,18 @@ struct State {
     // These exact uses completed on the GPU but were never sent to SWS.
     // Only they can be released locally; published uses still require SWS ack.
     superseded: Mutex<Vec<SgfxCommitToken>>,
+    /// Ends the event loop's wait, which has no SWS event for a failure.
+    on_failure: Option<sws::EventWaker>,
 }
 
 impl State {
+    fn fail(&self) {
+        self.failed.store(true, Ordering::Release);
+        if let Some(waker) = &self.on_failure {
+            waker.wake();
+        }
+    }
+
     fn enqueue_frame(
         &self,
         token: SgfxCommitToken,
@@ -204,7 +213,7 @@ impl State {
         let _guard = self.publication.lock().unwrap_or_else(|e| e.into_inner());
         if !self.closed.load(Ordering::Acquire) && !self.failed.load(Ordering::Acquire) {
             if action().is_err() {
-                self.failed.store(true, Ordering::Release);
+                self.fail();
             } else {
                 return true;
             }
@@ -269,7 +278,7 @@ impl State {
 struct WorkerExit(Arc<State>);
 impl Drop for WorkerExit {
     fn drop(&mut self) {
-        self.0.failed.store(true, Ordering::Release);
+        self.0.fail();
     }
 }
 
@@ -351,7 +360,7 @@ fn run_worker<R: Completion>(
                 for submission in &frame.submissions {
                     if !matches!(submission.wait(None), Ok(CompletionStatus::Complete)) {
                         completed = false;
-                        state.failed.store(true, Ordering::Release);
+                        state.fail();
                     }
                 }
                 if completed {
@@ -359,6 +368,7 @@ fn run_worker<R: Completion>(
                         p.transition(frame.token, LeasePhase::Ready)
                     });
                 }
+                let mut released = false;
                 // Never wait for a newer image merely to skip an old one.
                 // Collapse only a contiguous, already-complete prefix. Barriers
                 // and generations keep their original publication ordering.
@@ -375,7 +385,7 @@ fn run_worker<R: Completion>(
                                         Ok(_) => ready = false,
                                         Err(_) => {
                                             ready = false;
-                                            state.failed.store(true, Ordering::Release);
+                                            state.fail();
                                         }
                                     }
                                 }
@@ -443,6 +453,7 @@ fn run_worker<R: Completion>(
                                     .push(frame.token);
                                 // Every receipt in both frames has established
                                 // completion. Drop only the unpublished old use.
+                                released |= !frame.leases.is_empty();
                                 frame = next;
                                 if let Some(observed) = observed {
                                     started = observed;
@@ -457,7 +468,12 @@ fn run_worker<R: Completion>(
                 }
                 if completed {
                     // The GPU has finished sampling: producers may write again.
+                    released |= !frame.leases.is_empty();
                     frame.leases.clear();
+                }
+                if released {
+                    // A producer that ran out of images polls for this.
+                    scarlet_ui_core::wake_application();
                 }
                 let retired = Instant::now();
                 if damage_trace {
@@ -540,6 +556,7 @@ impl FrameHandoff {
         let profile = std::env::var("SCARLET_UI_PROFILE").is_ok_and(|value| value == "1");
         let state = Arc::new(State {
             profile: profile.then(|| Mutex::new(LeaseProfile::default())),
+            on_failure: Some(conn.event_waker()),
             ..State::default()
         });
         let worker_state = state.clone();
@@ -579,7 +596,7 @@ impl FrameHandoff {
         self.sender.try_send(work).map_err(|_| {
             // A failed handoff may follow accepted GPU writes. Poison the
             // owner; never advertise this target as reusable for another frame.
-            self.state.failed.store(true, Ordering::Release);
+            self.state.fail();
             SgfxSinkError::Protocol
         })
     }

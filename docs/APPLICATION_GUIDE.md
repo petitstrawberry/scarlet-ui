@@ -79,6 +79,67 @@ Frame admission, safe discard, and application recovery follow the
 reports transient capacity pressure, rejected frames, and recovery-required GPU
 failures separately; a discarded frame is never reported as presented.
 
+## Timers and background work
+
+An application sleeps until something happens. There is no hook that polls:
+start a timer for work that depends on time, and hand results over from the
+thread that produced them. All of these callbacks run on the UI thread, so they
+must not block.
+
+| Need | Use |
+|---|---|
+| Do something once, later | `after(delay, callback)` |
+| Do something repeatedly | `every(interval, callback)` |
+| Deliver a worker's result | `run_on_ui_thread(callback)` |
+| Receive a dialog or clipboard result | `on_complete(callback)` on the handle |
+| Draw a new frame after each frame | `Application::on_frame_presented` |
+
+`after` and `every` return a `TimerHandle`. Dropping its last clone cancels the
+timer, so keep it with the data it works on, or call `detach()` to let the timer
+run as long as the application does:
+
+```rust,ignore
+every(Duration::from_secs(1), move || clock.set(now())).detach();
+```
+
+Replacing a stored handle restarts the wait. This searches once typing has
+paused for 180 ms:
+
+```rust,ignore
+let model = self.clone();
+self.search_timer.set(Some(after(Duration::from_millis(180), move || {
+    model.search();
+})));
+```
+
+A worker keeps its own thread and passes the finished value on:
+
+```rust,ignore
+std::thread::spawn(move || {
+    let result = load(&path);
+    run_on_ui_thread(move || model.loaded(result));
+});
+```
+
+- A frame the renderer rejects is neither presented nor retried. To keep drawing
+  a frame after each frame, continue from `Application::on_render_error` too.
+- A timer never runs early, but runs late while the UI thread is busy. `every`
+  skips the periods it missed.
+- Callbacks need `Send`, because all of these functions can be called from any
+  thread, including menu callbacks. Share the model through `State` or `Arc`.
+- Setting a `State` from another thread also works and updates the windows.
+  Prefer `run_on_ui_thread` when several values change together.
+
+`Application::on_window_sync` runs for each window in every cycle. After
+changing something it reads that is not a `State`, or when it has to repeat a
+failed window request, call `wake_application()`.
+
+### Replacing `on_idle`
+
+`Application::on_idle` no longer exists. It ran every 16 ms, which kept idle
+applications busy. Move the code that took a finished result into the callback
+that delivers the result, and code that compared times into a timer.
+
 ## Common Views
 
 - `Text`
