@@ -131,11 +131,14 @@ impl FileDialog {
     pub fn show(self, owner: WindowId) -> FileDialogHandle {
         let handle = FileDialogHandle::new();
         match self.validate() {
-            Ok(()) => REQUESTS.lock().push(QueuedDialog {
-                owner,
-                options: self,
-                handle: handle.clone(),
-            }),
+            Ok(()) => {
+                REQUESTS.lock().push(QueuedDialog {
+                    owner,
+                    options: self,
+                    handle: handle.clone(),
+                });
+                crate::activity::wake_application();
+            }
             Err(error) => handle.complete(Err(error)),
         }
         handle
@@ -239,11 +242,14 @@ impl FileDialogHandle {
         self.shared.cancelled.load(Ordering::Acquire)
     }
     pub(crate) fn complete(&self, result: FileDialogResult) {
-        let mut slot = self.shared.result.lock();
-        if !self.shared.completed.load(Ordering::Acquire) {
-            *slot = Some(result);
-            self.shared.completed.store(true, Ordering::Release);
+        {
+            let mut slot = self.shared.result.lock();
+            if !self.shared.completed.load(Ordering::Acquire) {
+                *slot = Some(result);
+                self.shared.completed.store(true, Ordering::Release);
+            }
         }
+        crate::activity::wake_application();
     }
 }
 /// Backend-owned UI-thread session. Polling must not block. Dropping/cancelling

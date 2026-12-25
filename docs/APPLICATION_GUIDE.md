@@ -79,6 +79,41 @@ Frame admission, safe discard, and application recovery follow the
 reports transient capacity pressure, rejected frames, and recovery-required GPU
 failures separately; a discarded frame is never reported as presented.
 
+## Idle applications
+
+The runner calls `Application::on_idle` and `on_window_sync` every 16 ms even
+when nothing happens, so an application can poll plain data there. An
+application that does not need this returns `false` from `needs_idle_ticks` and
+then uses no CPU time while idle:
+
+```rust,ignore
+impl Application for MyApp {
+    fn needs_idle_ticks(&self) -> bool {
+        false
+    }
+}
+```
+
+The runner then waits until there is something to do. Window events,
+animations, pending rendering, `State` changes, window commands, menu
+callbacks, file dialogs and clipboard results all end the wait, from any
+thread. After changing anything else that `on_idle` or `on_window_sync` reads,
+such as a queue filled by a worker thread, call `wake_application()`:
+
+```rust,ignore
+results.lock().unwrap().push(result);
+scarlet_ui::wake_application();
+```
+
+- Call it after the change, not before.
+- Several calls may lead to a single cycle. Handle everything that is ready.
+- Call it for a request that failed and must be repeated in the next cycle.
+- For a deadline, such as a debounce, call it from a timer thread when the
+  deadline has passed.
+
+A missed call delays the application by up to 30 seconds instead of 16 ms. The
+winit and web backends always keep the 16 ms tick.
+
 ## Common Views
 
 - `Text`

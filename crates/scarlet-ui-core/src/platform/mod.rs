@@ -367,8 +367,18 @@ pub trait PlatformWindow: Any {
     /// Handle that ends the current or next [`Self::wait_for_event`] early,
     /// from any thread. Platforms without one only notice other threads when
     /// the runner's idle timeout expires.
+    ///
+    /// Providing one also lets the runner wait for seconds at a time. Anything
+    /// the platform wants noticed, including a changed size, scale or safe
+    /// area, must then end the wait or be reported by [`Self::has_pending_work`].
     fn waker(&self) -> Option<crate::application::ApplicationWaker> {
         None
+    }
+
+    /// Whether this window has unfinished work, such as a failed request to
+    /// repeat, that needs another cycle although no event will announce it.
+    fn has_pending_work(&self) -> bool {
+        false
     }
 
     /// Return the window output scale in milli-units.

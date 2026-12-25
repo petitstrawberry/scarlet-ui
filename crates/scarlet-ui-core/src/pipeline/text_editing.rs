@@ -204,6 +204,11 @@ impl RenderingPipeline {
         });
     }
 
+    /// Whether [`Self::poll_text_clipboard`] has an edit to start or finish.
+    pub(crate) fn has_pending_text_clipboard(&self) -> bool {
+        self.text_editing.pending.is_some() || self.text_editing.queued.lock().is_some()
+    }
+
     /// Complete nonblocking clipboard operations. Cut deletes only after a
     /// successful write. Intervening input, focus changes, document/selection
     /// updates, disabled controls, and replaced editors discard stale edits.
@@ -266,6 +271,7 @@ impl RenderingPipeline {
                         snapshot: snapshot.clone(),
                         action,
                     });
+                    crate::activity::wake_application();
                 })
         };
         let primary = if cfg!(target_os = "macos") {

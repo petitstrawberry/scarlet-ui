@@ -46,6 +46,7 @@ extern crate scarlet_std as std;
 // Import procedural macros crate (derives work automatically)
 extern crate scarlet_ui_macros;
 
+mod activity;
 pub mod animation;
 pub mod application;
 pub mod buffer;
@@ -109,6 +110,7 @@ macro_rules! logln {
 pub(crate) use logln;
 
 // Re-exports for convenience
+pub use activity::wake_application;
 pub use animation::{
     Animatable, AnimatedValue, Animation, Transaction, with_animation, with_transaction,
     without_animation,

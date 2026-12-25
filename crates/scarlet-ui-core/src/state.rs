@@ -207,6 +207,8 @@ impl<T> State<T> {
     {
         self.inner.set(value);
         self.inner.notify();
+        // Last, so a woken runner sees what the subscribers changed too.
+        crate::activity::wake_application();
     }
 
     /// Update the value in place and notify subscribers
@@ -217,6 +219,7 @@ impl<T> State<T> {
     {
         self.inner.update(f);
         self.inner.notify();
+        crate::activity::wake_application();
     }
 
     /// Subscribe to value changes with a type-erased callback

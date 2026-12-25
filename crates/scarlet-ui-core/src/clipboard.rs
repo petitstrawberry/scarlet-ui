@@ -140,6 +140,7 @@ impl TextClipboard {
             // Publish readiness only after the service can accept the next op.
             drop(release);
             *completion.lock() = Some(result);
+            crate::activity::wake_application();
         };
         #[cfg(feature = "std")]
         let started = std::thread::Builder::new()
@@ -157,6 +158,7 @@ impl TextClipboard {
             *handle.result.lock() = Some(Err(ClipboardError::Unavailable(
                 "could not start clipboard worker".into(),
             )));
+            crate::activity::wake_application();
         }
         handle
     }
@@ -174,9 +176,12 @@ impl<T> ClipboardHandle<T> {
         }
     }
     fn ready(result: Result<T, ClipboardError>) -> Self {
-        Self {
+        let handle = Self {
             result: Arc::new(Mutex::new(Some(result))),
-        }
+        };
+        // The caller polls from on_idle, which needs one more cycle to run.
+        crate::activity::wake_application();
+        handle
     }
     pub fn try_take(&self) -> Option<Result<T, ClipboardError>> {
         self.result.lock().take()

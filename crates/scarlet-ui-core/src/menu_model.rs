@@ -118,7 +118,7 @@ impl MenuItemModel {
                 let callback = Arc::clone(callback);
                 content = content.callback(move || {
                     let callback = Arc::clone(&callback);
-                    spawn_detached(move || callback());
+                    spawn_menu_callback(move || callback());
                 });
             }
         }
@@ -174,7 +174,7 @@ impl MenuBarModel {
                         let callback = Arc::clone(callback);
                         view = view.on_click(move || {
                             let callback = Arc::clone(&callback);
-                            spawn_detached(move || callback());
+                            spawn_menu_callback(move || callback());
                         });
                     }
                 }
@@ -254,6 +254,21 @@ type MenuCallbackKey = (u32, String);
 static MENU_CALLBACKS: Mutex<BTreeMap<MenuCallbackKey, MenuCallback>> = Mutex::new(BTreeMap::new());
 static MENU_CALLBACKS_IN_FLIGHT: Mutex<BTreeSet<MenuCallbackKey>> = Mutex::new(BTreeSet::new());
 
+/// Run a callback off the UI thread, then have the runner look at whatever
+/// plain data it changed. This happens even if the callback panics.
+fn spawn_menu_callback(callback: impl FnOnce() + Send + 'static) {
+    struct WakeWhenDone;
+    impl Drop for WakeWhenDone {
+        fn drop(&mut self) {
+            crate::activity::wake_application();
+        }
+    }
+    spawn_detached(move || {
+        let _wake = WakeWhenDone;
+        callback();
+    });
+}
+
 struct MenuCallbackCompletion {
     key: MenuCallbackKey,
 }
@@ -288,7 +303,7 @@ pub fn invoke_menu_callback(window_id: u32, item_id: &str) -> bool {
         return true;
     }
 
-    spawn_detached(move || {
+    spawn_menu_callback(move || {
         let _completion = MenuCallbackCompletion { key };
         callback();
     });

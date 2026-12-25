@@ -872,6 +872,8 @@ pub struct SWSPlatformWindow {
     click_state: ClickState,
     text_input: Option<TextInputContext>,
     text_input_sync: text_input_sync::TextInputSync,
+    /// The last synchronization failed and must be repeated.
+    text_input_retry: bool,
     input_panel_show_pending: bool,
     pending_wheel: PendingWheelDelta,
     pending_relative: PendingRelativeMotion,
@@ -1457,6 +1459,7 @@ impl SWSPlatformWindow {
             click_state: ClickState::default(),
             text_input: None,
             text_input_sync: text_input_sync::TextInputSync::default(),
+            text_input_retry: false,
             input_panel_show_pending: false,
             pending_wheel: PendingWheelDelta::default(),
             pending_relative: PendingRelativeMotion::default(),
@@ -1552,6 +1555,7 @@ impl SWSPlatformWindow {
     }
 
     pub fn sync_text_input(&mut self, state: Option<&TextInputElementState>) {
+        self.text_input_retry = false;
         if self.transport_failed {
             return;
         }
@@ -1565,6 +1569,8 @@ impl SWSPlatformWindow {
                 if self.conn.disable_text_input(context.context_id).is_ok() {
                     context.enabled = false;
                     context.editor_id = None;
+                } else {
+                    self.text_input_retry = true;
                 }
             }
             return;
@@ -1582,7 +1588,10 @@ impl SWSPlatformWindow {
                         activation_serial: serial,
                     });
                 }
-                Err(_) => return,
+                Err(_) => {
+                    self.text_input_retry = true;
+                    return;
+                }
             }
         }
 
@@ -1631,15 +1640,22 @@ impl SWSPlatformWindow {
                 .is_ok()
             },
         );
+        if synchronized == text_input_sync::SyncResult::Failed {
+            self.text_input_retry = true;
+        }
         if synchronized == text_input_sync::SyncResult::Committed {
             if let Some(context) = self.text_input.as_mut() {
                 context.serial = context.serial.saturating_add(1);
             }
         }
 
-        if !context.enabled && self.conn.enable_text_input(context_id).is_ok() {
-            if let Some(context) = self.text_input.as_mut() {
-                context.enabled = true;
+        if !context.enabled {
+            if self.conn.enable_text_input(context_id).is_ok() {
+                if let Some(context) = self.text_input.as_mut() {
+                    context.enabled = true;
+                }
+            } else {
+                self.text_input_retry = true;
             }
         }
         if self.input_panel_show_pending {
@@ -2095,15 +2111,6 @@ impl PlatformWindow for SWSPlatformWindow {
         if self.transport_failed || self.pending_head < self.pending_events.len() {
             return;
         }
-        // Completion failure has no SWS event to wake a pending callback.
-        // Bound that wait so poll_event can report a failed worker. Idle windows
-        // without an outstanding callback retain the ordinary event-only wait.
-        #[cfg(feature = "std")]
-        let timeout = if self.presentation.is_some() && self.pending_frame_callback_id.is_some() {
-            timeout.min(core::time::Duration::from_millis(16))
-        } else {
-            timeout
-        };
         // The runner waits through its first window, but all SWS backend
         // windows share this connection. Include every window's mailbox so a
         // frame grant routed while another window was rendering is not lost.
@@ -2121,6 +2128,10 @@ impl PlatformWindow for SWSPlatformWindow {
     fn waker(&self) -> Option<ApplicationWaker> {
         let waker = self.conn.event_waker();
         Some(ApplicationWaker::new(move || waker.wake()))
+    }
+
+    fn has_pending_work(&self) -> bool {
+        self.text_input_retry
     }
 
     fn renderer_backend(&self) -> RendererBackendKind {

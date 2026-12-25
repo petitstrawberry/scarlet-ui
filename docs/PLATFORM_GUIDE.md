@@ -123,6 +123,12 @@ are public so backend crates can implement them, but they are runner boundaries,
 not normal application APIs. They create windows, poll events, present buffers,
 route text input, and handle window controls.
 
+A `PlatformWindow` whose `waker` returns a handle lets the runner wait for
+seconds at a time. Everything the platform wants noticed must then end
+`wait_for_event`: events, a changed size, scale or safe area, and any deadline
+of the platform's own. Unfinished work that no event announces, such as a
+failed request to repeat, is reported by `has_pending_work`.
+
 Most applications should not construct a `PlatformWindow` directly. Use
 `Window`, `WindowGroup`, `open_window`, `dismiss_window`, and `app.run()`.
 
