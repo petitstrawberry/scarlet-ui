@@ -1407,7 +1407,28 @@ impl Application for WidgetFactory {
         )
     }
 
-    fn on_idle(&mut self) {
+    // Each frame of the cube follows the one before it.
+    fn on_frame_presented(&mut self, _: &scarlet_ui::WindowContext) {
+        self.advance_cube();
+    }
+
+    fn on_render_error(
+        &mut self,
+        _: &scarlet_ui::WindowContext,
+        failure: &scarlet_ui::RenderFailure,
+    ) {
+        match failure.kind {
+            scarlet_ui::RenderFailureKind::Busy => return,
+            // The runner drops this frame, so no other would follow it.
+            scarlet_ui::RenderFailureKind::Rejected => self.advance_cube(),
+            _ => {}
+        }
+        eprintln!("[widget-factory] {failure}");
+    }
+}
+
+impl WidgetFactory {
+    fn advance_cube(&mut self) {
         self.cube_revision = self.cube_revision.wrapping_add(1);
         let angle = self.cube_started_at.elapsed().as_secs_f32();
         self.cube_frame.set(cube_frame(

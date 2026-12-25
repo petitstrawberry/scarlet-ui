@@ -106,14 +106,14 @@ pub(crate) fn park(waker: ApplicationWaker, seen: usize) -> Option<Parked> {
 
 /// Make the application runner run its next cycle promptly, from any thread.
 ///
-/// Call this after changing data that `Application::on_idle` or
-/// `Application::on_window_sync` reads, if the application returns `false` from
-/// [`Application::needs_idle_ticks`](crate::Application::needs_idle_ticks).
-/// Changes to a [`State`](crate::State), window commands, file dialogs and
-/// clipboard results do this themselves.
+/// Call this after changing data that `Application::on_window_sync` reads, and
+/// after a window request that failed and must be repeated in the next cycle.
+/// Changes to a [`State`](crate::State), timers, work given to
+/// [`run_on_ui_thread`](crate::run_on_ui_thread) and window commands do this
+/// themselves.
 ///
 /// A call made before the runner starts, or while it is busy, is not lost.
-/// Calls may be coalesced, so a cycle must handle everything that is ready.
+/// Several calls may lead to a single cycle.
 pub fn wake_application() {
     current().wake();
 }

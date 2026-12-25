@@ -127,7 +127,8 @@ impl FileDialog {
     }
     /// Queue on the application runner. Call from a UI callback with its live runtime owner.
     /// No panel is shown until the runner processes this request. Independent concurrent
-    /// runners are unsupported, as with scene commands. Poll the handle from `on_idle`.
+    /// runners are unsupported, as with scene commands. Receive the result
+    /// with [`FileDialogHandle::on_complete`].
     pub fn show(self, owner: WindowId) -> FileDialogHandle {
         let handle = FileDialogHandle::new();
         match self.validate() {
@@ -208,12 +209,16 @@ impl core::fmt::Display for FileDialogError {
 #[cfg(feature = "std")]
 impl std::error::Error for FileDialogError {}
 pub type FileDialogResult = Result<FileDialogOutcome, FileDialogError>;
+type Callback = Box<dyn FnOnce(FileDialogResult) + Send>;
 struct Shared {
     result: Mutex<Option<FileDialogResult>>,
+    /// Locked only while `result` is locked.
+    callback: Mutex<Option<Callback>>,
     cancelled: AtomicBool,
     completed: AtomicBool,
 }
-/// A cloneable receipt. `take_result` consumes the result once across all clones.
+/// A cloneable receipt. Its single result goes to the [`Self::on_complete`]
+/// callback or to one `take_result` call, across all clones.
 /// Dropping a receipt does not cancel; call `cancel` explicitly.
 #[derive(Clone)]
 pub struct FileDialogHandle {
@@ -224,6 +229,7 @@ impl FileDialogHandle {
         Self {
             shared: Arc::new(Shared {
                 result: Mutex::new(None),
+                callback: Mutex::new(None),
                 cancelled: AtomicBool::new(false),
                 completed: AtomicBool::new(false),
             }),
@@ -235,6 +241,26 @@ impl FileDialogHandle {
     pub fn is_finished(&self) -> bool {
         self.shared.completed.load(Ordering::Acquire)
     }
+    /// Run `callback` on the UI thread once the dialog has finished.
+    ///
+    /// The callback always runs in a later runner cycle, even if the result is
+    /// ready already. It replaces an earlier callback, and does not run if the
+    /// result has been taken or the application exits first.
+    pub fn on_complete(&self, callback: impl FnOnce(FileDialogResult) + Send + 'static) {
+        let result = {
+            let mut result = self.shared.result.lock();
+            if let Some(result) = result.take() {
+                result
+            } else {
+                if !self.is_finished() {
+                    *self.shared.callback.lock() = Some(Box::new(callback));
+                }
+                return;
+            }
+        };
+        crate::schedule::run_on_ui_thread(move || callback(result));
+    }
+    /// Take the result if the dialog has finished.
     pub fn take_result(&self) -> Option<FileDialogResult> {
         self.shared.result.lock().take()
     }
@@ -242,14 +268,22 @@ impl FileDialogHandle {
         self.shared.cancelled.load(Ordering::Acquire)
     }
     pub(crate) fn complete(&self, result: FileDialogResult) {
-        {
+        let callback = {
             let mut slot = self.shared.result.lock();
-            if !self.shared.completed.load(Ordering::Acquire) {
-                *slot = Some(result);
-                self.shared.completed.store(true, Ordering::Release);
+            if self.shared.completed.swap(true, Ordering::AcqRel) {
+                return;
             }
-        }
-        crate::activity::wake_application();
+            match self.shared.callback.lock().take() {
+                Some(callback) => callback,
+                None => {
+                    *slot = Some(result);
+                    drop(slot);
+                    crate::activity::wake_application();
+                    return;
+                }
+            }
+        };
+        crate::schedule::run_on_ui_thread(move || callback(result));
     }
 }
 /// Backend-owned UI-thread session. Polling must not block. Dropping/cancelling

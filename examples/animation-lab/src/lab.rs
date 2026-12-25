@@ -9,13 +9,17 @@ use scarlet_ui::{
     renderer::PaintContext,
     views::containers::ViewTuple,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-use std::{cell::RefCell, rc::Rc};
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 const SCENE: &str = "animation-lab";
+/// Times of the smoke steps in milliseconds after the window opened.
+const SMOKE_DEADLINES: [u64; 28] = [
+    2800, 3500, 4200, 4900, 5400, 6000, 6400, 9000, 9500, 9800, 10100, 10400, 11000, 11300, 11600,
+    12500, 13200, 13900, 14600, 15300, 16000, 16700, 17400, 18100, 18800, 19800, 20200, 23000,
+];
 const SURFACE: Color = Color::rgb_f32(1.0, 0.988, 0.996);
 
 #[derive(Clone)]
@@ -26,16 +30,9 @@ pub(crate) struct AnimationLab {
     play: Playground,
     basics: Basics,
     layout: LayoutLab,
-    playback: Rc<RefCell<Playback>>,
-}
-
-struct Playback {
-    started: Instant,
-    booted: bool,
     smoke: bool,
-    step: usize,
-    frames: usize,
-    surface: Option<Color>,
+    frames: Arc<AtomicUsize>,
+    browser_surface: Option<Color>,
 }
 
 impl AnimationLab {
@@ -47,14 +44,9 @@ impl AnimationLab {
             play: Playground::default(),
             basics: Basics::default(),
             layout: LayoutLab::default(),
-            playback: Rc::new(RefCell::new(Playback {
-                started: Instant::now(),
-                booted: false,
-                smoke,
-                step: 0,
-                frames: 0,
-                surface: None,
-            })),
+            smoke,
+            frames: Arc::default(),
+            browser_surface: None,
         };
         app.selected = app.navigation().selected_index_state().clone();
         app
@@ -151,6 +143,30 @@ impl AnimationLab {
     pub(crate) fn wake(&self) {
         self.play.wake();
     }
+    fn smoke_step(&self, step: usize, deadline: u64) {
+        println!("animation lab action {step} at {deadline} ms");
+        match step {
+            1..=7 => self.play.smoke_step(step),
+            8 => self.navigation().selected_index_state().set(1),
+            step if (9..9 + Basics::SMOKE_STEPS).contains(&step) => {
+                self.basics.smoke_step(step - 9)
+            }
+            16 => self.navigation().selected_index_state().set(2),
+            step if (17..17 + LayoutLab::SMOKE_STEPS).contains(&step) => {
+                self.layout.smoke_step(step - 17)
+            }
+            26 => self.navigation().selected_index_state().set(0),
+            27 => self.play.smoke_step(0),
+            _ => {}
+        }
+        if step == SMOKE_DEADLINES.len() {
+            println!(
+                "animation lab smoke complete: {} frames presented",
+                self.frames.load(Ordering::Relaxed)
+            );
+            dismiss_window(SCENE);
+        }
+    }
 }
 
 impl View for AnimationLab {
@@ -188,73 +204,31 @@ impl Application for AnimationLab {
         for code in &self.code {
             code.attach_clipboard(window.text_clipboard().ok());
         }
-        self.playback.borrow_mut().started = Instant::now();
+        let app = self.clone();
+        after(Duration::from_millis(650), move || app.play.boot()).detach();
+        if self.smoke {
+            for (index, deadline) in SMOKE_DEADLINES.into_iter().enumerate() {
+                let app = self.clone();
+                after(Duration::from_millis(deadline), move || {
+                    app.smoke_step(index + 1, deadline)
+                })
+                .detach();
+            }
+        }
     }
     fn on_frame_presented(&mut self, _: &WindowContext) {
-        self.playback.borrow_mut().frames += 1;
+        self.frames.fetch_add(1, Ordering::Relaxed);
     }
     fn on_window_suspended_changed(&mut self, _: &WindowContext, suspended: bool) {
         if !suspended {
             self.wake();
         }
     }
-    fn on_idle(&mut self) {
-        for code in &self.code {
-            code.poll_copy();
-        }
+    fn on_window_sync(&mut self, _: &WindowContext, _: &mut dyn PlatformWindow) {
         let surface = self.surface();
-        if self.playback.borrow().surface != Some(surface) {
-            self.playback.borrow_mut().surface = Some(surface);
+        if self.browser_surface != Some(surface) {
+            self.browser_surface = Some(surface);
             sync_browser_surface(surface);
-        }
-        let action = {
-            let mut p = self.playback.borrow_mut();
-            let elapsed = p.started.elapsed();
-            if !p.booted && elapsed >= Duration::from_millis(650) {
-                p.booted = true;
-                Some(0)
-            } else if p.smoke {
-                let deadlines = [
-                    2800, 3500, 4200, 4900, 5400, 6000, 6400, 9000, 9500, 9800, 10100, 10400,
-                    11000, 11300, 11600, 12500, 13200, 13900, 14600, 15300, 16000, 16700, 17400,
-                    18100, 18800, 19800, 20200, 23000,
-                ];
-                if p.step < deadlines.len() && elapsed >= Duration::from_millis(deadlines[p.step]) {
-                    p.step += 1;
-                    println!(
-                        "animation lab action {} at {} ms",
-                        p.step,
-                        elapsed.as_millis()
-                    );
-                    if p.step == deadlines.len() {
-                        println!(
-                            "animation lab smoke complete: {} frames presented",
-                            p.frames
-                        );
-                    }
-                    Some(p.step)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        };
-        match action {
-            Some(0) => self.play.boot(),
-            Some(step @ 1..=7) => self.play.smoke_step(step),
-            Some(8) => self.navigation().selected_index_state().set(1),
-            Some(step) if (9..9 + Basics::SMOKE_STEPS).contains(&step) => {
-                self.basics.smoke_step(step - 9)
-            }
-            Some(16) => self.navigation().selected_index_state().set(2),
-            Some(step) if (17..17 + LayoutLab::SMOKE_STEPS).contains(&step) => {
-                self.layout.smoke_step(step - 17)
-            }
-            Some(26) => self.navigation().selected_index_state().set(0),
-            Some(27) => self.play.smoke_step(0),
-            Some(28) => dismiss_window(SCENE),
-            _ => {}
         }
     }
 }

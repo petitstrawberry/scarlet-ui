@@ -45,7 +45,7 @@ impl Default for TextEditing {
 impl RenderingPipeline {
     /// Connect this window's standard text editing to its real platform clipboard.
     /// ApplicationRunner installs this automatically. Custom runners should also
-    /// poll [`Self::poll_text_clipboard`] on idle ticks.
+    /// call [`Self::poll_text_clipboard`] in each cycle.
     pub fn set_text_clipboard(&mut self, clipboard: Option<TextClipboard>) {
         self.text_editing.clipboard = clipboard;
         self.text_editing.pending = None;

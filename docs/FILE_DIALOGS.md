@@ -18,16 +18,14 @@ options.filters = vec![FileDialogFilter {
     name: "WAV audio".into(), extensions: vec!["wav".into()],
 }];
 let receipt = options.show(context.window_id);
-// In on_idle, rather than a blocking wait or worker-thread AppKit call:
-if let Some(result) = receipt.take_result() {
-    match result {
-        Ok(FileDialogOutcome::Selected(paths)) => { /* start application I/O */ }
-        Ok(FileDialogOutcome::Cancelled) => { /* keep the document unchanged */ }
-        Err(FileDialogError::Unsupported(reason)) => { /* offer in-app picker */ }
-        Err(error) => { /* display failure; allow a new request */ }
-        _ => {}
-    }
-}
+// Runs later on the UI thread:
+receipt.on_complete(move |result| match result {
+    Ok(FileDialogOutcome::Selected(paths)) => { /* start application I/O */ }
+    Ok(FileDialogOutcome::Cancelled) => { /* keep the document unchanged */ }
+    Err(FileDialogError::Unsupported(reason)) => { /* offer in-app picker */ }
+    Err(error) => { /* display failure; allow a new request */ }
+    _ => {}
+});
 ```
 
 Options use absolute initial directories, literal extensions without dots or
@@ -59,7 +57,8 @@ After completion/cancellation the runner requests focus on the surviving
 owner. Focus remains subject to the window manager. Applications should freeze
 operations which could invalidate a pending request, clear continuations on
 cancel/error, and restore their own text/keyboard focus as needed. There is no
-new application-event enum variant or synchronous callback into user code.
+new application-event enum variant. The `on_complete` callback runs in a later
+runner cycle, never inside the backend.
 
 ## Backends
 

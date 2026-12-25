@@ -34,6 +34,9 @@ const PRESENT_INTERVAL: Duration = Duration::from_micros(16_667);
 const IDLE_TICK: Duration = Duration::from_millis(16);
 /// Longest wait of a runner that is woken for everything it has to do.
 const PARKED_WAIT: Duration = Duration::from_secs(30);
+/// Shortest wait for a timer. One that is due already was started this cycle,
+/// and events come first.
+const MIN_TIMER_WAIT: Duration = Duration::from_millis(1);
 
 #[cfg(feature = "std")]
 fn wheel_log_env_enabled() -> bool {
@@ -204,6 +207,11 @@ pub trait Application: Clone + 'static {
 
     /// Synchronize application-managed window state. A size change made here
     /// is applied to the rendering pipeline before the next presentation.
+    ///
+    /// The runner calls this for each window in every cycle, and sleeps while
+    /// there is nothing to do. A [`State`](crate::State) change starts a cycle.
+    /// Call [`wake_application`](crate::wake_application) after changing
+    /// anything else that this hook reads.
     fn on_window_sync(&mut self, _ctx: &WindowContext, _window: &mut dyn PlatformWindow) {}
 
     /// Handle a platform fullscreen state change.
@@ -292,32 +300,12 @@ pub trait Application: Clone + 'static {
     /// Initialize the application.
     fn init(&mut self) {}
 
-    /// Handle idle ticks on the application main thread.
-    fn on_idle(&mut self) {}
-
-    /// Whether the runner must keep cycling every 16 ms while nothing happens.
-    ///
-    /// The default is `true`, which suits an application that polls plain data
-    /// in [`Self::on_idle`] or [`Self::on_window_sync`]. Return `false` to let
-    /// an idle application sleep until there is something to do. The runner
-    /// then runs a cycle for platform events, animations, pending rendering,
-    /// changes to a [`State`](crate::State), window commands, file dialogs and
-    /// clipboard results. The application must call
-    /// [`wake_application`](crate::wake_application) for anything else its
-    /// hooks read, including a failed request it wants to repeat and a deadline
-    /// that has passed.
-    ///
-    /// Platforms whose windows have no
-    /// [`waker`](crate::platform::PlatformWindow::waker) always keep the tick.
-    fn needs_idle_ticks(&self) -> bool {
-        true
-    }
-
-    /// Receive a handle that runs [`Self::on_idle`] promptly from any thread.
+    /// Receive a handle that ends the runner's wait from any thread.
     ///
     /// Called on the main thread when the runner starts waiting on a platform
-    /// window, and again if that window is replaced. Work finished elsewhere is
-    /// otherwise only noticed by the next idle tick, up to 16 ms later.
+    /// window, and again if that window is replaced. An application that hands
+    /// its results to [`run_on_ui_thread`](crate::run_on_ui_thread) does not
+    /// need it.
     ///
     /// # Arguments
     ///
@@ -336,8 +324,10 @@ pub trait Application: Clone + 'static {
 
     /// Observe a frame accepted by its renderer/platform presentation path.
     ///
-    /// Unlike [`Application::on_idle`], this is called only when a CPU or
-    /// external paint backend actually submitted a frame for the window.
+    /// This is called only when a CPU or external paint backend actually
+    /// submitted a frame for the window. Content that changes every frame can
+    /// set its next [`State`](crate::State) value here.
+    ///
     /// It is not a scanout timestamp, a GPU completion receipt, or permission
     /// to reuse an externally leased buffer. Discarded frames never reach it.
     ///
@@ -704,7 +694,7 @@ impl ApplicationRunner {
         }
 
         poll_file_dialogs(slots);
-        app.on_idle();
+        crate::schedule::run_due();
         handle_file_dialog_requests(slots);
         Self::handle_application_commands_with_backend(backend, app, slots)?;
         if slots.is_empty() && app.exit_when_all_windows_closed() {
@@ -806,10 +796,7 @@ impl ApplicationRunner {
         let changed = core::mem::replace(&mut state.activity, generation) != generation;
         let delay = if !any_event && !any_presented {
             state.spin_without_present = 0;
-            if !changed
-                && !app.needs_idle_ticks()
-                && !slots.iter().any(WindowSlot::has_pending_work)
-            {
+            if !changed && !slots.iter().any(WindowSlot::has_pending_work) {
                 state.parked = state
                     .waker_for(slots)
                     .and_then(|waker| crate::activity::park(waker, generation));
@@ -835,6 +822,11 @@ impl ApplicationRunner {
             };
             Duration::from_millis(backoff_ms)
         };
+        // A timer started after `generation` was read refuses the wait above.
+        let delay = match crate::schedule::next_due() {
+            Some(due) => delay.min(due.max(MIN_TIMER_WAIT)),
+            None => delay,
+        };
         Ok(Some(delay))
     }
 
@@ -853,7 +845,7 @@ impl ApplicationRunner {
         slots: &mut Vec<WindowSlot<A>>,
     ) -> Result<()> {
         for command in command::take_application_commands() {
-            // on_idle has already run, and reads what the command changes.
+            // on_window_sync may read what the command changes.
             crate::activity::wake_application();
             match command {
                 ApplicationCommand::OpenWindow(key) => {
@@ -2850,7 +2842,6 @@ mod tests {
 
     #[derive(Clone)]
     struct IdleApp {
-        ticks: bool,
         label: crate::state::State<String>,
         presses: Rc<Cell<u32>>,
         platform_waker: Rc<RefCell<Option<ApplicationWaker>>>,
@@ -2873,10 +2864,6 @@ mod tests {
 
         fn scene_listenables(&self, _key: &SceneWindowKey) -> Option<Vec<&dyn Listenable>> {
             Some(vec![&self.label])
-        }
-
-        fn needs_idle_ticks(&self) -> bool {
-            self.ticks
         }
 
         fn on_waker_changed(&mut self, waker: ApplicationWaker) {
@@ -2903,9 +2890,8 @@ mod tests {
     }
 
     impl IdleFixture {
-        fn new(ticks: bool) -> Self {
+        fn new() -> Self {
             let mut app = IdleApp {
-                ticks,
                 label: crate::state::State::new(StateId::new(8301), "one".into()),
                 presses: Rc::new(Cell::new(0)),
                 platform_waker: Rc::default(),
@@ -2954,21 +2940,15 @@ mod tests {
     }
 
     #[test]
-    fn idle_runner_waits_for_a_wake_only_when_the_application_allows_it() {
+    fn idle_runner_waits_for_a_wake() {
         let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
-        let mut polling = IdleFixture::new(true);
-        for _ in 0..10 {
-            assert!(polling.cycle() <= PRESENT_INTERVAL);
-        }
-        assert!(polling.state.parked.is_none());
-
-        let mut idle = IdleFixture::new(false);
+        let mut idle = IdleFixture::new();
         idle.settle();
         assert_eq!(idle.cycle(), PARKED_WAIT, "it stays idle");
         assert_eq!(idle.wakes(), 0);
 
         // Nothing could end a long wait.
-        let mut unwakeable = IdleFixture::new(false);
+        let mut unwakeable = IdleFixture::new();
         unwakeable.probe.borrow_mut().no_waker = true;
         for _ in 0..10 {
             assert!(unwakeable.cycle() <= PRESENT_INTERVAL);
@@ -2978,7 +2958,7 @@ mod tests {
     #[test]
     fn changes_wake_an_idle_runner_and_get_a_follow_up_cycle() {
         let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
-        let mut idle = IdleFixture::new(false);
+        let mut idle = IdleFixture::new();
 
         idle.settle();
         let presents = idle.probe.borrow().presents[0].len();
@@ -3025,9 +3005,60 @@ mod tests {
     }
 
     #[test]
+    fn timers_bound_the_wait_and_run_in_the_cycle_that_draws_their_changes() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut idle = IdleFixture::new();
+        idle.settle();
+        let presents = idle.probe.borrow().presents[0].len();
+
+        let label = idle.app.label.clone();
+        let interval = Duration::from_millis(60);
+        let mut count = 0;
+        let timer = crate::every(interval, move || {
+            count += 1;
+            label.set(alloc::format!("{count}"));
+        });
+        assert_eq!(idle.wakes(), 1, "a wait in progress is too long");
+        assert_eq!(idle.cycle(), IDLE_TICK);
+        let wait = idle.cycle();
+        assert!(wait <= interval && wait > IDLE_TICK, "{wait:?}");
+        assert!(idle.state.parked.is_some(), "events still end the wait");
+        assert_eq!(idle.app.label.get(), "one");
+
+        std::thread::sleep(interval);
+        idle.cycle();
+        assert_eq!(idle.app.label.get(), "1");
+        assert_eq!(idle.probe.borrow().presents[0].len(), presents + 1);
+
+        drop(timer);
+        idle.settle();
+    }
+
+    #[test]
+    fn completion_callbacks_run_on_the_runner() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut idle = IdleFixture::new();
+        idle.settle();
+        let owner = idle.slots[0].context.window_id;
+        let dialog = crate::file_dialog::FileDialog::new(crate::file_dialog::FileDialogMode::Open)
+            .show(owner);
+        let label = idle.app.label.clone();
+        dialog.on_complete(move |result| {
+            assert_eq!(result, Ok(crate::file_dialog::FileDialogOutcome::Cancelled));
+            label.set("cancelled".into());
+        });
+        idle.cycle();
+        assert_eq!(idle.app.label.get(), "one");
+        dialog.cancel();
+        idle.settle();
+        assert_eq!(idle.app.label.get(), "cancelled");
+        assert_eq!(dialog.take_result(), None);
+    }
+
+    #[test]
     fn unfinished_work_keeps_the_idle_tick() {
         let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
-        let mut idle = IdleFixture::new(false);
+        let mut idle = IdleFixture::new();
         idle.settle();
 
         idle.probe.borrow_mut().pending_work = true;
@@ -3052,7 +3083,7 @@ mod tests {
     #[test]
     fn a_suspended_window_with_undrawn_changes_is_idle() {
         let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
-        let mut idle = IdleFixture::new(false);
+        let mut idle = IdleFixture::new();
         idle.settle();
         let presents = idle.probe.borrow().presents[0].len();
 
@@ -3080,7 +3111,7 @@ mod tests {
     fn a_held_button_does_not_repeat_for_the_time_spent_idle() {
         use crate::event::{TouchChange, TouchFrame, TouchPhase};
         let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
-        let mut idle = IdleFixture::new(false);
+        let mut idle = IdleFixture::new();
         idle.settle();
         let long_ago = Instant::now()
             .checked_sub(Duration::from_secs(5))
@@ -3478,17 +3509,12 @@ mod tests {
 
         fn on_window_created(&mut self, ctx: &WindowContext, _window: &mut dyn PlatformWindow) {
             self.created.borrow_mut().push(ctx.clone());
+            crate::dismiss_window(ctx.scene_key.clone());
         }
 
         fn on_window_close_requested(&mut self, _ctx: &WindowContext) -> bool {
             self.close_requests.set(self.close_requests.get() + 1);
             false
-        }
-
-        fn on_idle(&mut self) {
-            for ctx in self.created.borrow().iter() {
-                crate::dismiss_window(ctx.scene_key.clone());
-            }
         }
 
         fn on_shutdown(&mut self) {

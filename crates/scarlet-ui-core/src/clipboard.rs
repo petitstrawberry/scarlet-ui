@@ -139,8 +139,7 @@ impl TextClipboard {
             let result = operation(release.0.provider.as_ref());
             // Publish readiness only after the service can accept the next op.
             drop(release);
-            *completion.lock() = Some(result);
-            crate::activity::wake_application();
+            complete(&completion, result);
         };
         #[cfg(feature = "std")]
         let started = std::thread::Builder::new()
@@ -155,36 +154,93 @@ impl TextClipboard {
             .map_err(|_| ());
         if started.is_err() {
             self.shared.busy.store(false, Ordering::Release);
-            *handle.result.lock() = Some(Err(ClipboardError::Unavailable(
-                "could not start clipboard worker".into(),
-            )));
-            crate::activity::wake_application();
+            complete(
+                &handle.result,
+                Err(ClipboardError::Unavailable(
+                    "could not start clipboard worker".into(),
+                )),
+            );
         }
         handle
     }
 }
 
-/// Poll with `try_take` from Application::on_idle. Dropping the handle discards
-/// its eventual result; an already sent write is not cancelled or rolled back.
+enum Completion<T> {
+    Pending,
+    Callback(alloc::boxed::Box<dyn FnOnce(Result<T, ClipboardError>) + Send>),
+    Ready(Result<T, ClipboardError>),
+    Taken,
+}
+
+fn complete<T: Send + 'static>(
+    completion: &Mutex<Completion<T>>,
+    result: Result<T, ClipboardError>,
+) {
+    let callback = {
+        let mut completion = completion.lock();
+        match core::mem::replace(&mut *completion, Completion::Taken) {
+            Completion::Callback(callback) => callback,
+            _ => {
+                *completion = Completion::Ready(result);
+                drop(completion);
+                // Text widgets take the result in the next cycle.
+                crate::activity::wake_application();
+                return;
+            }
+        }
+    };
+    crate::schedule::run_on_ui_thread(move || callback(result));
+}
+
+/// The result of a clipboard operation. Receive it with [`Self::on_complete`].
+/// Dropping the handle discards its eventual result; an already sent write is
+/// not cancelled or rolled back.
+#[must_use = "dropping the handle discards the result"]
 pub struct ClipboardHandle<T> {
-    result: Arc<Mutex<Option<Result<T, ClipboardError>>>>,
+    result: Arc<Mutex<Completion<T>>>,
 }
 impl<T> ClipboardHandle<T> {
     fn pending() -> Self {
         Self {
-            result: Arc::new(Mutex::new(None)),
+            result: Arc::new(Mutex::new(Completion::Pending)),
         }
     }
     fn ready(result: Result<T, ClipboardError>) -> Self {
-        let handle = Self {
-            result: Arc::new(Mutex::new(Some(result))),
-        };
-        // The caller polls from on_idle, which needs one more cycle to run.
         crate::activity::wake_application();
-        handle
+        Self {
+            result: Arc::new(Mutex::new(Completion::Ready(result))),
+        }
     }
+    /// Take the result if the operation has finished.
     pub fn try_take(&self) -> Option<Result<T, ClipboardError>> {
-        self.result.lock().take()
+        let mut completion = self.result.lock();
+        match core::mem::replace(&mut *completion, Completion::Taken) {
+            Completion::Ready(result) => Some(result),
+            other => {
+                *completion = other;
+                None
+            }
+        }
+    }
+}
+impl<T: Send + 'static> ClipboardHandle<T> {
+    /// Run `callback` on the UI thread once the operation has finished.
+    ///
+    /// The callback always runs in a later runner cycle, even if the result is
+    /// ready already. It does not run if the application exits first.
+    pub fn on_complete(self, callback: impl FnOnce(Result<T, ClipboardError>) + Send + 'static) {
+        let result = {
+            let mut completion = self.result.lock();
+            match core::mem::replace(&mut *completion, Completion::Taken) {
+                Completion::Ready(result) => result,
+                Completion::Taken => return,
+                _ => {
+                    *completion = Completion::Callback(alloc::boxed::Box::new(callback));
+                    return;
+                }
+            }
+        };
+        crate::schedule::run_on_ui_thread(move || callback(result));
     }
 }
 
@@ -262,5 +318,33 @@ mod tests {
             std::thread::yield_now();
         }
         assert!(read.try_take().is_none());
+    }
+
+    #[test]
+    fn a_callback_receives_an_early_and_a_late_result_on_the_ui_thread() {
+        let results = Arc::new(std::sync::Mutex::new(std::vec::Vec::new()));
+        let record = |name: &'static str| {
+            let log = results.clone();
+            move |result: Result<(), ClipboardError>| log.lock().unwrap().push((name, result))
+        };
+        ClipboardHandle::ready(Err(ClipboardError::Busy)).on_complete(record("early"));
+        let late = ClipboardHandle::pending();
+        let completion = late.result.clone();
+        late.on_complete(record("late"));
+        assert!(results.lock().unwrap().is_empty(), "not on this stack");
+        crate::schedule::run_due();
+        assert_eq!(
+            *results.lock().unwrap(),
+            [("early", Err(ClipboardError::Busy))]
+        );
+        complete(&completion, Ok(()));
+        crate::schedule::run_due();
+        assert_eq!(results.lock().unwrap().last(), Some(&("late", Ok(()))));
+
+        let taken = ClipboardHandle::ready(Ok(()));
+        assert_eq!(taken.try_take(), Some(Ok(())));
+        taken.on_complete(record("taken"));
+        crate::schedule::run_due();
+        assert_eq!(results.lock().unwrap().len(), 2);
     }
 }

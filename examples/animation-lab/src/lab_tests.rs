@@ -9,10 +9,7 @@ use scarlet_ui::{
         navigation::NavigationViewRenderObject,
     },
 };
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-};
+use std::{cell::RefCell, rc::Rc};
 
 // navigation! retains selection in a process-wide registry keyed by call site.
 // These fixtures all use AnimationLab::navigation, so they cannot run concurrently.

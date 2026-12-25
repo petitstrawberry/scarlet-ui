@@ -4,7 +4,7 @@ use crate::{
     source::{ExampleId, SourceFile},
 };
 use scarlet_ui::{
-    clipboard::{ClipboardHandle, TextClipboard},
+    clipboard::TextClipboard,
     element::{Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult},
     graphics::{self, FontStack},
     prelude::*,
@@ -13,9 +13,7 @@ use scarlet_ui::{
 };
 use std::{
     any::Any,
-    cell::RefCell,
-    rc::Rc,
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 pub(crate) const SURFACE: Color = Color::rgb_f32(0.965, 0.973, 0.988);
@@ -32,8 +30,7 @@ pub(crate) struct CodeBrowser {
     file: State<Option<SourceFile>>,
     wrap: State<bool>,
     feedback: State<String>,
-    clipboard: Rc<RefCell<Option<TextClipboard>>>,
-    pending: Rc<RefCell<Option<ClipboardHandle<()>>>>,
+    clipboard: Arc<Mutex<Option<TextClipboard>>>,
 }
 
 impl Default for CodeBrowser {
@@ -43,8 +40,7 @@ impl Default for CodeBrowser {
             file: State::new(generate_state_id(), None),
             wrap: State::new(generate_state_id(), true),
             feedback: State::new(generate_state_id(), String::new()),
-            clipboard: Rc::new(RefCell::new(None)),
-            pending: Rc::new(RefCell::new(None)),
+            clipboard: Arc::default(),
         }
     }
 }
@@ -68,27 +64,19 @@ impl CodeBrowser {
         vec![&self.selected, &self.file, &self.wrap, &self.feedback]
     }
     pub(crate) fn attach_clipboard(&self, clipboard: Option<TextClipboard>) {
-        *self.clipboard.borrow_mut() = clipboard;
-    }
-    pub(crate) fn poll_copy(&self) {
-        let result = self
-            .pending
-            .borrow()
-            .as_ref()
-            .and_then(|handle| handle.try_take());
-        if let Some(result) = result {
-            self.pending.borrow_mut().take();
-            self.feedback.set(match result {
-                Ok(()) => "Copied.".into(),
-                Err(error) => format!("Could not copy: {error}"),
-            });
-        }
+        *self.clipboard.lock().unwrap() = clipboard;
     }
     fn copy(&self, text: String) {
         self.feedback.set("Copying...".into());
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(clipboard) = self.clipboard.borrow().as_ref() {
-            *self.pending.borrow_mut() = Some(clipboard.write_text(text));
+        if let Some(clipboard) = self.clipboard.lock().unwrap().as_ref() {
+            let feedback = self.feedback.clone();
+            clipboard.write_text(text).on_complete(move |result| {
+                feedback.set(match result {
+                    Ok(()) => "Copied.".into(),
+                    Err(error) => format!("Could not copy: {error}"),
+                });
+            });
         } else {
             self.feedback
                 .set("Clipboard unavailable on this platform.".into());
