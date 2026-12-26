@@ -727,6 +727,8 @@ pub struct RenderElement<V: View + Clone, R: RenderObject> {
     render_object_builder: Option<fn(&V) -> R>,
     render_object_updater: Option<fn(&mut R, &V) -> UpdateResult>,
     child_views_builder: Option<fn(&V) -> Vec<Box<dyn View>>>,
+    /// What surrounds the view, for when it rebuilds on its own.
+    environment: crate::environment::Values,
 }
 
 impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
@@ -744,6 +746,30 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id)
             }
         }
+    }
+
+    /// Disable a control that is inside a disabled view. Returns whether that
+    /// changed the view. The next description starts out enabled again.
+    fn follow_environment(&mut self) -> bool {
+        use crate::environment::{EnvironmentKey, IsEnabled};
+        if self.environment.is_empty() || IsEnabled::current() {
+            return false;
+        }
+        let view: &mut dyn Any = &mut self.view;
+        if let Some(button) = view.downcast_mut::<crate::views::Button>() {
+            button.disable();
+        } else if let Some(field) = view.downcast_mut::<crate::views::TextField>() {
+            field.disable();
+        } else if let Some(select) = view.downcast_mut::<crate::views::Select>() {
+            select.disable();
+        } else if let Some(toggle) = view.downcast_mut::<crate::views::Toggle>() {
+            toggle.disable();
+        } else if let Some(slider) = view.downcast_mut::<crate::views::Slider>() {
+            slider.disable();
+        } else {
+            return false;
+        }
+        true
     }
 
     fn control_is_disabled(&self) -> bool {
@@ -775,7 +801,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
 
     /// Create a new RenderElement with a View and RenderObject
     pub fn new(view: V, render_object: R) -> Self {
-        Self {
+        let mut element = Self {
             id: ElementId::generate(),
             view,
             render_object,
@@ -793,7 +819,12 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             render_object_builder: None,
             render_object_updater: None,
             child_views_builder: None,
+            environment: crate::environment::current(),
+        };
+        if element.follow_environment() {
+            element.render_object.update(&element.view);
         }
+        element
     }
 
     /// Create a leaf RenderElement whose RenderObject can be recreated locally.
@@ -821,6 +852,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             render_object_builder: Some(render_object_builder),
             render_object_updater: None,
             child_views_builder: None,
+            environment: crate::environment::current(),
         }
     }
 
@@ -844,6 +876,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             render_object_builder: None,
             render_object_updater: None,
             child_views_builder: None,
+            environment: crate::environment::current(),
         }
     }
 
@@ -879,6 +912,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             render_object_builder: Some(render_object_builder),
             render_object_updater: None,
             child_views_builder: Some(child_views_builder),
+            environment: crate::environment::current(),
         }
     }
 
@@ -927,6 +961,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             render_object_builder: Some(render_object_builder),
             render_object_updater: Some(render_object_updater),
             child_views_builder: Some(child_views_builder),
+            environment: crate::environment::current(),
         }
     }
 
@@ -1347,6 +1382,8 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             self.unsubscribe_view_listenables();
         }
         self.view = typed_view.clone();
+        self.environment = crate::environment::current();
+        self.follow_environment();
         if self.control_is_disabled() {
             self.activation_key = None;
         }
@@ -1406,6 +1443,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn rebuild(&mut self) -> UpdateResult {
+        let _environment = self.environment.enter();
         let (render_result, render_needs_layout) = self.update_render_object_from_view();
         if matches!(render_result, UpdateResult::Replaced) {
             return UpdateResult::Replaced;
@@ -2507,6 +2545,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     .render_object
                     .as_any_mut()
                     .downcast_mut::<crate::views::modifiers::OnClickRenderObject>()
+                    .filter(|click| click.is_enabled())
                 {
                     click.invoke_on_click();
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
@@ -2848,7 +2887,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .render_object
                 .as_any_mut()
                 .downcast_mut::<crate::views::modifiers::OnClickRenderObject>()
-                .is_some()
+                .is_some_and(|click| click.is_enabled())
         {
             if let MouseEvent::ButtonReleased {
                 button: MouseButton::Left,

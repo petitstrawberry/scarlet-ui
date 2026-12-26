@@ -10,7 +10,7 @@ use crate::element::{
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::MountContext;
-use crate::state::{Listenable, State};
+use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::{ScrollView, ScrollbarVisibility, Spacer};
 use alloc::boxed::Box;
@@ -57,8 +57,8 @@ impl<T: Clone + 'static> GridView<T> {
     ///
     /// A virtualized grid view.
     pub fn new<V>(
-        items: State<Vec<T>>,
-        selected: State<Option<usize>>,
+        items: impl Into<Binding<Vec<T>>>,
+        selected: impl Into<Binding<Option<usize>>>,
         columns: usize,
         row_height: f32,
         cell_builder: impl Fn(usize, T, Option<usize>) -> V + 'static,
@@ -67,8 +67,8 @@ impl<T: Clone + 'static> GridView<T> {
         V: View + 'static,
     {
         Self {
-            items,
-            selected,
+            items: items.into().into_state(),
+            selected: selected.into().into_state(),
             columns: columns.max(1),
             row_height: row_height.max(1.0),
             spacing: 12.0,
@@ -390,6 +390,8 @@ struct GridContentElement<T: Clone + 'static> {
     viewport_hint: Option<Rect>,
     last_constraints: Option<LayoutConstraints>,
     mount_context: Option<MountContext>,
+    /// What surrounds the items, which are built during layout.
+    environment: crate::environment::Values,
     children_need_update: bool,
     children_needing_layout: Vec<usize>,
 }
@@ -410,6 +412,7 @@ impl<T: Clone + 'static> GridContentElement<T> {
             viewport_hint: None,
             last_constraints: None,
             mount_context: None,
+            environment: crate::environment::current(),
             children_need_update: false,
             children_needing_layout: Vec::new(),
         }
@@ -498,6 +501,7 @@ impl<T: Clone + 'static> GridContentElement<T> {
         {
             return false;
         }
+        let _environment = self.environment.enter();
         let update_existing = columns_changed || self.children_need_update;
         let old_children = core::mem::take(&mut self.children);
         let old_indices = core::mem::take(&mut self.child_indices);
@@ -637,6 +641,7 @@ impl<T: Clone + 'static> Element for GridContentElement<T> {
         self.view = new_view.grid.clone();
         self.items = self.view.items.get();
         self.children_need_update = true;
+        self.environment = crate::environment::current();
         if let Some(constraints) = self.last_constraints {
             self.layout(constraints);
         }

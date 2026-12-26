@@ -91,6 +91,10 @@ impl Button {
         self.enabled
     }
 
+    pub(crate) fn disable(&mut self) {
+        self.enabled = false;
+    }
+
     /// Create a compact icon-only button.
     ///
     /// # Arguments

@@ -18,7 +18,7 @@ use crate::event::{FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, Mou
 use crate::geometry::{Point, Size};
 use crate::graphics;
 use crate::renderer::PaintContext;
-use crate::state::{Listenable, State};
+use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 
 use super::style;
@@ -55,7 +55,8 @@ pub struct TextField {
 
 impl TextField {
     /// Create a new text field bound to the supplied text state.
-    pub fn new(text: State<String>) -> Self {
+    pub fn new(text: impl Into<Binding<String>>) -> Self {
+        let text = text.into().into_state();
         let palette = ColorPalette::default();
         Self {
             text,
@@ -95,6 +96,10 @@ impl TextField {
 
     pub(crate) fn is_enabled(&self) -> bool {
         self.enabled
+    }
+
+    pub(crate) fn disable(&mut self) {
+        self.enabled = false;
     }
 
     /// Control automatic software keyboard presentation while preserving editing and IME.

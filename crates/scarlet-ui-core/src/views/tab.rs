@@ -16,7 +16,7 @@ use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics;
 use crate::input_environment::InteractionMode;
 use crate::renderer::PaintContext;
-use crate::state::{Listenable, State};
+use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::style;
 use crate::views::{HorizontalSizeClass, WindowSizeClass};
@@ -216,15 +216,18 @@ impl TabView {
     /// # Arguments
     ///
     /// * `tabs` - Tab items.
-    /// * `selected_index` - State storing the selected tab index.
+    /// * `selected_index` - State or binding storing the selected tab index.
     ///
     /// # Returns
     ///
     /// New tab view bound to `selected_index`.
-    pub fn with_selected_index(tabs: Vec<TabItem>, selected_index: State<usize>) -> Self {
+    pub fn with_selected_index(
+        tabs: Vec<TabItem>,
+        selected_index: impl Into<Binding<usize>>,
+    ) -> Self {
         Self {
             tabs,
-            selected_index,
+            selected_index: selected_index.into().into_state(),
             tab_bar_height: style::metrics().tab_bar_height,
             tab_bar_placement: TabBarPlacement::Automatic,
             tab_padding: 16.0,

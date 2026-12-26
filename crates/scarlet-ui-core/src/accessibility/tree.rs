@@ -324,12 +324,14 @@ impl Collector {
 
         if let Some(object) = object {
             let any = object.as_any();
-            if any.is::<OnClickRenderObject>() {
+            if let Some(click) = any.downcast_ref::<OnClickRenderObject>() {
                 let mut button = Collected::new(
                     id,
                     0,
                     bounds,
-                    AccessibilityProperties::default().actions(AccessibilityActions::ACTIVATE),
+                    AccessibilityProperties::default()
+                        .actions(AccessibilityActions::ACTIVATE)
+                        .disabled(!click.is_enabled()),
                 );
                 if count_operable(&out[start..]) == 0 {
                     // Everything inside is what the button says.

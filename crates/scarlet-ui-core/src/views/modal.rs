@@ -19,6 +19,7 @@ use crate::color::{Color, ColorPalette};
 use crate::element::{
     Element, ElementId, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
+use crate::environment::{self, Transplanted, Values};
 use crate::event::{Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Phase, TouchGesture};
 use crate::geometry::{Alignment, EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -427,6 +428,7 @@ impl<V: View + Clone> View for PresentationView<V> {
             self.clone(),
             |view| PresenterRenderObject::new(view.source.clone(), view.options.clone(), None),
             |object, view| {
+                object.environment = environment::current();
                 object.source = view.source.clone();
                 object.options = view.options.clone();
                 UpdateResult::NoChange
@@ -493,6 +495,8 @@ pub(crate) struct PresenterRenderObject {
     /// For a tooltip, whether the pointer asks for it.
     hovered: Option<Arc<AtomicBool>>,
     presented: bool,
+    /// What surrounds the presenting view, and with that the content.
+    environment: Values,
     size: Size,
 }
 
@@ -503,6 +507,7 @@ impl PresenterRenderObject {
             options,
             hovered,
             presented: false,
+            environment: environment::current(),
             size: Size::ZERO,
         }
     }
@@ -516,8 +521,20 @@ impl PresenterRenderObject {
         self.hovered
             .as_ref()
             .is_none_or(|hovered| hovered.load(Ordering::Relaxed))
-            .then(|| self.source.present(&self.options))
+            .then(|| self.present())
             .flatten()
+    }
+
+    fn present(&self) -> Option<Presentation> {
+        let environment = self.environment.clone().for_presentation();
+        let _scope = environment.enter();
+        let mut presentation = self.source.present(&self.options)?;
+        // Always, so that a change around the presenter keeps what is inside.
+        presentation.content = Box::new(Transplanted {
+            content: presentation.content,
+            environment,
+        });
+        Some(presentation)
     }
 
     /// Whether the state asks for a modal, which may not be on screen yet.

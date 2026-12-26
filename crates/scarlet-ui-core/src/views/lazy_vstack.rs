@@ -144,6 +144,8 @@ struct LazyVStackElement {
     viewport_hint: Option<Rect>,
     last_constraints: Option<LayoutConstraints>,
     mount_context: Option<MountContext>,
+    /// What surrounds the items, which are built during layout.
+    environment: crate::environment::Values,
     children_need_update: bool,
     children_needing_layout: Vec<usize>,
 }
@@ -160,6 +162,7 @@ impl LazyVStackElement {
             viewport_hint: None,
             last_constraints: None,
             mount_context: None,
+            environment: crate::environment::current(),
             children_need_update: false,
             children_needing_layout: Vec::new(),
         }
@@ -195,6 +198,7 @@ impl LazyVStackElement {
             return false;
         }
 
+        let _environment = self.environment.enter();
         let update_existing = self.children_need_update;
         let old_children = core::mem::take(&mut self.children);
         let old_indices = core::mem::take(&mut self.child_indices);
@@ -346,6 +350,7 @@ impl Element for LazyVStackElement {
             && self.view.item_height == new_view.item_height;
         self.view = new_view.clone();
         self.children_need_update = true;
+        self.environment = crate::environment::current();
         let rows_changed = self.materialize_visible_children();
         if let Some(constraints) = self.last_constraints {
             self.layout(constraints);

@@ -17,7 +17,9 @@ use crate::event::{
 };
 use crate::geometry::{Alignment, Point, Rect, Size};
 use crate::renderer::PaintContext;
-use crate::state::{InvalidationKind, Listenable, State, SubscriptionId, generate_state_id};
+use crate::state::{
+    Binding, InvalidationKind, Listenable, State, SubscriptionId, generate_state_id,
+};
 use crate::view::{View, ViewExt};
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
@@ -478,12 +480,12 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Clone for Table<T, K> 
 impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
     /// `key` tells the items apart and must be different for each.
     pub fn new(
-        items: State<Vec<T>>,
+        items: impl Into<Binding<Vec<T>>>,
         key: impl Fn(&T) -> K + 'static,
         columns: impl Into<Vec<TableColumn<T>>>,
     ) -> Self {
         Self {
-            items,
+            items: items.into().into_state(),
             key: Rc::new(key),
             columns: columns.into().into(),
             sort: None,
@@ -504,12 +506,14 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
     }
 
     /// Let people select one row. The state holds its key.
-    pub fn selection(self, selected: State<Option<K>>) -> Self {
+    pub fn selection(self, selected: impl Into<Binding<Option<K>>>) -> Self {
+        let selected = selected.into().into_state();
         self.with_shared(|selection, _, _| *selection = Selection::One(selected))
     }
 
     /// Let people select any number of rows. The state holds their keys.
-    pub fn multiple_selection(self, selected: State<BTreeSet<K>>) -> Self {
+    pub fn multiple_selection(self, selected: impl Into<Binding<BTreeSet<K>>>) -> Self {
+        let selected = selected.into().into_state();
         self.with_shared(|selection, _, _| *selection = Selection::Many(selected))
     }
 
@@ -529,8 +533,8 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
 
     /// Keep the order in a state of the application, to choose the first one or
     /// to restore it later. `None` is the order of the collection.
-    pub fn sort_order(mut self, sort: State<Option<TableSort>>) -> Self {
-        self.sort = Some(sort);
+    pub fn sort_order(mut self, sort: impl Into<Binding<Option<TableSort>>>) -> Self {
+        self.sort = Some(sort.into().into_state());
         self
     }
 

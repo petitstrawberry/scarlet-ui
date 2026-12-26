@@ -58,6 +58,7 @@ pub mod command;
 pub mod compositor;
 pub mod debug;
 pub mod element;
+pub mod environment;
 pub mod error;
 pub mod event;
 pub mod file_dialog;
@@ -135,6 +136,7 @@ pub use element::{
     ComponentElement, DirtyFlags, Element, ElementId, ElementRenderObject, ElementTree,
     LayoutConstraints, RenderElement,
 };
+pub use environment::{EnvironmentKey, EnvironmentView, IsEnabled};
 pub use error::{Error, RenderFailure, RenderFailureKind, Result};
 pub use event::{
     Event, EventDispatcher, FocusEvent, GamepadButton, GamepadEvent, InputEvent, KeyCode, KeyEvent,
@@ -171,7 +173,10 @@ pub use renderer::{
 };
 pub use scene::{Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId};
 pub use schedule::{TimerHandle, after, every, run_on_ui_thread};
-pub use state::{InvalidationKind, Listenable, State, StateId, SubscriptionId, generate_state_id};
+pub use state::{
+    Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId,
+    generate_state_id,
+};
 pub use view::{View, ViewExt, ViewKey};
 pub use views::modifiers::{
     AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, Background, Border, Clip, Focusable, Frame, OffsetView, OnKey,
@@ -218,6 +223,7 @@ pub mod prelude {
     pub use crate::element::{
         DirtyFlags, Element, ElementId, ElementRenderObject, LayoutConstraints,
     };
+    pub use crate::environment::{EnvironmentKey, IsEnabled};
     pub use crate::error::{Error, Result};
     pub use crate::event::{
         Event, FocusEvent, GamepadButton, GamepadEvent, KeyEvent, LifecycleEvent, MouseButton,
@@ -243,7 +249,9 @@ pub mod prelude {
         Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId,
     };
     pub use crate::schedule::{TimerHandle, after, every, run_on_ui_thread};
-    pub use crate::state::{InvalidationKind, Listenable, State, StateId, SubscriptionId};
+    pub use crate::state::{
+        Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId,
+    };
     pub use crate::view::{View, ViewExt, ViewKey};
     pub use crate::views::modifiers::AccessibilityChildren;
     pub use crate::views::modifiers::SafeArea;

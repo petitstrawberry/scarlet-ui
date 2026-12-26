@@ -235,26 +235,26 @@ pub trait ViewExt: View {
     /// ```
     fn sheet<W: View + Clone>(
         self,
-        shown: crate::state::State<bool>,
+        shown: impl Into<crate::state::Binding<bool>>,
         content: impl Fn() -> W + 'static,
     ) -> crate::views::PresentationView<Self>
     where
         Self: Sized + Clone,
     {
-        crate::views::PresentationView::sheet(self, shown, false, content)
+        crate::views::PresentationView::sheet(self, shown.into().into_state(), false, content)
     }
 
     /// Present a sheet about `item` while there is one. Dismissing it sets the
     /// state to `None`. See [`Self::sheet`].
     fn sheet_item<T: Clone + 'static, W: View + Clone>(
         self,
-        item: crate::state::State<Option<T>>,
+        item: impl Into<crate::state::Binding<Option<T>>>,
         content: impl Fn(T) -> W + 'static,
     ) -> crate::views::PresentationView<Self>
     where
         Self: Sized + Clone,
     {
-        crate::views::PresentationView::sheet_item(self, item, content)
+        crate::views::PresentationView::sheet_item(self, item.into().into_state(), content)
     }
 
     /// Present `content` next to this view while `shown` is true.
@@ -276,13 +276,13 @@ pub trait ViewExt: View {
     /// ```
     fn popover<W: View + Clone>(
         self,
-        shown: crate::state::State<bool>,
+        shown: impl Into<crate::state::Binding<bool>>,
         content: impl Fn() -> W + 'static,
     ) -> crate::views::PresentationView<Self>
     where
         Self: Sized + Clone,
     {
-        crate::views::PresentationView::sheet(self, shown, true, content)
+        crate::views::PresentationView::sheet(self, shown.into().into_state(), true, content)
     }
 
     /// Explain this view in a tooltip when the pointer rests on it, and as its
@@ -319,26 +319,26 @@ pub trait ViewExt: View {
     /// ```
     fn alert(
         self,
-        shown: crate::state::State<bool>,
+        shown: impl Into<crate::state::Binding<bool>>,
         alert: crate::views::Alert,
     ) -> crate::views::PresentationView<Self>
     where
         Self: Sized + Clone,
     {
-        crate::views::PresentationView::alert(self, shown, alert)
+        crate::views::PresentationView::alert(self, shown.into().into_state(), alert)
     }
 
     /// Ask an alert about `item` while there is one. Its buttons set the state
     /// to `None`. See [`Self::alert`].
     fn alert_item<T: Clone + 'static>(
         self,
-        item: crate::state::State<Option<T>>,
+        item: impl Into<crate::state::Binding<Option<T>>>,
         alert: impl Fn(T) -> crate::views::Alert + 'static,
     ) -> crate::views::PresentationView<Self>
     where
         Self: Sized + Clone,
     {
-        crate::views::PresentationView::alert_item(self, item, alert)
+        crate::views::PresentationView::alert_item(self, item.into().into_state(), alert)
     }
 
     /// Apply a shared appearance to rectangular bounds without adding padding.
@@ -786,12 +786,40 @@ pub trait ViewExt: View {
     /// * `focused` - State that tracks whether the view is focused.
     fn focusable(
         self,
-        focused: crate::state::State<bool>,
+        focused: impl Into<crate::state::Binding<bool>>,
     ) -> crate::views::modifiers::Focusable<Self>
     where
         Self: Sized,
     {
         crate::views::modifiers::Focusable::new(self, focused)
+    }
+
+    /// Set a value for this view and everything inside it, which can read it
+    /// with [`EnvironmentKey::current`](crate::EnvironmentKey::current).
+    ///
+    /// Name the key: `view.environment::<Accent>(Color::RED)`. Of several
+    /// surrounding views that set it, the closest one counts.
+    fn environment<K: crate::environment::EnvironmentKey>(
+        self,
+        value: K::Value,
+    ) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::environment::EnvironmentView::new::<K>(self, value)
+    }
+
+    /// Disable the buttons, toggles, sliders, text fields, selects and
+    /// `on_click` actions in this view.
+    ///
+    /// A control is enabled only if nothing around it is disabled, and it is
+    /// not disabled by itself. A sheet that is presented from inside stays
+    /// usable.
+    fn disabled(self, disabled: bool) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::environment::EnvironmentView::disabled(self, disabled)
     }
 
     /// Cache this view's rendered subtree behind a repaint boundary.

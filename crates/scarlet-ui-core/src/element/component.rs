@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 use core::any::Any;
 
 use crate::element::{ChildSlot, Element, ElementId, LayoutConstraints, UpdateResult};
+use crate::environment::{self, Scope, Values};
 use crate::geometry::{EdgeInsets, Point, Size};
 use crate::pipeline::{MountContext, PipelineId};
 use crate::state::{InvalidationKind, SubscriptionId};
@@ -40,6 +41,10 @@ pub struct ComponentElement<V: View + Clone> {
     view: V,
     build_child: ChildBuilder<V>,
     child: ChildSlot,
+    /// What surrounds this component, for when it rebuilds on its own.
+    environment: Values,
+    /// What it surrounds its child with, if that is something else.
+    provides: Option<fn(&V, Values) -> Values>,
     /// Whether the current child has been given a position by a layout.
     placed: bool,
     size: Size,
@@ -69,7 +74,7 @@ impl<V: View + Clone> ComponentElement<V> {
     /// Component element that subscribes to `view` listenables and rebuilds
     /// its child through `build_child`.
     pub fn new_with_builder(view: V, build_child: fn(&V) -> Box<dyn View>) -> Self {
-        Self::with_builder(view, ChildBuilder::Always(build_child))
+        Self::with_builder(view, ChildBuilder::Always(build_child), None)
     }
 
     /// Create a component whose builder can return no child. Without one it
@@ -78,17 +83,35 @@ impl<V: View + Clone> ComponentElement<V> {
         view: V,
         build_child: fn(&V) -> Option<Box<dyn View>>,
     ) -> Self {
-        Self::with_builder(view, ChildBuilder::Optional(build_child))
+        Self::with_builder(view, ChildBuilder::Optional(build_child), None)
     }
 
-    fn with_builder(view: V, build_child: ChildBuilder<V>) -> Self {
+    /// Create a component that changes the environment of its child.
+    pub(crate) fn providing_environment(
+        view: V,
+        build_child: fn(&V) -> Box<dyn View>,
+        provides: fn(&V, Values) -> Values,
+    ) -> Self {
+        Self::with_builder(view, ChildBuilder::Always(build_child), Some(provides))
+    }
+
+    fn with_builder(
+        view: V,
+        build_child: ChildBuilder<V>,
+        provides: Option<fn(&V, Values) -> Values>,
+    ) -> Self {
         let id = ElementId::generate();
+        let environment = environment::current();
+        let scope = provides.map(|provides| provides(&view, environment.clone()).enter());
         let child = build_child.build(&view).map(|child| child.create_element());
+        drop(scope);
         Self {
             id,
             view,
             build_child,
             child: ChildSlot::Single(child),
+            environment,
+            provides,
             placed: false,
             size: Size::ZERO,
             position: Point::ZERO,
@@ -140,7 +163,15 @@ impl<V: View + Clone> ComponentElement<V> {
         self.subscriptions.clear();
     }
 
+    fn child_environment(&self) -> Scope {
+        match self.provides {
+            Some(provides) => provides(&self.view, self.environment.clone()).enter(),
+            None => self.environment.enter(),
+        }
+    }
+
     fn reconcile_built_child(&mut self) -> UpdateResult {
+        let _environment = self.child_environment();
         let child_view = self.build_child.build(&self.view);
         let absent = !self.occupies_layout();
         let mount_context = self.mounted.then(|| MountContext::new(self.pipeline_id));
@@ -259,6 +290,7 @@ impl<V: View + Clone> Element for ComponentElement<V> {
             self.unsubscribe_view_listenables();
         }
         self.view = new_typed_view.clone();
+        self.environment = environment::current();
         let result = self.reconcile_built_child();
         if self.mounted {
             self.subscribe_view_listenables();

@@ -16,7 +16,7 @@ use crate::color::{Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
-use crate::state::State;
+use crate::state::{Binding, State};
 use crate::view::View;
 use crate::views::style;
 
@@ -24,6 +24,10 @@ static SELECT_EXPANDED_REGISTRY: Mutex<BTreeMap<crate::state::StateId, State<boo
     Mutex::new(BTreeMap::new());
 
 fn select_expanded_state(selected_index: &State<usize>) -> State<bool> {
+    if selected_index.is_derived() {
+        // Nothing would find it again; see `SelectRenderObject::update`.
+        return State::initial(crate::state::generate_state_id());
+    }
     let id = selected_index.id();
     let mut registry = SELECT_EXPANDED_REGISTRY.lock();
     if let Some(state) = registry.get(&id) {
@@ -75,12 +79,13 @@ impl Select {
     /// # Arguments
     ///
     /// * `options` - Labels displayed by the select control.
-    /// * `selected_index` - State containing the selected option index.
+    /// * `selected_index` - State or binding containing the selected option index.
     ///
     /// # Returns
     ///
     /// A Select view bound to the supplied state.
-    pub fn new(options: Vec<String>, selected_index: State<usize>) -> Self {
+    pub fn new(options: Vec<String>, selected_index: impl Into<Binding<usize>>) -> Self {
+        let selected_index = selected_index.into().into_state();
         let expanded = select_expanded_state(&selected_index);
         Self {
             options,
@@ -110,6 +115,10 @@ impl Select {
 
     pub(crate) fn is_enabled(&self) -> bool {
         self.enabled
+    }
+
+    pub(crate) fn disable(&mut self) {
+        self.enabled = false;
     }
 
     /// Set the change callback.
@@ -208,21 +217,20 @@ impl Select {
 
 impl View for Select {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::new(
-            self.clone(),
-            SelectRenderObject::new(
-                self.options.clone(),
-                self.selected_index.get(),
-                self.expanded.get(),
-                self.width,
-                self.row_height.unwrap_or_else(style::control_height),
-                self.placeholder.clone(),
-                self.max_visible_rows,
-            )
-            .with_row_height(self.row_height)
-            .with_enabled(self.enabled)
-            .with_style(self.select_style),
-        ))
+        let mut object = SelectRenderObject::new(
+            self.options.clone(),
+            self.selected_index.get(),
+            self.expanded.get(),
+            self.width,
+            self.row_height.unwrap_or_else(style::control_height),
+            self.placeholder.clone(),
+            self.max_visible_rows,
+        )
+        .with_row_height(self.row_height)
+        .with_enabled(self.enabled)
+        .with_style(self.select_style);
+        object.expanded_id = Some(self.expanded.id());
+        Box::new(RenderElement::new(self.clone(), object))
     }
 
     fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
@@ -239,6 +247,8 @@ pub struct SelectRenderObject {
     options: Vec<String>,
     selected_index: usize,
     expanded: bool,
+    /// The state that `expanded` follows, if it was made for a view.
+    expanded_id: Option<crate::state::StateId>,
     width: f32,
     row_height: Option<f32>,
     placeholder: String,
@@ -283,6 +293,7 @@ impl SelectRenderObject {
             options,
             selected_index,
             expanded,
+            expanded_id: None,
             width,
             row_height: Some(row_height),
             placeholder,
@@ -996,6 +1007,14 @@ impl ElementRenderObject for SelectRenderObject {
         if let Some(select) = new_view.as_any().downcast_ref::<Select>() {
             let new_options = select.options.clone();
             let new_selected_index = select.selected_index.get();
+            let expanded_id = Some(select.expanded.id());
+            if self.expanded_id != expanded_id {
+                if self.expanded_id.is_some() && select.selected_index.is_derived() {
+                    // A new view of the same control must not close it.
+                    select.expanded.set(self.expanded);
+                }
+                self.expanded_id = expanded_id;
+            }
             let new_expanded = select.expanded.get();
             let new_width = select.width;
             let new_row_height = select.row_height;

@@ -116,7 +116,8 @@ impl Text {
     /// # Returns
     ///
     /// A text view that repaints and relayouts when the state changes.
-    pub fn from_state(content: crate::state::State<String>) -> Self {
+    pub fn from_state(content: impl Into<crate::state::Binding<String>>) -> Self {
+        let content = content.into().into_state();
         let mut text = Self::new(content.get());
         text.content_state = Some(content);
         text

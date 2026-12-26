@@ -8,6 +8,7 @@ use scarlet_ui::hstack;
 use scarlet_ui::prelude::*;
 use scarlet_ui::vstack;
 use scarlet_ui::{NavigationLink, NavigationView};
+use scarlet_ui_macros::View;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
@@ -650,6 +651,97 @@ const PLANETS: [Planet; 8] = [
     planet("Neptune", "Ice giant", 24_622, 16),
 ];
 
+/// How strongly the rows of a group of settings are written.
+struct RowTone;
+
+impl EnvironmentKey for RowTone {
+    type Value = TextTone;
+
+    fn default_value() -> TextTone {
+        TextTone::Primary
+    }
+}
+
+/// All settings in one state; each control edits its part.
+#[derive(Clone)]
+struct Notifications {
+    enabled: bool,
+    sound: bool,
+    badges: bool,
+    volume: f32,
+}
+
+#[derive(View, Clone)]
+#[view(body = content)]
+struct SettingRow {
+    title: &'static str,
+    value: Binding<bool>,
+}
+
+impl SettingRow {
+    fn content(&self) -> impl View + Clone + use<> {
+        hstack![
+            Toggle::new(self.value.clone()).accessibility_label(self.title),
+            Text::new(self.title)
+                .text_style(TextStyle::Callout)
+                .tone(RowTone::current()),
+        ]
+        .spacing(8.0)
+        .alignment(Alignment::Center)
+    }
+}
+
+#[derive(View, Clone)]
+#[view(body = content)]
+struct NotificationSettings {
+    #[view(untracked)]
+    settings: State<Notifications>,
+    enabled: Binding<bool>,
+}
+
+impl NotificationSettings {
+    fn new(settings: &State<Notifications>) -> Self {
+        Self {
+            settings: settings.clone(),
+            enabled: settings.bind(|settings| &mut settings.enabled),
+        }
+    }
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let enabled = self.enabled.get();
+        vstack![
+            SettingRow {
+                title: "Notifications",
+                value: self.enabled.clone(),
+            },
+            vstack![
+                SettingRow {
+                    title: "Sound",
+                    value: self.settings.bind(|settings| &mut settings.sound),
+                },
+                SettingRow {
+                    title: "Badges",
+                    value: self.settings.bind(|settings| &mut settings.badges),
+                },
+                Slider::new(self.settings.bind(|settings| &mut settings.volume))
+                    .accessibility_label("Volume")
+                    .frame_width(180.0),
+            ]
+            .spacing(8.0)
+            .alignment(Alignment::Leading)
+            .padding_insets(EdgeInsets::new(24.0, 0.0, 0.0, 0.0))
+            .disabled(!enabled)
+            .environment::<RowTone>(if enabled {
+                TextTone::Primary
+            } else {
+                TextTone::Secondary
+            }),
+        ]
+        .spacing(8.0)
+        .alignment(Alignment::Leading)
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct WidgetFactory {
     viewport: State<Size>,
@@ -662,6 +754,7 @@ pub(crate) struct WidgetFactory {
     popover_shown: State<bool>,
     planets: State<Vec<Planet>>,
     planets_selected: State<BTreeSet<&'static str>>,
+    notifications: State<Notifications>,
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
@@ -694,6 +787,15 @@ impl WidgetFactory {
             popover_shown: State::new(StateId::new(38), false),
             planets: State::new(StateId::new(39), PLANETS.to_vec()),
             planets_selected: State::new(StateId::new(40), BTreeSet::from(["Earth"])),
+            notifications: State::new(
+                StateId::new(41),
+                Notifications {
+                    enabled: true,
+                    sound: true,
+                    badges: false,
+                    volume: 0.6,
+                },
+            ),
             text_value: State::new(StateId::new(22), String::from("Factory text field")),
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
@@ -1364,6 +1466,7 @@ impl WidgetFactory {
             self.row("Select", self.select()),
             self.row("Slider", self.slider()),
             self.row_top("TextView", self.text_view()),
+            self.row_top("Settings", NotificationSettings::new(&self.notifications)),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
