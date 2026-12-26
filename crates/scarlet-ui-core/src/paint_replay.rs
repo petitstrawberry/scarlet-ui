@@ -1,7 +1,12 @@
 //! Spatial selection for immutable recordings. Index construction belongs to a
 //! recording revision, not to a scroll frame. Leaves retain original paint order
 //! and clip ancestry; skipping an offscreen command must not skip clip state.
-use super::*;
+//!
+//! Each recording indexes only its own commands. A nested recording is one leaf
+//! carrying its cached write bounds, and is descended into only when it is hit.
+//! Changing one row of a long list therefore reindexes the lists enclosing that
+//! row, without flattening or remeasuring any of its unchanged siblings.
+use super::{dependencies::ExtentKey, *};
 
 struct Entry {
     command: usize,
@@ -17,23 +22,6 @@ pub(super) struct ReplayIndex {
     tree: Vec<PaintRegion>,
     leaves: usize,
 }
-fn union(a: PaintRegion, b: PaintRegion) -> PaintRegion {
-    match (a, b) {
-        (PaintRegion::Unknown, _) | (_, PaintRegion::Unknown) => PaintRegion::Unknown,
-        (PaintRegion::Empty, b) => b,
-        (a, PaintRegion::Empty) => a,
-        (PaintRegion::Rect(a), PaintRegion::Rect(b)) => {
-            let x = a.left().min(b.left());
-            let y = a.top().min(b.top());
-            PaintRegion::Rect(Rect::from_xywh(
-                x,
-                y,
-                a.right().max(b.right()) - x,
-                a.bottom().max(b.bottom()) - y,
-            ))
-        }
-    }
-}
 fn hits(bounds: PaintRegion, region: Rect) -> bool {
     match bounds {
         PaintRegion::Unknown => true,
@@ -47,7 +35,7 @@ fn hits(bounds: PaintRegion, region: Rect) -> bool {
     }
 }
 impl ReplayIndex {
-    fn new(context: &PaintContext<'_>, scale: u32) -> Self {
+    fn new(context: &PaintContext<'_>, key: ExtentKey) -> Self {
         let mut entries = Vec::new();
         let mut clips: Vec<Clip> = Vec::new();
         let mut clip = None;
@@ -62,9 +50,13 @@ impl ReplayIndex {
                     clip = Some(clips.len() - 1);
                 }
                 PaintCommand::PopClip => clip = clip.and_then(|i| clips[i].parent),
+                PaintCommand::DrawDisplayList { origin, list } => {
+                    entries.push(Entry { command, clip });
+                    bounds.push(list.cached_write_bounds(key).translated(*origin));
+                }
                 _ => {
                     entries.push(Entry { command, clip });
-                    bounds.push(dependencies::command_dependencies(c, context, scale).writes);
+                    bounds.push(dependencies::command_dependencies(c, context, key.scale).writes);
                 }
             }
         }
@@ -72,7 +64,7 @@ impl ReplayIndex {
         let mut tree = alloc::vec![PaintRegion::Empty; leaves * 2];
         tree[leaves..leaves + bounds.len()].copy_from_slice(&bounds);
         for i in (1..leaves).rev() {
-            tree[i] = union(tree[i * 2], tree[i * 2 + 1]);
+            tree[i] = tree[i * 2].union(tree[i * 2 + 1]);
         }
         Self {
             entries,
@@ -93,35 +85,33 @@ impl ReplayIndex {
         }
     }
 }
-impl DisplayList {
-    /// Select paint intersecting a local reconstruction region, in original
-    /// order and with its original clips. This does not add a clip or close
-    /// backdrop dependencies: the caller must supply the complete input region.
-    /// Stateful recordings conservatively retain their complete command stream.
-    pub fn context_for_region(&self, region: Rect, scale: u32) -> PaintContext<'_> {
-        let context = self.flat_context();
-        if !self.self_contained {
-            return context.flattened();
-        }
-        let cached = self
-            .replay_indices
-            .borrow()
-            .iter()
-            .find(|(s, _)| *s == scale)
-            .map(|(_, index)| Arc::clone(index));
-        let index = cached.unwrap_or_else(|| {
-            let index = Arc::new(ReplayIndex::new(context, scale));
-            let mut indices = self.replay_indices.borrow_mut();
-            if indices.len() == 2 {
-                indices.remove(0);
-            }
-            indices.push((scale, Arc::clone(&index)));
-            index
-        });
+
+/// Collects hit leaves across nested recordings. A clip is identified by the
+/// visit that entered its recording, because one list can be drawn repeatedly.
+/// Clips are emitted only when a leaf needs them, never for a missed branch.
+struct Selection<'a> {
+    region: Rect,
+    key: ExtentKey,
+    result: PaintContext<'a>,
+    visits: usize,
+    enclosing: Vec<((usize, usize), PaintCommand)>,
+    active: Vec<(usize, usize)>,
+}
+impl<'a> Selection<'a> {
+    fn visit(&mut self, list: &'a DisplayList, origin: Point) {
+        let index = list.replay_index(self.key);
         let mut selected = Vec::new();
-        index.query(1, region, &mut selected);
-        let mut result = PaintContext::new();
-        let mut active = Vec::new();
+        index.query(
+            1,
+            Rect::new(
+                Point::new(self.region.left() - origin.x, self.region.top() - origin.y),
+                self.region.size,
+            ),
+            &mut selected,
+        );
+        let visit = self.visits;
+        self.visits += 1;
+        let inherited = self.enclosing.len();
         let mut ancestry = Vec::new();
         for i in selected {
             let entry = &index.entries[i];
@@ -132,39 +122,255 @@ impl DisplayList {
                 clip = index.clips[i].parent;
             }
             ancestry.reverse();
-            let common = active
+            let common = self.enclosing[inherited..]
                 .iter()
                 .zip(&ancestry)
-                .take_while(|(a, b)| a == b)
+                .take_while(|((key, _), clip)| *key == (visit, **clip))
                 .count();
-            for _ in common..active.len() {
-                result.pop_clip();
+            self.enclosing.truncate(inherited + common);
+            for &clip in &ancestry[common..] {
+                let mut command = list.context.commands[index.clips[clip].command].clone();
+                command.translate(origin);
+                self.enclosing.push(((visit, clip), command));
             }
-            active.truncate(common);
-            for &i in &ancestry[common..] {
-                result
-                    .commands
-                    .push(context.commands[index.clips[i].command].clone());
-                active.push(i);
+            let command = &list.context.commands[entry.command];
+            if let PaintCommand::DrawDisplayList { origin: p, list } = command {
+                self.visit(list, Point::new(origin.x + p.x, origin.y + p.y));
+            } else {
+                self.activate_clips();
+                list.context
+                    .append_command_at(command, &mut self.result, origin);
             }
-            let mut command = context.commands[entry.command].clone();
-            if let PaintCommand::DrawBuffer { buffer_idx, .. }
-            | PaintCommand::DrawBufferRect { buffer_idx, .. } = &mut command
-            {
-                let Some(buffer) = context.buffers.get(*buffer_idx) else {
-                    continue;
+        }
+        self.enclosing.truncate(inherited);
+    }
+
+    fn activate_clips(&mut self) {
+        let common = self
+            .active
+            .iter()
+            .zip(&self.enclosing)
+            .take_while(|(active, (key, _))| *active == key)
+            .count();
+        for _ in common..self.active.len() {
+            self.result.pop_clip();
+        }
+        self.active.truncate(common);
+        for (key, command) in &self.enclosing[common..] {
+            self.result.commands.push(command.clone());
+            self.active.push(*key);
+        }
+    }
+}
+
+impl DisplayList {
+    fn replay_index(&self, key: ExtentKey) -> Arc<ReplayIndex> {
+        if let Some((_, index)) = self.replay_indices.borrow().iter().find(|(k, _)| *k == key) {
+            return Arc::clone(index);
+        }
+        let index = Arc::new(ReplayIndex::new(&self.context, key));
+        let mut indices = self.replay_indices.borrow_mut();
+        if indices.len() == 2 {
+            indices.remove(0);
+        }
+        indices.push((key, Arc::clone(&index)));
+        index
+    }
+
+    /// Select paint intersecting a local reconstruction region, in original
+    /// order and with its original clips. This does not add a clip or close
+    /// backdrop dependencies: the caller must supply the complete input region.
+    /// Stateful recordings conservatively retain their complete command stream.
+    pub fn context_for_region(&self, region: Rect, scale: u32) -> PaintContext<'_> {
+        self.select_region(region, ExtentKey::current(scale))
+    }
+
+    fn select_region(&self, region: Rect, key: ExtentKey) -> PaintContext<'_> {
+        if !self.self_contained {
+            return self.context.flattened();
+        }
+        let mut selection = Selection {
+            region,
+            key,
+            result: PaintContext::new(),
+            visits: 0,
+            enclosing: Vec::new(),
+            active: Vec::new(),
+        };
+        selection.visit(self, Point::ZERO);
+        for _ in &selection.active {
+            selection.result.pop_clip();
+        }
+        selection.result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::from_xywh(x, y, w, h)
+    }
+    fn row(label: &str, color: Color) -> Arc<DisplayList> {
+        let mut text = PaintContext::new();
+        text.draw_text(Point::new(4., 3.), label, Color::BLACK, 13.);
+        let mut row = PaintContext::new();
+        row.fill_rounded_rect(r(0., 0., 90., 18.), 4., color);
+        row.draw_display_list(Point::new(1.5, 0.), text.into_display_list());
+        row.into_display_list()
+    }
+    fn column(rows: &[Arc<DisplayList>]) -> Arc<DisplayList> {
+        let mut column = PaintContext::new();
+        for (i, row) in rows.iter().enumerate() {
+            column.draw_display_list(Point::new(2., i as f32 * 20.), Arc::clone(row));
+        }
+        column.into_display_list()
+    }
+
+    #[test]
+    fn nested_selection_replays_the_same_pixels_as_the_complete_recording() {
+        let size = Size::new(120., 140.);
+        let rows = [Color::RED, Color::GREEN, Color::BLUE, Color::WHITE]
+            .iter()
+            .enumerate()
+            .map(|(i, color)| row(&alloc::format!("row {i} gjy"), *color))
+            .collect::<Vec<_>>();
+        let list = column(&rows);
+        let mut image = Buffer::new(Size::new(12., 12.));
+        image.clear(Color::BLACK);
+        let mut picture = PaintContext::new();
+        picture.draw_buffer(r(1., 1., 12., 12.), image);
+        let picture = picture.into_display_list();
+        // One recording drawn twice, below different clips, plus paint between
+        // them: neither clip nor buffer identity may leak across visits.
+        let mut scene = PaintContext::new();
+        scene.fill_rect(r(0., 0., 120., 140.), Color::WHITE);
+        scene.push_rounded_clip(r(5., 5., 80., 50.), 9.);
+        scene.draw_display_list(Point::new(3.25, 0.5), Arc::clone(&list));
+        scene.push_clip(r(20., 10., 40., 90.));
+        scene.draw_display_list(Point::new(40., 30.), Arc::clone(&picture));
+        scene.pop_clip();
+        scene.pop_clip();
+        scene.draw_display_list(Point::new(70., 60.), Arc::clone(&picture));
+        scene.push_clip(r(10., 70., 100., 40.));
+        scene.draw_display_list(Point::new(10., 62.), Arc::clone(&list));
+        scene.pop_clip();
+        scene.fill_rect(r(100., 0., 4., 140.), Color::BLUE);
+        let scene = scene.into_display_list();
+
+        for scale in [1000, 1250, 2000] {
+            for region in [
+                r(0., 0., 120., 140.),
+                r(0., 0., 32., 32.),
+                r(32., 32., 32., 32.),
+                r(64., 64., 32., 32.),
+                r(8., 72., 96., 8.),
+                r(112., 132., 8., 8.),
+            ] {
+                let selected = scene.context_for_region(region, scale);
+                let render = |context: &PaintContext<'_>| {
+                    let mut clipped = PaintContext::new();
+                    clipped.push_clip(region);
+                    clipped.append_retained_at(context, Point::ZERO);
+                    clipped.pop_clip();
+                    let mut renderer = CpuPaintRenderer::new(size, scale, Color::WHITE);
+                    renderer.execute(&clipped);
+                    renderer.buffer().as_slice().to_vec()
                 };
-                *buffer_idx = result.buffers.len();
-                result.buffers.push(match buffer {
-                    PaintBuffer::Shared(buffer) => PaintBuffer::Shared(Arc::clone(buffer)),
-                    other => PaintBuffer::Borrowed(other.as_buffer()),
+                assert!(
+                    render(&selected) == render(scene.context()),
+                    "{region:?} at {scale}"
+                );
+                let depth = selected.commands.iter().fold(0i32, |depth, c| match c {
+                    PaintCommand::PushClip { .. } => depth + 1,
+                    PaintCommand::PopClip => depth - 1,
+                    _ => depth,
                 });
+                assert_eq!(depth, 0);
             }
-            result.commands.push(command);
         }
-        for _ in active {
-            result.pop_clip();
-        }
-        result
+    }
+
+    #[test]
+    fn a_changed_row_reuses_the_bounds_of_every_unchanged_row() {
+        let mut rows = (0..300)
+            .map(|i| row(&alloc::format!("row {i}"), Color::WHITE))
+            .collect::<Vec<_>>();
+        let first = column(&rows);
+        let viewport = r(0., 0., 90., 95.);
+        let key = ExtentKey {
+            scale: 1000,
+            default_font: 1,
+        };
+        first.select_region(viewport, key);
+        let measured = |row: &Arc<DisplayList>| row.write_bounds.borrow().len();
+        let indexed = |row: &Arc<DisplayList>| row.replay_indices.borrow().len();
+        assert!(rows.iter().all(|row| measured(row) == 1));
+        // Rows outside the region are neither indexed nor expanded.
+        assert_eq!(rows.iter().map(indexed).sum::<usize>(), 5);
+
+        rows[2] = row("changed", Color::RED);
+        let next = column(&rows);
+        assert_eq!(measured(&rows[2]), 0);
+        let selected = next.select_region(viewport, key);
+        assert_eq!(rows.iter().map(indexed).sum::<usize>(), 5);
+        assert!(
+            selected
+                .commands
+                .iter()
+                .any(|c| matches!(c, PaintCommand::DrawText { text, .. } if text == "changed"))
+        );
+        // Selection must not materialize the flat stream of the whole list.
+        assert!(first.flat.get().is_none() && next.flat.get().is_none());
+
+        // Replacing the default font can resize the text of unchanged rows.
+        next.select_region(
+            viewport,
+            ExtentKey {
+                default_font: 2,
+                ..key
+            },
+        );
+        assert!(
+            rows.iter()
+                .all(|row| row.write_bounds.borrow().last().unwrap().0.default_font == 2)
+        );
+    }
+
+    #[test]
+    fn only_sampling_recordings_need_an_isolation_proof() {
+        let bounds = r(0., 0., 100., 100.);
+        let glass = |backing: bool| {
+            let mut child = PaintContext::new();
+            child.backdrop_filter_rounded_rect(r(30., 30., 20., 20.), 4., 8., Color::WHITE);
+            let mut paint = PaintContext::new();
+            if backing {
+                paint.fill_rect(bounds, Color::WHITE);
+            }
+            paint.draw_display_list(Point::ZERO, child.into_display_list());
+            paint.into_cached_layer(bounds)
+        };
+        assert!(glass(true).raster_cache_bounds().is_some());
+        assert!(glass(false).raster_cache_bounds().is_none());
+        let mut plain = PaintContext::new();
+        plain.draw_display_list(Point::ZERO, row("plain", Color::WHITE));
+        assert!(
+            plain
+                .into_cached_layer(bounds)
+                .raster_cache_bounds()
+                .is_some()
+        );
+        let mut faded = PaintContext::new();
+        faded.set_opacity(0.5);
+        faded.fill_rect(bounds, Color::WHITE);
+        let mut paint = PaintContext::new();
+        paint.draw_display_list(Point::ZERO, faded.into_display_list());
+        assert!(
+            paint
+                .into_cached_layer(bounds)
+                .raster_cache_bounds()
+                .is_none()
+        );
     }
 }

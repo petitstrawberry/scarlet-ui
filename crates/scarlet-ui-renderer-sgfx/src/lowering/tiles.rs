@@ -46,7 +46,12 @@ pub(super) struct Tile {
 // Only truncating image/icon origins need a sign-dependent key. Text rounds
 // on the physical grid and is invariant under integer translations, including
 // when it crosses the window origin.
-fn snap_dependencies(list: &DisplayList, tile: FloatRect, scale: u32) -> Vec<(Point, f32)> {
+// Only `selected` paint reaches the tile, so nothing else can depend on it.
+fn snap_dependencies(
+    selected: &PaintContext<'_>,
+    tile: FloatRect,
+    scale: u32,
+) -> Vec<(Point, f32)> {
     let factor = scale as f32 / 1000.;
     let intersects = |rect: FloatRect| {
         // Include both signs of physical truncation and fractional coverage.
@@ -54,7 +59,7 @@ fn snap_dependencies(list: &DisplayList, tile: FloatRect, scale: u32) -> Vec<(Po
             .intersect(tile)
             .is_some()
     };
-    list.flat_context()
+    selected
         .commands()
         .iter()
         .filter_map(|command| match command {
@@ -119,27 +124,40 @@ pub(super) fn pipeline(table: &ResourceTable) -> Result<RenderPipelineId> {
         .id())
 }
 
+// Opacity state already makes a recording non-self-contained. Every remaining
+// command except an opaque extension has a known, replayable footprint.
 fn eligible(list: &DisplayList) -> bool {
-    list.is_self_contained()
-        && list.flat_context().commands().iter().all(|command| {
-            matches!(
-                command,
-                PaintCommand::FillRoundedRect { .. }
-                    | PaintCommand::FillVerticalGradientRoundedRect { .. }
-                    | PaintCommand::StrokeRect { .. }
-                    | PaintCommand::StrokeRoundedRect { .. }
-                    | PaintCommand::DrawText { .. }
-                    | PaintCommand::DrawIcon { .. }
-                    | PaintCommand::FillPath { .. }
-                    | PaintCommand::StrokePath { .. }
-                    | PaintCommand::DrawRoundedRectShadow { .. }
-                    | PaintCommand::BackdropFilterRoundedRect { .. }
-                    | PaintCommand::DrawBuffer { .. }
-                    | PaintCommand::DrawBufferRect { .. }
-                    | PaintCommand::PushClip { .. }
-                    | PaintCommand::PopClip
-            )
+    list.is_self_contained() && !list.has_extensions()
+}
+
+// Widest physical footprint any filter in this picture samples around itself.
+// Descend only into recordings that do sample; a long list has none.
+fn sampling_halo(list: &DisplayList, factor: f32) -> f32 {
+    if !list.reads_backdrop() {
+        return 0.;
+    }
+    list.context()
+        .commands()
+        .iter()
+        .map(|command| match command {
+            PaintCommand::DrawDisplayList { list, .. } => sampling_halo(list, factor),
+            PaintCommand::BackdropFilterRoundedRect {
+                blur_radius,
+                refraction,
+                ..
+            } => {
+                let blur = (blur_radius.max(0.) * factor).min(64.);
+                blur + (blur / 4.).max(1.)
+                    + 2.
+                    + if *refraction > 0. {
+                        12. * 1.4 * factor
+                    } else {
+                        0.
+                    }
+            }
+            _ => 0.,
         })
+        .fold(0., f32::max)
 }
 
 fn contains_rect(outer: PixelBounds, inner: FloatRect) -> bool {
@@ -425,28 +443,7 @@ impl SgfxPaintEncoder {
         {
             tile.padding
         } else {
-            let mut halo = 0_f32;
-            if list.reads_backdrop() {
-                for command in list.flat_context().commands() {
-                    if let PaintCommand::BackdropFilterRoundedRect {
-                        blur_radius,
-                        refraction,
-                        ..
-                    } = command
-                    {
-                        let blur = (blur_radius.max(0.) * factor).min(64.);
-                        halo = halo.max(
-                            blur + (blur / 4.).max(1.)
-                                + 2.
-                                + if *refraction > 0. {
-                                    12. * 1.4 * factor
-                                } else {
-                                    0.
-                                },
-                        );
-                    }
-                }
-            }
+            let halo = sampling_halo(list, factor);
             (libm::ceilf(halo / factor) as u32) * unit
         };
         if padding * 2 >= extent {
@@ -635,19 +632,18 @@ impl SgfxPaintEncoder {
                         (padding as f32 - x as f32 * side as f32) / factor,
                         (padding as f32 - y as f32 * side as f32) / factor,
                     );
-                    let selected;
+                    let selected = list.context_for_region(
+                        Rect::from_xywh(
+                            -tile_offset.x - phase_values[0],
+                            -tile_offset.y - phase_values[1],
+                            extent as f32 / factor,
+                            extent as f32 / factor,
+                        ),
+                        scale,
+                    );
                     let source = if list.has_cached_descendants() {
                         list.context()
                     } else {
-                        selected = list.context_for_region(
-                            Rect::from_xywh(
-                                -tile_offset.x - phase_values[0],
-                                -tile_offset.y - phase_values[1],
-                                extent as f32 / factor,
-                                extent as f32 / factor,
-                            ),
-                            scale,
-                        );
                         &selected
                     };
                     let flat =
@@ -783,7 +779,7 @@ impl SgfxPaintEncoder {
                         return self.lower_cached_layer(executor, list, origin, scale, clips, full);
                     }
                     let dependencies = snap_dependencies(
-                        list,
+                        &selected,
                         FloatRect::new(
                             (x as f32 * side as f32 - padding as f32) / factor,
                             (y as f32 * side as f32 - padding as f32) / factor,

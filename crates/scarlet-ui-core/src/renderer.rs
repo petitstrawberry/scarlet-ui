@@ -236,6 +236,44 @@ pub enum PaintCommand {
     },
 }
 
+impl PaintCommand {
+    fn translate(&mut self, offset: Point) {
+        let shift = |point: &mut Point| {
+            point.x += offset.x;
+            point.y += offset.y;
+        };
+        match self {
+            PaintCommand::FillPath { path, .. } | PaintCommand::StrokePath { path, .. } => {
+                for point in path {
+                    shift(point);
+                }
+            }
+            PaintCommand::DrawText { position, .. } => {
+                shift(position);
+            }
+            PaintCommand::DrawDisplayList { origin, .. } => shift(origin),
+            PaintCommand::DrawBuffer { dst, .. } | PaintCommand::DrawBufferRect { dst, .. } => {
+                shift(&mut dst.origin)
+            }
+            PaintCommand::FillRoundedRect { rect, .. }
+            | PaintCommand::FillVerticalGradientRoundedRect { rect, .. }
+            | PaintCommand::BackdropFilterRoundedRect { rect, .. }
+            | PaintCommand::DrawRoundedRectShadow { rect, .. }
+            | PaintCommand::StrokeRect { rect, .. }
+            | PaintCommand::StrokeRoundedRect { rect, .. }
+            | PaintCommand::DrawIcon { rect, .. }
+            | PaintCommand::PushClip { rect, .. } => shift(&mut rect.origin),
+            PaintCommand::Extension {
+                rect, dependencies, ..
+            } => {
+                shift(&mut rect.origin);
+                *dependencies = dependencies.translated(offset);
+            }
+            _ => {}
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BufferHandle(pub usize);
 
@@ -245,7 +283,7 @@ pub struct DisplayList {
     identity: u64,
     cache_identity: u64,
     nested: bool,
-    replay_indices: core::cell::RefCell<Vec<(u32, Arc<replay::ReplayIndex>)>>,
+    replay_indices: core::cell::RefCell<Vec<(dependencies::ExtentKey, Arc<replay::ReplayIndex>)>>,
     flat: core::cell::OnceCell<PaintContext<'static>>,
     footprints: core::cell::RefCell<Vec<(u32, Arc<[PaintDependencies]>)>>,
     context: PaintContext<'static>,
@@ -253,8 +291,11 @@ pub struct DisplayList {
     raster_bounds: Option<Rect>,
     reads_backdrop: bool,
     has_extensions: bool,
+    /// No backdrop filter, extension or opacity state at any depth: painting
+    /// neither samples preceding pixels nor has unknown coverage.
+    plain: bool,
     cached_descendants: bool,
-    write_bounds: core::cell::RefCell<Vec<(u32, PaintRegion)>>,
+    write_bounds: core::cell::RefCell<Vec<(dependencies::ExtentKey, PaintRegion)>>,
 }
 
 impl PartialEq for dyn PaintExtension {
@@ -410,6 +451,7 @@ impl<'a> PaintContext<'a> {
                 PaintCommand::DrawDisplayList { list, .. } => list.has_extensions(),
                 _ => false,
             }),
+            plain: self.is_plain(),
             cached_descendants: self.commands.iter().any(|c| matches!(c,
                 PaintCommand::DrawDisplayList { list, .. } if list.raster_bounds.is_some() || list.cached_descendants)),
             write_bounds: core::cell::RefCell::new(Vec::new()),
@@ -444,7 +486,9 @@ impl<'a> PaintContext<'a> {
     /// Backdrop reads must be covered by earlier opaque paint in this recording;
     /// otherwise the result remains a normal display list without a raster hint.
     pub fn into_cached_layer(self, bounds: Rect) -> Arc<DisplayList> {
-        let isolated = self.flattened().backdrop_is_local();
+        // Without a sampling command there is nothing to prove. Do not flatten
+        // every unchanged descendant for each revision of an ordinary picture.
+        let isolated = self.is_plain() || self.flattened().backdrop_is_local();
         let mut list = self.into_display_list();
         Arc::get_mut(&mut list).unwrap().raster_bounds = isolated.then_some(bounds);
         list
@@ -502,6 +546,16 @@ impl<'a> PaintContext<'a> {
                 })
                 .collect(),
         }
+    }
+
+    fn is_plain(&self) -> bool {
+        self.commands.iter().all(|command| match command {
+            PaintCommand::DrawDisplayList { list, .. } => list.plain,
+            PaintCommand::BackdropFilterRoundedRect { .. }
+            | PaintCommand::Extension { .. }
+            | PaintCommand::SetOpacity { .. } => false,
+            _ => true,
+        })
     }
 
     // Prove that each filter reads only earlier opaque paint in this recording.
@@ -732,34 +786,32 @@ impl<'a> PaintContext<'a> {
                 }
                 continue;
             }
-            let mut translated = PaintContext::new();
-            translated.commands.push(command.clone());
-            translated.translate(offset);
-            if let (
-                PaintCommand::DrawText {
-                    position: original, ..
-                },
-                Some(PaintCommand::DrawText { position, .. }),
-            ) = (command, translated.commands.last_mut())
-            {
-                *position = Point::new(original.x + offset.x, original.y + offset.y);
-            }
-            let mut command = translated.commands.pop().unwrap();
-            if let PaintCommand::DrawBuffer { buffer_idx, .. }
-            | PaintCommand::DrawBufferRect { buffer_idx, .. } = &mut command
-            {
-                if let Some(buffer) = self.buffers.get(*buffer_idx) {
-                    *buffer_idx = result.buffers.len();
-                    result.buffers.push(match buffer {
-                        PaintBuffer::Shared(buffer) => PaintBuffer::Shared(Arc::clone(buffer)),
-                        other => PaintBuffer::Borrowed(other.as_buffer()),
-                    });
-                } else {
-                    continue;
-                }
-            }
-            result.commands.push(command);
+            self.append_command_at(command, result, offset);
         }
+    }
+
+    /// Append one of this context's own commands, translated, with its buffer.
+    fn append_command_at<'b>(
+        &'b self,
+        command: &PaintCommand,
+        result: &mut PaintContext<'b>,
+        offset: Point,
+    ) {
+        let mut command = command.clone();
+        command.translate(offset);
+        if let PaintCommand::DrawBuffer { buffer_idx, .. }
+        | PaintCommand::DrawBufferRect { buffer_idx, .. } = &mut command
+        {
+            let Some(buffer) = self.buffers.get(*buffer_idx) else {
+                return;
+            };
+            *buffer_idx = result.buffers.len();
+            result.buffers.push(match buffer {
+                PaintBuffer::Shared(buffer) => PaintBuffer::Shared(Arc::clone(buffer)),
+                other => PaintBuffer::Borrowed(other.as_buffer()),
+            });
+        }
+        result.commands.push(command);
     }
 
     pub fn fill_path(&mut self, path: impl Into<Path>, color: Color) {
@@ -1270,40 +1322,8 @@ impl<'a> PaintContext<'a> {
     }
 
     pub(crate) fn translate(&mut self, offset: Point) {
-        let shift = |point: &mut Point| {
-            point.x += offset.x;
-            point.y += offset.y;
-        };
         for command in &mut self.commands {
-            match command {
-                PaintCommand::FillPath { path, .. } | PaintCommand::StrokePath { path, .. } => {
-                    for point in path {
-                        shift(point);
-                    }
-                }
-                PaintCommand::DrawText { position, .. } => {
-                    shift(position);
-                }
-                PaintCommand::DrawDisplayList { origin, .. } => shift(origin),
-                PaintCommand::DrawBuffer { dst, .. } | PaintCommand::DrawBufferRect { dst, .. } => {
-                    shift(&mut dst.origin)
-                }
-                PaintCommand::FillRoundedRect { rect, .. }
-                | PaintCommand::FillVerticalGradientRoundedRect { rect, .. }
-                | PaintCommand::BackdropFilterRoundedRect { rect, .. }
-                | PaintCommand::DrawRoundedRectShadow { rect, .. }
-                | PaintCommand::StrokeRect { rect, .. }
-                | PaintCommand::StrokeRoundedRect { rect, .. }
-                | PaintCommand::DrawIcon { rect, .. }
-                | PaintCommand::PushClip { rect, .. } => shift(&mut rect.origin),
-                PaintCommand::Extension {
-                    rect, dependencies, ..
-                } => {
-                    shift(&mut rect.origin);
-                    *dependencies = dependencies.translated(offset);
-                }
-                _ => {}
-            }
+            command.translate(offset);
         }
     }
 

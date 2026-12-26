@@ -11,6 +11,42 @@ pub enum PaintRegion {
     Unknown,
 }
 
+impl PaintRegion {
+    pub(super) fn union(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
+            (Self::Empty, region) | (region, Self::Empty) => region,
+            (Self::Rect(a), Self::Rect(b)) => Self::Rect(union(a, b)),
+        }
+    }
+    pub(super) fn translated(self, offset: Point) -> Self {
+        match self {
+            Self::Rect(r) => Self::Rect(Rect::new(
+                Point::new(r.left() + offset.x, r.top() + offset.y),
+                r.size,
+            )),
+            other => other,
+        }
+    }
+}
+
+/// What decides a recording's painted extent besides its own commands. Text
+/// without an explicit stack follows the default font, which can be replaced
+/// while an unchanged recording is retained.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ExtentKey {
+    pub scale: u32,
+    pub default_font: usize,
+}
+impl ExtentKey {
+    pub fn current(scale: u32) -> Self {
+        Self {
+            scale,
+            default_font: crate::graphics::text_font_revision(),
+        }
+    }
+}
+
 /// Output coverage and the preceding scene pixels an operation samples.
 /// Ordinary source-over paint has no nonlocal reads: unchanged translucent
 /// content can be retained, but must still be recomposited over dirty pixels.
@@ -28,14 +64,10 @@ impl PaintDependencies {
         Self { writes, reads }
     }
     pub(crate) fn translated(self, offset: Point) -> Self {
-        let shift = |r| match r {
-            PaintRegion::Rect(r) => PaintRegion::Rect(Rect::new(
-                Point::new(r.left() + offset.x, r.top() + offset.y),
-                r.size,
-            )),
-            other => other,
-        };
-        Self::new(shift(self.writes), shift(self.reads))
+        Self::new(
+            self.writes.translated(offset),
+            self.reads.translated(offset),
+        )
     }
 }
 fn intersect(a: Rect, b: Rect) -> Option<Rect> {
@@ -229,14 +261,16 @@ impl DisplayList {
             )];
             // An ancestor clip can remove a reader's opaque backing. Preserve
             // those reads (including unknown coverage) even for isolated groups.
-            deps.extend(
-                self.context
-                    .paint_dependencies(scale)
-                    .into_iter()
-                    .filter(|dep| {
-                        dep.reads != PaintRegion::Empty || dep.writes == PaintRegion::Unknown
-                    }),
-            );
+            if !self.plain {
+                deps.extend(
+                    self.context
+                        .paint_dependencies(scale)
+                        .into_iter()
+                        .filter(|dep| {
+                            dep.reads != PaintRegion::Empty || dep.writes == PaintRegion::Unknown
+                        }),
+                );
+            }
             deps.into()
         } else {
             self.context.paint_dependencies(scale).into()
@@ -384,16 +418,7 @@ fn atoms(
                     }
                     let mut writes = PaintRegion::Empty;
                     for dep in deps {
-                        writes = match (writes, dep.writes) {
-                            (PaintRegion::Unknown, _) | (_, PaintRegion::Unknown) => {
-                                PaintRegion::Unknown
-                            }
-                            (PaintRegion::Rect(a), PaintRegion::Rect(b)) => {
-                                PaintRegion::Rect(union(a, b))
-                            }
-                            (PaintRegion::Empty, b) => b,
-                            (a, PaintRegion::Empty) => a,
-                        };
+                        writes = writes.union(dep.writes);
                     }
                     out.push(Atom {
                         key: AtomKey::List(list.identity()),
@@ -440,24 +465,50 @@ fn atoms(
     }
 }
 impl DisplayList {
-    fn cached_write_bounds(&self, scale: u32) -> PaintRegion {
-        if let Some((_, bounds)) = self.write_bounds.borrow().iter().find(|(s, _)| *s == scale) {
+    /// Conservative union of everything this recording paints. An unchanged
+    /// child contributes its own cached union, so a new revision of a long
+    /// list costs its direct children, not every descendant's text and paths.
+    pub(super) fn cached_write_bounds(&self, key: ExtentKey) -> PaintRegion {
+        if let Some((_, bounds)) = self.write_bounds.borrow().iter().find(|(k, _)| *k == key) {
             return *bounds;
         }
+        let scale = key.scale;
         let mut bounds = PaintRegion::Empty;
-        for dep in self.cached_dependencies(scale).iter() {
-            bounds = match (bounds, dep.writes) {
-                (PaintRegion::Unknown, _) | (_, PaintRegion::Unknown) => PaintRegion::Unknown,
-                (PaintRegion::Rect(a), PaintRegion::Rect(b)) => PaintRegion::Rect(union(a, b)),
-                (PaintRegion::Empty, b) => b,
-                (a, PaintRegion::Empty) => a,
-            };
+        if self.raster_bounds.is_some() || !self.self_contained {
+            for dep in self.cached_dependencies(scale).iter() {
+                bounds = bounds.union(dep.writes);
+            }
+        } else {
+            let mut clips = Vec::new();
+            for c in self.context.commands() {
+                let mut writes = match c {
+                    PaintCommand::PushClip { rect, .. } => {
+                        clips.push(*rect);
+                        continue;
+                    }
+                    PaintCommand::PopClip => {
+                        clips.pop();
+                        continue;
+                    }
+                    PaintCommand::DrawDisplayList { origin, list } => {
+                        list.cached_write_bounds(key).translated(*origin)
+                    }
+                    _ => command_dependencies(c, &self.context, scale).writes,
+                };
+                for clip in &clips {
+                    if let PaintRegion::Rect(rect) = writes {
+                        writes =
+                            intersect(rect, *clip).map_or(PaintRegion::Empty, PaintRegion::Rect);
+                    }
+                }
+                bounds = bounds.union(writes);
+            }
         }
         let mut cache = self.write_bounds.borrow_mut();
         if cache.len() == 2 {
             cache.remove(0);
         }
-        cache.push((scale, bounds));
+        cache.push((key, bounds));
         bounds
     }
 
@@ -472,6 +523,7 @@ impl DisplayList {
         {
             return None;
         }
+        let key = ExtentKey::current(scale);
         let mut clips = Vec::new();
         let mut damage = Vec::new();
         let add = |damage: &mut Vec<Rect>, mut rect: Rect, clips: &[Rect]| {
@@ -502,7 +554,7 @@ impl DisplayList {
                     }
                 } else {
                     for (list, origin) in [(a, p), (b, q)] {
-                        match list.cached_write_bounds(scale) {
+                        match list.cached_write_bounds(key) {
                             PaintRegion::Rect(r) => add(
                                 &mut damage,
                                 Rect::new(
