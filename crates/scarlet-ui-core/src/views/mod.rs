@@ -14,12 +14,13 @@ mod header;
 mod icon;
 mod image;
 mod keyed;
-mod optional;
 mod lazy_vstack;
 mod list;
 pub mod menu;
+pub(crate) mod modal;
 pub mod modifiers;
 pub mod navigation;
+mod optional;
 mod press;
 mod progress;
 mod rectangle;
@@ -57,6 +58,7 @@ pub use keyed::Keyed;
 pub use lazy_vstack::LazyVStack;
 pub use list::ListView;
 pub use menu::{Menu, MenuAction, MenuBar, MenuItem, MenuItemContent};
+pub use modal::{Alert, AlertButton, PresentationView};
 pub use navigation::{
     NavigationHeader, NavigationLink, NavigationPresentation, NavigationSidebarStyle,
     NavigationView,
@@ -71,18 +73,19 @@ pub use slider::{Slider, SliderRenderObject};
 pub use spacer::{Spacer, SpacerRenderObject};
 pub use split::{SplitAxis, SplitAxisPolicy, SplitView, SplitViewRenderObject};
 pub use surface::{ChromeStyle, ElevationRole, GlassMaterial, Surface, SurfaceRole, SurfaceStyle};
-pub use tab_pane::TabPane;
 pub use tab::{TabBarPlacement, TabBarPosition, TabItem, TabStyle, TabView, TabViewRenderObject};
+pub use tab_pane::TabPane;
 pub use text::{Text, TextRenderObject, TextStyle, TextTone};
-pub use text_fit::Truncation;
 pub use text_field::{TextField, TextFieldRenderObject};
+pub use text_fit::Truncation;
 pub use text_grid::{
     TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, TextGridRenderObject,
     text_grid_cell_width,
 };
 pub use text_view::{
-    EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextPosition, TextSelection,
-    TextInlayHint, TextStyleSpan, TextView, TextViewHit, TextViewRenderObject, TextViewScroll, WrapMode,
+    EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,
+    TextSelection, TextStyleSpan, TextView, TextViewHit, TextViewRenderObject, TextViewScroll,
+    WrapMode,
 };
 pub use toggle::{Toggle, ToggleRenderObject};
 pub(crate) use window::WindowBackdrop;

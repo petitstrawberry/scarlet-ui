@@ -62,12 +62,25 @@ fn replace_child(
     *child = Some(new_child);
 }
 
-fn drop_focus(element: &mut dyn Element) {
+/// A leaving view is out of the model although it is still painted: it gives up
+/// focus, and sheets it presents leave together with it.
+fn retire(element: &mut dyn Element, context: MountContext) {
     if element.wants_keyboard_focus() {
         element.handle_event(&Event::Focus(FocusEvent::Lost), Phase::Target);
     }
+    if element
+        .render_object()
+        .and_then(|object| {
+            object
+                .as_any()
+                .downcast_ref::<crate::views::modal::PresenterRenderObject>()
+        })
+        .is_some_and(|presenter| presenter.is_presented())
+    {
+        crate::pipeline::mark_presentations_changed(context.pipeline_id());
+    }
     for child in element.children_mut() {
-        drop_focus(child.as_mut());
+        retire(child.as_mut(), context);
     }
 }
 
@@ -78,7 +91,7 @@ fn remove_child(
     mount_context: Option<MountContext>,
     keep_leaving: bool,
 ) -> Option<Box<dyn Element>> {
-    mount_context?;
+    let context = mount_context?;
     let finish_now = crate::animation::current_transaction().disables_animations;
     let keep = if child.is_leaving() {
         !finish_now && !child.removal_finished()
@@ -86,7 +99,7 @@ fn remove_child(
         keep_leaving && child.begin_removal()
     };
     if keep {
-        drop_focus(child.as_mut());
+        retire(child.as_mut(), context);
         Some(child)
     } else {
         child.unmount();

@@ -628,6 +628,8 @@ pub(crate) struct WidgetFactory {
     slider_value: State<f32>,
     toggle_on: State<bool>,
     toggle_off: State<bool>,
+    sheet_shown: State<bool>,
+    alert_shown: State<bool>,
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
@@ -655,6 +657,8 @@ impl WidgetFactory {
             slider_value: State::new(StateId::new(20), 0.42),
             toggle_on: State::new(StateId::new(21), true),
             toggle_off: State::new(StateId::new(33), false),
+            sheet_shown: State::new(StateId::new(36), false),
+            alert_shown: State::new(StateId::new(37), false),
             text_value: State::new(StateId::new(22), String::from("Factory text field")),
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
@@ -801,6 +805,41 @@ impl WidgetFactory {
 
     fn button(&self) -> impl View + Clone + use<> {
         Button::new("Factory Button")
+    }
+
+    fn modals(&self) -> impl View + Clone + use<> {
+        let (open, ask) = (self.sheet_shown.clone(), self.alert_shown.clone());
+        let (done, name) = (self.sheet_shown.clone(), self.text_value.clone());
+        let cleared = self.text_value.clone();
+        hstack![
+            Button::new("Edit...")
+                .on_click(move || open.set(true))
+                .sheet(self.sheet_shown.clone(), move || {
+                    let done = done.clone();
+                    vstack![
+                        Text::new("Edit the text").text_style(TextStyle::Title),
+                        TextField::new(name.clone()).frame_width(280.0),
+                        Button::new("Done")
+                            .on_click(move || done.set(false))
+                            .frame_width(280.0),
+                    ]
+                    .spacing(14.0)
+                    .padding(24.0)
+                })
+                .presentation_label("Edit the text"),
+            Button::new("Clear...")
+                .on_click(move || ask.set(true))
+                .alert(
+                    self.alert_shown.clone(),
+                    Alert::new("Clear the text?")
+                        .message("This cannot be undone.")
+                        .button(AlertButton::cancel("Cancel"))
+                        .button(AlertButton::destructive("Clear", move || {
+                            cleared.set(String::new())
+                        })),
+                ),
+        ]
+        .spacing(8.0)
     }
 
     fn text_field(&self) -> impl View + Clone + use<> {
@@ -1248,6 +1287,7 @@ impl WidgetFactory {
     fn inputs_page(&self) -> impl View + Clone + use<> {
         let content = vstack! {
             self.row("TextField", self.text_field()),
+            self.row("Sheet and alert", self.modals()),
             self.row("Select", self.select()),
             self.row("Slider", self.slider()),
             self.row_top("TextView", self.text_view()),

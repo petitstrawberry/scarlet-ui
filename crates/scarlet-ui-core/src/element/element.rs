@@ -517,6 +517,19 @@ pub trait Element {
         None
     }
 
+    /// Replace the layers this window presents above its content, in order from
+    /// back to front. Returns false, leaving `views` alone, for other elements.
+    fn set_modal_views(&mut self, _views: &mut Vec<Box<dyn View>>) -> bool {
+        false
+    }
+
+    /// Children before this index are covered by a modal: they stay visible but
+    /// take no keyboard focus or popup input and are hidden from assistive
+    /// technology. Zero unless this is a window presenting a modal.
+    fn modal_start(&self) -> usize {
+        0
+    }
+
     /// Get per-window size limits if this element represents a Window.
     fn get_window_size_limits(&self) -> Option<WindowSizeLimits> {
         None

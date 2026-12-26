@@ -367,6 +367,31 @@ impl ElementTree {
         }
     }
 
+    /// Path to the layer of the modal that takes this window's input, if any.
+    pub(crate) fn active_modal_path(&self) -> Option<Vec<ElementId>> {
+        let mut path = Vec::new();
+        let mut element = self.root.as_deref()?;
+        let mut found = false;
+        loop {
+            path.push(element.id());
+            if element.render_object().is_some_and(|object| {
+                object
+                    .as_any()
+                    .is::<crate::views::modal::ModalLayerRenderObject>()
+            }) {
+                return found.then_some(path);
+            }
+            let start = element.modal_start();
+            found |= start > 0;
+            // Only single wrappers stand above a window or a modal layer.
+            element = match &element.children()[start..] {
+                [child] => child.as_ref(),
+                [child, ..] if start > 0 => child.as_ref(),
+                _ => return None,
+            };
+        }
+    }
+
     /// Mounted elements requesting focus, in declaration order. Reconciliation
     /// uses this to adopt autofocus requests and clear competing focus state.
     pub(crate) fn keyboard_focus_claims(&self) -> Vec<ElementId> {
@@ -440,7 +465,7 @@ impl ElementTree {
         if element.accepts_keyboard_focus() && bounds.overlaps(&viewport) {
             candidates.push(element.id());
         }
-        for child in element.children() {
+        for child in &element.children()[element.modal_start()..] {
             Self::collect_keyboard_focus_candidates(child.as_ref(), origin, viewport, candidates);
         }
     }
@@ -551,7 +576,7 @@ impl ElementTree {
         }
         let local_point = super::space::point_for_children(element, point);
 
-        for child in element.children().iter().rev() {
+        for child in element.children()[element.modal_start()..].iter().rev() {
             if let Some(found) = self.hit_test_select_overlay_recursive(child.as_ref(), local_point)
             {
                 return Some(found);

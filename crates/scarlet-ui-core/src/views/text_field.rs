@@ -146,6 +146,10 @@ impl TextField {
         self
     }
 
+    pub(crate) fn has_cancel_callback(&self) -> bool {
+        self.on_cancel.is_some()
+    }
+
     /// Set the callback invoked when editing removes all text.
     ///
     /// This also runs when deletion is attempted on an already empty field.

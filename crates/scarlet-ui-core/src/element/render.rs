@@ -933,6 +933,14 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         for listenable in listenables {
             let element_id = self.id;
             let pipeline_id = self.pipeline_id;
+            if self.presenter().is_some() {
+                // Only the window has to change, not the wrapped view.
+                self.subscriptions
+                    .push(listenable.subscribe_any(Arc::new(move || {
+                        crate::pipeline::mark_presentations_changed(pipeline_id)
+                    })));
+                continue;
+            }
             let invalidation_kind = listenable.invalidation_kind();
             let callback = Arc::new(move || match invalidation_kind {
                 InvalidationKind::Build => {
@@ -1069,6 +1077,21 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 child.set_position(moving.position.value());
                 self.moves.insert(child.id(), moving);
             }
+        }
+    }
+
+    fn presenter(&self) -> Option<&crate::views::modal::PresenterRenderObject> {
+        self.render_object.as_any().downcast_ref()
+    }
+
+    /// A presented modal was described anew, or its presenter comes or goes.
+    fn presentation_changed(&self) {
+        if self.mounted
+            && self
+                .presenter()
+                .is_some_and(|presenter| presenter.is_presented())
+        {
+            crate::pipeline::mark_presentations_changed(self.pipeline_id);
         }
     }
 
@@ -1325,6 +1348,8 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             self.subscribe_view_listenables();
         }
 
+        self.presentation_changed();
+
         let needs_layout = matches!(child_result, UpdateResult::Updated)
             || (matches!(render_result, UpdateResult::Updated) && render_needs_layout);
         let scroll_update = if !needs_layout {
@@ -1372,6 +1397,8 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         }
         self.sync_visual_animation();
         let child_result = self.update_children_from_view();
+        self.presentation_changed();
+
         let needs_layout = matches!(child_result, UpdateResult::Updated)
             || (matches!(render_result, UpdateResult::Updated) && render_needs_layout);
         let scroll_update = if !needs_layout {
@@ -1417,6 +1444,12 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         self.mounted = true;
         self.sync_visual_animation();
         self.subscribe_view_listenables();
+        if self
+            .presenter()
+            .is_some_and(|presenter| presenter.wants_presentation())
+        {
+            crate::pipeline::mark_presentations_changed(self.pipeline_id);
+        }
         for child in &mut self.children {
             child.mount(ctx);
         }
@@ -1427,6 +1460,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             child.unmount();
         }
         self.unsubscribe_view_listenables();
+        self.presentation_changed();
         if self.animation_registered {
             crate::animation::set_active(self.pipeline_id, self.id, false);
             self.animation_registered = false;
@@ -2214,6 +2248,20 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             // here would invoke capture handlers again on the same path.
             if _phase == Phase::Capture {
                 return false;
+            }
+            if let Some(modal) = self
+                .render_object
+                .as_any()
+                .downcast_ref::<crate::views::modal::ModalLayerRenderObject>()
+            {
+                // Without focus the modal stands in for the window root, which
+                // also offers unrouted keys to its content.
+                return (_phase == Phase::Target
+                    && self
+                        .children
+                        .iter_mut()
+                        .any(|child| child.handle_event(_event, _phase)))
+                    || modal.handle_key(key_event);
             }
             // Scroll containers receive unconsumed navigation on the normal
             // ancestor route, after the focused editor/control has handled it.

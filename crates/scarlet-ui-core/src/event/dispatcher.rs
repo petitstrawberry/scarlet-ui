@@ -107,6 +107,11 @@ pub struct EventDispatcher {
     text_input_reveal_path: Vec<ElementId>,
     // Outer Option means queued; inner None is a queued restoration.
     pending_text_input_reveal: Option<Option<Rect>>,
+    // Presented modals from back to front, each with the focus it took over.
+    modals: Vec<(ElementId, Option<ElementId>)>,
+    // Enter or Escape while held down, and the one whose repeats are ignored.
+    held_choice: Option<crate::event::KeyCode>,
+    ignored_choice: Option<crate::event::KeyCode>,
 }
 
 struct TouchRoute {
@@ -165,6 +170,9 @@ impl EventDispatcher {
             pointer_drag_animation: None,
             text_input_reveal_path: Vec::new(),
             pending_text_input_reveal: None,
+            modals: Vec::new(),
+            held_choice: None,
+            ignored_choice: None,
         }
     }
 
@@ -177,6 +185,7 @@ impl EventDispatcher {
         self.pending_text_input_reveal = None;
         self.touch_routes.clear();
         self.touch_arena = TouchArena::default();
+        self.modals.clear();
     }
 
     /// Whether this window has scrolling motion or held-button repeats to advance.
@@ -398,6 +407,8 @@ impl EventDispatcher {
             }
             Event::Focus(focus_event) => {
                 if *focus_event == crate::event::FocusEvent::Lost {
+                    self.held_choice = None;
+                    self.ignored_choice = None;
                     self.modifiers = crate::event::KeyModifiers::empty();
                     if self.left_button_down {
                         let point = self.captured_point.unwrap_or(Point::ZERO);
@@ -1402,6 +1413,9 @@ impl EventDispatcher {
         event: &crate::event::KeyEvent,
     ) -> bool {
         self.reconcile_keyboard_focus(element_tree);
+        if self.repeats_earlier_choice(event) {
+            return true;
+        }
         if let crate::event::KeyEvent::Pressed {
             keycode: crate::event::KeyCode::Tab,
             modifiers,
@@ -1430,6 +1444,7 @@ impl EventDispatcher {
         }
         let path = self
             .current_focus_path(element_tree)
+            .or_else(|| element_tree.active_modal_path())
             .or_else(|| element_tree.root().map(|root| alloc::vec![root.id()]));
 
         let Some(path) = path else {
@@ -1459,7 +1474,25 @@ impl EventDispatcher {
             }
         }
 
-        if !handled {
+        // A field uses Escape to give up focus. In a modal it means more,
+        // unless the field has a use of its own for it.
+        let leave_to_modal = matches!(
+            event,
+            crate::event::KeyEvent::Pressed {
+                keycode: crate::event::KeyCode::Escape,
+                ..
+            }
+        ) && !self.modals.is_empty()
+            && element_tree.find_element(target_id).is_some_and(|element| {
+                element
+                    .as_any()
+                    .downcast_ref::<crate::element::RenderElement<
+                        crate::views::TextField,
+                        crate::views::TextFieldRenderObject,
+                    >>()
+                    .is_some_and(|field| !field.view().has_cancel_callback())
+            });
+        if !handled && !leave_to_modal {
             if let Some(target) = element_tree.find_element_mut(target_id) {
                 handled = target.handle_event(&keyboard_event, Phase::Target);
             }
@@ -1480,6 +1513,75 @@ impl EventDispatcher {
             crate::logln!("[EventDispatcher] keyboard handled={}", handled);
         }
         handled
+    }
+
+    /// Whether this is the Enter or Escape that opened or closed a modal, still
+    /// held down. Its repeats must not answer the next question.
+    fn repeats_earlier_choice(&mut self, event: &crate::event::KeyEvent) -> bool {
+        use crate::event::{KeyCode, KeyEvent};
+        match event {
+            KeyEvent::Pressed {
+                keycode: keycode @ (KeyCode::Enter | KeyCode::Escape),
+                ..
+            } => {
+                self.held_choice = Some(*keycode);
+                self.ignored_choice == Some(*keycode)
+            }
+            KeyEvent::Released { keycode, .. } => {
+                for held in [&mut self.held_choice, &mut self.ignored_choice] {
+                    if *held == Some(*keycode) {
+                        *held = None;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Notice a different modal on top, and return where focus goes back to
+    /// when it is there because others were dismissed.
+    fn reconcile_modals(&mut self, element_tree: &mut ElementTree) -> Option<ElementId> {
+        let top = element_tree
+            .active_modal_path()
+            .and_then(|path| path.last().copied());
+        if top == self.modals.last().map(|(modal, _)| *modal) {
+            return None;
+        }
+        self.ignored_choice = self.held_choice;
+        self.clear_wheel_target();
+        self.cancel_animations(element_tree);
+        let keep = match top {
+            Some(top) => self.modals.iter().position(|(modal, _)| *modal == top),
+            None => None,
+        }
+        .map_or(0, |index| index + 1);
+        if top.is_none() || keep > 0 {
+            let restored = self.modals.get(keep).and_then(|(_, focus)| *focus);
+            self.modals.truncate(keep);
+            return restored;
+        }
+        // A new modal. One that it replaces hands its place over.
+        let live = self
+            .modals
+            .iter()
+            .position(|(modal, _)| {
+                element_tree.find_path_ids(*modal).is_none_or(|path| {
+                    path.iter().any(|id| {
+                        element_tree
+                            .find_element(*id)
+                            .is_some_and(|element| element.is_leaving())
+                    })
+                })
+            })
+            .unwrap_or(self.modals.len());
+        let before = self
+            .modals
+            .get(live)
+            .map_or(self.focused_id, |(_, focus)| *focus);
+        self.modals.truncate(live);
+        self.modals.extend(top.map(|top| (top, before)));
+        None
     }
 
     fn advance_keyboard_focus(&mut self, element_tree: &mut ElementTree, reverse: bool) -> bool {
@@ -1797,7 +1899,7 @@ impl EventDispatcher {
         }
         let local_point = point_for_children(element, point);
 
-        for child in element.children().iter().rev() {
+        for child in element.children()[element.modal_start()..].iter().rev() {
             if let Some((found, mut path)) =
                 self.hit_test_select_overlay_recursive(child.as_ref(), local_point)
             {
@@ -1823,7 +1925,7 @@ impl EventDispatcher {
         }
         let local_point = point_for_children(element, point);
 
-        for child in element.children().iter().rev() {
+        for child in element.children()[element.modal_start()..].iter().rev() {
             if let Some(mut path) =
                 self.hit_test_select_overlay_recursive_ids(child.as_ref(), local_point)
             {
@@ -2020,7 +2122,35 @@ impl EventDispatcher {
     /// several are mounted together, the last declared request wins; this also
     /// lets an autofocus child take precedence over its focusable wrapper.
     pub(crate) fn reconcile_keyboard_focus(&mut self, element_tree: &mut ElementTree) {
-        let claims = element_tree.keyboard_focus_claims();
+        let restored = self.reconcile_modals(element_tree);
+        let mut claims = element_tree.keyboard_focus_claims();
+        if let Some((modal, _)) = self.modals.last().copied() {
+            // Nothing outside the modal keeps or takes focus while it is up.
+            claims.retain(|id| {
+                let inside = element_tree
+                    .find_path_ids(*id)
+                    .is_some_and(|path| path.contains(&modal));
+                if !inside && let Some(element) = element_tree.find_element_mut(*id) {
+                    element
+                        .handle_event(&Event::Focus(crate::event::FocusEvent::Lost), Phase::Target);
+                }
+                inside
+            });
+            if !self.focused_path.contains(&modal) {
+                self.focused_id = None;
+                self.focused_path.clear();
+            }
+        }
+        if let Some(restored) = restored
+            && claims.is_empty()
+            && element_tree
+                .find_element(restored)
+                .is_some_and(|element| element.accepts_keyboard_focus())
+            && let Some(path) = element_tree.find_path_ids(restored)
+        {
+            self.set_focused_element(element_tree, restored, &path);
+            return;
+        }
         let requested = claims
             .iter()
             .rev()

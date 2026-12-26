@@ -178,7 +178,7 @@ pub use views::modifiers::{
     OnMouseButton, OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransformView, TransitionView,
 };
 pub use views::{
-    BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
+    Alert, AlertButton, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
     HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView, ProgressView,
     ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select, SelectStyle, Slider,
     TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView, Toggle, VectorImageData,
@@ -195,7 +195,7 @@ pub use views::{
 };
 pub use views::{
     NavigationHeader, NavigationLink, NavigationPresentation, NavigationSidebarStyle,
-    NavigationView,
+    NavigationView, PresentationView,
 };
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
 
@@ -250,6 +250,7 @@ pub mod prelude {
         Background, Border, Clip, Focusable, Frame, OnKey, OnMouseButton, OnMouseDelta,
         OnMouseMove, Padding,
     };
+    pub use crate::views::{Alert, AlertButton};
     pub use crate::views::{
         BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
         HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView, ProgressView,

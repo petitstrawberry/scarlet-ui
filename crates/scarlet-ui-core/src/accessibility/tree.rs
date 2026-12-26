@@ -283,7 +283,7 @@ impl Collector {
         if !modifier.is_some_and(|attributes| attributes.children == AccessibilityChildren::Ignore)
         {
             let inside = space.children_of(element);
-            let children = element.children();
+            let children = &element.children()[element.modal_start()..];
             for index in 0..children.len() {
                 let child = &children[if front_first {
                     children.len() - 1 - index

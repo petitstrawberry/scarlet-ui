@@ -98,6 +98,8 @@ struct DirtyQueues {
     self_paint: BTreeSet<ElementId>,
     children: BTreeSet<ElementId>,
     composite: alloc::vec::Vec<ElementId>,
+    /// Sheets or alerts may have to be shown, updated or taken away.
+    presentations: Option<crate::animation::Transaction>,
 }
 
 /// Global dirty element IDs for State change callbacks, partitioned by pipeline.
@@ -176,6 +178,12 @@ pub fn mark_element_needs_self_paint(owner: PipelineId, id: ElementId) {
     });
 }
 
+/// A presenter's state changed, or what it presents was described anew.
+pub(crate) fn mark_presentations_changed(owner: PipelineId) {
+    let transaction = crate::animation::current_transaction();
+    queue_dirty(owner, |queue| queue.presentations = Some(transaction));
+}
+
 pub(crate) fn clear_global_dirty(owner: PipelineId) {
     GLOBAL_DIRTY.lock().remove(&owner);
 }
@@ -188,6 +196,7 @@ pub(crate) fn has_global_dirty(owner: PipelineId) -> bool {
             || !queue.self_paint.is_empty()
             || !queue.children.is_empty()
             || !queue.composite.is_empty()
+            || queue.presentations.is_some()
     })
 }
 
@@ -231,6 +240,8 @@ pub struct PipelineOwner {
     /// State registry for managing State instances
     state_registry: StateRegistry,
     prepaint_changes: PrepaintChanges,
+    /// Presenters with a modal on screen, in the order they were shown.
+    presented: alloc::vec::Vec<ElementId>,
 }
 
 impl PipelineOwner {
@@ -256,6 +267,7 @@ impl PipelineOwner {
             last_composite_ids: alloc::vec::Vec::new(),
             state_registry: StateRegistry::new(),
             prepaint_changes: PrepaintChanges::default(),
+            presented: alloc::vec::Vec::new(),
         }
     }
 
@@ -361,6 +373,7 @@ impl PipelineOwner {
 
         // 1. Build Phase: Rebuild Elements whose State changed
         self.flush_build(element_tree);
+        self.sync_presentations(element_tree);
         self.collect_global_dirty();
         let built = elapsed();
         let layout_ids = self.dirty_layout.len();
@@ -505,6 +518,85 @@ impl PipelineOwner {
                 }
             },
         );
+    }
+
+    /// Bring the modals of the window in line with the presenters in the tree.
+    /// Walks the tree, but only after a presenter reported a change.
+    fn sync_presentations(&mut self, element_tree: &mut ElementTree) {
+        use crate::element::Element;
+        use crate::views::modal::PresenterRenderObject;
+
+        fn collect(
+            element: &mut dyn Element,
+            shown: &mut alloc::vec::Vec<(ElementId, crate::views::modal::Presentation)>,
+            dismissed: &mut alloc::vec::Vec<alloc::rc::Rc<dyn Fn()>>,
+        ) {
+            if element.is_leaving() {
+                return;
+            }
+            let id = element.id();
+            if let Some(presenter) = element
+                .render_object_mut()
+                .and_then(|object| object.as_any_mut().downcast_mut::<PresenterRenderObject>())
+            {
+                let (presentation, on_dismiss) = presenter.sync();
+                shown.extend(presentation.map(|presentation| (id, presentation)));
+                dismissed.extend(on_dismiss);
+            }
+            for child in element.children_mut() {
+                collect(child.as_mut(), shown, dismissed);
+            }
+        }
+
+        fn present(
+            element: &mut dyn Element,
+            views: &mut alloc::vec::Vec<Box<dyn crate::view::View>>,
+        ) -> bool {
+            element.set_modal_views(views)
+                || element
+                    .children_mut()
+                    .iter_mut()
+                    .any(|child| present(child.as_mut(), views))
+        }
+
+        // Mounting a modal can present another from inside it, and a dismissal
+        // can lead to the next one. Leave endless chains to later frames.
+        for _ in 0..8 {
+            let Some(transaction) = GLOBAL_DIRTY
+                .lock()
+                .get_mut(&self.pipeline_id)
+                .and_then(|queue| queue.presentations.take())
+            else {
+                return;
+            };
+            let Some(root) = element_tree.root_mut() else {
+                return;
+            };
+            let mut shown = alloc::vec::Vec::new();
+            let mut dismissed = alloc::vec::Vec::new();
+            collect(root.as_mut(), &mut shown, &mut dismissed);
+            if !shown.is_empty() || !self.presented.is_empty() {
+                // The most recently presented modal is on top.
+                let order = |id: &ElementId| {
+                    self.presented
+                        .iter()
+                        .position(|presented| presented == id)
+                        .unwrap_or(usize::MAX)
+                };
+                shown.sort_by_key(|(id, _)| order(id));
+                self.presented = shown.iter().map(|(id, _)| *id).collect();
+                let mut views = shown
+                    .into_iter()
+                    .flat_map(|(id, presentation)| presentation.views(id))
+                    .collect();
+                crate::animation::with_transaction(transaction, || {
+                    present(root.as_mut(), &mut views)
+                });
+            }
+            for action in dismissed {
+                action();
+            }
+        }
     }
 
     /// Flush the layout phase

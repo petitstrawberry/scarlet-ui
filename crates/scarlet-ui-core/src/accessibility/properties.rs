@@ -44,7 +44,10 @@ pub enum AccessibilityRole {
     Menu,
     MenuItem,
     ScrollView,
+    /// Content above the window that takes its input.
     Dialog,
+    /// A dialog asking for an answer. For other announcements see
+    /// [`AccessibilityLive`].
     Alert,
     /// A grid of character cells.
     Terminal,

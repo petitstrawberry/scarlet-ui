@@ -216,6 +216,87 @@ pub trait ViewExt: View {
         crate::views::modifiers::ContextMenu::new(self, menu)
     }
 
+    /// Present `content` above the window while `shown` is true.
+    ///
+    /// The sheet is centered at its own size, at most that of the window, and
+    /// takes all input until it is dismissed: by setting `shown` to false, with
+    /// Escape, or with a click outside it. The surface adds no padding. This
+    /// view keeps its layout and can be anywhere inside a [`Window`](crate::Window).
+    ///
+    /// ```no_run
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// # let editing = State::new(StateId::new(1), false);
+    /// let open = editing.clone();
+    /// let view = Button::new("Edit").on_click(move || open.set(true)).sheet(
+    ///     editing,
+    ///     || Text::new("Details").padding(24.0),
+    /// );
+    /// ```
+    fn sheet<W: View + Clone>(
+        self,
+        shown: crate::state::State<bool>,
+        content: impl Fn() -> W + 'static,
+    ) -> crate::views::PresentationView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::PresentationView::sheet(self, shown, content)
+    }
+
+    /// Present a sheet about `item` while there is one. Dismissing it sets the
+    /// state to `None`. See [`Self::sheet`].
+    fn sheet_item<T: Clone + 'static, W: View + Clone>(
+        self,
+        item: crate::state::State<Option<T>>,
+        content: impl Fn(T) -> W + 'static,
+    ) -> crate::views::PresentationView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::PresentationView::sheet_item(self, item, content)
+    }
+
+    /// Ask `alert` above the window while `shown` is true. Each of its buttons
+    /// sets `shown` to false before running its action.
+    ///
+    /// ```no_run
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// # let asking = State::new(StateId::new(1), false);
+    /// let ask = asking.clone();
+    /// let view = Button::new("Delete").on_click(move || ask.set(true)).alert(
+    ///     asking,
+    ///     Alert::new("Delete this file?")
+    ///         .message("This cannot be undone.")
+    ///         .button(AlertButton::cancel("Cancel"))
+    ///         .button(AlertButton::destructive("Delete", || {})),
+    /// );
+    /// ```
+    fn alert(
+        self,
+        shown: crate::state::State<bool>,
+        alert: crate::views::Alert,
+    ) -> crate::views::PresentationView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::PresentationView::alert(self, shown, alert)
+    }
+
+    /// Ask an alert about `item` while there is one. Its buttons set the state
+    /// to `None`. See [`Self::alert`].
+    fn alert_item<T: Clone + 'static>(
+        self,
+        item: crate::state::State<Option<T>>,
+        alert: impl Fn(T) -> crate::views::Alert + 'static,
+    ) -> crate::views::PresentationView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::PresentationView::alert_item(self, item, alert)
+    }
+
     /// Apply a shared appearance to rectangular bounds without adding padding.
     /// Set the returned surface's corner radius or clipping separately.
     fn surface_style(self, style: crate::views::SurfaceStyle) -> crate::views::Surface<Self>

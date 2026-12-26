@@ -38,7 +38,7 @@ fn role(role: AccessibilityRole) -> Role {
         AccessibilityRole::MenuItem => Role::MenuItem,
         AccessibilityRole::ScrollView => Role::ScrollView,
         AccessibilityRole::Dialog => Role::Dialog,
-        AccessibilityRole::Alert => Role::Alert,
+        AccessibilityRole::Alert => Role::AlertDialog,
         AccessibilityRole::Terminal => Role::Terminal,
         _ => Role::Group,
     }
