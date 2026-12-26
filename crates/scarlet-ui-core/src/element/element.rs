@@ -527,6 +527,24 @@ pub trait Element {
         false
     }
 
+    /// Describe this element to assistive technology, apart from its children.
+    /// Called only while such technology is active.
+    fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
+        self.render_object()
+            .and_then(|object| object.accessibility())
+    }
+
+    /// Carry out an action offered by [`Self::accessibility`], for the element
+    /// (part zero) or one of its parts. Return whether anything was done.
+    fn perform_accessibility_action(
+        &mut self,
+        part: u32,
+        action: &crate::accessibility::AccessibilityAction,
+    ) -> bool {
+        self.render_object_mut()
+            .is_some_and(|object| object.perform_accessibility_action(part, action))
+    }
+
     /// Get text-input state if this element is the focused editable control.
     /// Editable snapshot for standard clipboard actions, including unfocused editors.
     fn text_edit_state(&self) -> Option<crate::clipboard::TextEditState> {

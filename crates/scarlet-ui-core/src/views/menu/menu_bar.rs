@@ -312,6 +312,11 @@ impl Element for MenuBarElement {
         }
     }
 
+    fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
+        use crate::accessibility::{AccessibilityProperties, AccessibilityRole};
+        Some(AccessibilityProperties::new(AccessibilityRole::MenuBar).into())
+    }
+
     fn render(&mut self) {
         // Render all children
         for child in self.children.iter_mut() {

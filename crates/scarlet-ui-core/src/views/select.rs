@@ -481,6 +481,29 @@ impl SelectRenderObject {
         Some(((y - rows_top) / row_height) as usize + self.scroll_start())
     }
 
+    /// The bounds of an option's row, as if the open popup showed every row.
+    pub(crate) fn option_rect(&self, index: usize) -> Rect {
+        let popup = self.popup_rect();
+        let height = self.option_row_height();
+        Rect::from_xywh(
+            popup.origin.x + POPUP_PADDING,
+            popup.origin.y + POPUP_PADDING + (index as f32 - self.scroll_start() as f32) * height,
+            (popup.size.width - POPUP_PADDING * 2.0).max(0.0),
+            height,
+        )
+    }
+
+    /// The option or placeholder that the closed control shows.
+    pub(crate) fn shown_label(&self) -> &str {
+        self.options
+            .get(self.clamped_selected_index())
+            .map_or(self.placeholder.as_str(), String::as_str)
+    }
+
+    pub(crate) fn options(&self) -> &[String] {
+        &self.options
+    }
+
     /// Hit-test an option using both coordinates, including the compact menu width.
     pub fn option_index_at_point(&self, point: Point) -> Option<usize> {
         let popup = self.popup_rect();
@@ -563,7 +586,7 @@ impl SelectRenderObject {
         (selected.saturating_sub(above), visible, top)
     }
 
-    fn popup_rect(&self) -> Rect {
+    pub(crate) fn popup_rect(&self) -> Rect {
         let width = match self.select_style {
             SelectStyle::Form => self.size.width,
             SelectStyle::Menu => {

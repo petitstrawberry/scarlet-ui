@@ -127,6 +127,11 @@ impl Slider {
         self.max
     }
 
+    /// The change one arrow key press makes.
+    pub(crate) fn keyboard_step(&self) -> f32 {
+        (self.max - self.min) / 100.0
+    }
+
     /// Get dragging state
     pub fn get_dragging(&self) -> &State<bool> {
         &self.dragging

@@ -587,6 +587,7 @@ impl ApplicationRunner {
             frame_request_outstanding: frame_pacing_enabled,
             suspended: false,
             retry_render: false,
+            accessibility_stale: true,
             animation_tick: Instant::now(),
             visual_animation_tick: Instant::now(),
             _app: PhantomData,
@@ -658,7 +659,14 @@ impl ApplicationRunner {
                 }
             }
             if !slot_closing && let Some(pending) = pending_mouse_motion.take() {
-                let _ = handle_window_event(app, slot, pending, &mut close_ids)?;
+                slot_closing = handle_window_event(app, slot, pending, &mut close_ids)?;
+            }
+            while !slot_closing && let Some(request) = slot.window.poll_accessibility_action() {
+                any_event = true;
+                slot.pipeline.perform_accessibility_action(&request);
+                slot.accessibility_stale = true;
+                slot_closing = handle_emitted_window_events(app, slot, &mut close_ids)?;
+                sync_after_event(slot)?;
             }
         }
 
@@ -769,6 +777,7 @@ impl ApplicationRunner {
                 // animation, or input event to get a retry.
                 slot.menu_sync.publish(slot.window.as_mut());
             }
+            sync_accessibility(slot);
             // Quantized properties can produce no damage on an intermediate
             // sample. Consume/rearm the grant so an active track cannot stall.
             if frame_granted
@@ -973,6 +982,8 @@ struct WindowSlot<A: Application> {
     frame_request_outstanding: bool,
     suspended: bool,
     retry_render: bool,
+    // The published accessibility tree may differ from the content.
+    accessibility_stale: bool,
     animation_tick: Instant,
     visual_animation_tick: Instant,
     _app: PhantomData<A>,
@@ -1107,7 +1118,19 @@ fn sync_text_input(window: &mut dyn PlatformWindow, pipeline: &RenderingPipeline
     window.sync_text_input(state.as_ref());
 }
 
-fn find_window_info(element: &dyn Element) -> Option<crate::views::WindowInfo> {
+/// Publish what the window shows now. Without assistive technology this only
+/// asks whether there is any.
+fn sync_accessibility<A: Application>(slot: &mut WindowSlot<A>) {
+    if !slot.window.accessibility_active() {
+        slot.accessibility_stale = true;
+    } else if slot.accessibility_stale {
+        slot.accessibility_stale = false;
+        slot.window
+            .sync_accessibility(slot.pipeline.accessibility_tree());
+    }
+}
+
+pub(crate) fn find_window_info(element: &dyn Element) -> Option<crate::views::WindowInfo> {
     element.get_window_info().or_else(|| {
         element
             .children()
@@ -1125,6 +1148,7 @@ enum Presentation {
 
 fn present_window<A: Application>(app: &mut A, slot: &mut WindowSlot<A>) -> Result<Presentation> {
     slot.retry_render = false;
+    slot.accessibility_stale = true;
     let result = present_pipeline(&mut slot.pipeline, slot.window.as_mut());
     // Layout may reveal the focused caret above an input-panel overlay. Publish
     // its final position before waiting so IME candidates follow the same frame.
@@ -1573,6 +1597,8 @@ fn handle_window_close_request<A: Application>(
 }
 
 fn sync_after_event<A: Application>(slot: &mut WindowSlot<A>) -> Result<()> {
+    // Focus can move without anything being drawn.
+    slot.accessibility_stale = true;
     sync_text_input(slot.window.as_mut(), &slot.pipeline);
     Ok(())
 }
@@ -2351,6 +2377,79 @@ mod tests {
         assert_eq!(observed.get(), Some(true));
     }
 
+    #[test]
+    fn accessibility_is_published_only_while_something_reads_it() {
+        use crate::accessibility::{
+            AccessibilityAction, AccessibilityActionRequest, AccessibilityRole,
+        };
+        #[derive(Clone)]
+        struct App(crate::state::State<bool>);
+        impl Application for App {
+            fn scenes(&self) -> impl Scene {
+                Window::new("One", crate::views::Toggle::new(self.0.clone()))
+                    .scene_key("one")
+                    .size(Size::new(180.0, 120.0))
+            }
+        }
+        impl View for App {
+            fn create_element(&self) -> Box<dyn Element> {
+                Text::new("App").create_element()
+            }
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+        }
+        let on = crate::state::State::new(crate::state::generate_state_id(), false);
+        let mut app = App(on.clone());
+        let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe {
+            quit_emitted: [true; 2],
+            ..Default::default()
+        }));
+        let mut runner = ApplicationRunner::new(Box::new(EnvironmentTestBackend {
+            probe: probe.clone(),
+            next_window: 0,
+            negotiated_size: None,
+        }));
+        let declaration = collect_scene_declarations(&app).unwrap().remove(0);
+        let mut slots = vec![runner.create_slot(&mut app, declaration, false).unwrap()];
+        let mut state = RunnerLoopState::new();
+        // Animated controls take several frames to settle.
+        let mut settle = |runner: &mut ApplicationRunner, app: &mut App| {
+            for _ in 0..40 {
+                ApplicationRunner::run_cycle(runner.backend.as_mut(), app, &mut slots, &mut state)
+                    .unwrap();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            core::mem::take(&mut probe.borrow_mut().accessibility_trees)
+        };
+        assert!(settle(&mut runner, &mut app).is_empty());
+
+        probe.borrow_mut().accessibility = true;
+        let trees = settle(&mut runner, &mut app);
+        assert_eq!(trees.len(), 1, "an idle window is described once");
+        let toggle = trees[0]
+            .nodes
+            .iter()
+            .find(|node| node.properties.role == AccessibilityRole::Switch)
+            .unwrap();
+        assert_eq!(toggle.properties.toggled, Some(false));
+
+        probe.borrow_mut().accessibility_action = Some(AccessibilityActionRequest {
+            target: toggle.id,
+            action: AccessibilityAction::Activate,
+        });
+        let trees = settle(&mut runner, &mut app);
+        assert!(on.get());
+        let last = trees.last().expect("the change is published");
+        assert_eq!(last.node(toggle.id).unwrap().properties.toggled, Some(true));
+
+        // A new reader gets the tree although nothing changed.
+        probe.borrow_mut().accessibility = false;
+        assert!(settle(&mut runner, &mut app).is_empty());
+        probe.borrow_mut().accessibility = true;
+        assert_eq!(settle(&mut runner, &mut app).len(), 1);
+    }
+
     #[derive(Default)]
     struct EnvironmentRunnerProbe {
         presents: [Vec<InputEnvironment>; 2],
@@ -2386,6 +2485,9 @@ mod tests {
         queued_events: std::collections::VecDeque<Event>,
         no_waker: bool,
         pending_work: bool,
+        accessibility: bool,
+        accessibility_trees: Vec<crate::accessibility::AccessibilityTree>,
+        accessibility_action: Option<crate::accessibility::AccessibilityActionRequest>,
     }
 
     struct EnvironmentTestBackend {
@@ -2485,6 +2587,24 @@ mod tests {
                 size,
                 probe: Rc::new(RefCell::new(EnvironmentRunnerProbe::default())),
             })
+        }
+
+        fn accessibility_active(&mut self) -> bool {
+            self.index == 0 && self.probe.borrow().accessibility
+        }
+
+        fn sync_accessibility(&mut self, tree: crate::accessibility::AccessibilityTree) {
+            assert_eq!(self.index, 0, "nothing reads the other window");
+            self.probe.borrow_mut().accessibility_trees.push(tree);
+        }
+
+        fn poll_accessibility_action(
+            &mut self,
+        ) -> Option<crate::accessibility::AccessibilityActionRequest> {
+            if self.index != 0 {
+                return None;
+            }
+            self.probe.borrow_mut().accessibility_action.take()
         }
 
         fn poll_event(&mut self) -> Option<Event> {

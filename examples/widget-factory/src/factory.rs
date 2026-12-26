@@ -502,6 +502,7 @@ impl Specimen {
                 Slider::new(self.line_width.clone())
                     .min(1.0)
                     .max(8.0)
+                    .accessibility_label("Line width")
                     .frame((self.paper_width() - 144.0).max(100.0), 26.0)
             ]
             .spacing(6.0),
@@ -812,13 +813,14 @@ impl WidgetFactory {
         Slider::new(self.slider_value.clone())
             .min(0.0)
             .max(1.0)
+            .accessibility_label("Slider")
             .frame_width(self.demo_width(320.0))
     }
 
     fn toggle(&self) -> impl View + Clone + use<> {
         hstack![
             hstack![
-                Toggle::new(self.toggle_off.clone()),
+                Toggle::new(self.toggle_off.clone()).accessibility_label("First toggle"),
                 Text::new(if self.toggle_off.get() { "On" } else { "Off" })
                     .text_style(TextStyle::Callout)
                     .tone(TextTone::Secondary),
@@ -826,7 +828,7 @@ impl WidgetFactory {
             .spacing(8.0)
             .alignment(Alignment::Center),
             hstack![
-                Toggle::new(self.toggle_on.clone()),
+                Toggle::new(self.toggle_on.clone()).accessibility_label("Second toggle"),
                 Text::new(if self.toggle_on.get() { "On" } else { "Off" })
                     .text_style(TextStyle::Callout)
                     .tone(TextTone::Secondary),

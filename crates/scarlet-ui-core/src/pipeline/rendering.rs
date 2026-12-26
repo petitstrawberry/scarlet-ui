@@ -29,6 +29,8 @@ use alloc::vec::Vec;
 // Bound partial-damage bookkeeping when many elements change in one frame.
 const MAX_PARTIAL_PAINT_IDS: usize = 64;
 
+#[path = "accessibility.rs"]
+mod accessibility;
 #[path = "context_menu.rs"]
 mod context_menu;
 #[path = "input_panel.rs"]

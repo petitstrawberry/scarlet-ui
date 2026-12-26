@@ -647,6 +647,11 @@ pub struct TextViewRenderObject {
 }
 
 impl TextViewRenderObject {
+    /// The document, its selection and the placeholder.
+    pub(crate) fn accessibility_text(&self) -> (&TextDocument, TextSelection, &str) {
+        (&self.text_document, self.selection, &self.placeholder)
+    }
+
     /// The measured visual lines used by painting and hit testing.
     /// Parent layout containers may inspect this after laying out the text view
     /// to synchronize an overview or ruler without measuring the document again.

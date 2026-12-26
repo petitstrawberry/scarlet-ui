@@ -52,7 +52,23 @@ fn sync_slider_dragging(
     crate::pipeline::mark_element_needs_paint(pipeline_id, id);
 }
 
-fn activate_toggle(
+/// Give a slider an exact value and report a change.
+pub(super) fn set_slider_value(
+    render_object: &mut crate::views::SliderRenderObject,
+    slider: &crate::views::Slider,
+    pipeline_id: PipelineId,
+    id: ElementId,
+    value: f32,
+) {
+    if slider.get_value().get() != value {
+        slider.get_value().set(value);
+        slider.invoke_on_change(value);
+    }
+    render_object.set_value(slider.get_value().get());
+    crate::pipeline::mark_element_needs_paint(pipeline_id, id);
+}
+
+pub(super) fn activate_toggle(
     toggle: &crate::views::Toggle,
     render_object: &mut crate::views::ToggleRenderObject,
     pipeline_id: PipelineId,
@@ -67,6 +83,34 @@ fn activate_toggle(
     crate::pipeline::mark_element_needs_paint(pipeline_id, id);
 }
 
+pub(super) fn choose_option(select: &crate::views::Select, index: usize) {
+    let selected_state = select.selected_index().clone();
+    if selected_state.get() != index {
+        selected_state.set(index);
+        select.invoke_on_change(index);
+    }
+}
+
+pub(super) fn close_select(
+    select: &crate::views::Select,
+    render_object: &mut crate::views::SelectRenderObject,
+) {
+    select.expanded().set(false);
+    render_object.set_expanded(false);
+    render_object.set_hovered_index(None);
+}
+
+pub(super) fn open_select(
+    select: &crate::views::Select,
+    render_object: &mut crate::views::SelectRenderObject,
+    highlight_selection: bool,
+) {
+    select.expanded().set(true);
+    render_object.set_expanded(true);
+    render_object.set_hovered_index(highlight_selection.then(|| select.selected_index().get()));
+    render_object.adjust_scroll();
+}
+
 fn activate_select(
     select: &crate::views::Select,
     render_object: &mut crate::views::SelectRenderObject,
@@ -77,23 +121,29 @@ fn activate_select(
 ) {
     if render_object.is_expanded() {
         if let Some(index) = render_object.option_index_at_point(point) {
-            let selected_state = select.selected_index().clone();
-            if selected_state.get() != index {
-                selected_state.set(index);
-                select.invoke_on_change(index);
-            }
+            choose_option(select, index);
         }
-        select.expanded().set(false);
-        render_object.set_expanded(false);
-        render_object.set_hovered_index(None);
+        close_select(select, render_object);
     } else if select.option_count() > 0 {
-        select.expanded().set(true);
-        render_object.set_expanded(true);
-        render_object
-            .set_hovered_index(highlight_selection_on_open.then(|| select.selected_index().get()));
-        render_object.adjust_scroll();
+        open_select(select, render_object, highlight_selection_on_open);
     }
     crate::pipeline::mark_element_needs_paint(pipeline_id, id);
+}
+
+pub(super) fn choose_sidebar_item(
+    render_object: &crate::views::navigation::NavigationSidebarRenderObject,
+    index: usize,
+    pipeline_id: PipelineId,
+    id: ElementId,
+) {
+    let selected_state = render_object.selected_index();
+    if selected_state.get() != index {
+        selected_state.set(index);
+        crate::pipeline::mark_element_needs_self_paint(pipeline_id, id);
+        if let Some(callback) = render_object.selection_callback(index) {
+            callback();
+        }
+    }
 }
 
 fn activate_sidebar(
@@ -106,14 +156,7 @@ fn activate_sidebar(
     let Some(index) = render_object.index_at_point(x as f32, y as f32) else {
         return false;
     };
-    let selected_state = render_object.selected_index();
-    if selected_state.get() != index {
-        selected_state.set(index);
-        crate::pipeline::mark_element_needs_self_paint(pipeline_id, id);
-        if let Some(callback) = render_object.selection_callback(index) {
-            callback();
-        }
-    }
+    choose_sidebar_item(render_object, index, pipeline_id, id);
     true
 }
 
@@ -202,6 +245,23 @@ pub trait RenderObject: Any {
     /// without changing keyboard focus. Called only when opening the menu.
     fn context_menu(&self) -> Option<crate::views::Menu> {
         None
+    }
+
+    /// Describe this object to assistive technology. Built-in controls do so
+    /// already. Called only while such technology is active.
+    fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
+        None
+    }
+
+    /// Carry out an action that [`Self::accessibility`] offers, for this
+    /// object (part zero) or one of its parts. Return whether anything was
+    /// done; the object is then painted again.
+    fn perform_accessibility_action(
+        &mut self,
+        _part: u32,
+        _action: &crate::accessibility::AccessibilityAction,
+    ) -> bool {
+        false
     }
 
     /// Whether this render object expands to the offered viewport width.
@@ -656,6 +716,21 @@ pub struct RenderElement<V: View + Clone, R: RenderObject> {
 
 impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
     // Check the view, not just hit testing: captured input can outlive enabled state.
+    /// Move the children to a changed scroll offset and request their drawing.
+    fn show_scroll_offset(&mut self) {
+        match self.render_object.apply_scroll_offset(&mut self.children) {
+            ScrollOffsetUpdate::ChildrenChanged => {
+                crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id)
+            }
+            ScrollOffsetUpdate::NeedsComposite => {
+                crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id)
+            }
+            ScrollOffsetUpdate::NeedsPaint | ScrollOffsetUpdate::None => {
+                crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id)
+            }
+        }
+    }
+
     fn control_is_disabled(&self) -> bool {
         self.view
             .as_any()
@@ -1718,15 +1793,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         {
             return false;
         }
-        match self.render_object.apply_scroll_offset(&mut self.children) {
-            ScrollOffsetUpdate::ChildrenChanged => {
-                crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id)
-            }
-            ScrollOffsetUpdate::NeedsComposite => {
-                crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id)
-            }
-            _ => crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id),
-        }
+        self.show_scroll_offset();
         true
     }
 
@@ -1734,16 +1801,43 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         if !self.render_object.reveal_text_input(request) {
             return false;
         }
-        match self.render_object.apply_scroll_offset(&mut self.children) {
-            ScrollOffsetUpdate::ChildrenChanged => {
-                crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id)
-            }
-            ScrollOffsetUpdate::NeedsComposite => {
-                crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id)
-            }
-            ScrollOffsetUpdate::NeedsPaint | ScrollOffsetUpdate::None => {
-                crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id)
-            }
+        self.show_scroll_offset();
+        true
+    }
+
+    fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
+        super::accessibility::describe(self.view.as_any(), self.render_object.as_any())
+            .or_else(|| self.render_object.accessibility())
+    }
+
+    fn perform_accessibility_action(
+        &mut self,
+        part: u32,
+        action: &crate::accessibility::AccessibilityAction,
+    ) -> bool {
+        if self.control_is_disabled() {
+            return false;
+        }
+        if let Some(done) = super::accessibility::perform(
+            self.view.as_any(),
+            self.render_object.as_any_mut(),
+            self.pipeline_id,
+            self.id,
+            part,
+            action,
+        ) {
+            return done;
+        }
+        if !self
+            .render_object
+            .perform_accessibility_action(part, action)
+        {
+            return false;
+        }
+        if action.required() == crate::accessibility::AccessibilityActions::SCROLL {
+            self.show_scroll_offset();
+        } else {
+            crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
         }
         true
     }
@@ -1910,7 +2004,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     && let crate::event::KeyEvent::Pressed { keycode, .. } = key_event
                 {
                     use crate::event::KeyCode;
-                    let step = (slider.get_max() - slider.get_min()) / 100.0;
+                    let step = slider.keyboard_step();
                     let value = slider.get_value().get();
                     let next = match keycode {
                         KeyCode::Left | KeyCode::Down => Some(value - step),
@@ -1923,12 +2017,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     };
                     if let Some(next) = next {
                         let next = next.clamp(slider.get_min(), slider.get_max());
-                        if next != value {
-                            slider.get_value().set(next);
-                            slider.invoke_on_change(next);
-                        }
-                        object.set_value(slider.get_value().get());
-                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                        set_slider_value(object, slider, self.pipeline_id, self.id, next);
                         return true;
                     }
                 }

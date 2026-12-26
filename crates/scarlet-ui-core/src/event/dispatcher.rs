@@ -1991,6 +1991,19 @@ impl EventDispatcher {
         }
     }
 
+    /// Focus the nearest focusable element at or above `id`, as a click would.
+    pub(crate) fn focus_nearest(&mut self, element_tree: &mut ElementTree, id: ElementId) -> bool {
+        let Some(path) = element_tree.find_path_ids(id) else {
+            return false;
+        };
+        let Some(target) = element_tree.nearest_focusable_in_path(&path) else {
+            return false;
+        };
+        let end = path.iter().position(|id| *id == target).unwrap_or(0);
+        self.set_focused_element(element_tree, target, &path[..=end]);
+        true
+    }
+
     fn clear_focused_element(&mut self, element_tree: &mut ElementTree) {
         for old_target_id in element_tree.keyboard_focus_claims() {
             if let Some(old_target) = element_tree.find_element_mut(old_target_id) {

@@ -279,6 +279,19 @@ impl OnClickRenderObject {
 }
 
 impl ElementRenderObject for OnClickRenderObject {
+    // The collector makes a button of this and its content.
+    fn perform_accessibility_action(
+        &mut self,
+        _part: u32,
+        action: &crate::accessibility::AccessibilityAction,
+    ) -> bool {
+        let activate = *action == crate::accessibility::AccessibilityAction::Activate;
+        if activate {
+            self.invoke_on_click();
+        }
+        activate
+    }
+
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         Size::ZERO
     }

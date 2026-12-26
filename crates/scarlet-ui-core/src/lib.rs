@@ -46,6 +46,7 @@ extern crate scarlet_std as std;
 // Import procedural macros crate (derives work automatically)
 extern crate scarlet_ui_macros;
 
+pub mod accessibility;
 mod activity;
 pub mod animation;
 pub mod application;
@@ -111,6 +112,11 @@ macro_rules! logln {
 pub(crate) use logln;
 
 // Re-exports for convenience
+pub use accessibility::{
+    AccessibilityAction, AccessibilityActionRequest, AccessibilityActions, AccessibilityInfo,
+    AccessibilityLive, AccessibilityPart, AccessibilityProperties, AccessibilityRole,
+    AccessibilityTree,
+};
 pub use activity::wake_application;
 pub use animation::{
     Animatable, AnimatedValue, Animation, Edge, Transaction, Transition, with_animation,
@@ -168,7 +174,7 @@ pub use schedule::{TimerHandle, after, every, run_on_ui_thread};
 pub use state::{InvalidationKind, Listenable, State, StateId, SubscriptionId, generate_state_id};
 pub use view::{View, ViewExt, ViewKey};
 pub use views::modifiers::{
-    AlignmentFrame, AnimationScope, Background, Border, Clip, Focusable, Frame, OffsetView, OnKey,
+    AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, Background, Border, Clip, Focusable, Frame, OffsetView, OnKey,
     OnMouseButton, OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransformView, TransitionView,
 };
 pub use views::{
@@ -200,6 +206,7 @@ pub use scarlet_ui_macros::preview;
 
 /// Prelude module for convenient imports
 pub mod prelude {
+    pub use crate::accessibility::{AccessibilityLive, AccessibilityRole};
     pub use crate::animation::{
         Animatable, AnimatedValue, Animation, Edge, Transaction, Transition, with_animation,
         with_transaction, without_animation,
@@ -237,6 +244,7 @@ pub mod prelude {
     pub use crate::schedule::{TimerHandle, after, every, run_on_ui_thread};
     pub use crate::state::{InvalidationKind, Listenable, State, StateId, SubscriptionId};
     pub use crate::view::{View, ViewExt, ViewKey};
+    pub use crate::views::modifiers::AccessibilityChildren;
     pub use crate::views::modifiers::SafeArea;
     pub use crate::views::modifiers::{
         Background, Border, Clip, Focusable, Frame, OnKey, OnMouseButton, OnMouseDelta,

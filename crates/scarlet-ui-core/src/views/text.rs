@@ -2,6 +2,7 @@
 //!
 //! Text view renders text with configurable font size, color, and other styling.
 
+use super::text_fit::{self, Truncation};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::LayoutConstraints;
@@ -10,7 +11,6 @@ use crate::geometry::{Point, Rect, Size};
 use crate::graphics;
 use crate::renderer::PaintContext;
 use crate::view::View;
-use super::text_fit::{self, Truncation};
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -88,6 +88,7 @@ pub struct Text {
     color: Color,
     truncation: Truncation,
     line_limit: Option<usize>,
+    heading_level: Option<u8>,
 }
 
 impl Text {
@@ -102,6 +103,7 @@ impl Text {
             color: palette.text_primary(),
             truncation: Truncation::Tail,
             line_limit: Some(1),
+            heading_level: None,
         }
     }
 
@@ -124,8 +126,14 @@ impl Text {
     ///
     /// A later [`Self::font_size`] call overrides this size. This method also
     /// works with [`Self::from_state`] and preserves its reactive content.
+    /// Assistive technology announces titles and headlines as headings.
     pub fn text_style(mut self, style: TextStyle) -> Self {
         self.font_size = style.font_size();
+        self.heading_level = match style {
+            TextStyle::Title => Some(1),
+            TextStyle::Headline => Some(2),
+            TextStyle::Body | TextStyle::Callout | TextStyle::Caption => None,
+        };
         self
     }
 
@@ -170,6 +178,10 @@ impl Text {
         &self.content
     }
 
+    pub(crate) fn heading_level(&self) -> Option<u8> {
+        self.heading_level
+    }
+
     /// Get the font size
     pub fn font_size_value(&self) -> f32 {
         self.font_size
@@ -190,7 +202,8 @@ impl Text {
 
 impl View for Text {
     fn create_element(&self) -> Box<dyn Element> {
-        let mut render = TextRenderObject::new(self.content_for_render(), self.font_size, self.color);
+        let mut render =
+            TextRenderObject::new(self.content_for_render(), self.font_size, self.color);
         render.truncation = self.truncation;
         render.line_limit = self.line_limit;
         Box::new(RenderElement::new(self.clone(), render))
@@ -250,6 +263,10 @@ impl TextRenderObject {
         }
     }
 
+    pub(crate) fn content(&self) -> &str {
+        &self.content
+    }
+
     /// Get the buffer
     pub fn buffer(&self) -> Option<&Buffer> {
         self.buffer.as_ref()
@@ -307,7 +324,9 @@ impl ElementRenderObject for TextRenderObject {
         let limit = constraints.max_width.max(0.0);
         if constraints.max_width.is_finite() && width > limit {
             // Too wide: shorten with an ellipsis, or wrap onto more lines.
-            let revision = self.intrinsic_measurement.map_or(0, |(revision, _)| revision);
+            let revision = self
+                .intrinsic_measurement
+                .map_or(0, |(revision, _)| revision);
             let fitted = match self.fitted {
                 Some((bits, fitted_revision, size))
                     if bits == limit.to_bits() && fitted_revision == revision =>
@@ -597,7 +616,11 @@ mod tests {
         let narrow = text.layout(LayoutConstraints::loose(natural / 2., 100.));
         assert!(narrow.width <= natural / 2. && narrow.height == one_line.height);
         assert_eq!(text.lines.len(), 1);
-        assert!(text.lines[0].ends_with(text_fit::ELLIPSIS), "{:?}", text.lines);
+        assert!(
+            text.lines[0].ends_with(text_fit::ELLIPSIS),
+            "{:?}",
+            text.lines
+        );
         let mut ctx = PaintContext::new();
         text.paint(&mut ctx, Point::ZERO);
         let drawn: alloc::vec::Vec<_> = ctx
@@ -610,7 +633,10 @@ mod tests {
             .collect();
         assert_eq!(drawn, text.lines);
         // Given its width back, the whole label returns.
-        assert_eq!(text.layout(LayoutConstraints::loose(natural, 100.)), one_line);
+        assert_eq!(
+            text.layout(LayoutConstraints::loose(natural, 100.)),
+            one_line
+        );
         assert_eq!(text.lines, [content]);
 
         text.line_limit = None;

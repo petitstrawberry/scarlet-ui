@@ -533,6 +533,128 @@ pub trait ViewExt: View {
         crate::views::modifiers::OnEvent::new_capture(self, callback)
     }
 
+    /// Name this view for screen readers and other assistive technology.
+    ///
+    /// Controls that show their own text do not need it. Pictures, toggles and
+    /// sliders do. A modifier applied later replaces an earlier one, and it
+    /// describes the one node inside or a container of several.
+    fn accessibility_label(
+        self,
+        label: impl Into<String>,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_label(label)
+    }
+
+    /// State the current value in words, such as "3 of 5 stars".
+    fn accessibility_value(
+        self,
+        value: impl Into<String>,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_value(value)
+    }
+
+    /// Say what using this view does.
+    fn accessibility_hint(
+        self,
+        hint: impl Into<String>,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_hint(hint)
+    }
+
+    /// Leave this view and its content out for assistive technology. Use it for
+    /// decoration and for text that repeats a label.
+    fn accessibility_hidden(self, hidden: bool) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_hidden(hidden)
+    }
+
+    /// Say what kind of control this view is.
+    fn accessibility_role(
+        self,
+        role: crate::accessibility::AccessibilityRole,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_role(role)
+    }
+
+    /// Make this view a heading. Level 1 is the most important.
+    fn accessibility_heading(self, level: u8) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_heading(level)
+    }
+
+    /// Say whether this view is the selected one among its siblings.
+    fn accessibility_selected(
+        self,
+        selected: bool,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_selected(selected)
+    }
+
+    /// Announce changes to this view without focus moving to it.
+    fn accessibility_live(
+        self,
+        live: crate::accessibility::AccessibilityLive,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_live(live)
+    }
+
+    /// Choose how the content of this view appears: merged into one node, kept
+    /// in a container, or replaced by this view's own description.
+    fn accessibility_element(
+        self,
+        children: crate::views::modifiers::AccessibilityChildren,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_element(children)
+    }
+
+    /// Offer a primary action. A plain view becomes a button.
+    fn accessibility_action(
+        self,
+        action: impl Fn() + 'static,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_action(action)
+    }
+
+    /// Offer increment (`true`) and decrement (`false`). A plain view becomes a
+    /// slider.
+    fn accessibility_adjustable(
+        self,
+        action: impl Fn(bool) + 'static,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_adjustable(action)
+    }
+
     /// Make this view accept keyboard focus.
     ///
     /// # Arguments

@@ -188,6 +188,14 @@ impl NavigationViewRenderObject {
 }
 
 impl ElementRenderObject for NavigationViewRenderObject {
+    fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
+        // The sidebar and the header are drawn over the content they lead to.
+        Some(crate::accessibility::AccessibilityInfo {
+            front_first: true,
+            ..Default::default()
+        })
+    }
+
     fn set_safe_area_insets(&mut self, insets: EdgeInsets) {
         self.safe_area_insets = insets;
     }
@@ -551,6 +559,32 @@ impl NavigationSidebarRenderObject {
             }
         };
         (index < self.labels.len()).then_some(index)
+    }
+
+    pub(crate) fn labels(&self) -> &[String] {
+        &self.labels
+    }
+
+    /// The region that [`Self::index_at_point`] maps to a destination.
+    pub(crate) fn item_rect(&self, index: usize) -> Rect {
+        if self.is_glass_bottom_bar() {
+            return self.glass_bottom_item(Point::ZERO, index);
+        }
+        if self.is_floating() {
+            return self.floating_row(Point::ZERO, index);
+        }
+        match self.presentation {
+            NavigationPresentation::BottomBar => {
+                let width = self.size.width / self.labels.len().max(1) as f32;
+                Rect::from_xywh(index as f32 * width, 0.0, width, self.size.height)
+            }
+            NavigationPresentation::Automatic | NavigationPresentation::Sidebar => Rect::from_xywh(
+                0.0,
+                index as f32 * self.item_height,
+                self.size.width,
+                self.item_height,
+            ),
+        }
     }
 
     pub(crate) fn selected_index(&self) -> &State<usize> {

@@ -1,5 +1,6 @@
 //! Element module - runtime components for ScarletUI
 
+pub(crate) mod accessibility;
 mod component;
 mod dirty;
 mod element;

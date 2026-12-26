@@ -4,6 +4,10 @@
 //! a normal View subtree, so controls inside the scrolled content keep their own
 //! elements, hit testing, and event behavior.
 
+use crate::accessibility::{
+    AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityProperties,
+    AccessibilityRole, AccessibilityScroll,
+};
 use crate::color::{Color, ColorPalette};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
@@ -1159,6 +1163,57 @@ impl<V: View> ScrollViewRenderObject<V> {
 }
 
 impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V> {
+    fn accessibility(&self) -> Option<AccessibilityInfo> {
+        let max = Point::new(
+            if self.axes.allows_x() {
+                self.max_offset_x()
+            } else {
+                0.0
+            },
+            if self.axes.allows_y() {
+                self.max_offset_y()
+            } else {
+                0.0
+            },
+        );
+        if max == Point::ZERO {
+            // Everything is in view, so there is nothing to scroll.
+            return None;
+        }
+        let mut properties = AccessibilityProperties::new(AccessibilityRole::ScrollView)
+            .actions(AccessibilityActions::SCROLL);
+        properties.scroll = Some(AccessibilityScroll {
+            offset: Point::new(self.offset_x, self.offset_y),
+            max,
+        });
+        Some(properties.into())
+    }
+
+    fn perform_accessibility_action(&mut self, _part: u32, action: &AccessibilityAction) -> bool {
+        let offset = Point::new(self.offset_x, self.offset_y);
+        let Some(target) =
+            crate::element::accessibility::scroll_target(action, offset, self.viewport_size)
+        else {
+            return false;
+        };
+        let moved = self.set_offset(
+            if self.axes.allows_x() {
+                target.x
+            } else {
+                offset.x
+            },
+            if self.axes.allows_y() {
+                target.y
+            } else {
+                offset.y
+            },
+        );
+        if moved {
+            self.selection_scroll_pending = false;
+        }
+        moved
+    }
+
     fn set_safe_area_insets(&mut self, insets: crate::geometry::EdgeInsets) {
         self.safe_area_insets = self.content_safe_area_edges.select(insets);
     }

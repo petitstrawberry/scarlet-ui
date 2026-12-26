@@ -14,6 +14,10 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
+use crate::accessibility::{
+    AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityPart,
+    AccessibilityProperties, AccessibilityRole,
+};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{
@@ -107,7 +111,10 @@ impl WindowInfo {
         }
     }
 
-    pub const fn with_output(mut self, output: Option<u32>) -> Self { self.output_id = output; self }
+    pub const fn with_output(mut self, output: Option<u32>) -> Self {
+        self.output_id = output;
+        self
+    }
 
     /// Override who owns the visible frame around this window.
     pub const fn with_decoration(mut self, decoration: WindowDecoration) -> Self {
@@ -534,7 +541,10 @@ impl<V: View> Window<V> {
     }
 
     /// Set the initial placement hint passed to the window manager.
-    pub fn output(mut self, output: u32) -> Self { self.output_id = Some(output); self }
+    pub fn output(mut self, output: u32) -> Self {
+        self.output_id = Some(output);
+        self
+    }
 
     pub fn placement(mut self, placement: WindowPlacement) -> Self {
         self.placement = placement;
@@ -1877,6 +1887,62 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
         }
 
         handled
+    }
+
+    fn accessibility(&self) -> Option<AccessibilityInfo> {
+        if !self.render_object.decoration.title_bar.is_custom() {
+            return None;
+        }
+        // Where the title bar buttons are for the pointer.
+        let managed = self.render_object.safe_window_geometry_rect();
+        let width = managed.size.width as u32;
+        let buttons = [
+            (
+                3,
+                "Minimize",
+                self.render_object.minimize_button_rect(width),
+            ),
+            (
+                2,
+                if self.maximized {
+                    "Restore"
+                } else {
+                    "Maximize"
+                },
+                self.render_object.maximize_button_rect(width),
+            ),
+            (1, "Close", self.render_object.close_button_rect(width)),
+        ];
+        Some(
+            AccessibilityInfo::default().parts(
+                buttons
+                    .into_iter()
+                    .map(|(button, label, rect)| {
+                        let rect = Rect::from_xywh(
+                            managed.origin.x + rect.origin.x,
+                            managed.origin.y + rect.origin.y,
+                            rect.size.width,
+                            rect.size.height,
+                        );
+                        AccessibilityPart::new(
+                            button,
+                            rect,
+                            AccessibilityProperties::new(AccessibilityRole::Button)
+                                .label(label)
+                                .actions(AccessibilityActions::ACTIVATE),
+                        )
+                    })
+                    .collect(),
+            ),
+        )
+    }
+
+    fn perform_accessibility_action(&mut self, part: u32, action: &AccessibilityAction) -> bool {
+        if *action != AccessibilityAction::Activate || !(1..=3).contains(&part) {
+            return false;
+        }
+        self.activate_titlebar_button(part as u8);
+        true
     }
 
     fn take_window_action(&mut self) -> Option<crate::event::WindowEvent> {

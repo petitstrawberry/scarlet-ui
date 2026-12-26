@@ -4,9 +4,13 @@
 //! instances only for the items near the current viewport hint provided by
 //! `ScrollView`.
 
+use crate::accessibility::{
+    AccessibilityInfo, AccessibilityProperties, AccessibilityRole, ListItems,
+};
 use crate::element::{Element, ElementId, LayoutConstraints, UpdateResult};
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::MountContext;
+use crate::state::State;
 use crate::view::View;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -26,6 +30,8 @@ pub struct LazyVStack {
     cache_extent: f32,
     builder: LazyItemBuilder,
     item_key: Option<Rc<dyn Fn(usize) -> crate::view::ViewKey>>,
+    /// The selection of the list that draws these items.
+    selected: Option<State<Option<usize>>>,
 }
 
 impl LazyVStack {
@@ -47,6 +53,7 @@ impl LazyVStack {
             cache_extent: DEFAULT_CACHE_EXTENT,
             builder: Rc::new(move |index| Box::new(builder(index))),
             item_key: None,
+            selected: None,
         }
     }
 
@@ -77,6 +84,13 @@ impl LazyVStack {
     /// Return the fixed item height.
     pub fn item_height(&self) -> f32 {
         self.item_height
+    }
+
+    /// Name the selected item to assistive technology. It is read on demand
+    /// and does not rebuild anything.
+    pub(crate) fn selection(mut self, selected: State<Option<usize>>) -> Self {
+        self.selected = Some(selected);
+        self
     }
 
     fn stride(&self) -> f32 {
@@ -259,6 +273,17 @@ impl Element for LazyVStackElement {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
+    }
+
+    fn accessibility(&self) -> Option<AccessibilityInfo> {
+        let mut info =
+            AccessibilityInfo::from(AccessibilityProperties::new(AccessibilityRole::List));
+        info.items = Some(ListItems {
+            first: self.child_indices.first().copied().unwrap_or(0),
+            count: self.view.item_count,
+            selected: self.view.selected.as_ref().map(|selected| selected.get()),
+        });
+        Some(info)
     }
 
     fn retains_virtual_items(&self) -> bool {

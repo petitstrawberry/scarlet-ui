@@ -51,7 +51,9 @@ impl TextDocument {
         }
     }
 
-    pub(crate) fn same_revision(&self, other: &Self) -> bool {
+    /// Whether both share one snapshot, and so the same text. This is cheap,
+    /// but documents with equal text need not share one.
+    pub fn same_revision(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.snapshot, &other.snapshot)
     }
 

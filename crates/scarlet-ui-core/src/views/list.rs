@@ -159,7 +159,8 @@ fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn 
             .cloned()
             .expect("ListView row index must be within item count");
         AnyView::new((row_builder)(index, item, selected.get()))
-    });
+    })
+    .selection(view.selected.clone());
     if let Some(key) = view.item_key.clone() {
         rows = rows.item_key(move |index| key(&key_items[index]));
     }
