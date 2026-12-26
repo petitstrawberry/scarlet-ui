@@ -474,6 +474,7 @@ impl SgfxPaintEncoder {
                 vertex_bytes: Vec::new(),
                 draws: Vec::new(),
                 uploads: Vec::new(),
+                transformed_meshes: Vec::new(),
             }));
         };
         let live = if list.reads_backdrop() {
@@ -819,6 +820,7 @@ impl SgfxPaintEncoder {
                 if let Some(geometry) =
                     tessellator.textured_rect(rect, [[lo, lo], [hi, lo], [hi, hi], [lo, hi]])?
                 {
+                    tessellator.premultiply_geometry(geometry)?;
                     for scissor in subtract_regions(geometry.scissor, &live) {
                         push_draw(
                             &mut draws,
@@ -838,6 +840,7 @@ impl SgfxPaintEncoder {
             vertex_bytes: encode_paint_vertices(tessellator.vertices())?,
             draws,
             uploads: Vec::new(),
+            transformed_meshes: Vec::new(),
         };
         for area in live {
             // Cached output is absent throughout the dependency closure. Replay

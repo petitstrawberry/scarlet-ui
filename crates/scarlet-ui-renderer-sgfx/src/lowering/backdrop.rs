@@ -342,6 +342,8 @@ impl SgfxPaintEncoder {
                 vertex_buffer: None,
                 offset: [0.0, 0.0],
                 snap_phase: [0.0, 0.0],
+                map: None,
+                opacity: 1.0,
             });
         }
         Ok(())

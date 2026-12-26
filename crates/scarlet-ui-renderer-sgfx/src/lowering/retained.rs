@@ -29,6 +29,9 @@ pub(super) struct RetainedMesh {
     pending_vertices: Option<Vec<u8>>,
     batch_vertices: Option<Vec<u8>>,
 }
+/// Textures with their identity and revision, and atlases with their generation.
+type DrawResources = (Vec<(TextureId, u64, u64)>, Vec<(TextureId, u64)>);
+
 impl SgfxPaintEncoder {
     #[cfg(test)]
     pub(super) fn has_cpu_meshes(&self) -> bool {
@@ -58,36 +61,67 @@ impl SgfxPaintEncoder {
             .filter(|&slot| self.mesh_valid(&self.retained_meshes[slot]))
     }
     fn mesh_valid(&self, mesh: &RetainedMesh) -> bool {
-        mesh.textures.iter().all(|(id, identity, revision)| {
+        self.resources_valid(&mesh.textures, &mesh.atlases)
+    }
+    pub(super) fn resources_valid(
+        &self,
+        textures: &[(TextureId, u64, u64)],
+        atlases: &[(TextureId, u64)],
+    ) -> bool {
+        textures.iter().all(|(id, identity, revision)| {
             self.buffer_textures.iter().any(|texture| {
                 texture.texture == *id
                     && texture.buffer_identity == *identity
                     && texture.revision == *revision
                     && texture.upload_state == TextureUploadState::Uploaded
             })
-        }) && mesh.atlases.iter().all(|(id, generation)| {
+        }) && atlases.iter().all(|(id, generation)| {
             self.glyph_atlases
                 .iter()
                 .any(|atlas| atlas.texture == *id && atlas.generation == *generation)
         })
     }
+    /// Textures and atlas generations that `draws` sample.
+    pub(super) fn draw_resources(
+        &self,
+        draws: &[Draw],
+    ) -> DrawResources {
+        let mut textures = Vec::new();
+        let mut atlases = Vec::new();
+        for draw in draws {
+            match draw.source {
+                DrawSource::Texture(id) | DrawSource::PixelTexture(id) => {
+                    if let Some(texture) = self
+                        .buffer_textures
+                        .iter()
+                        .find(|texture| texture.texture == id)
+                        && !textures.iter().any(|(texture, _, _)| *texture == id)
+                    {
+                        textures.push((id, texture.buffer_identity, texture.revision));
+                    }
+                }
+                DrawSource::Glyph(id) | DrawSource::IconGlyph(id) | DrawSource::SmoothGlyph(id) => {
+                    if let Some(atlas) = self.glyph_atlases.iter().find(|atlas| atlas.texture == id)
+                        && !atlases.iter().any(|(texture, _)| *texture == id)
+                    {
+                        atlases.push((id, atlas.generation));
+                    }
+                }
+                _ => {}
+            }
+        }
+        (textures, atlases)
+    }
     fn protect_mesh(&mut self, index: usize) {
         let mesh = &mut self.retained_meshes[index];
         mesh.used_frame = self.frame_serial;
-        for (id, _, _) in &mesh.textures {
-            for texture in &mut self.buffer_textures {
-                if texture.texture == *id {
-                    texture.used_frame = self.frame_serial;
-                }
-            }
-        }
-        for (id, _) in &mesh.atlases {
-            for atlas in &mut self.glyph_atlases {
-                if atlas.texture == *id {
-                    atlas.used_frame = self.frame_serial;
-                }
-            }
-        }
+        protect_resources(
+            &mut self.buffer_textures,
+            &mut self.glyph_atlases,
+            &mesh.textures,
+            &mesh.atlases,
+            self.frame_serial,
+        );
     }
     pub(super) fn lower_retained<'a, E: CommandExecutor>(
         &mut self,
@@ -195,6 +229,7 @@ impl SgfxPaintEncoder {
             vertex_bytes: Vec::new(),
             draws: Vec::new(),
             uploads: Vec::new(),
+            transformed_meshes: Vec::new(),
         };
         let mut clips: Vec<(Rect, f32)> = Vec::new();
         let mut opacity = 1.;
@@ -548,34 +583,11 @@ impl SgfxPaintEncoder {
             });
             self.retained_meshes.len() - 1
         };
-        let mut textures = Vec::new();
-        let mut atlases = Vec::new();
         let mut draws = lowered.draws;
         for draw in &mut draws {
             draw.vertex_buffer = buffer;
-            match draw.source {
-                DrawSource::Texture(id) | DrawSource::PixelTexture(id) => {
-                    if let Some(texture) = self
-                        .buffer_textures
-                        .iter()
-                        .find(|texture| texture.texture == id)
-                    {
-                        if !textures.iter().any(|(texture, _, _)| *texture == id) {
-                            textures.push((id, texture.buffer_identity, texture.revision));
-                        }
-                    }
-                }
-                DrawSource::Glyph(id) | DrawSource::IconGlyph(id) | DrawSource::SmoothGlyph(id) => {
-                    if let Some(atlas) = self.glyph_atlases.iter().find(|atlas| atlas.texture == id)
-                    {
-                        if !atlases.iter().any(|(texture, _)| *texture == id) {
-                            atlases.push((id, atlas.generation));
-                        }
-                    }
-                }
-                _ => {}
-            }
         }
+        let (textures, atlases) = self.draw_resources(&draws);
         let bounds = vertex_bounds(&lowered.vertex_bytes);
         let (pending_vertices, batch_vertices) = if buffer.is_none() {
             (None, Some(lowered.vertex_bytes))
@@ -602,10 +614,30 @@ impl SgfxPaintEncoder {
         Ok(Some(slot))
     }
 }
+/// Keep the textures of a mesh drawn in this frame from being recycled.
+pub(super) fn protect_resources(
+    buffer_textures: &mut [BufferTexture],
+    glyph_atlases: &mut [GlyphAtlas],
+    textures: &[(TextureId, u64, u64)],
+    atlases: &[(TextureId, u64)],
+    frame: u64,
+) {
+    for texture in buffer_textures {
+        if textures.iter().any(|(id, _, _)| *id == texture.texture) {
+            texture.used_frame = frame;
+        }
+    }
+    for atlas in glyph_atlases {
+        if atlases.iter().any(|(id, _)| *id == atlas.texture) {
+            atlas.used_frame = frame;
+        }
+    }
+}
 pub(super) fn owned_frame(frame: LoweredFrame<'_>) -> LoweredFrame<'static> {
     LoweredFrame {
         vertex_bytes: frame.vertex_bytes,
         draws: frame.draws,
+        transformed_meshes: frame.transformed_meshes,
         uploads: frame
             .uploads
             .into_iter()
@@ -646,6 +678,7 @@ pub(super) fn append_frame(target: &mut LoweredFrame<'_>, frame: LoweredFrame<'_
     target.vertex_bytes.extend(frame.vertex_bytes);
     target.draws.extend(frame.draws);
     target.uploads.extend(frame.uploads);
+    target.transformed_meshes.extend(frame.transformed_meshes);
     Ok(())
 }
 struct ReplayOffsets {

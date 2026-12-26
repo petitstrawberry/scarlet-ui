@@ -3,6 +3,7 @@
 //! This module provides the PipelineOwner and RenderingPipeline for orchestrating
 //! the build, layout, and paint phases.
 
+mod damage;
 pub(crate) mod layers;
 mod owner;
 mod registry;

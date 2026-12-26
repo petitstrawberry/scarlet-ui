@@ -55,6 +55,7 @@ pub(super) fn batch_draws(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'
         if matches!(draw.source, DrawSource::ClearOnly)
             && draw.vertex_buffer.is_none()
             && draw.offset == [0., 0.]
+            && draw.map.is_none()
         {
             if clear_scissors.contains(&draw.geometry.scissor) {
                 merged = true;
@@ -64,6 +65,7 @@ pub(super) fn batch_draws(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'
         }
         let bounds = range.as_ref().and_then(|range| {
             if draw.offset != [0., 0.]
+                || draw.map.is_some()
                 || matches!(draw.source, DrawSource::Backdrop(_) | DrawSource::ClearOnly)
             {
                 return None;

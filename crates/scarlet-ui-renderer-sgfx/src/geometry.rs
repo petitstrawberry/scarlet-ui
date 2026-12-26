@@ -189,10 +189,64 @@ pub(crate) struct GeometryRange {
 struct ClipShape {
     bounds: FloatRect,
     corner_radius: f32,
-    rounded_polygon: Option<Vec<Point2>>,
+    // Half-width of the antialiased edge.
+    fringe: f32,
+    // Where the edge begins and ends to fade. Both have the same number of
+    // points. `None` for a rectangle that the scissor applies.
+    contours: Option<[Vec<Point2>; 2]>,
 }
 
 impl ClipShape {
+    /// Append the parts of a convex polygon that are inside, with less alpha
+    /// near the edge.
+    fn cut(&self, polygon: Vec<Vertex>, parts: &mut Vec<Vec<Vertex>>) -> Result<()> {
+        if self.excludes(&polygon) {
+            return Ok(());
+        }
+        let Some([outer, inner]) = &self.contours else {
+            parts.push(polygon);
+            return Ok(());
+        };
+        if self.contains_in_rounded_core(&polygon) {
+            parts.push(polygon);
+            return Ok(());
+        }
+        let mut keep = |part: Vec<Vertex>| {
+            if part.len() >= 3 {
+                parts.push(part);
+            }
+        };
+        keep(clip_to_convex_polygon(&polygon, inner)?);
+        let bounds = polygon_bounds(polygon.iter().map(|vertex| vertex.point()));
+        for index in 0..outer.len() {
+            let next = (index + 1) % outer.len();
+            let band = [outer[index], outer[next], inner[next], inner[index]];
+            let band_bounds = polygon_bounds(band.into_iter());
+            if bounds[0] > band_bounds[2]
+                || bounds[1] > band_bounds[3]
+                || bounds[2] < band_bounds[0]
+                || bounds[3] < band_bounds[1]
+            {
+                continue;
+            }
+            // Both contours are parallel, so this is exact along the edge.
+            let (start, end) = (outer[index], outer[next]);
+            let (dx, dy) = (end.x - start.x, end.y - start.y);
+            let length = libm::sqrtf(dx * dx + dy * dy);
+            if length <= 0.0 {
+                continue;
+            }
+            let mut part = clip_to_convex_polygon(&polygon, &band)?;
+            for vertex in &mut part {
+                let [x, y] = vertex.position;
+                let distance = (dx * (y - start.y) - dy * (x - start.x)) / length;
+                vertex.color[3] *= (distance / (2.0 * self.fringe)).clamp(0.0, 1.0);
+            }
+            keep(part);
+        }
+        Ok(())
+    }
+
     fn contains_in_rounded_core(&self, vertices: &[Vertex]) -> bool {
         if vertices.is_empty() {
             return false;
@@ -210,10 +264,17 @@ impl ClipShape {
             maximum_y = maximum_y.max(point.y);
         }
 
-        if minimum_x < self.bounds.x
-            || minimum_y < self.bounds.y
-            || maximum_x > self.bounds.right()
-            || maximum_y > self.bounds.bottom()
+        // Straight edges of an upright frame clip fall on pixel boundaries and
+        // are also cut by the scissor. Only the corners need the fringe.
+        let edge = if self.contours.is_some() {
+            self.fringe
+        } else {
+            0.0
+        };
+        if minimum_x < self.bounds.x + edge
+            || minimum_y < self.bounds.y + edge
+            || maximum_x > self.bounds.right() - edge
+            || maximum_y > self.bounds.bottom() - edge
         {
             return false;
         }
@@ -237,10 +298,15 @@ impl ClipShape {
             maximum_x = maximum_x.max(point.x);
             maximum_y = maximum_y.max(point.y);
         }
-        maximum_x < self.bounds.x
-            || maximum_y < self.bounds.y
-            || minimum_x > self.bounds.right()
-            || minimum_y > self.bounds.bottom()
+        let edge = if self.contours.is_some() {
+            self.fringe
+        } else {
+            0.0
+        };
+        maximum_x < self.bounds.x - edge
+            || maximum_y < self.bounds.y - edge
+            || minimum_x > self.bounds.right() + edge
+            || minimum_y > self.bounds.bottom() + edge
     }
 }
 
@@ -335,6 +401,8 @@ pub(crate) struct Tessellator {
     frame_height: u32,
     render_bounds: FloatRect,
     clip_stack: Vec<ClipShape>,
+    // A clip that the current shape fills exactly, and must not fade twice.
+    redundant_clip: Option<usize>,
     vertices: Vec<Vertex>,
     pub(crate) shape_cache: ShapeCache,
     #[cfg(test)]
@@ -359,6 +427,7 @@ impl Tessellator {
             frame_height,
             render_bounds,
             clip_stack: Vec::new(),
+            redundant_clip: None,
             vertices: Vec::new(),
             shape_cache: ShapeCache::default(),
             #[cfg(test)]
@@ -396,6 +465,53 @@ impl Tessellator {
         self.scale *= factor;
         self.update_fringe();
         Some(ScopeGuard(()))
+    }
+
+    /// Tessellate what follows in the space of a transformed recording, to be
+    /// drawn later through any map that needs edges as wide as `fringe`.
+    pub(crate) fn enter_recording(&mut self, fringe: f32) {
+        const EXTENT: f32 = 1e9;
+        self.scopes.push(Scope {
+            map: Affine::IDENTITY,
+            inverse: Affine::IDENTITY,
+            first_clip: self.clip_stack.len(),
+            outer_scale: self.scale,
+            visible: FloatRect::new(-EXTENT, -EXTENT, 2.0 * EXTENT, 2.0 * EXTENT),
+        });
+        self.fringe = fringe;
+    }
+
+    /// The map of the only transform around the current space, if any.
+    pub(crate) fn single_map(&self) -> Option<Affine> {
+        match self.scopes.as_slice() {
+            [scope] => Some(scope.map),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn current_fringe(&self) -> f32 {
+        self.fringe
+    }
+
+    /// Whether the clips around the current transform can be applied to
+    /// `bounds`, in its space, by the scissor alone.
+    pub(crate) fn scissor_clips(&self, bounds: FloatRect) -> bool {
+        let Some(scope) = self.scopes.first() else {
+            return false;
+        };
+        let corners = [
+            (bounds.x, bounds.y),
+            (bounds.right(), bounds.y),
+            (bounds.right(), bounds.bottom()),
+            (bounds.x, bounds.bottom()),
+        ]
+        .map(|(x, y)| {
+            let point = scope.map.apply(Point::new(x, y));
+            Vertex::solid(Point2::new(point.x, point.y))
+        });
+        self.clip_stack[..scope.first_clip]
+            .iter()
+            .all(|clip| clip.contours.is_none() || clip.contains_in_rounded_core(&corners))
     }
 
     pub(crate) fn leave_transform(&mut self, _: ScopeGuard) {
@@ -460,6 +576,21 @@ impl Tessellator {
         &self.vertices
     }
 
+    /// Apply the alpha of vertices to their other channels, for a texture with
+    /// premultiplied alpha whose edge a clip fades.
+    pub(crate) fn premultiply_geometry(&mut self, geometry: GeometryRange) -> Result<()> {
+        let start = geometry.first_vertex as usize;
+        let vertices = self
+            .vertices
+            .get_mut(start..start + geometry.vertex_count as usize)
+            .ok_or(Error::InvalidFrame)?;
+        for vertex in vertices {
+            let [red, green, blue, alpha] = vertex.color;
+            vertex.color = [red * alpha, green * alpha, blue * alpha, alpha];
+        }
+        Ok(())
+    }
+
     pub(crate) fn color_geometry(
         &mut self,
         geometry: GeometryRange,
@@ -508,7 +639,8 @@ impl Tessellator {
             self.clip_stack.push(ClipShape {
                 bounds: FloatRect::new(0.0, 0.0, 0.0, 0.0),
                 corner_radius: 0.0,
-                rounded_polygon: None,
+                fringe: 0.0,
+                contours: None,
             });
             return Ok(());
         }
@@ -516,15 +648,26 @@ impl Tessellator {
             .min(bounds.width * 0.5)
             .min(bounds.height * 0.5);
         // A scissor cannot follow a transform, so clip the geometry there.
-        let rounded_polygon = if radius > 0.0 || self.is_transformed() {
-            Some(rounded_rect_points(bounds, radius))
-        } else {
-            None
-        };
+        let fringe = self.fringe.min(bounds.width * 0.5).min(bounds.height * 0.5);
+        let contours = (radius > 0.0 || self.is_transformed()).then(|| {
+            [-fringe, fringe].map(|inset| {
+                if radius > 0.0 {
+                    return rounded_inset_points(bounds, radius, inset, curve_segments(radius));
+                }
+                let bounds = FloatRect::new(
+                    bounds.x + inset,
+                    bounds.y + inset,
+                    bounds.width - 2.0 * inset,
+                    bounds.height - 2.0 * inset,
+                );
+                rounded_rect_points(bounds, 0.0)
+            })
+        });
         self.clip_stack.push(ClipShape {
             bounds,
             corner_radius: radius,
-            rounded_polygon,
+            fringe,
+            contours,
         });
         Ok(())
     }
@@ -533,6 +676,30 @@ impl Tessellator {
         if self.clip_stack.len() > self.first_clip() {
             self.clip_stack.pop();
         }
+    }
+
+    /// Tessellate a rounded rectangle. A clip of the same shape would only fade
+    /// its antialiased edge a second time.
+    fn within_equal_clip<T>(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        tessellate: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let bounds = FloatRect::from_logical(rect, self.scale);
+        let radius = (radius.max(0.0) * self.scale)
+            .min(bounds.width * 0.5)
+            .min(bounds.height * 0.5);
+        let first = self.first_clip();
+        self.redundant_clip = self.clip_stack[first..]
+            .iter()
+            .position(|clip| {
+                clip.contours.is_some() && clip.bounds == bounds && clip.corner_radius == radius
+            })
+            .map(|index| first + index);
+        let result = tessellate(self);
+        self.redundant_clip = None;
+        result
     }
 
     pub(crate) fn fill_path(&mut self, path: &[Point]) -> Result<Option<GeometryRange>> {
@@ -735,8 +902,11 @@ impl Tessellator {
         } else {
             self.shape(rect, radius, 0, 0.0)?
         };
-        self.replay_shape(rect, &vertices, None, 1.0)
+        self.within_equal_clip(rect, radius, |this| {
+            this.replay_shape(rect, &vertices, None, 1.0)
+        })
     }
+
     pub(crate) fn refractive_rect(
         &mut self,
         rect: Rect,
@@ -964,6 +1134,17 @@ impl Tessellator {
         corner_radius: f32,
         stroke_width: f32,
     ) -> Result<Option<GeometryRange>> {
+        self.within_equal_clip(rect, corner_radius, |this| {
+            this.stroke_rect_raw(rect, corner_radius, stroke_width)
+        })
+    }
+
+    fn stroke_rect_raw(
+        &mut self,
+        rect: Rect,
+        corner_radius: f32,
+        stroke_width: f32,
+    ) -> Result<Option<GeometryRange>> {
         if !corner_radius.is_finite() || !stroke_width.is_finite() {
             return Err(Error::InvalidFrame);
         }
@@ -1085,12 +1266,12 @@ impl Tessellator {
         {
             return self.textured_rect(destination, tex_coords);
         }
-        self.soft_textured_rect(destination, tex_coords, fringe, 0.0)
+        self.soft_textured_rect(destination, tex_coords, fringe)
     }
 
-    /// [`Self::textured_rect`] for a coverage mask at the current resolution.
-    /// Returns whether it needs filtering. Then its edges fade like filtered
-    /// texels with nothing next to them, whatever the atlas holds there.
+    /// [`Self::textured_rect`] for a coverage mask at the current resolution,
+    /// with empty texels around it. Returns whether it needs filtering. Then it
+    /// covers the half texel around the edge where filtering fades.
     pub(crate) fn mask_rect(
         &mut self,
         destination: FloatRect,
@@ -1099,18 +1280,29 @@ impl Tessellator {
         if !self.is_transformed() || destination.is_empty() {
             return Ok((self.textured_rect(destination, tex_coords)?, false));
         }
-        let geometry = self.soft_textured_rect(destination, tex_coords, 0.5, 0.5)?;
+        let [near, _, far, _] = tex_coords;
+        let u = 0.5 * (far[0] - near[0]) / destination.width;
+        let v = 0.5 * (far[1] - near[1]) / destination.height;
+        let destination = FloatRect::new(
+            destination.x - 0.5,
+            destination.y - 0.5,
+            destination.width + 1.0,
+            destination.height + 1.0,
+        );
+        let (left, top, right, bottom) = (near[0] - u, near[1] - v, far[0] + u, far[1] + v);
+        let geometry = self.textured_rect(
+            destination,
+            [[left, top], [right, top], [right, bottom], [left, bottom]],
+        )?;
         Ok((geometry, true))
     }
 
-    /// Fade over `fringe` pixels to both sides of the edge, and sample no closer
-    /// to it than `margin`.
+    /// Fade over `fringe` pixels to both sides of the edge.
     fn soft_textured_rect(
         &mut self,
         destination: FloatRect,
         tex_coords: [[f32; 2]; 4],
         fringe: f32,
-        margin: f32,
     ) -> Result<Option<GeometryRange>> {
         if !tex_coords
             .iter()
@@ -1126,8 +1318,8 @@ impl Tessellator {
                 let x = inset + right * (destination.width - 2.0 * inset);
                 let y = inset + bottom * (destination.height - 2.0 * inset);
                 let unit = [
-                    x.min(destination.width - margin).max(margin) / destination.width,
-                    y.min(destination.height - margin).max(margin) / destination.height,
+                    x.min(destination.width).max(0.0) / destination.width,
+                    y.min(destination.height).max(0.0) / destination.height,
                 ];
                 let mut vertex = Vertex::textured(
                     Point2::new(destination.x + x, destination.y + y),
@@ -1500,48 +1692,99 @@ impl Tessellator {
         if !triangle_has_area(&triangle) {
             return Ok(());
         }
-        let mut polygon: Option<Vec<Vertex>> = None;
+        // Clip and map a single triangle in place while every clip either
+        // contains or excludes it, which is by far the most common case.
+        let mut parts: Option<Vec<Vec<Vertex>>> = None;
         let mut end = self.clip_stack.len();
-        for scope in self.scopes.iter().rev() {
-            if !clip_vertices(
-                &self.clip_stack[scope.first_clip..end],
-                &triangle,
-                &mut polygon,
-            )? {
-                return Ok(());
+        for level in (0..=self.scopes.len()).rev() {
+            let scope = level.checked_sub(1).map(|index| &self.scopes[index]);
+            let first = scope.map_or(0, |scope| scope.first_clip);
+            for index in first..end {
+                if self.redundant_clip == Some(index) {
+                    continue;
+                }
+                let clip = &self.clip_stack[index];
+                if parts.is_none() {
+                    // Rectangular clips are applied by the GPU scissor. Reject
+                    // whole invisible triangles here too, before they spend the
+                    // bounded CPU and upload budget. Keep intersecting triangles
+                    // unchanged.
+                    if clip.excludes(&triangle) {
+                        return Ok(());
+                    }
+                    if clip.contours.is_none() || clip.contains_in_rounded_core(&triangle) {
+                        continue;
+                    }
+                }
+                let mut cut = Vec::new();
+                for part in parts
+                    .take()
+                    .unwrap_or_else(|| alloc::vec![Vec::from(triangle)])
+                {
+                    clip.cut(part, &mut cut)?;
+                }
+                if cut.is_empty() {
+                    return Ok(());
+                }
+                parts = Some(cut);
             }
-            end = scope.first_clip;
-            for vertex in polygon.as_deref_mut().unwrap_or(&mut triangle) {
+            end = first;
+            let Some(scope) = scope else { break };
+            let map = |vertex: &mut Vertex| {
                 let [x, y] = vertex.position;
                 let point = scope.map.apply(Point::new(x, y));
                 vertex.position = [point.x, point.y];
+            };
+            match &mut parts {
+                Some(parts) => parts.iter_mut().flatten().for_each(map),
+                None => triangle.iter_mut().for_each(map),
             }
         }
-        if !clip_vertices(&self.clip_stack[..end], &triangle, &mut polygon)? {
-            return Ok(());
-        }
-        let additional = polygon.as_ref().map_or(3, |vertices| {
-            (1..vertices.len() - 1)
-                .filter(|&index| {
-                    triangle_has_area(&[vertices[0], vertices[index], vertices[index + 1]])
-                })
-                .count()
-                .saturating_mul(3)
-        });
-        if self.vertices.len().saturating_add(additional) > MAX_FRAME_VERTICES {
+        let Some(parts) = parts else {
+            return self.append_triangles([triangle].into_iter());
+        };
+        self.append_triangles(parts.iter().flat_map(|part| {
+            (1..part.len() - 1).map(move |index| [part[0], part[index], part[index + 1]])
+        }))
+    }
+
+    /// Add triangles of a finished mesh, mapped to the frame.
+    pub(crate) fn append_mapped(
+        &mut self,
+        vertices: &[Vertex],
+        map: Affine,
+        scissor: PixelBounds,
+    ) -> Result<GeometryRange> {
+        let start = self.vertices.len();
+        if start + vertices.len() > MAX_FRAME_VERTICES {
             return Err(Error::FrameTooComplex);
         }
         self.vertices
-            .try_reserve(additional)
+            .try_reserve(vertices.len())
             .map_err(|_| Error::FrameTooComplex)?;
-        if let Some(polygon) = polygon {
-            for index in 1..polygon.len() - 1 {
-                let triangle = [polygon[0], polygon[index], polygon[index + 1]];
-                if triangle_has_area(&triangle) {
-                    self.vertices.extend_from_slice(&triangle);
-                }
+        self.vertices.extend(vertices.iter().map(|vertex| {
+            let [x, y] = vertex.position;
+            let point = map.apply(Point::new(x, y));
+            Vertex {
+                position: [point.x, point.y],
+                ..*vertex
             }
-        } else {
+        }));
+        Ok(GeometryRange {
+            first_vertex: u32::try_from(start).map_err(|_| Error::FrameTooComplex)?,
+            vertex_count: u32::try_from(vertices.len()).map_err(|_| Error::FrameTooComplex)?,
+            scissor,
+        })
+    }
+
+    fn append_triangles(&mut self, triangles: impl Iterator<Item = [Vertex; 3]>) -> Result<()> {
+        for triangle in triangles.filter(triangle_has_area) {
+            if self.vertices.len() + 3 > MAX_FRAME_VERTICES {
+                return Err(Error::FrameTooComplex);
+            }
+            self.vertices
+                .try_reserve(3)
+                .map_err(|_| Error::FrameTooComplex)?;
             self.vertices.extend_from_slice(&triangle);
         }
         Ok(())
@@ -1577,34 +1820,24 @@ impl Tessellator {
     }
 }
 
-/// Clip a triangle, or the polygon that is already left of it. Returns false
-/// when nothing is left.
-fn clip_vertices(
-    clips: &[ClipShape],
-    triangle: &[Vertex; 3],
-    polygon: &mut Option<Vec<Vertex>>,
-) -> Result<bool> {
-    for clip in clips {
-        let vertices = polygon.as_deref().unwrap_or(triangle);
-        // Rectangular clips are applied by the GPU scissor. Reject whole
-        // invisible triangles here too, before they spend the bounded CPU
-        // and upload budget. Keep intersecting triangles unchanged.
-        if clip.excludes(vertices) {
-            return Ok(false);
-        }
-        let Some(rounded) = clip.rounded_polygon.as_ref() else {
-            continue;
-        };
-        if clip.contains_in_rounded_core(vertices) {
-            continue;
-        }
-        let clipped = clip_to_convex_polygon(vertices, rounded)?;
-        if clipped.len() < 3 {
-            return Ok(false);
-        }
-        *polygon = Some(clipped);
-    }
-    Ok(true)
+/// Left, top, right and bottom.
+fn polygon_bounds(points: impl Iterator<Item = Point2>) -> [f32; 4] {
+    points.fold(
+        [
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        ],
+        |bounds, point| {
+            [
+                bounds[0].min(point.x),
+                bounds[1].min(point.y),
+                bounds[2].max(point.x),
+                bounds[3].max(point.y),
+            ]
+        },
+    )
 }
 
 fn pixel_bounds(rect: FloatRect, frame_width: u32, frame_height: u32) -> Option<PixelBounds> {
@@ -1693,6 +1926,10 @@ fn rounded_rect_points_with_segments(rect: FloatRect, radius: f32, segments: usi
     points
 }
 
+/// The part of a convex polygon inside another one.
+///
+/// Polygons that share an edge, and clips that do, are cut at exactly the same
+/// points. A difference in the last bit would leave pixels between them empty.
 fn clip_to_convex_polygon(vertices: &[Vertex], clip: &[Point2]) -> Result<Vec<Vertex>> {
     if vertices.len() < 3 || clip.len() < 3 {
         return Ok(Vec::new());
@@ -1715,6 +1952,12 @@ fn clip_to_convex_polygon(vertices: &[Vertex], clip: &[Point2]) -> Result<Vec<Ve
             break;
         }
         output.clear();
+        let (edge_start, edge_end, orientation) =
+            if (edge_start.x, edge_start.y) <= (edge_end.x, edge_end.y) {
+                (edge_start, edge_end, orientation)
+            } else {
+                (edge_end, edge_start, -orientation)
+            };
         let mut previous = input[input.len() - 1];
         let mut previous_distance =
             edge_distance(edge_start, edge_end, previous.point(), orientation);
@@ -1724,10 +1967,15 @@ fn clip_to_convex_polygon(vertices: &[Vertex], clip: &[Point2]) -> Result<Vec<Ve
             let previous_inside = previous_distance >= -0.0001;
             let current_inside = current_distance >= -0.0001;
             if previous_inside != current_inside {
-                let denominator = previous_distance - current_distance;
+                let [(from, start), (to, end)] = if previous.position <= current.position {
+                    [(previous, previous_distance), (current, current_distance)]
+                } else {
+                    [(current, current_distance), (previous, previous_distance)]
+                };
+                let denominator = start - end;
                 if denominator.abs() > f32::EPSILON {
-                    let amount = (previous_distance / denominator).clamp(0.0, 1.0);
-                    output.push(previous.interpolate(current, amount));
+                    let amount = (start / denominator).clamp(0.0, 1.0);
+                    output.push(from.interpolate(to, amount));
                 }
             }
             if current_inside {
@@ -1992,6 +2240,44 @@ mod tests {
         (0..count)
             .map(|i| f(core::f32::consts::TAU * i as f32 / count as f32))
             .collect()
+    }
+
+    #[test]
+    fn a_soft_clip_leaves_no_gap_between_the_triangles_of_a_quad() {
+        let mut tessellator =
+            Tessellator::new(1000, 256, 256, FloatRect::new(0., 0., 256., 256.)).unwrap();
+        tessellator
+            .push_clip(Rect::from_xywh(10.25, 20.5, 201.3, 150.7), 17.)
+            .unwrap();
+        let quad = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+        for offset in 0..40 {
+            let offset = offset as f32 * -1.37;
+            let first = tessellator.vertices().len();
+            tessellator
+                .textured_rect(FloatRect::new(offset, offset, 256., 256.), quad)
+                .unwrap()
+                .unwrap();
+            // Points on the diagonal belong to both triangles.
+            let mut points = std::collections::BTreeMap::new();
+            for triangle in tessellator.vertices()[first..].chunks(3) {
+                let side = triangle
+                    .iter()
+                    .map(|vertex| vertex.position[0] - vertex.position[1])
+                    .sum::<f32>()
+                    > 0.;
+                for vertex in triangle {
+                    let [x, y] = vertex.position;
+                    if (x - y).abs() < 0.001 {
+                        let sides = points
+                            .entry((x.to_bits(), y.to_bits()))
+                            .or_insert([false; 2]);
+                        sides[side as usize] = true;
+                    }
+                }
+            }
+            assert!(points.len() >= 2);
+            assert!(points.values().all(|sides| *sides == [true; 2]), "{offset}");
+        }
     }
 
     #[test]

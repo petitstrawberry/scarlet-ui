@@ -335,8 +335,13 @@ not move away.
 
 A blurred material, such as glass, keeps its blur while it is scaled up or down.
 While it is rotated or mirrored, it shows an opaque tint and its rim instead of
-the blur. On GPU
-backends, the edges of a clip inside rotated content are not antialiased.
+the blur.
+
+While only the scale, rotation, offset, or opacity of a view changes, GPU backends
+keep its content on the GPU and submit a new matrix for each frame. This does not
+apply while a rounded clip outside the view cuts through it, or to custom paint
+extensions such as canvases inside it; then the content is prepared again for each
+frame.
 
 The public `Animatable` trait supplies interpolation for `f32`, `f64`,
 `[f32; N]`, `Point`, `Size`, and `Color`; implementing it for a custom model does

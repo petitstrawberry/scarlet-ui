@@ -15,7 +15,7 @@ use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::layers::{
     LayerChild, LayerClip, LayerId, LayerPrimitive, LayerPrimitiveKind, LayerStore, PictureChunk,
 };
-use crate::pipeline::{PipelineId, PipelineOwner};
+use crate::pipeline::{PipelineId, PipelineOwner, damage};
 use crate::renderer::{
     BackendFrame, CpuPaintBackend, CpuPaintRenderer, CpuRenderer, FrameSize, PaintBackend,
     PaintContext, PresentedFrame,
@@ -26,7 +26,6 @@ use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-const MAX_PRESENT_DAMAGE_RECTS: usize = 4;
 // Bound partial-damage bookkeeping when many elements change in one frame.
 const MAX_PARTIAL_PAINT_IDS: usize = 64;
 
@@ -1217,11 +1216,11 @@ impl RenderingPipeline {
                         );
                     }
                 }
-                for id in self.pipeline_owner.last_composite_ids() {
-                    if let Some(element) = self.element_tree.find_element(*id) {
-                        self.retained_paint.sync_composite(element);
-                    }
-                }
+                let retained_paint = &mut self.retained_paint;
+                self.element_tree
+                    .visit_elements(self.pipeline_owner.last_composite_ids(), &mut |element| {
+                        retained_paint.sync_composite(element)
+                    });
             }
         }
         if !self.direct_paint_deferred && self.paint_damage.as_ref().is_some_and(Vec::is_empty) {
@@ -1624,13 +1623,16 @@ impl RenderingPipeline {
     }
 
     fn last_paint_ids_require_full_refresh(&self) -> bool {
-        self.pipeline_owner.last_paint_ids().iter().any(|id| {
-            let Some(element) = self.element_tree.find_element(*id) else {
-                return true;
-            };
-            !self.last_paint_bounds.contains_key(&element.id())
-                || Self::subtree_has_untracked_retained_boundary(element, &self.last_paint_bounds)
-        })
+        let ids = self.pipeline_owner.last_paint_ids();
+        let mut found = 0;
+        let mut untracked = false;
+        self.element_tree.visit_elements(ids, &mut |element| {
+            found += 1;
+            untracked = untracked
+                || !self.last_paint_bounds.contains_key(&element.id())
+                || Self::subtree_has_untracked_retained_boundary(element, &self.last_paint_bounds);
+        });
+        untracked || found != ids.len()
     }
 
     fn subtree_has_untracked_retained_boundary(
@@ -3634,9 +3636,9 @@ impl RenderingPipeline {
             }
         }
 
-        Self::coalesce_damage_rects(damage);
+        damage::coalesce(damage);
 
-        let damage_area = Self::damage_rects_area(damage);
+        let damage_area = damage::total_area(damage);
         let window_area = (physical_width as u64).saturating_mul(physical_height as u64);
         if damage_area >= window_area {
             damage.clear();
@@ -3694,79 +3696,6 @@ impl RenderingPipeline {
             (x1 - x0).max(0.0) as u32,
             (y1 - y0).max(0.0) as u32,
         )
-    }
-
-    fn coalesce_damage_rects(rects: &mut Vec<DamageRect>) {
-        rects.retain(|(_, _, width, height)| *width > 0 && *height > 0);
-
-        loop {
-            // Every union can touch an earlier rectangle or cross another
-            // region. Restart the merge pass after both kinds of expansion;
-            // overlapping output damage would composite alpha more than once.
-            let touching = (0..rects.len()).find_map(|i| {
-                ((i + 1)..rects.len())
-                    .find(|&j| Self::damage_rects_touch_or_overlap(rects[i], rects[j]))
-                    .map(|j| (i, j))
-            });
-            if let Some((i, j)) = touching {
-                rects[i] = Self::union_damage_rect(rects[i], rects[j]);
-                rects.remove(j);
-                continue;
-            }
-            if rects.len() <= MAX_PRESENT_DAMAGE_RECTS {
-                break;
-            }
-            let mut best_pair = (0usize, 1usize);
-            let mut best_extra = u64::MAX;
-
-            for i in 0..rects.len() {
-                for j in (i + 1)..rects.len() {
-                    let union = Self::union_damage_rect(rects[i], rects[j]);
-                    let extra = Self::damage_rect_area(union)
-                        .saturating_sub(Self::damage_rect_area(rects[i]))
-                        .saturating_sub(Self::damage_rect_area(rects[j]));
-                    if extra < best_extra {
-                        best_extra = extra;
-                        best_pair = (i, j);
-                    }
-                }
-            }
-
-            let (i, j) = best_pair;
-            rects[i] = Self::union_damage_rect(rects[i], rects[j]);
-            rects.remove(j);
-        }
-    }
-
-    fn damage_rect_area(rect: DamageRect) -> u64 {
-        u64::from(rect.2).saturating_mul(u64::from(rect.3))
-    }
-
-    fn damage_rects_area(rects: &[DamageRect]) -> u64 {
-        rects.iter().fold(0u64, |area, rect| {
-            area.saturating_add(Self::damage_rect_area(*rect))
-        })
-    }
-
-    fn union_damage_rect(a: DamageRect, b: DamageRect) -> DamageRect {
-        let left = a.0.min(b.0);
-        let top = a.1.min(b.1);
-        let right = a.0.saturating_add(a.2).max(b.0.saturating_add(b.2));
-        let bottom = a.1.saturating_add(a.3).max(b.1.saturating_add(b.3));
-        (
-            left,
-            top,
-            right.saturating_sub(left),
-            bottom.saturating_sub(top),
-        )
-    }
-
-    fn damage_rects_touch_or_overlap(a: DamageRect, b: DamageRect) -> bool {
-        let a_right = a.0.saturating_add(a.2);
-        let a_bottom = a.1.saturating_add(a.3);
-        let b_right = b.0.saturating_add(b.2);
-        let b_bottom = b.1.saturating_add(b.3);
-        a.0 <= b_right && a_right >= b.0 && a.1 <= b_bottom && a_bottom >= b.1
     }
 
     /// Handle a render frame and return the buffer with physical damage rectangles.

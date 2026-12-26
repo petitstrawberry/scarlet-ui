@@ -144,6 +144,8 @@ impl SgfxPaintEncoder {
             vertex_buffer: self.optical_cache.buffer,
             offset: [rect.left() * scale, rect.top() * scale],
             snap_phase: [0.; 2],
+            map: None,
+            opacity: 1.0,
         }))
     }
 

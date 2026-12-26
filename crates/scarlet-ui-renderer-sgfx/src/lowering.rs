@@ -5,6 +5,7 @@ mod optical_cache;
 mod retained;
 mod shadow_cache;
 mod tiles;
+mod transformed;
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::rc::Rc;
@@ -93,6 +94,9 @@ struct Draw {
     offset: [f32; 2],
     // Text keeps its logical x and baseline; images/icons keep their fractional phase.
     snap_phase: [f32; 2],
+    // Applied to the vertices by the GPU, for the mesh of a transformed recording.
+    map: Option<scarlet_ui_core::geometry::Affine>,
+    opacity: f32,
 }
 
 enum UploadBytes<'frame> {
@@ -119,10 +123,34 @@ struct TextureUpload<'frame> {
     bytes: UploadBytes<'frame>,
 }
 
+impl TextureUpload<'_> {
+    /// An alpha mask with empty texels around it.
+    fn with_border(&self, border: u32) -> TextureUpload<'static> {
+        let (width, height) = (self.width + 2 * border, self.height + 2 * border);
+        let mut bytes = alloc::vec![0; width as usize * height as usize];
+        let rows = self.bytes.as_slice().chunks(self.bytes_per_row as usize);
+        let targets = bytes.chunks_exact_mut(width as usize).skip(border as usize);
+        for (row, target) in rows.zip(targets).take(self.height as usize) {
+            target[border as usize..][..self.width as usize]
+                .copy_from_slice(&row[..self.width as usize]);
+        }
+        TextureUpload {
+            texture: self.texture,
+            x: self.x - border,
+            y: self.y - border,
+            width,
+            height,
+            bytes_per_row: width,
+            bytes: UploadBytes::Shared(Arc::from(bytes)),
+        }
+    }
+}
+
 struct LoweredFrame<'frame> {
     vertex_bytes: Vec<u8>,
     draws: Vec<Draw>,
     uploads: Vec<TextureUpload<'frame>>,
+    transformed_meshes: Vec<(u64, u32, u32)>,
 }
 
 fn texture_upload_scheduled(
@@ -244,10 +272,13 @@ impl GlyphAtlas {
         Some(bounds)
     }
 
+    /// Every slot has empty texels on all sides, for filtering its edges.
+    /// Neighbors share them.
     fn next_slot(&self, width: u32, height: u32) -> Option<(PixelBounds, u32, u32, u32)> {
+        const LIMIT: u32 = GLYPH_ATLAS_SIZE - GLYPH_ATLAS_PADDING;
         let padded_width = width.checked_add(GLYPH_ATLAS_PADDING)?;
         let padded_height = height.checked_add(GLYPH_ATLAS_PADDING)?;
-        if padded_width > GLYPH_ATLAS_SIZE || padded_height > GLYPH_ATLAS_SIZE {
+        if padded_width > LIMIT || padded_height > LIMIT {
             return None;
         }
 
@@ -255,22 +286,22 @@ impl GlyphAtlas {
         let mut y = self.cursor_y;
         let mut row_height = self.row_height;
         if x.checked_add(padded_width)
-            .is_none_or(|right| right > GLYPH_ATLAS_SIZE)
+            .is_none_or(|right| right > LIMIT)
         {
             x = 0;
             y = y.checked_add(row_height)?;
             row_height = 0;
         }
         if y.checked_add(padded_height)
-            .is_none_or(|bottom| bottom > GLYPH_ATLAS_SIZE)
+            .is_none_or(|bottom| bottom > LIMIT)
         {
             return None;
         }
 
         Some((
             PixelBounds {
-                x,
-                y,
+                x: x + GLYPH_ATLAS_PADDING,
+                y: y + GLYPH_ATLAS_PADDING,
                 width,
                 height,
             },
@@ -281,12 +312,9 @@ impl GlyphAtlas {
     }
 
     fn empty_can_allocate(width: u32, height: u32) -> bool {
-        width
-            .checked_add(GLYPH_ATLAS_PADDING)
-            .is_some_and(|padded| padded <= GLYPH_ATLAS_SIZE)
-            && height
-                .checked_add(GLYPH_ATLAS_PADDING)
-                .is_some_and(|padded| padded <= GLYPH_ATLAS_SIZE)
+        [width, height]
+            .into_iter()
+            .all(|side| side <= GLYPH_ATLAS_SIZE - 2 * GLYPH_ATLAS_PADDING)
     }
 }
 
@@ -478,6 +506,7 @@ pub struct SgfxPaintEncoder {
     shadow_cache: Option<shadow_cache::ShadowCache>,
     shape_cache: crate::geometry::ShapeCache,
     optical_cache: optical_cache::OpticalCache,
+    transformed_meshes: transformed::TransformedMeshes,
     backdrop: Option<backdrop::Resources>,
     backdrop_pixels: u64,
     backdrop_filters: u32,
@@ -640,6 +669,7 @@ impl SgfxPaintEncoder {
             shadow_cache: None,
             shape_cache: crate::geometry::ShapeCache::default(),
             optical_cache: optical_cache::OpticalCache::default(),
+            transformed_meshes: transformed::TransformedMeshes::default(),
             backdrop: None,
             backdrop_pixels: 0,
             backdrop_filters: 0,
@@ -1175,6 +1205,7 @@ impl SgfxPaintEncoder {
         let mut tessellator =
             Tessellator::new(scale_milli, self.width, self.height, render_bounds)?;
         tessellator.shape_cache = core::mem::take(&mut self.shape_cache);
+        self.transformed_meshes.begin_frame(self.frame_serial);
         let mut draws = Vec::new();
         let mut uploads = Vec::new();
         let mut buffer_mappings: Vec<(u64, TextureId)> = Vec::new();
@@ -1206,6 +1237,7 @@ impl SgfxPaintEncoder {
             vertex_bytes,
             draws,
             uploads,
+            transformed_meshes: self.transformed_meshes.take_recorded(),
         })
     }
 
@@ -1233,15 +1265,29 @@ impl SgfxPaintEncoder {
                     if let Some(scope) = tessellator.enter_transform(*transform, factor as f32) {
                         // Mesh replay cannot reproduce the snapping in here.
                         let recording = core::mem::take(&mut self.recording_mesh);
-                        let lowered = self.lower_commands(
-                            inner,
-                            scale_milli.max(1).saturating_mul(factor),
+                        let scale_milli = scale_milli.max(1).saturating_mul(factor);
+                        let mut lowered = self.draw_transformed_mesh(
+                            list,
+                            scale_milli,
                             opacity,
                             tessellator,
                             draws,
                             uploads,
                             buffer_mappings,
                         );
+                        if let Ok(false) = lowered {
+                            lowered = self
+                                .lower_commands(
+                                    inner,
+                                    scale_milli,
+                                    opacity,
+                                    tessellator,
+                                    draws,
+                                    uploads,
+                                    buffer_mappings,
+                                )
+                                .map(|()| true);
+                        }
                         self.recording_mesh = recording;
                         tessellator.leave_transform(scope);
                         lowered?;
@@ -1303,6 +1349,8 @@ impl SgfxPaintEncoder {
                                 vertex_buffer: None,
                                 offset: [0.0, 0.0],
                                 snap_phase: [0.0, 0.0],
+                                map: None,
+                                opacity: 1.0,
                             });
                         }
                         continue;
@@ -2933,6 +2981,7 @@ impl SgfxPaintEncoder {
             return Ok(());
         }
         self.submit_texture_uploads(executor, frame)?;
+        self.submit_transformed_meshes(executor, frame)?;
         self.submit_optical_uploads(executor)?;
 
         let table = Rc::clone(&self.table);
@@ -3119,15 +3168,20 @@ impl SgfxPaintEncoder {
                         pass.set_sampler(selected_sampler)
                             .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
                     }
-                    pass.set_uniforms(DrawUniforms::new(
-                        if draw.offset == [0., 0.] {
-                            transform
-                        } else {
-                            translated_pixel_transform(self.width, self.height, draw.offset)?
-                        },
-                        white,
-                    ))
-                    .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+                    let transform = if let Some(map) = draw.map {
+                        transformed::mapped_pixel_transform(self.width, self.height, map)?
+                    } else if draw.offset == [0., 0.] {
+                        transform
+                    } else {
+                        translated_pixel_transform(self.width, self.height, draw.offset)?
+                    };
+                    let tint = if draw.opacity == 1.0 {
+                        white
+                    } else {
+                        ir_color([1.0, 1.0, 1.0, draw.opacity])?
+                    };
+                    pass.set_uniforms(DrawUniforms::new(transform, tint))
+                        .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
                     let scissor =
                         PixelRect::new(scissor.x, scissor.y, scissor.width, scissor.height)
                             .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
@@ -3169,8 +3223,19 @@ impl SgfxPaintEncoder {
         // aggregating the whole frame into one potentially oversized stream.
         // Native splitting of an individual upload remains backend-owned.
         for uploads in frame.uploads.chunk_by(|a, b| a.texture == b.texture) {
+            let is_atlas = self
+                .glyph_atlases
+                .iter()
+                .any(|atlas| atlas.texture == uploads[0].texture);
+            // Upload the empty texels around a mask too. The atlas can still
+            // hold older masks there.
+            let bordered = uploads
+                .iter()
+                .filter(|_| is_atlas)
+                .map(|upload| upload.with_border(GLYPH_ATLAS_PADDING))
+                .collect::<Vec<_>>();
             let mut encoder = CommandEncoder::new(&table);
-            for upload in uploads {
+            for upload in if is_atlas { &bordered } else { uploads } {
                 let texture = table
                     .texture_ref(upload.texture)
                     .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
@@ -3573,6 +3638,8 @@ fn push_draw_phase(
         vertex_buffer: None,
         offset: [0., 0.],
         snap_phase,
+        map: None,
+        opacity: 1.0,
     });
     Ok(())
 }
@@ -4003,13 +4070,14 @@ mod tests {
         let first = atlas
             .allocate(
                 AtlasEntryKind::Glyph,
-                GLYPH_ATLAS_SIZE - GLYPH_ATLAS_PADDING,
+                GLYPH_ATLAS_SIZE - 2 * GLYPH_ATLAS_PADDING,
                 10,
             )
             .unwrap();
         let second = atlas.allocate(AtlasEntryKind::Glyph, 8, 6).unwrap();
-        assert_eq!((first.x, first.y), (0, 0));
-        assert_eq!((second.x, second.y), (0, 11));
+        // One empty texel around each, shared between them.
+        assert_eq!((first.x, first.y), (1, 1));
+        assert_eq!((second.x, second.y), (1, 12));
         atlas.entries.push(GlyphTexture {
             key: GlyphRasterKey {
                 glyph_id: 'A' as u16,
@@ -6039,6 +6107,7 @@ mod tests {
         let glyph_bytes = Arc::<[u8]>::from(alloc::vec![0; 20]);
         let icon_bytes = Arc::<[u8]>::from(alloc::vec![0; 42]);
         let frame = LoweredFrame {
+            transformed_meshes: Vec::new(),
             vertex_bytes: Vec::new(),
             draws: Vec::new(),
             uploads: alloc::vec![

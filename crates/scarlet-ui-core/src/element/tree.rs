@@ -174,6 +174,39 @@ impl ElementTree {
         Self::find_element_recursive(self.root.as_deref()?, id)
     }
 
+    /// Visit the elements with the given distinct IDs in one walk, in tree
+    /// order. Looking up each ID by itself is quadratic when many change.
+    pub(crate) fn visit_elements(&self, ids: &[ElementId], visit: &mut dyn FnMut(&dyn Element)) {
+        fn walk(
+            element: &dyn Element,
+            ids: &[ElementId],
+            remaining: &mut usize,
+            visit: &mut dyn FnMut(&dyn Element),
+        ) {
+            if ids.binary_search(&element.id()).is_ok() {
+                *remaining -= 1;
+                visit(element);
+            }
+            for child in element.children() {
+                if *remaining == 0 {
+                    return;
+                }
+                walk(child.as_ref(), ids, remaining, visit);
+            }
+        }
+
+        let Some(root) = self.root.as_deref() else {
+            return;
+        };
+        let mut ids = Vec::from(ids);
+        ids.sort_unstable();
+        ids.dedup();
+        let mut remaining = ids.len();
+        if remaining > 0 {
+            walk(root, &ids, &mut remaining, visit);
+        }
+    }
+
     /// Select a relayout ancestor in one search of the current tree. Inspect
     /// ancestors while unwinding, without allocating a path or searching from
     /// the root again for each ancestor's constraints and size.

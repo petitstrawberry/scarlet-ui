@@ -25,12 +25,12 @@ fn coalesced_damage_rectangles_never_overlap_after_expansion() {
             };
             rectangles.push((next() % 100, next() % 100, next() % 20 + 1, next() % 20 + 1));
         }
-        RenderingPipeline::coalesce_damage_rects(&mut rectangles);
-        assert!(rectangles.len() <= MAX_PRESENT_DAMAGE_RECTS);
+        damage::coalesce(&mut rectangles);
+        assert!(rectangles.len() <= damage::MAX_PRESENT_DAMAGE_RECTS);
         for (index, a) in rectangles.iter().enumerate() {
             for b in &rectangles[index + 1..] {
                 assert!(
-                    !RenderingPipeline::damage_rects_touch_or_overlap(*a, *b),
+                    !damage::touch_or_overlap(*a, *b),
                     "Expanded damage must not blend alpha twice: {rectangles:?}"
                 );
             }

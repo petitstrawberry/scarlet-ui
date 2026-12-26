@@ -190,7 +190,7 @@ fn transformed_content_matches_the_cpu_renderer() {
             let paint = scene(transform, &list);
             let (gpu, cpu) = (target.draw(&paint, None), cpu(&paint, scale));
             let (mean, _) = difference(&gpu, &cpu);
-            assert!(mean < 1.0, "scale {scale}, case {index}: mean {mean}");
+            assert!(mean < 0.75, "scale {scale}, case {index}: mean {mean}");
         }
     }
 }
@@ -345,6 +345,93 @@ fn rotated_glass_keeps_its_rim() {
             plain.draw_transformed(placed(1.5, 1.5, degrees), inner.into_display_list());
             assert!(difference(&gpu, &target.draw(&plain, None)).1 > 25);
             assert!(difference(&software, &cpu(&plain, scale)).1 > 25);
+        }
+    }
+}
+
+/// Enough text for a mesh with its own vertex buffer.
+fn paragraph(line: &str) -> Arc<DisplayList> {
+    let mut paint = PaintContext::new();
+    paint.fill_rounded_rect(
+        Rect::from_xywh(0., 0., 100., 100.),
+        12.,
+        Color::rgb(0.9, 0.95, 0.8),
+    );
+    for row in 0..12 {
+        paint.draw_text(Point::new(4., 4. + row as f32 * 8.), line, Color::BLACK, 7.);
+    }
+    paint.into_display_list()
+}
+
+#[test]
+fn an_animation_draws_the_same_pixels_as_its_single_frames() {
+    let Some(context) = context() else { return };
+    let lists = [
+        card(),
+        paragraph("The quick brown fox jumps"),
+        paragraph("over the lazy dog 0123456"),
+    ];
+    for scale in [1000, 2000] {
+        let mut animated = Target::new(&context, scale);
+        for frame in 0..12 {
+            let step = frame as f32;
+            let mut paint = PaintContext::new();
+            paint.fill_rect(Rect::from_xywh(0., 90., 200., 20.), Color::RED);
+            for (index, list) in lists.iter().chain(&lists[1..2]).enumerate() {
+                let around = Point::new(50. + index as f32 * 25., 50. + step);
+                paint.set_opacity(1. - step * 0.05 * index as f32);
+                paint.draw_transformed(
+                    Affine::scale_rotate(
+                        0.5 + step * 0.04,
+                        0.6 + step * 0.06,
+                        step * 9. + 4.,
+                        Point::new(50., 50.),
+                    )
+                    .placed_at(around),
+                    Arc::clone(list),
+                );
+            }
+            let kept = animated.draw(&paint, None);
+            let single = Target::new(&context, scale).draw(&paint, None);
+            let (mean, max) = difference(&kept, &single);
+            // The GPU and the CPU round mapped positions differently.
+            assert!(
+                mean < 0.02 && max <= 24,
+                "scale {scale}, frame {frame}: mean {mean}, max {max}"
+            );
+        }
+    }
+}
+
+#[test]
+fn clips_inside_a_rotation_have_soft_edges() {
+    let Some(context) = context() else { return };
+    let clipped = |radius: f32| {
+        let mut paint = PaintContext::new();
+        paint.push_rounded_clip(Rect::from_xywh(20., 20., 60., 60.), radius);
+        paint.fill_rect(Rect::from_xywh(0., 0., 100., 100.), Color::BLACK);
+        paint.pop_clip();
+        paint.into_display_list()
+    };
+    let filled = |radius: f32| {
+        let mut paint = PaintContext::new();
+        paint.fill_rounded_rect(Rect::from_xywh(20., 20., 60., 60.), radius, Color::BLACK);
+        paint.into_display_list()
+    };
+    let mut target = Target::new(&context, 1000);
+    for radius in [0., 16.] {
+        for degrees in [0.01, 12., 45.] {
+            let mut draw = |list| {
+                let mut paint = PaintContext::new();
+                paint.draw_transformed(placed(1.5, 1.5, degrees), list);
+                target.draw(&paint, None)
+            };
+            // The edge of a clip looks like the edge of a shape.
+            let (mean, max) = difference(&draw(clipped(radius)), &draw(filled(radius)));
+            assert!(
+                mean < 0.1 && max <= 40,
+                "radius {radius}, {degrees} degrees: mean {mean}, max {max}"
+            );
         }
     }
 }

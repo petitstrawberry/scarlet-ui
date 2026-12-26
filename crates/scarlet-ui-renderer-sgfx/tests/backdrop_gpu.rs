@@ -1408,11 +1408,36 @@ fn nested_cached_scroll_pictures_match_full_frames_in_window_space() {
                 .unwrap();
             let a = a_resources.read_texture(a_target).unwrap();
             let b = b_resources.read_texture(b_target).unwrap();
-            let max = a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
-            assert!(
-                max <= 3,
-                "nested cached pixels diverged: scale={scale} analytic={analytic} step={step} max={max}"
-            );
+            // A picture is blended before a clip fades its edge, and flat paint
+            // is faded first. Only pixels on the edge of a clip may show that.
+            let clips = [
+                (Rect::from_xywh(0., 0., 240., 480.), 10.),
+                (Rect::from_xywh(9.75, 30. - outer_offset, 190., 240.), 9.),
+                (
+                    Rect::from_xywh(27.75, 54. - outer_offset - middle_offset, 150., 130.),
+                    7.,
+                ),
+            ];
+            let on_edge = |index: usize| {
+                let scale = scale as f32;
+                let pixel = index as u32 / 4;
+                let x = ((pixel % width) as f32 + 0.5) / scale;
+                let y = ((pixel / width) as f32 + 0.5) / scale;
+                clips.iter().any(|(rect, radius)| {
+                    let half = (rect.size.width * 0.5, rect.size.height * 0.5);
+                    let x = (x - rect.origin.x - half.0).abs() - half.0 + radius;
+                    let y = (y - rect.origin.y - half.1).abs() - half.1 + radius;
+                    let distance = x.max(0.).hypot(y.max(0.)) + x.max(y).min(0.) - radius;
+                    distance.abs() * scale <= 1.
+                })
+            };
+            for (index, (a, b)) in a.iter().zip(&b).enumerate() {
+                let limit = if on_edge(index) { 32 } else { 3 };
+                assert!(
+                    a.abs_diff(*b) <= limit,
+                    "nested cached pixels diverged: scale={scale} analytic={analytic} step={step} index={index}: {a} and {b}"
+                );
+            }
             old_middle = Some(middle);
             old_outer = Some(outer);
         }
