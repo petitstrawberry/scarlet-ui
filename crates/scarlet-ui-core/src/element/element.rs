@@ -523,6 +523,11 @@ pub trait Element {
         false
     }
 
+    /// The layers last set with [`Self::set_modal_views`], and leaving ones.
+    fn modal_layers_mut(&mut self) -> &mut [Box<dyn Element>] {
+        &mut []
+    }
+
     /// Children before this index are covered by a modal: they stay visible but
     /// take no keyboard focus or popup input and are hidden from assistive
     /// technology. Zero unless this is a window presenting a modal.

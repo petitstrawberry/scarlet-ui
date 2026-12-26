@@ -289,6 +289,8 @@ pub struct AccessibilityInfo {
     pub(crate) items: Option<ListItems>,
     /// The child elements read from the last one, which is drawn on top.
     pub(crate) front_first: bool,
+    /// What the element shows of itself, when that is less than its bounds.
+    pub(crate) visible: Option<Rect>,
 }
 
 /// The mounted range of a virtual list.

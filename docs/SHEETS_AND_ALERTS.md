@@ -1,4 +1,4 @@
-# Sheets and alerts
+# Sheets, alerts, popovers and tooltips
 
 A sheet presents any view above the window until it is dismissed. An alert asks
 a short question that has to be answered. Both are driven by a `State` and can be
@@ -53,6 +53,17 @@ let list = files.alert_item(deleting, |file: File| {
 
 `sheet_item` does the same for sheets.
 
+A popover is a small sheet next to the view that presents it, and a tooltip
+explains a view while the pointer rests on it:
+
+```rust
+let options = Button::new("Options")
+    .on_click(move || open.set(true))
+    .popover(shown, || Text::new("Details").padding(12.0))
+    .popover_edge(Edge::Trailing)
+    .help("Change how the list is shown");
+```
+
 ## Layout
 
 The presenting view keeps its place and size. The modal belongs to the window: no
@@ -62,19 +73,24 @@ content in a `ScrollView`. The surface adds no padding of its own. The window
 behind is dimmed, except for a title bar drawn by ScarletUI, whose buttons keep
 working. A view outside any `Window` cannot present.
 
+A popover appears below its view, or on the side given to `popover_edge`, and on
+the opposite side where that has more room. It is centered on the view as far as
+the window allows, stays 8 pixels inside it, and follows the view when that moves.
+The window behind is not dimmed.
+
 An alert has a fixed width. Two short buttons share a row with the cancelling one
 first; otherwise buttons are stacked with it last. Without buttons there is "OK".
 
 ## Dismissal
 
-| | Sheet | Alert |
+| | Sheet, popover | Alert |
 |---|---|---|
 | Set the state | yes | yes |
 | Escape | yes | the cancel button, or the only one |
 | Click outside | yes | no |
 | Enter | no | the default button |
 
-`interactive_dismiss_disabled(true)` leaves a sheet to its own controls, for
+`interactive_dismiss_disabled(true)` leaves a sheet or popover to its own controls, for
 example while it holds unsaved input. `on_dismiss` runs after either kind was
 dismissed, whatever dismissed it, but not when the presenting view itself goes
 away; the modal then goes with it.
@@ -100,11 +116,24 @@ Assistive technology sees the topmost modal as a dialog or an alert, without the
 content it covers. An alert is named by its title; name a sheet with
 `presentation_label`.
 
+## Tooltips
+
+`help` shows its text after the pointer has rested on the view for 0.6 seconds,
+or at once when it comes from a view whose tooltip is visible. The next key,
+click or scroll removes it until the pointer comes to another view. Where helped
+views nest, the innermost answers. Long text wraps.
+
+A tooltip never takes input or focus. Its text is also the accessibility hint of
+the view, which is how keyboard and touch users can reach it, so do not put
+anything there that the view does not make clear by itself.
+
 ## Animation and cost
 
-Modals fade and scale in for 180 ms and out again; input behind a dismissed modal
+Sheets and alerts fade and scale in for 180 ms and out again, popovers and
+tooltips fade in 110 ms; input behind a dismissed modal
 returns at once. Change the state inside `without_animation` to skip this.
 
 The content closure runs when the modal is shown and again whenever the
 presenting view is described anew. State read by views inside the modal updates
-it as usual. A view whose modal is not shown costs one state subscription.
+it as usual. A view whose modal is not shown costs one state subscription, and one
+with a tooltip not even that.

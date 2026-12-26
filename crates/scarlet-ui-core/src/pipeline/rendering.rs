@@ -3925,6 +3925,7 @@ impl RenderingPipeline {
         if menu.items().is_empty() {
             return;
         }
+        self.event_dispatcher.hide_tooltip(&self.element_tree);
         self.context_menu = Some(context_menu::ContextMenuPopup::new(
             menu,
             point,

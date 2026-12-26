@@ -275,7 +275,9 @@ impl Collector {
             focused_part,
             items,
             front_first,
+            visible,
         } = info;
+        let bounds = visible.map_or(bounds, window_rect);
 
         for part in parts {
             Self::collect_part(id, part, &window_rect, out);

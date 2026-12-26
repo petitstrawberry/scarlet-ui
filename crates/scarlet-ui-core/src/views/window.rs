@@ -14,6 +14,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
+use super::modal::LayerKind;
 use crate::accessibility::{
     AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityPart,
     AccessibilityProperties, AccessibilityRole,
@@ -1353,7 +1354,7 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
     fn move_content(&mut self, by: f32) {
         let content = (self.children.len() - self.modal_layers).saturating_sub(1);
         for (index, child) in self.children.iter_mut().enumerate().skip(content) {
-            if index == content || super::modal::is_modal_panel(child.as_ref()) {
+            if index == content || LayerKind::of(child.as_ref()) != Some(LayerKind::Scrim) {
                 let position = child.position();
                 child.set_position(Point::new(position.x, position.y + by));
             }
@@ -1997,11 +1998,19 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
         true
     }
 
+    fn modal_layers_mut(&mut self) -> &mut [Box<dyn Element>] {
+        let first = self.children.len() - self.modal_layers;
+        &mut self.children[first..]
+    }
+
     fn modal_start(&self) -> usize {
         let first = self.children.len() - self.modal_layers;
         self.children[first..]
             .iter()
-            .rposition(|layer| super::modal::is_modal_panel(layer.as_ref()) && !layer.is_leaving())
+            .rposition(|layer| {
+                LayerKind::of(layer.as_ref()).is_some_and(LayerKind::is_modal)
+                    && !layer.is_leaving()
+            })
             .map_or(0, |index| first + index)
     }
 
@@ -2296,10 +2305,10 @@ impl WindowRenderObject {
         for layer in &mut children[first..] {
             let safe = self.safe_window_geometry_rect();
             // Dimming covers the reserved edges as well; panels avoid them.
-            let area = if super::modal::is_modal_panel(layer.as_ref()) {
-                safe
-            } else {
+            let area = if LayerKind::of(layer.as_ref()) == Some(LayerKind::Scrim) {
                 self.window_geometry_rect(Point::ZERO)
+            } else {
+                safe
             };
             let top = if self.decoration.title_bar.is_custom() {
                 safe.top() + titlebar_height() as f32

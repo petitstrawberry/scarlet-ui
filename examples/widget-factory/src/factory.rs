@@ -630,6 +630,7 @@ pub(crate) struct WidgetFactory {
     toggle_off: State<bool>,
     sheet_shown: State<bool>,
     alert_shown: State<bool>,
+    popover_shown: State<bool>,
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
@@ -659,6 +660,7 @@ impl WidgetFactory {
             toggle_off: State::new(StateId::new(33), false),
             sheet_shown: State::new(StateId::new(36), false),
             alert_shown: State::new(StateId::new(37), false),
+            popover_shown: State::new(StateId::new(38), false),
             text_value: State::new(StateId::new(22), String::from("Factory text field")),
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
@@ -811,6 +813,7 @@ impl WidgetFactory {
         let (open, ask) = (self.sheet_shown.clone(), self.alert_shown.clone());
         let (done, name) = (self.sheet_shown.clone(), self.text_value.clone());
         let cleared = self.text_value.clone();
+        let (more, value) = (self.popover_shown.clone(), self.text_value.clone());
         hstack![
             Button::new("Edit...")
                 .on_click(move || open.set(true))
@@ -837,7 +840,17 @@ impl WidgetFactory {
                         .button(AlertButton::destructive("Clear", move || {
                             cleared.set(String::new())
                         })),
-                ),
+                )
+                .help("Empty the text, after asking"),
+            Button::new("Rename...")
+                .on_click(move || more.set(true))
+                .popover(self.popover_shown.clone(), move || {
+                    TextField::new(value.clone())
+                        .frame_width(180.0)
+                        .padding(12.0)
+                })
+                .presentation_label("Rename the text")
+                .help("Change the text in place"),
         ]
         .spacing(8.0)
     }
@@ -1287,7 +1300,7 @@ impl WidgetFactory {
     fn inputs_page(&self) -> impl View + Clone + use<> {
         let content = vstack! {
             self.row("TextField", self.text_field()),
-            self.row("Sheet and alert", self.modals()),
+            self.row("Sheet, alert, popover", self.modals()),
             self.row("Select", self.select()),
             self.row("Slider", self.slider()),
             self.row_top("TextView", self.text_view()),

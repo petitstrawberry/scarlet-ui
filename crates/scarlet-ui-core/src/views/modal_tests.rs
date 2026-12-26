@@ -214,6 +214,10 @@ fn a_sheet_fades_in_centered_and_leaves_the_window_as_it_was() {
     let details = host.find(TextRole, "Details").bounds;
     assert!(details.left() > 100.0 && details.top() > 60.0);
     assert!(panel.bounds.contains(details.center()));
+    assert!(
+        panel.bounds.left() > 60.0,
+        "assistive technology sees the panel"
+    );
 
     shown.set(false);
     host.frame();
@@ -808,4 +812,247 @@ fn an_input_panel_moves_the_sheet_but_not_the_dimming() {
     assert_eq!(tops(window.as_ref()), [-80.0, 0.0, -80.0]);
     assert!(window.avoid_input_occlusion(None, None, false));
     assert_eq!(tops(window.as_ref()), [0.0; 3]);
+}
+
+/// Describes its content anew when one of the states changes.
+struct Reading<T: Clone + 'static, const N: usize>(
+    [State<T>; N],
+    Rc<dyn Fn([T; N]) -> Box<dyn View>>,
+);
+
+impl<T: Clone + 'static, const N: usize> Clone for Reading<T, N> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone(), self.1.clone())
+    }
+}
+
+impl<T: Clone + 'static, const N: usize> View for Reading<T, N> {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(crate::element::ComponentElement::new_with_builder(
+            self.clone(),
+            |view| (view.1)(view.0.each_ref().map(|state| state.get())),
+        ))
+    }
+
+    fn listenables(&self) -> Vec<&dyn Listenable> {
+        self.0.iter().map(|state| state as _).collect()
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+fn popover_host(shown: &State<bool>, alignment: Alignment, edge: Option<Edge>) -> Host {
+    let open = shown.clone();
+    let mut anchored = Button::new("Open")
+        .on_click(move || open.set(true))
+        .frame(80.0, 28.0)
+        .popover(shown.clone(), || {
+            Button::new("Inside").frame(100.0, 60.0).padding(10.0)
+        })
+        .presentation_label("Options");
+    if let Some(edge) = edge {
+        anchored = anchored.popover_edge(edge);
+    }
+    Host::new(
+        anchored
+            .frame(WIDTH as f32, HEIGHT as f32)
+            .content_alignment(alignment),
+    )
+}
+
+#[test]
+fn a_popover_sits_beside_its_view_and_inside_the_window() {
+    let window = Rect::new(Point::ZERO, Size::new(WIDTH as f32, HEIGHT as f32));
+    for (alignment, edge, expected) in [
+        (Alignment::Center, None, Edge::Bottom),
+        (Alignment::Center, Some(Edge::Top), Edge::Top),
+        (Alignment::Center, Some(Edge::Leading), Edge::Leading),
+        (Alignment::Center, Some(Edge::Trailing), Edge::Trailing),
+        // Without room there, the other side is used.
+        (Alignment::BottomTrailing, None, Edge::Top),
+        (Alignment::TopLeading, Some(Edge::Top), Edge::Bottom),
+        (Alignment::TopLeading, Some(Edge::Leading), Edge::Trailing),
+        (
+            Alignment::BottomTrailing,
+            Some(Edge::Trailing),
+            Edge::Leading,
+        ),
+    ] {
+        let shown = state(false);
+        let mut host = popover_host(&shown, alignment, edge);
+        let before = host.screen.clone();
+        let anchor = host.find(ButtonNode, "Open").bounds;
+        shown.set(true);
+        host.settle();
+        let panel = host.find(Dialog, "Options").bounds;
+        let gap = match expected {
+            Edge::Top => anchor.top() - panel.bottom(),
+            Edge::Bottom => panel.top() - anchor.bottom(),
+            Edge::Leading => anchor.left() - panel.right(),
+            Edge::Trailing => panel.left() - anchor.right(),
+        };
+        let case = (alignment, edge, anchor, panel);
+        assert!((gap - ANCHOR_GAP).abs() <= 0.5, "{case:?}");
+        assert!(panel.left() >= 8.0 && panel.top() >= 8.0, "{case:?}");
+        assert!(panel.right() <= window.right() - 8.0, "{case:?}");
+        assert!(panel.bottom() <= window.bottom() - 8.0, "{case:?}");
+        // The window is not dimmed.
+        assert_eq!(host.screen[WIDTH * 160 + 2], before[WIDTH * 160 + 2]);
+        shown.set(false);
+        host.settle();
+        assert!(host.screen == before);
+    }
+}
+
+#[test]
+fn a_popover_takes_input_until_dismissed() {
+    let shown = state(false);
+    let mut host = popover_host(&shown, Alignment::TopLeading, None);
+    host.click("Open");
+    assert!(shown.get());
+    assert!(!host.has(ButtonNode, "Open"));
+    host.key(KeyCode::Tab);
+    assert_eq!(host.focused(), "Inside");
+    host.click("Inside");
+    assert!(shown.get());
+    host.key(KeyCode::Escape);
+    assert!(!shown.get());
+    shown.set(true);
+    host.settle();
+    host.click_at(400, 300);
+    assert!(!shown.get());
+}
+
+#[test]
+fn a_popover_follows_its_view() {
+    let (shown, above, inset) = (state(true), state(20.0f32), state(0.0f32));
+    let mut host = Host::new(Reading(
+        [above.clone(), inset.clone()],
+        Rc::new(move |[height, shift]: [f32; 2]| {
+            Box::new(VStack::new((
+                Text::new("Above").frame(100.0, height),
+                Button::new("Open")
+                    .frame(80.0, 28.0)
+                    .popover(shown.clone(), || Text::new("Hint").padding(10.0))
+                    .presentation_label("Options")
+                    .offset(shift, 0.0),
+                Spacer::new(),
+            )))
+        }),
+    ));
+    host.settle();
+    let first = host.find(Dialog, "Options").bounds;
+    above.set(70.0);
+    host.settle();
+    let second = host.find(Dialog, "Options").bounds;
+    assert_eq!(second.top() - first.top(), 50.0);
+    inset.set(40.0);
+    host.settle();
+    let third = host.find(Dialog, "Options").bounds;
+    assert_eq!(third.left() - second.left(), 40.0);
+}
+
+fn rest(host: &mut Host, x: i32, y: i32) {
+    host.pipeline
+        .handle_event(&Event::Mouse(MouseEvent::Moved { x, y }));
+    host.settle();
+}
+
+fn wait(host: &mut Host) {
+    std::thread::sleep(Duration::from_millis(15));
+    crate::schedule::run_due();
+    host.settle();
+}
+
+#[test]
+fn a_tooltip_appears_when_the_pointer_rests_and_takes_no_input() {
+    let presses = Rc::new(Cell::new(0));
+    let counted = presses.clone();
+    let mut host = Host::new(
+        VStack::new((
+            Button::new("First")
+                .on_click(move || counted.set(counted.get() + 1))
+                .frame(120.0, 30.0)
+                .help("Explains the first"),
+            Button::new("Second")
+                .frame(120.0, 30.0)
+                .help("Explains the second"),
+            Button::new("Third").frame(120.0, 30.0),
+            Spacer::new(),
+        ))
+        .spacing(4.0),
+    );
+    let first = host.find(ButtonNode, "First");
+    assert_eq!(first.properties.hint, "Explains the first");
+    let resting = host.elements();
+    let at = |host: &Host, label: &str| {
+        let center = host.find(ButtonNode, label).bounds.center();
+        (center.x as i32, center.y as i32)
+    };
+    let (x, y) = at(&host, "First");
+    rest(&mut host, x, y);
+    assert_eq!(host.elements(), resting, "not at once");
+    wait(&mut host);
+    assert!(host.elements() > resting);
+    assert!(host.has(ButtonNode, "Third"), "nothing is covered");
+
+    // The next one follows without the wait, below the pointer as well.
+    let shown = host.screen.clone();
+    let (x, y) = at(&host, "Second");
+    rest(&mut host, x, y);
+    crate::schedule::run_due();
+    host.settle();
+    assert!(host.elements() > resting && host.screen != shown);
+
+    let (x, y) = at(&host, "Third");
+    rest(&mut host, x, y);
+    assert_eq!(host.elements(), resting);
+
+    // A click acts, and the tooltip does not return while the pointer stays.
+    let (x, y) = at(&host, "First");
+    rest(&mut host, x, y);
+    wait(&mut host);
+    assert!(host.elements() > resting);
+    host.click_at(x, y);
+    assert_eq!(presses.get(), 1);
+    wait(&mut host);
+    assert_eq!(host.elements(), resting);
+
+    // So does a key before it appeared.
+    let (x, y) = at(&host, "Second");
+    rest(&mut host, x, y);
+    host.key(KeyCode::Down);
+    wait(&mut host);
+    assert_eq!(host.elements(), resting);
+}
+
+#[test]
+fn the_innermost_help_answers_and_goes_away_with_its_view() {
+    let present = state(true);
+    let mut host = Host::new(Reading(
+        [present.clone()],
+        Rc::new(|[present]: [bool; 1]| {
+            Box::new(VStack::new((
+                present.then(|| {
+                    VStack::new((Button::new("Inner").help("Inner help"),))
+                        .padding(20.0)
+                        .help("Outer help")
+                }),
+                Spacer::new(),
+            )))
+        }),
+    ));
+    let resting = host.elements();
+    let inner = host.find(ButtonNode, "Inner").bounds.center();
+    rest(&mut host, inner.x as i32, inner.y as i32);
+    wait(&mut host);
+    let one = host.elements();
+    assert!(one > resting);
+    present.set(false);
+    host.settle();
+    assert!(host.elements() < resting);
+    wait(&mut host);
+    assert!(host.elements() < resting);
 }

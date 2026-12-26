@@ -605,6 +605,9 @@ impl ElementTree {
         let Some(render_object) = element.render_object() else {
             return true;
         };
+        if !render_object.allows_hit_testing() {
+            return false;
+        }
         let Some((clip_rect, _radius)) = render_object.clip_bounds(element.position()) else {
             return true;
         };

@@ -58,7 +58,7 @@ pub use keyed::Keyed;
 pub use lazy_vstack::LazyVStack;
 pub use list::ListView;
 pub use menu::{Menu, MenuAction, MenuBar, MenuItem, MenuItemContent};
-pub use modal::{Alert, AlertButton, PresentationView};
+pub use modal::{Alert, AlertButton, HelpView, PresentationView};
 pub use navigation::{
     NavigationHeader, NavigationLink, NavigationPresentation, NavigationSidebarStyle,
     NavigationView,

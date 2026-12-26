@@ -242,6 +242,8 @@ pub struct PipelineOwner {
     prepaint_changes: PrepaintChanges,
     /// Presenters with a modal on screen, in the order they were shown.
     presented: alloc::vec::Vec<ElementId>,
+    /// Those among them whose panel stays next to them.
+    anchors: alloc::vec::Vec<ElementId>,
 }
 
 impl PipelineOwner {
@@ -268,6 +270,7 @@ impl PipelineOwner {
             state_registry: StateRegistry::new(),
             prepaint_changes: PrepaintChanges::default(),
             presented: alloc::vec::Vec::new(),
+            anchors: alloc::vec::Vec::new(),
         }
     }
 
@@ -384,6 +387,7 @@ impl PipelineOwner {
         }
         // 2. Layout Phase: Recalculate layout
         self.flush_layout(element_tree, window_size);
+        self.place_anchored(element_tree);
         crate::animation::clear_layout_animation(self.pipeline_id);
         if geometry {
             crate::element::invalidate_scroll_structure();
@@ -585,6 +589,11 @@ impl PipelineOwner {
                 };
                 shown.sort_by_key(|(id, _)| order(id));
                 self.presented = shown.iter().map(|(id, _)| *id).collect();
+                self.anchors = shown
+                    .iter()
+                    .filter(|(_, presentation)| presentation.is_anchored())
+                    .map(|(id, _)| *id)
+                    .collect();
                 let mut views = shown
                     .into_iter()
                     .flat_map(|(id, presentation)| presentation.views(id))
@@ -595,6 +604,65 @@ impl PipelineOwner {
             }
             for action in dismissed {
                 action();
+            }
+        }
+    }
+
+    /// Keep popovers and tooltips next to the views presenting them, which any
+    /// frame can have moved. Free while none is shown.
+    fn place_anchored(&mut self, element_tree: &mut ElementTree) {
+        use crate::element::Element;
+        use crate::views::modal;
+
+        fn layers<'a>(
+            element: &'a mut dyn Element,
+            path: &[ElementId],
+        ) -> &'a mut [Box<dyn Element>] {
+            // Borrow through the window only once it is known to be one.
+            if !element.modal_layers_mut().is_empty() {
+                return element.modal_layers_mut();
+            }
+            let Some((next, rest)) = path.split_first() else {
+                return &mut [];
+            };
+            match element
+                .children_mut()
+                .iter_mut()
+                .find(|child| child.id() == *next)
+            {
+                Some(child) => layers(child.as_mut(), rest),
+                None => &mut [],
+            }
+        }
+
+        let mut spaces = alloc::vec::Vec::new();
+        for index in 0..self.anchors.len() {
+            let presenter = self.anchors[index];
+            let Some(path) = element_tree.find_path_ids(presenter) else {
+                continue;
+            };
+            let Some(size) = element_tree
+                .element_and_absolute_origin_for_path(&path)
+                .map(|(element, _)| element.bounds().size)
+            else {
+                continue;
+            };
+            if !element_tree.spaces_for_path(&path, &mut spaces) {
+                continue;
+            }
+            let Some(space) = spaces.last() else {
+                continue;
+            };
+            let anchor = space.to_window(crate::geometry::Rect::new(space.origin, size));
+            let Some(root) = element_tree.root_mut() else {
+                return;
+            };
+            for layer in layers(root.as_mut(), &path[1..]) {
+                if modal::presented_by(layer.as_ref(), presenter)
+                    && let Some(moved) = modal::place_anchored(layer.as_mut(), anchor)
+                {
+                    self.mark_needs_composite(moved);
+                }
             }
         }
     }

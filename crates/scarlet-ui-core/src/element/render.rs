@@ -241,6 +241,12 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// Whether the pointer can hit this object and its descendants. Otherwise it
+    /// reaches what is painted below them.
+    fn allows_hit_testing(&self) -> bool {
+        true
+    }
+
     /// Build the current right-click menu. The pipeline presents it above the scene
     /// without changing keyboard focus. Called only when opening the menu.
     fn context_menu(&self) -> Option<crate::views::Menu> {

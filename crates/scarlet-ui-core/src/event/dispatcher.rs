@@ -65,6 +65,16 @@ impl<'a> HitResult<'a> {
     }
 }
 
+/// How long the pointer rests on a view before its tooltip appears.
+const TOOLTIP_DELAY: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 600 });
+
+/// The hovered view with a tooltip, whether that is due, visible or used up.
+struct Tooltip {
+    view: ElementId,
+    shown: alloc::sync::Arc<core::sync::atomic::AtomicBool>,
+    timer: Option<crate::schedule::TimerHandle>,
+}
+
 /// Event Dispatcher for routing events to elements
 ///
 /// The dispatcher implements:
@@ -112,6 +122,7 @@ pub struct EventDispatcher {
     // Enter or Escape while held down, and the one whose repeats are ignored.
     held_choice: Option<crate::event::KeyCode>,
     ignored_choice: Option<crate::event::KeyCode>,
+    tooltip: Option<Tooltip>,
 }
 
 struct TouchRoute {
@@ -173,6 +184,7 @@ impl EventDispatcher {
             modals: Vec::new(),
             held_choice: None,
             ignored_choice: None,
+            tooltip: None,
         }
     }
 
@@ -186,6 +198,7 @@ impl EventDispatcher {
         self.touch_routes.clear();
         self.touch_arena = TouchArena::default();
         self.modals.clear();
+        self.tooltip = None;
     }
 
     /// Whether this window has scrolling motion or held-button repeats to advance.
@@ -330,6 +343,7 @@ impl EventDispatcher {
         ) || matches!(event, Event::TouchFrame(frame) if frame.changes.iter().any(|change| change.phase == TouchPhase::Down))
         {
             self.cancel_animations(element_tree);
+            self.hide_tooltip(element_tree);
         }
         let handled = match event {
             Event::ModifiersChanged(modifiers) => {
@@ -1948,6 +1962,9 @@ impl EventDispatcher {
         let Some(render_object) = element.render_object() else {
             return true;
         };
+        if !render_object.allows_hit_testing() {
+            return false;
+        }
         let Some((clip_rect, _radius)) = render_object.clip_bounds(element.position()) else {
             return true;
         };
@@ -2276,6 +2293,78 @@ impl EventDispatcher {
 
         self.hovered_path.extend_from_slice(new_path);
         self.hovered_id = new_path.last().copied();
+        self.update_tooltip(element_tree);
+    }
+
+    /// Follow the pointer to the innermost hovered view that explains itself.
+    fn update_tooltip(&mut self, element_tree: &ElementTree) {
+        let mut target = None;
+        let mut element = element_tree.root();
+        for (depth, id) in self.hovered_path.iter().enumerate() {
+            let Some(current) = element.filter(|element| element.id() == *id) else {
+                break;
+            };
+            if let Some(switch) = current
+                .render_object()
+                .and_then(|object| {
+                    object
+                        .as_any()
+                        .downcast_ref::<crate::views::modal::PresenterRenderObject>()
+                })
+                .and_then(|presenter| presenter.tooltip())
+            {
+                target = Some((*id, switch));
+            }
+            element = self.hovered_path.get(depth + 1).and_then(|next| {
+                current
+                    .children()
+                    .iter()
+                    .find(|child| child.id() == *next)
+                    .map(|child| child.as_ref())
+            });
+        }
+        if self.tooltip.as_ref().map(|tooltip| tooltip.view) == target.map(|(id, _)| id) {
+            return;
+        }
+        let was_shown = self.hide_tooltip(element_tree);
+        self.tooltip = target.map(|(view, switch)| {
+            let owner = element_tree.pipeline_id();
+            let shown = switch.clone();
+            // Going from one explained control to the next needs no new wait.
+            let delay = if was_shown {
+                Duration::ZERO
+            } else {
+                TOOLTIP_DELAY
+            };
+            let timer = crate::schedule::after(delay, {
+                let shown = shown.clone();
+                move || {
+                    shown.store(true, core::sync::atomic::Ordering::Relaxed);
+                    crate::pipeline::mark_presentations_changed(owner);
+                }
+            });
+            Tooltip {
+                view,
+                shown,
+                timer: Some(timer),
+            }
+        });
+    }
+
+    /// Take the tooltip away, or do not show it any more, until the pointer
+    /// comes to another view. Returns whether it was visible.
+    pub(crate) fn hide_tooltip(&mut self, element_tree: &ElementTree) -> bool {
+        let Some(tooltip) = &mut self.tooltip else {
+            return false;
+        };
+        tooltip.timer = None;
+        let shown = tooltip
+            .shown
+            .swap(false, core::sync::atomic::Ordering::Relaxed);
+        if shown {
+            crate::pipeline::mark_presentations_changed(element_tree.pipeline_id());
+        }
+        shown
     }
 
     fn dispatch_hover_path_suffix(

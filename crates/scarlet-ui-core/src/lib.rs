@@ -195,7 +195,7 @@ pub use views::{
 };
 pub use views::{
     NavigationHeader, NavigationLink, NavigationPresentation, NavigationSidebarStyle,
-    NavigationView, PresentationView,
+    HelpView, NavigationView, PresentationView,
 };
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
 

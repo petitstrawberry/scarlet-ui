@@ -1,4 +1,4 @@
-//! Sheets and alerts: content presented above the rest of its window.
+//! Sheets, alerts, popovers and tooltips: content presented above its window.
 //!
 //! A presenter is a layout-transparent modifier that stays where it is in the
 //! tree and only says what to present. The pipeline collects these after a
@@ -8,22 +8,24 @@
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::{vec, vec::Vec};
 use core::any::Any;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, AccessibilityRole};
-use crate::animation::{Animation, Transition};
+use crate::animation::{Animation, Edge, Transition};
 use crate::color::{Color, ColorPalette};
 use crate::element::{
     Element, ElementId, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::event::{Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Phase, TouchGesture};
-use crate::geometry::{Alignment, Point, Rect, Size};
+use crate::geometry::{Alignment, EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Listenable, State};
 use crate::view::{View, ViewExt, ViewKey};
 
-use super::modifiers::TransitionView;
+use super::modifiers::{AccessibilityView, TransitionView};
 use super::{
     Button, ElevationRole, HStack, Keyed, Surface, SurfaceRole, Text, TextStyle, TextTone, VStack,
 };
@@ -34,11 +36,21 @@ const ALERT_WIDTH: f32 = 300.0;
 const ALERT_PADDING: f32 = 20.0;
 const ALERT_BUTTON_GAP: f32 = 8.0;
 const APPEAR: Animation = Animation::ease_out(core::time::Duration::from_millis(180));
+/// Smaller and closer to the pointer than a sheet, so quicker.
+const APPEAR_NEARBY: Animation = Animation::ease_out(core::time::Duration::from_millis(110));
+/// Between an anchored panel and the view it belongs to, and the window edges.
+const ANCHOR_GAP: f32 = 6.0;
+const ANCHOR_MARGIN: f32 = 8.0;
+const TOOLTIP_WIDTH: f32 = 280.0;
 
 type Action = Rc<dyn Fn()>;
 
 /// Everything the window needs to show one modal.
 pub(crate) struct Presentation {
+    kind: LayerKind,
+    /// The side of the presenting view to appear on, instead of the center of
+    /// the window.
+    edge: Option<Edge>,
     role: AccessibilityRole,
     label: String,
     content: Box<dyn View>,
@@ -51,19 +63,23 @@ pub(crate) struct Presentation {
 }
 
 impl Presentation {
-    /// The dimming layer and the panel, as siblings with separate transitions.
-    pub(crate) fn views(self, presenter: ElementId) -> [Box<dyn View>; 2] {
-        // The parity tells the window which of its children is which.
-        let key = u64::from(presenter.get()) * 2;
-        let scrim = ModalLayer {
-            role: self.role,
-            label: String::new(),
-            panel: None,
-            cancel: None,
-            click_outside: None,
-            confirm: None,
+    /// Whether the panel follows the presenting view.
+    pub(crate) fn is_anchored(&self) -> bool {
+        self.edge.is_some()
+    }
+
+    /// The panel, and dimming below it for sheets and alerts, as siblings with
+    /// separate transitions.
+    pub(crate) fn views(self, presenter: ElementId) -> Vec<Box<dyn View>> {
+        let keyed = |kind: LayerKind, view: ModalLayer, transition: Transition| -> Box<dyn View> {
+            Box::new(Keyed::new(
+                TransitionView::new(view, transition),
+                ViewKey::Value(u64::from(presenter.get()) * LayerKind::COUNT + kind as u64),
+            ))
         };
         let panel = ModalLayer {
+            kind: self.kind,
+            edge: self.edge,
             role: self.role,
             label: self.label,
             panel: Some(self.content),
@@ -71,54 +87,149 @@ impl Presentation {
             click_outside: self.click_outside,
             confirm: self.confirm,
         };
+        let nearby = Transition::opacity().animation(APPEAR_NEARBY);
+        match self.kind {
+            LayerKind::Popover => {
+                return vec![keyed(
+                    self.kind,
+                    panel,
+                    nearby.combined(Transition::offset(0.0, -4.0)),
+                )];
+            }
+            LayerKind::Tooltip => return vec![keyed(self.kind, panel, nearby)],
+            LayerKind::Scrim | LayerKind::Panel => {}
+        }
+        let scrim = ModalLayer {
+            kind: LayerKind::Scrim,
+            edge: None,
+            role: self.role,
+            label: String::new(),
+            panel: None,
+            cancel: None,
+            click_outside: None,
+            confirm: None,
+        };
         let fade = Transition::opacity().animation(APPEAR);
-        [
-            Box::new(Keyed::new(
-                TransitionView::new(scrim, fade),
-                ViewKey::Value(key),
-            )),
-            Box::new(Keyed::new(
-                TransitionView::new(panel, fade.combined(Transition::scale(0.96))),
-                ViewKey::Value(key + 1),
-            )),
+        vec![
+            keyed(LayerKind::Scrim, scrim, fade),
+            keyed(
+                LayerKind::Panel,
+                panel,
+                fade.combined(Transition::scale(0.96)),
+            ),
         ]
     }
 }
 
-/// Whether this child of a window takes the input of everything below it.
-pub(crate) fn is_modal_panel(element: &dyn Element) -> bool {
-    matches!(element.view_key(), Some(ViewKey::Value(key)) if key % 2 == 1)
+/// What a layer is, which its key tells the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LayerKind {
+    /// The dimming below a sheet or an alert.
+    Scrim,
+    /// A sheet or an alert.
+    Panel,
+    Popover,
+    Tooltip,
+}
+
+impl LayerKind {
+    const COUNT: u64 = 4;
+
+    /// The kind of a child that a window mounted for a presentation.
+    pub(crate) fn of(element: &dyn Element) -> Option<Self> {
+        let Some(ViewKey::Value(key)) = element.view_key() else {
+            return None;
+        };
+        Some(match key % Self::COUNT {
+            0 => Self::Scrim,
+            1 => Self::Panel,
+            2 => Self::Popover,
+            _ => Self::Tooltip,
+        })
+    }
+
+    /// Whether it takes the input of everything below it.
+    pub(crate) fn is_modal(self) -> bool {
+        matches!(self, Self::Panel | Self::Popover)
+    }
+}
+
+/// Whether this child of a window was mounted for that presenter.
+pub(crate) fn presented_by(layer: &dyn Element, presenter: ElementId) -> bool {
+    matches!(layer.view_key(), Some(ViewKey::Value(key))
+        if key / LayerKind::COUNT == u64::from(presenter.get()))
+}
+
+/// Put the panel of `layer`, a child of a window, next to the presenting view,
+/// whose bounds are given in window coordinates. The presenter was laid out in
+/// the same pass, so this comes after it. Returns the element that changed.
+pub(crate) fn place_anchored(layer: &mut dyn Element, anchor: Rect) -> Option<ElementId> {
+    let origin = layer.position();
+    let anchor = Rect::new(
+        Point::new(anchor.left() - origin.x, anchor.top() - origin.y),
+        anchor.size,
+    );
+    let mut element = layer;
+    while !element
+        .render_object()
+        .is_some_and(|object| object.as_any().is::<ModalLayerRenderObject>())
+    {
+        element = element.children_mut().first_mut()?.as_mut();
+    }
+    let object = element
+        .render_object_mut()?
+        .as_any_mut()
+        .downcast_mut::<ModalLayerRenderObject>()?;
+    object.anchor = Some(anchor);
+    let place = object.place(object.panel.size);
+    if place == object.panel.origin {
+        return None;
+    }
+    object.panel.origin = place;
+    element.children_mut().first_mut()?.set_position(place);
+    Some(element.id())
 }
 
 /// The state and content behind a presenter.
 trait Source {
-    fn state(&self) -> &dyn Listenable;
+    /// The state that asks for the presentation. A tooltip has none.
+    fn state(&self) -> Option<&dyn Listenable>;
     fn present(&self, options: &Options) -> Option<Presentation>;
 }
 
 #[derive(Clone, Default)]
 struct Options {
     label: String,
+    edge: Option<Edge>,
     interactive_dismiss_disabled: bool,
     on_dismiss: Option<Action>,
 }
 
 struct SheetSource<T: Clone + 'static, F> {
+    popover: bool,
     state: State<T>,
     content: F,
     absent: fn() -> T,
 }
 
 impl<T: Clone + 'static, F: Fn(&State<T>) -> Option<Box<dyn View>>> Source for SheetSource<T, F> {
-    fn state(&self) -> &dyn Listenable {
-        &self.state
+    fn state(&self) -> Option<&dyn Listenable> {
+        Some(&self.state)
     }
 
     fn present(&self, options: &Options) -> Option<Presentation> {
         let content = (self.content)(&self.state)?;
         let dismiss =
             (!options.interactive_dismiss_disabled).then(|| dismissal(&self.state, self.absent));
+        let (kind, edge) = if self.popover {
+            let edge = options.edge.unwrap_or(Edge::Bottom);
+            (LayerKind::Popover, Some(edge))
+        } else {
+            (LayerKind::Panel, None)
+        };
         Some(Presentation {
+            kind,
+            edge,
             role: AccessibilityRole::Dialog,
             label: options.label.clone(),
             content,
@@ -136,8 +247,8 @@ struct AlertSource<T: Clone + 'static, F> {
 }
 
 impl<T: Clone + 'static, F: Fn(&State<T>) -> Option<Alert>> Source for AlertSource<T, F> {
-    fn state(&self) -> &dyn Listenable {
-        &self.state
+    fn state(&self) -> Option<&dyn Listenable> {
+        Some(&self.state)
     }
 
     fn present(&self, options: &Options) -> Option<Presentation> {
@@ -156,14 +267,56 @@ fn panel(content: impl View + Clone) -> Box<dyn View> {
     Box::new(Surface::new(content, SurfaceRole::Overlay).elevation(ElevationRole::Overlay))
 }
 
+struct HelpSource {
+    text: String,
+}
+
+impl Source for HelpSource {
+    fn state(&self) -> Option<&dyn Listenable> {
+        None
+    }
+
+    fn present(&self, _: &Options) -> Option<Presentation> {
+        if self.text.is_empty() {
+            return None;
+        }
+        let palette = ColorPalette::default();
+        let size = TextStyle::Caption.font_size();
+        // Ask for a width only where a longer text has to wrap.
+        let (width, _) = crate::graphics::measure_text_sized(&self.text, size);
+        let text = Text::new(self.text.clone())
+            .text_style(TextStyle::Caption)
+            .frame_width((width as f32 + 1.0).min(TOOLTIP_WIDTH))
+            .content_alignment(Alignment::Leading)
+            .padding_insets(EdgeInsets::new(8.0, 5.0, 8.0, 5.0));
+        Some(Presentation {
+            kind: LayerKind::Tooltip,
+            edge: Some(Edge::Bottom),
+            role: AccessibilityRole::Group,
+            label: String::new(),
+            content: Box::new(
+                Surface::new(text, SurfaceRole::Floating)
+                    .elevation(ElevationRole::Floating)
+                    .fill(palette.surface())
+                    .corner_radius(6.0)
+                    // The view it explains has the text as its hint.
+                    .accessibility_hidden(true),
+            ),
+            cancel: None,
+            click_outside: None,
+            confirm: None,
+        })
+    }
+}
+
 fn dismissal<T: Clone + 'static>(state: &State<T>, absent: fn() -> T) -> Action {
     let state = state.clone();
     Rc::new(move || state.set(absent()))
 }
 
-/// A view that presents a sheet or an alert while its state asks for it.
-/// Created with [`ViewExt::sheet`], [`ViewExt::sheet_item`],
-/// [`ViewExt::alert`] and [`ViewExt::alert_item`].
+/// A view that presents a sheet, an alert or a popover while its state asks for
+/// it. Created with [`ViewExt::sheet`], [`ViewExt::sheet_item`],
+/// [`ViewExt::alert`], [`ViewExt::alert_item`] and [`ViewExt::popover`].
 #[derive(Clone)]
 pub struct PresentationView<V: View> {
     inner: V,
@@ -175,11 +328,13 @@ impl<V: View> PresentationView<V> {
     pub(crate) fn sheet<W: View + Clone>(
         inner: V,
         shown: State<bool>,
+        popover: bool,
         content: impl Fn() -> W + 'static,
     ) -> Self {
         Self::with_source(
             inner,
             SheetSource {
+                popover,
                 state: shown,
                 content: move |shown: &State<bool>| shown.get().then(|| panel(content())),
                 absent: || false,
@@ -195,6 +350,7 @@ impl<V: View> PresentationView<V> {
         Self::with_source(
             inner,
             SheetSource {
+                popover: false,
                 state: item,
                 content: move |item: &State<Option<T>>| item.get().map(|item| panel(content(item))),
                 absent: || None,
@@ -243,7 +399,14 @@ impl<V: View> PresentationView<V> {
         self
     }
 
-    /// Keep a sheet open on Escape and on clicks outside it, so that only its
+    /// Prefer this side of the presenting view for a popover, instead of the
+    /// one below it. The opposite side is used where that has more room.
+    pub fn popover_edge(mut self, edge: Edge) -> Self {
+        self.options.edge = Some(edge);
+        self
+    }
+
+    /// Keep a sheet or popover open on Escape and on clicks outside it, so that only its
     /// own controls close it. Alerts are always closed by one of their buttons.
     pub fn interactive_dismiss_disabled(mut self, disabled: bool) -> Self {
         self.options.interactive_dismiss_disabled = disabled;
@@ -262,24 +425,59 @@ impl<V: View + Clone> View for PresentationView<V> {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::with_view_children_and_updater(
             self.clone(),
-            |view| PresenterRenderObject {
-                source: view.source.clone(),
-                options: view.options.clone(),
-                presented: false,
-                size: Size::ZERO,
-            },
+            |view| PresenterRenderObject::new(view.source.clone(), view.options.clone(), None),
             |object, view| {
                 object.source = view.source.clone();
                 object.options = view.options.clone();
                 UpdateResult::NoChange
             },
-            |view| vec![view.inner.clone_view()],
+            |view| vec![Box::new(view.inner.clone())],
         ))
     }
 
     // The wrapped view subscribes for itself; see `owns_view_state`.
     fn listenables(&self) -> Vec<&dyn Listenable> {
-        vec![self.source.state()]
+        self.source.state().into_iter().collect()
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// A view that explains itself in a tooltip. Created with [`ViewExt::help`].
+#[derive(Clone)]
+pub struct HelpView<V: View> {
+    inner: AccessibilityView<V>,
+    source: Rc<HelpSource>,
+}
+
+impl<V: View + Clone> HelpView<V> {
+    pub(crate) fn new(inner: V, text: String) -> Self {
+        Self {
+            inner: inner.accessibility_hint(text.clone()),
+            source: Rc::new(HelpSource { text }),
+        }
+    }
+}
+
+impl<V: View + Clone> View for HelpView<V> {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(RenderElement::with_view_children_and_updater(
+            self.clone(),
+            |view| {
+                PresenterRenderObject::new(
+                    view.source.clone(),
+                    Options::default(),
+                    Some(Arc::default()),
+                )
+            },
+            |object, view| {
+                object.source = view.source.clone();
+                UpdateResult::NoChange
+            },
+            |view| vec![Box::new(view.inner.clone())],
+        ))
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -292,14 +490,39 @@ impl<V: View + Clone> View for PresentationView<V> {
 pub(crate) struct PresenterRenderObject {
     source: Rc<dyn Source>,
     options: Options,
+    /// For a tooltip, whether the pointer asks for it.
+    hovered: Option<Arc<AtomicBool>>,
     presented: bool,
     size: Size,
 }
 
 impl PresenterRenderObject {
+    fn new(source: Rc<dyn Source>, options: Options, hovered: Option<Arc<AtomicBool>>) -> Self {
+        Self {
+            source,
+            options,
+            hovered,
+            presented: false,
+            size: Size::ZERO,
+        }
+    }
+
+    /// The switch of a tooltip, for whoever follows the pointer.
+    pub(crate) fn tooltip(&self) -> Option<&Arc<AtomicBool>> {
+        self.hovered.as_ref()
+    }
+
+    fn presentation(&self) -> Option<Presentation> {
+        self.hovered
+            .as_ref()
+            .is_none_or(|hovered| hovered.load(Ordering::Relaxed))
+            .then(|| self.source.present(&self.options))
+            .flatten()
+    }
+
     /// Whether the state asks for a modal, which may not be on screen yet.
     pub(crate) fn wants_presentation(&self) -> bool {
-        self.source.present(&self.options).is_some()
+        self.presentation().is_some()
     }
 
     /// Whether a new description of this presenter can change the window.
@@ -309,7 +532,7 @@ impl PresenterRenderObject {
 
     /// What to show now, and what to run because it just stopped showing.
     pub(crate) fn sync(&mut self) -> (Option<Presentation>, Option<Action>) {
-        let presentation = self.source.present(&self.options);
+        let presentation = self.presentation();
         let was_presented = core::mem::replace(&mut self.presented, presentation.is_some());
         let dismissed = (was_presented && !self.presented)
             .then(|| self.options.on_dismiss.clone())
@@ -357,9 +580,11 @@ impl ElementRenderObject for PresenterRenderObject {
     }
 }
 
-/// One full-size layer of a modal: the dimming, or the panel centered in it.
+/// One full-size layer: the dimming, or a panel placed in it.
 #[derive(Clone)]
 struct ModalLayer {
+    kind: LayerKind,
+    edge: Option<Edge>,
     role: AccessibilityRole,
     label: String,
     panel: Option<Box<dyn View>>,
@@ -370,14 +595,13 @@ struct ModalLayer {
 
 impl ModalLayer {
     fn describe(&self, object: &mut ModalLayerRenderObject) {
+        object.passive = self.kind == LayerKind::Tooltip;
+        object.edge = self.edge;
         object.properties = self
-            .panel
-            .is_some()
+            .kind
+            .is_modal()
             .then(|| AccessibilityProperties::new(self.role).label(self.label.clone()));
-        object.scrim = self
-            .panel
-            .is_none()
-            .then(|| ColorPalette::default().overlay());
+        object.scrim = (self.kind == LayerKind::Scrim).then(|| ColorPalette::default().overlay());
         object.cancel = self.cancel.clone();
         object.click_outside = self.click_outside.clone();
         object.confirm = self.confirm.clone();
@@ -419,11 +643,72 @@ pub(crate) struct ModalLayerRenderObject {
     click_outside: Option<Action>,
     confirm: Option<Action>,
     pressed_outside: bool,
+    /// Lets the pointer through to what is below, panel included.
+    passive: bool,
+    edge: Option<Edge>,
+    /// Bounds of the presenting view, once it was laid out.
+    anchor: Option<Rect>,
     panel: Rect,
     size: Size,
 }
 
 impl ModalLayerRenderObject {
+    fn place(&self, panel: Size) -> Point {
+        // Whole pixels keep the text in the panel sharp.
+        let within = |at: f32, extent: f32, panel: f32, margin: f32| {
+            libm::roundf(at.min(extent - panel - margin).max(margin))
+        };
+        let (Some(edge), Some(anchor)) = (self.edge, self.anchor) else {
+            return Point::new(
+                libm::floorf((self.size.width - panel.width) / 2.0).max(0.0),
+                libm::floorf((self.size.height - panel.height) / 2.0).max(0.0),
+            );
+        };
+        // Before the anchor, after it, or on the other side with more room.
+        let beside = |after: bool, start: f32, end: f32, extent: f32, panel: f32| {
+            let needed = panel + ANCHOR_GAP + ANCHOR_MARGIN;
+            let (room_before, room_after) = (start, extent - end);
+            let (wanted, other) = if after {
+                (room_after, room_before)
+            } else {
+                (room_before, room_after)
+            };
+            if after == (wanted >= needed || wanted >= other) {
+                end + ANCHOR_GAP
+            } else {
+                start - ANCHOR_GAP - panel
+            }
+        };
+        let (width, height) = (self.size.width, self.size.height);
+        let center = anchor.center();
+        let (x, y) = match edge {
+            Edge::Top | Edge::Bottom => (
+                center.x - panel.width / 2.0,
+                beside(
+                    edge == Edge::Bottom,
+                    anchor.top(),
+                    anchor.bottom(),
+                    height,
+                    panel.height,
+                ),
+            ),
+            Edge::Leading | Edge::Trailing => (
+                beside(
+                    edge == Edge::Trailing,
+                    anchor.left(),
+                    anchor.right(),
+                    width,
+                    panel.width,
+                ),
+                center.y - panel.height / 2.0,
+            ),
+        };
+        Point::new(
+            within(x, width, panel.width, ANCHOR_MARGIN),
+            within(y, height, panel.height, ANCHOR_MARGIN),
+        )
+    }
+
     /// Keys that nothing inside the panel used.
     pub(crate) fn handle_key(&self, event: &KeyEvent) -> bool {
         let action = match event {
@@ -458,7 +743,14 @@ impl ModalLayerRenderObject {
 
 impl ElementRenderObject for ModalLayerRenderObject {
     fn accessibility(&self) -> Option<AccessibilityInfo> {
-        self.properties.clone().map(Into::into)
+        self.properties.clone().map(|properties| AccessibilityInfo {
+            visible: Some(self.panel),
+            ..properties.into()
+        })
+    }
+
+    fn allows_hit_testing(&self) -> bool {
+        !self.passive
     }
 
     // Take the pointer everywhere, so nothing below the modal sees it.
@@ -518,16 +810,17 @@ impl ElementRenderObject for ModalLayerRenderObject {
     ) -> Size {
         let size = self.layout(constraints);
         if let Some(panel) = children.first_mut() {
+            let margin = if self.edge.is_some() {
+                ANCHOR_MARGIN
+            } else {
+                MARGIN
+            };
             let offered = LayoutConstraints::loose(
-                (size.width - 2.0 * MARGIN).max(0.0),
-                (size.height - 2.0 * MARGIN).max(0.0),
+                (size.width - 2.0 * margin).max(0.0),
+                (size.height - 2.0 * margin).max(0.0),
             );
             let panel_size = panel.layout(offered);
-            // Whole pixels keep the text in the panel sharp.
-            let origin = Point::new(
-                libm::floorf((size.width - panel_size.width) / 2.0).max(0.0),
-                libm::floorf((size.height - panel_size.height) / 2.0).max(0.0),
-            );
+            let origin = self.place(panel_size);
             panel.set_position(origin);
             self.panel = Rect::new(origin, panel_size);
         }
@@ -678,6 +971,8 @@ impl Alert {
         let default = self.default_index();
         let choose = |index: Option<usize>| index.map(|index| self.buttons[index].chosen(&dismiss));
         Presentation {
+            kind: LayerKind::Panel,
+            edge: None,
             role: AccessibilityRole::Alert,
             label: self.title.clone(),
             cancel: choose(self.cancel_index()),

@@ -241,7 +241,7 @@ pub trait ViewExt: View {
     where
         Self: Sized + Clone,
     {
-        crate::views::PresentationView::sheet(self, shown, content)
+        crate::views::PresentationView::sheet(self, shown, false, content)
     }
 
     /// Present a sheet about `item` while there is one. Dismissing it sets the
@@ -255,6 +255,50 @@ pub trait ViewExt: View {
         Self: Sized + Clone,
     {
         crate::views::PresentationView::sheet_item(self, item, content)
+    }
+
+    /// Present `content` next to this view while `shown` is true.
+    ///
+    /// The popover appears below the view, or where
+    /// [`popover_edge`](crate::PresentationView::popover_edge) says, and stays
+    /// inside the window. It takes input and is dismissed like a
+    /// [`sheet`](Self::sheet), but the window behind it is not dimmed.
+    ///
+    /// ```no_run
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// # let shown = State::new(StateId::new(1), false);
+    /// let open = shown.clone();
+    /// let view = Button::new("Options").on_click(move || open.set(true)).popover(
+    ///     shown,
+    ///     || Text::new("Details").padding(12.0),
+    /// );
+    /// ```
+    fn popover<W: View + Clone>(
+        self,
+        shown: crate::state::State<bool>,
+        content: impl Fn() -> W + 'static,
+    ) -> crate::views::PresentationView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::PresentationView::sheet(self, shown, true, content)
+    }
+
+    /// Explain this view in a tooltip when the pointer rests on it, and as its
+    /// hint to assistive technology. Where helped views nest, the innermost one
+    /// answers. The tooltip goes away with the next key, click or scroll.
+    ///
+    /// ```no_run
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let view = Button::new("Sync").help("Fetch changes from the server");
+    /// ```
+    fn help(self, text: impl Into<String>) -> crate::views::HelpView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::HelpView::new(self, text.into())
     }
 
     /// Ask `alert` above the window while `shown` is true. Each of its buttons
