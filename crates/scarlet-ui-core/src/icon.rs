@@ -8,7 +8,9 @@ use crate::geometry::Point;
 use crate::os::Mutex;
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
+use alloc::vec;
 use alloc::vec::Vec;
+use core::ops::Range;
 use scarlet_ui_icons_tabler::{IconCommand, filled_icon_commands, icon_commands};
 
 pub use scarlet_ui_icons_tabler::{ALL_ICONS, Icon};
@@ -278,87 +280,150 @@ fn rasterize_uncached(key: IconMaskKey) -> RasterizedIcon {
     rasterize_outline(key)
 }
 
-fn rasterize_outline(key: IconMaskKey) -> RasterizedIcon {
-    let size = u32::from(key.pixel_size);
-    let segments = flatten_commands(icon_commands(key.icon), key.pixel_size, false);
-    let stroke_radius = key.style.get_stroke_width() * 0.5;
-    let sample_count = SUPERSAMPLE_GRID * SUPERSAMPLE_GRID;
-    let mut mask = Vec::new();
-    mask.resize((size * size) as usize, 0);
+/// Sub-pixel sample coverage of a square mask.
+///
+/// Every pixel holds one bit per sample of its `SUPERSAMPLE_GRID` square, so
+/// shapes can be added one after another without counting a sample twice.
+struct Coverage {
+    size: usize,
+    /// View-box coordinate of each sample column, which is also that of each
+    /// sample row. Ascending.
+    samples: Vec<f32>,
+    pixels: Vec<u16>,
+}
 
-    for y in 0..size {
-        for x in 0..size {
-            let mut covered = 0;
-            for sample_y in 0..SUPERSAMPLE_GRID {
-                for sample_x in 0..SUPERSAMPLE_GRID {
-                    let sample = Point::new(
-                        (x as f32 + (sample_x as f32 + 0.5) / SUPERSAMPLE_GRID as f32)
-                            * TABLER_VIEWBOX_SIZE
-                            / size as f32,
-                        (y as f32 + (sample_y as f32 + 0.5) / SUPERSAMPLE_GRID as f32)
-                            * TABLER_VIEWBOX_SIZE
-                            / size as f32,
-                    );
-                    if segments
-                        .iter()
-                        .any(|segment| distance_to_segment(sample, *segment) <= stroke_radius)
-                    {
-                        covered += 1;
-                    }
-                }
+const _: () = assert!(SUPERSAMPLE_GRID * SUPERSAMPLE_GRID == u16::BITS);
+
+impl Coverage {
+    fn new(pixel_size: u16) -> Self {
+        let size = usize::from(pixel_size);
+        let mut samples = Vec::with_capacity(size * SUPERSAMPLE_GRID as usize);
+        for pixel in 0..size {
+            for sample in 0..SUPERSAMPLE_GRID {
+                samples.push(
+                    (pixel as f32 + (sample as f32 + 0.5) / SUPERSAMPLE_GRID as f32)
+                        * TABLER_VIEWBOX_SIZE
+                        / size as f32,
+                );
             }
-            mask[(y * size + x) as usize] =
-                ((covered * 255 + sample_count / 2) / sample_count) as u8;
+        }
+        Self {
+            size,
+            samples,
+            pixels: vec![0; size * size],
         }
     }
 
-    RasterizedIcon {
-        key,
-        width: size,
-        height: size,
-        mask: Arc::from(mask),
+    /// Return the samples whose coordinate is in `low..high`.
+    fn samples_between(&self, low: f32, high: f32) -> Range<usize> {
+        let start = self.samples.partition_point(|sample| *sample < low);
+        let end = self.samples.partition_point(|sample| *sample < high);
+        start..end.max(start)
+    }
+
+    /// Return the pixel index and bit of a sample.
+    fn locate(&self, column: usize, row: usize) -> (usize, u16) {
+        let grid = SUPERSAMPLE_GRID as usize;
+        (
+            row / grid * self.size + column / grid,
+            1 << (row % grid * grid + column % grid),
+        )
+    }
+
+    /// Add the samples within `radius` of a segment.
+    fn add_stroke(&mut self, segment: Segment, radius: f32) {
+        // The margin only has to exceed the rounding error of the distance.
+        let reach = radius + 1.0 / 64.0;
+        let (from, to) = (segment.from, segment.to);
+        let columns = self.samples_between(from.x.min(to.x) - reach, from.x.max(to.x) + reach);
+        let rows = self.samples_between(from.y.min(to.y) - reach, from.y.max(to.y) + reach);
+        for row in rows {
+            for column in columns.clone() {
+                let (pixel, bit) = self.locate(column, row);
+                if self.pixels[pixel] & bit != 0 {
+                    continue;
+                }
+                let sample = Point::new(self.samples[column], self.samples[row]);
+                if distance_to_segment(sample, segment) <= radius {
+                    self.pixels[pixel] |= bit;
+                }
+            }
+        }
+    }
+
+    /// Add the samples inside a closed path under the non-zero winding rule.
+    fn add_fill(&mut self, segments: &[Segment]) {
+        // Change of the winding number at each sample, going right along a row.
+        let mut steps = vec![0i32; self.samples.len()];
+        for row in 0..self.samples.len() {
+            let y = self.samples[row];
+            steps.fill(0);
+            for segment in segments {
+                let direction = if segment.from.y <= y && segment.to.y > y {
+                    1
+                } else if segment.from.y > y && segment.to.y <= y {
+                    -1
+                } else {
+                    continue;
+                };
+                // A segment winds around the samples on its left, and
+                // `is_left` is monotonic along the row.
+                let end = self.samples.partition_point(|x| {
+                    let side = is_left(*segment, Point::new(*x, y));
+                    if direction > 0 {
+                        side > 0.0
+                    } else {
+                        side < 0.0
+                    }
+                });
+                if end > 0 {
+                    steps[0] += direction;
+                    if let Some(step) = steps.get_mut(end) {
+                        *step -= direction;
+                    }
+                }
+            }
+            let mut winding = 0;
+            for (column, step) in steps.iter().enumerate() {
+                winding += step;
+                if winding != 0 {
+                    let (pixel, bit) = self.locate(column, row);
+                    self.pixels[pixel] |= bit;
+                }
+            }
+        }
+    }
+
+    fn into_raster(self, key: IconMaskKey) -> RasterizedIcon {
+        let sample_count = SUPERSAMPLE_GRID * SUPERSAMPLE_GRID;
+        RasterizedIcon {
+            key,
+            width: self.size as u32,
+            height: self.size as u32,
+            mask: self
+                .pixels
+                .iter()
+                .map(|bits| ((bits.count_ones() * 255 + sample_count / 2) / sample_count) as u8)
+                .collect(),
+        }
     }
 }
 
+fn rasterize_outline(key: IconMaskKey) -> RasterizedIcon {
+    let mut coverage = Coverage::new(key.pixel_size);
+    let stroke_radius = key.style.get_stroke_width() * 0.5;
+    for segment in flatten_commands(icon_commands(key.icon), key.pixel_size, false) {
+        coverage.add_stroke(segment, stroke_radius);
+    }
+    coverage.into_raster(key)
+}
+
 fn rasterize_filled(key: IconMaskKey, commands: &[IconCommand]) -> RasterizedIcon {
-    let size = u32::from(key.pixel_size);
-    let paths = flatten_filled_paths(commands, key.pixel_size);
-    let sample_count = SUPERSAMPLE_GRID * SUPERSAMPLE_GRID;
-    let mut mask = Vec::new();
-    mask.resize((size * size) as usize, 0);
-
-    for y in 0..size {
-        for x in 0..size {
-            let mut covered = 0;
-            for sample_y in 0..SUPERSAMPLE_GRID {
-                for sample_x in 0..SUPERSAMPLE_GRID {
-                    let sample = Point::new(
-                        (x as f32 + (sample_x as f32 + 0.5) / SUPERSAMPLE_GRID as f32)
-                            * TABLER_VIEWBOX_SIZE
-                            / size as f32,
-                        (y as f32 + (sample_y as f32 + 0.5) / SUPERSAMPLE_GRID as f32)
-                            * TABLER_VIEWBOX_SIZE
-                            / size as f32,
-                    );
-                    if paths
-                        .iter()
-                        .any(|segments| winding_number(sample, segments) != 0)
-                    {
-                        covered += 1;
-                    }
-                }
-            }
-            mask[(y * size + x) as usize] =
-                ((covered * 255 + sample_count / 2) / sample_count) as u8;
-        }
+    let mut coverage = Coverage::new(key.pixel_size);
+    for path in flatten_filled_paths(commands, key.pixel_size) {
+        coverage.add_fill(&path);
     }
-
-    RasterizedIcon {
-        key,
-        width: size,
-        height: size,
-        mask: Arc::from(mask),
-    }
+    coverage.into_raster(key)
 }
 
 fn flatten_filled_paths(commands: &[IconCommand], pixel_size: u16) -> Vec<Vec<Segment>> {
@@ -514,20 +579,6 @@ fn flatten_commands(
     segments
 }
 
-fn winding_number(point: Point, segments: &[Segment]) -> i32 {
-    let mut winding = 0;
-    for segment in segments {
-        if segment.from.y <= point.y {
-            if segment.to.y > point.y && is_left(*segment, point) > 0.0 {
-                winding += 1;
-            }
-        } else if segment.to.y <= point.y && is_left(*segment, point) < 0.0 {
-            winding -= 1;
-        }
-    }
-    winding
-}
-
 fn is_left(segment: Segment, point: Point) -> f32 {
     (segment.to.x - segment.from.x) * (point.y - segment.from.y)
         - (point.x - segment.from.x) * (segment.to.y - segment.from.y)
@@ -667,11 +718,16 @@ fn distance_to_segment(point: Point, segment: Segment) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ALL_ICONS, Icon, IconFill, IconStyle, IconWeight, rasterize_icon};
+    use super::{
+        ALL_ICONS, Icon, IconFill, IconMaskKey, IconStyle, IconWeight, Point, SUPERSAMPLE_GRID,
+        Segment, TABLER_VIEWBOX_SIZE, distance_to_segment, filled_icon_commands, flatten_commands,
+        flatten_filled_paths, icon_commands, is_left, rasterize_icon, rasterize_uncached,
+    };
     use crate::color::Color;
     use crate::geometry::{Rect, Size};
     use crate::renderer::{CpuPaintRenderer, PaintContext};
     use alloc::sync::Arc;
+    use alloc::vec::Vec;
 
     #[test]
     fn rasterized_tabler_icon_has_visible_alpha() {
@@ -763,5 +819,86 @@ mod tests {
                 red > 0 && alpha > 0 && blue == 0 && green == 0
             })
         }));
+    }
+
+    /// Test every sample of the mask against the whole icon.
+    fn reference_mask(key: IconMaskKey) -> Vec<u8> {
+        let size = u32::from(key.pixel_size);
+        let sample_count = SUPERSAMPLE_GRID * SUPERSAMPLE_GRID;
+        let filled = match key.style.get_fill() {
+            IconFill::Filled => filled_icon_commands(key.icon),
+            IconFill::Outline => None,
+        };
+        let paths = filled.map(|commands| flatten_filled_paths(commands, key.pixel_size));
+        let outline = flatten_commands(icon_commands(key.icon), key.pixel_size, false);
+        let radius = key.style.get_stroke_width() * 0.5;
+        let coordinate = |pixel: u32, sample: u32| {
+            (pixel as f32 + (sample as f32 + 0.5) / SUPERSAMPLE_GRID as f32) * TABLER_VIEWBOX_SIZE
+                / size as f32
+        };
+        let mut mask = Vec::new();
+        for y in 0..size {
+            for x in 0..size {
+                let mut covered = 0;
+                for sample in 0..sample_count {
+                    let point = Point::new(
+                        coordinate(x, sample % SUPERSAMPLE_GRID),
+                        coordinate(y, sample / SUPERSAMPLE_GRID),
+                    );
+                    let hit = match &paths {
+                        Some(paths) => paths.iter().any(|path| winding_number(point, path) != 0),
+                        None => outline
+                            .iter()
+                            .any(|segment| distance_to_segment(point, *segment) <= radius),
+                    };
+                    covered += u32::from(hit);
+                }
+                mask.push(((covered * 255 + sample_count / 2) / sample_count) as u8);
+            }
+        }
+        mask
+    }
+
+    fn winding_number(point: Point, segments: &[Segment]) -> i32 {
+        let mut winding = 0;
+        for segment in segments {
+            if segment.from.y <= point.y {
+                if segment.to.y > point.y && is_left(*segment, point) > 0.0 {
+                    winding += 1;
+                }
+            } else if segment.to.y <= point.y && is_left(*segment, point) < 0.0 {
+                winding -= 1;
+            }
+        }
+        winding
+    }
+
+    fn assert_matches_reference(pixel_size: u16, style: IconStyle) {
+        for &icon in ALL_ICONS {
+            let key = IconMaskKey {
+                icon,
+                pixel_size,
+                style,
+            };
+            assert!(
+                *rasterize_uncached(key).mask == *reference_mask(key),
+                "{key:?} differs from testing every sample"
+            );
+        }
+    }
+
+    #[test]
+    fn outline_masks_match_testing_every_sample() {
+        assert_matches_reference(1, IconStyle::outline());
+        assert_matches_reference(20, IconStyle::outline().stroke_width(0.25));
+        assert_matches_reference(20, IconStyle::outline().stroke_width(6.0));
+        assert_matches_reference(33, IconStyle::outline().stroke_width(1.8));
+    }
+
+    #[test]
+    fn filled_masks_match_testing_every_sample() {
+        for pixel_size in [1, 20, 33] {
+            assert_matches_reference(pixel_size, IconStyle::filled());
+        }
     }
 }
