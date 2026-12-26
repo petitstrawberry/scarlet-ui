@@ -15,6 +15,8 @@ const BASE_TILES: usize = 64;
 // slots instead of cycling through whole phases on each subpixel scroll.
 const MAX_TILES: usize = 128;
 const MAX_TILE_DEPTH: usize = 8;
+/// Changed regions of a tile that are drawn on their own.
+const MAX_TILE_PASSES: usize = 4;
 
 // Failed cold tiles must not be retried at the same density every frame.
 // Plans hold weak recordings; immutable revisions and DPI changes get a new plan.
@@ -704,29 +706,44 @@ impl SgfxPaintEncoder {
                     self.backdrop_filters = 0;
                     self.backdrop_fallbacks = 0;
                     let rendered = (|| {
-                        for region in &regions {
-                            let left = libm::floorf(region.left() * factor).max(0.) as u32;
-                            let top = libm::floorf(region.top() * factor).max(0.) as u32;
-                            let right = (libm::ceilf(region.right() * factor) as u32).min(extent);
-                            let bottom = (libm::ceilf(region.bottom() * factor) as u32).min(extent);
-                            if right <= left || bottom <= top {
+                        let mut areas: Vec<_> = regions
+                            .iter()
+                            .filter_map(|region| {
+                                let left = libm::floorf(region.left() * factor).max(0.) as u32;
+                                let top = libm::floorf(region.top() * factor).max(0.) as u32;
+                                let right =
+                                    (libm::ceilf(region.right() * factor) as u32).min(extent);
+                                let bottom =
+                                    (libm::ceilf(region.bottom() * factor) as u32).min(extent);
+                                (right > left && bottom > top).then(|| PixelBounds {
+                                    x: left,
+                                    y: top,
+                                    width: right - left,
+                                    height: bottom - top,
+                                })
+                            })
+                            .collect();
+                        // Filters must not sample foreground left between the
+                        // regions, so those are reconstructed one by one. Other
+                        // regions share one lowering, and many of them one pass:
+                        // drawing at most a tile again costs less than a pass each.
+                        let separate = list.reads_backdrop();
+                        if !separate && areas.len() > MAX_TILE_PASSES {
+                            areas = super::bounding_area(&areas).into_iter().collect();
+                        }
+                        let batches = areas.chunks(if separate { 1 } else { MAX_TILE_PASSES });
+                        for areas in batches {
+                            let Some(area) = super::bounding_area(areas) else {
                                 continue;
-                            }
-                            let area = PixelBounds {
-                                x: left,
-                                y: top,
-                                width: right - left,
-                                height: bottom - top,
                             };
                             let frame = if nested {
                                 // Keep the reconstruction scissor around child composites too.
                                 let mut clipped = PaintContext::new();
-                                clipped.push_clip(Rect::new(
-                                    Point::new(left as f32 / factor, top as f32 / factor),
-                                    scarlet_ui_core::geometry::Size::new(
-                                        (right - left) as f32 / factor,
-                                        (bottom - top) as f32 / factor,
-                                    ),
+                                clipped.push_clip(Rect::from_xywh(
+                                    area.x as f32 / factor,
+                                    area.y as f32 / factor,
+                                    area.width as f32 / factor,
+                                    area.height as f32 / factor,
                                 ));
                                 clipped.append_retained_at(&flat, Point::ZERO);
                                 clipped.pop_clip();
@@ -736,7 +753,7 @@ impl SgfxPaintEncoder {
                             } else {
                                 super::retained::owned_frame(self.lower_once(&flat, scale, area)?)
                             };
-                            self.submit(executor, texture, UiColor::TRANSPARENT, &[area], &frame)?;
+                            self.submit(executor, texture, UiColor::TRANSPARENT, areas, &frame)?;
                         }
                         Ok::<_, FrameError<E::Error>>(())
                     })();
@@ -1222,6 +1239,37 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn many_changed_records_share_one_pass_over_their_tile() {
+        let mut renderer = SgfxPaintEncoder::new(400, 400, false).unwrap();
+        let mut trace = Trace::default();
+        let mut list: Option<Arc<DisplayList>> = None;
+        for color in [UiColor::RED, UiColor::BLUE] {
+            let mut paint = PaintContext::new();
+            for row in 0..40 {
+                let mut record = PaintContext::new();
+                record.fill_rect(Rect::from_xywh(10., row as f32 * 10., 80., 5.), color);
+                paint.draw_display_list(Point::ZERO, record.into_display_list());
+            }
+            let bounds = Rect::from_xywh(0., 0., 400., 400.);
+            let layer = match &list {
+                Some(old) => paint.into_cached_layer_revision(bounds, old),
+                None => paint.into_cached_layer(bounds),
+            };
+            let mut scene = PaintContext::new();
+            scene.draw_display_list(Point::ZERO, layer.clone());
+            list = Some(layer);
+            trace.targets.clear();
+            let area = [(0, 0, 400, 400)];
+            renderer
+                .encode_frame(&mut trace, 0, None, &scene, UiColor::WHITE, 1000, &area)
+                .unwrap();
+        }
+        let tile = renderer.raster_tiles[0].texture;
+        let window = renderer.target_texture(0).unwrap();
+        assert_eq!(trace.targets, [tile, window]);
     }
 
     #[test]
