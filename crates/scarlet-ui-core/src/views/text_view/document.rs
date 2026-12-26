@@ -219,6 +219,42 @@ impl TextDocument {
         Some(Cow::Owned(text))
     }
 
+    /// Visit every logical line in order, with its byte range and line ending.
+    /// This is one walk over the chunks. Asking for each line by index instead
+    /// searches the tree and rescans a chunk for newlines every time.
+    pub(crate) fn for_each_line(&self, mut visit: impl FnMut(Range<usize>, &str)) {
+        let len = self.len();
+        if len == 0 {
+            return;
+        }
+        let mut line_start = 0;
+        let mut byte = 0;
+        // The part of a line that ended at a chunk boundary.
+        let mut carried = String::new();
+        while byte < len {
+            let mut rest = match self.snapshot.flat.get() {
+                Some(text) => text.as_str(),
+                None => self.chunk_at(byte).0,
+            };
+            byte += rest.len();
+            while let Some(newline) = rest.find('\n') {
+                let (line, following) = rest.split_at(newline + 1);
+                let end = line_start + carried.len() + line.len();
+                if carried.is_empty() {
+                    visit(line_start..end, line);
+                } else {
+                    carried.push_str(line);
+                    visit(line_start..end, &carried);
+                    carried.clear();
+                }
+                line_start = end;
+                rest = following;
+            }
+            carried.push_str(rest);
+        }
+        visit(line_start..len, &carried);
+    }
+
     /// Insert at a byte offset, clamped down to a Unicode scalar boundary.
     pub fn insert(&self, at: TextPosition, text: &str) -> (Self, EditDelta) {
         self.replace(at.byte..at.byte, text)
