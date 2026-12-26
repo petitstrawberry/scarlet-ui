@@ -3,10 +3,11 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+use crate::event::{Event, FocusEvent, Phase};
 use crate::pipeline::MountContext;
 use crate::view::{View, ViewKey};
 
-use super::{Element, UpdateResult, focused_descendant_path, restore_focus_at_path};
+use super::{Element, ElementId, UpdateResult, focused_descendant_path, restore_focus_at_path};
 
 fn keys_match(element: &dyn Element, view: &dyn View) -> bool {
     element.view_key() == view.key()
@@ -59,6 +60,219 @@ fn replace_child(
         }
     }
     *child = Some(new_child);
+}
+
+fn drop_focus(element: &mut dyn Element) {
+    if element.wants_keyboard_focus() {
+        element.handle_event(&Event::Focus(FocusEvent::Lost), Phase::Target);
+    }
+    for child in element.children_mut() {
+        drop_focus(child.as_mut());
+    }
+}
+
+/// Take a view out of the model. Returns the Element while its exit transition
+/// still has to be presented; otherwise it is unmounted here.
+fn remove_child(
+    mut child: Box<dyn Element>,
+    mount_context: Option<MountContext>,
+    keep_leaving: bool,
+) -> Option<Box<dyn Element>> {
+    mount_context?;
+    let finish_now = crate::animation::current_transaction().disables_animations;
+    let keep = if child.is_leaving() {
+        !finish_now && !child.removal_finished()
+    } else {
+        keep_leaving && child.begin_removal()
+    };
+    if keep {
+        drop_focus(child.as_mut());
+        Some(child)
+    } else {
+        child.unmount();
+        None
+    }
+}
+
+fn insert_child(
+    view: &dyn View,
+    mount_context: Option<MountContext>,
+    focus: Option<&[usize]>,
+) -> Box<dyn Element> {
+    let mut child = view.create_element();
+    if let Some(context) = mount_context {
+        child.mount(&context);
+        child.begin_insertion();
+        if let Some(path) = focus {
+            restore_focus_at_path(child.as_mut(), path);
+        }
+    }
+    child
+}
+
+/// Children were inserted, removed or reordered: let containers present the
+/// resulting positions with the animation of the change, if it has one.
+fn structure_changed(mount_context: Option<MountContext>) {
+    if let Some(context) = mount_context
+        && let Some(animation) = crate::animation::current_transaction().effective_animation()
+    {
+        crate::animation::animate_next_layout(context.pipeline_id(), animation);
+    }
+}
+
+/// Unmount children whose exit has ended; returns whether there were any.
+pub(crate) fn release_removed(children: &mut Vec<Box<dyn Element>>) -> bool {
+    let count = children.len();
+    children.retain_mut(|child| {
+        let finished = child.removal_finished();
+        if finished {
+            child.unmount();
+        }
+        !finished
+    });
+    children.len() != count
+}
+
+/// Reuse a child that is still leaving for a view that has come back.
+fn revive_child(
+    leaving: &mut Vec<Box<dyn Element>>,
+    view: &dyn View,
+    mount_context: Option<MountContext>,
+) -> Option<Box<dyn Element>> {
+    for index in (0..leaving.len()).rev() {
+        if keys_match(leaving[index].as_ref(), view)
+            && !matches!(
+                update_retained_child(&mut leaving[index], view, mount_context),
+                UpdateResult::Replaced
+            )
+        {
+            let mut child = leaving.remove(index);
+            child.cancel_removal();
+            return Some(child);
+        }
+    }
+    None
+}
+
+/// The child of a component, plus earlier children that are still animating
+/// out. The ordinary single child needs no list allocation.
+pub(crate) enum ChildSlot {
+    Single(Option<Box<dyn Element>>),
+    /// Leaving children first, painted below the current child if there is one.
+    Leaving {
+        children: Vec<Box<dyn Element>>,
+        current: bool,
+    },
+}
+
+impl ChildSlot {
+    fn new(current: Option<Box<dyn Element>>, mut leaving: Vec<Box<dyn Element>>) -> Self {
+        if leaving.is_empty() {
+            return Self::Single(current);
+        }
+        let has_current = current.is_some();
+        leaving.extend(current);
+        Self::Leaving {
+            children: leaving,
+            current: has_current,
+        }
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn take(&mut self) -> (Option<Box<dyn Element>>, Vec<Box<dyn Element>>) {
+        match core::mem::replace(self, Self::Single(None)) {
+            Self::Single(child) => (child, Vec::new()),
+            Self::Leaving {
+                mut children,
+                current,
+            } => (current.then(|| children.pop()).flatten(), children),
+        }
+    }
+
+    pub fn as_slice(&self) -> &[Box<dyn Element>] {
+        match self {
+            Self::Single(child) => child.as_slice(),
+            Self::Leaving { children, .. } => children,
+        }
+    }
+
+    pub fn as_mut_slice(&mut self) -> &mut [Box<dyn Element>] {
+        match self {
+            Self::Single(child) => child.as_mut_slice(),
+            Self::Leaving { children, .. } => children,
+        }
+    }
+
+    pub fn current(&self) -> Option<&dyn Element> {
+        match self {
+            Self::Single(child) => child.as_deref(),
+            Self::Leaving { children, current } => children
+                .last()
+                .filter(|_| *current)
+                .map(|child| child.as_ref()),
+        }
+    }
+
+    pub fn current_mut(&mut self) -> Option<&mut Box<dyn Element>> {
+        match self {
+            Self::Single(child) => child.as_mut(),
+            Self::Leaving { children, current } => children.last_mut().filter(|_| *current),
+        }
+    }
+
+    pub fn has_leaving(&self) -> bool {
+        matches!(self, Self::Leaving { .. })
+    }
+
+    pub fn release_removed(&mut self) -> bool {
+        if !self.has_leaving() {
+            return false;
+        }
+        let (current, mut leaving) = self.take();
+        let released = release_removed(&mut leaving);
+        *self = Self::new(current, leaving);
+        released
+    }
+
+    pub fn update(
+        &mut self,
+        view: Option<&dyn View>,
+        mount_context: Option<MountContext>,
+    ) -> UpdateResult {
+        let mut focus = None;
+        match (self.current_mut(), view) {
+            (None, None) => return UpdateResult::NoChange,
+            (Some(child), Some(view)) if keys_match(child.as_ref(), view) => {
+                match update_retained_child(child, view, mount_context) {
+                    UpdateResult::Replaced => focus = focused_descendant_path(child.as_ref()),
+                    UpdateResult::Updated => {
+                        // See update_child: keep the changed child itself dirty.
+                        if let Some(context) = mount_context {
+                            crate::pipeline::mark_element_needs_layout(
+                                context.pipeline_id(),
+                                child.id(),
+                            );
+                        }
+                        return UpdateResult::Updated;
+                    }
+                    UpdateResult::NoChange => return UpdateResult::NoChange,
+                }
+            }
+            _ => {}
+        }
+        let (old, mut leaving) = self.take();
+        let revived = view.and_then(|view| revive_child(&mut leaving, view, mount_context));
+        let leaving: Vec<_> = leaving
+            .into_iter()
+            .chain(old)
+            .filter_map(|child| remove_child(child, mount_context, true))
+            .collect();
+        let current = revived
+            .or_else(|| view.map(|view| insert_child(view, mount_context, focus.as_deref())));
+        *self = Self::new(current, leaving);
+        structure_changed(mount_context);
+        UpdateResult::Updated
+    }
 }
 
 /// Reconcile one optional Element with one optional View description.
@@ -116,21 +330,38 @@ fn matching_old_child(
     old_children: &[Box<dyn Element>],
     new_key: Option<&ViewKey>,
 ) -> Option<usize> {
-    match new_key {
-        Some(key) => old_children
+    old_children
+        .iter()
+        .position(|child| child.view_key() == new_key && !child.is_leaving())
+}
+
+/// Return leaving children to a list, each after the sibling it used to follow,
+/// so that they keep their place in paint order.
+fn restore_leaving(
+    children: &mut Vec<Box<dyn Element>>,
+    leaving: Vec<Box<dyn Element>>,
+    old_order: &[ElementId],
+) {
+    for child in leaving {
+        let old_index = old_order.iter().position(|id| *id == child.id());
+        let index = old_order[..old_index.unwrap_or(0)]
             .iter()
-            .position(|child| child.view_key() == Some(key)),
-        None => old_children
-            .iter()
-            .position(|child| child.view_key().is_none()),
+            .rev()
+            .find_map(|id| children.iter().position(|child| child.id() == *id))
+            .map_or(0, |index| index + 1);
+        children.insert(index, child);
     }
 }
 
 /// Reconcile sibling Elements with a newly built list of View descriptions.
+///
+/// With `keep_leaving`, removed children that have an exit transition stay in
+/// the list, outside layout, until it ends.
 pub(crate) fn update_children(
     children: &mut Vec<Box<dyn Element>>,
     new_views: Vec<Box<dyn View>>,
     mount_context: Option<MountContext>,
+    keep_leaving: bool,
 ) -> UpdateResult {
     // Most rebuilds keep the sibling order and keys. Update those slots in
     // place instead of allocating a new vector and shifting every remaining
@@ -139,9 +370,10 @@ pub(crate) fn update_children(
         && children
             .iter()
             .zip(&new_views)
-            .all(|(child, view)| keys_match(child.as_ref(), view.as_ref()))
+            .all(|(child, view)| keys_match(child.as_ref(), view.as_ref()) && !child.is_leaving())
     {
         let mut result = UpdateResult::NoChange;
+        let mut leaving = Vec::new();
         for (index, view) in new_views.into_iter().enumerate() {
             match update_retained_child(&mut children[index], view.as_ref(), mount_context) {
                 UpdateResult::NoChange => {}
@@ -155,42 +387,81 @@ pub(crate) fn update_children(
                     result = UpdateResult::Updated;
                 }
                 UpdateResult::Replaced => {
-                    let mut child = Some(children.remove(index));
-                    replace_child(&mut child, view.as_ref(), mount_context, true);
-                    children.insert(index, child.expect("replacement child"));
+                    let old = children.remove(index);
+                    let focus = focused_descendant_path(old.as_ref());
+                    if let Some(old) = remove_child(old, mount_context, keep_leaving) {
+                        leaving.push((index, old));
+                    }
+                    let child = insert_child(view.as_ref(), mount_context, focus.as_deref());
+                    children.insert(index, child);
+                    structure_changed(mount_context);
                     result = UpdateResult::Updated;
                 }
             }
+        }
+        // Paint each leaving child just below its replacement.
+        for (index, child) in leaving.into_iter().rev() {
+            children.insert(index, child);
         }
         return result;
     }
 
     let mut old_children = core::mem::take(children);
+    let old_order: Vec<ElementId> = old_children.iter().map(|child| child.id()).collect();
     let mut new_children = Vec::with_capacity(new_views.len());
+    let mut leaving: Vec<Box<dyn Element>> = Vec::new();
     let mut result = UpdateResult::NoChange;
+    let mut structure = false;
 
     for view in new_views {
         let old_index = matching_old_child(&old_children, view.key());
-        if old_index.is_some_and(|index| index != 0) {
-            result = UpdateResult::Updated;
-        }
-        let mut child = old_index.map(|index| old_children.remove(index));
-        let child_result = update_child(&mut child, Some(view.as_ref()), mount_context);
-        if !matches!(child_result, UpdateResult::NoChange) {
-            result = UpdateResult::Updated;
-        }
-        if let Some(child) = child {
-            new_children.push(child);
-        }
+        structure |= old_index != Some(0);
+        let child = old_index.map(|index| old_children.remove(index));
+        let mut focus = None;
+        let retained = child.and_then(|mut child| {
+            match update_retained_child(&mut child, view.as_ref(), mount_context) {
+                UpdateResult::NoChange => Some(child),
+                UpdateResult::Updated => {
+                    if let Some(context) = mount_context {
+                        crate::pipeline::mark_element_needs_layout(
+                            context.pipeline_id(),
+                            child.id(),
+                        );
+                    }
+                    result = UpdateResult::Updated;
+                    Some(child)
+                }
+                UpdateResult::Replaced => {
+                    focus = focused_descendant_path(child.as_ref());
+                    leaving.extend(remove_child(child, mount_context, keep_leaving));
+                    structure = true;
+                    None
+                }
+            }
+        });
+        // Only an explicit key says that a leaving sibling is the same item.
+        let retained = retained.or_else(|| {
+            view.key()
+                .and_then(|_| revive_child(&mut old_children, view.as_ref(), mount_context))
+        });
+        new_children.push(
+            retained
+                .unwrap_or_else(|| insert_child(view.as_ref(), mount_context, focus.as_deref())),
+        );
     }
 
-    if !old_children.is_empty() {
+    for child in old_children {
+        structure |= !child.is_leaving();
+        leaving.extend(remove_child(child, mount_context, keep_leaving));
+    }
+    if structure {
+        structure_changed(mount_context);
         result = UpdateResult::Updated;
     }
-    if mount_context.is_some() {
-        for mut old_child in old_children {
-            old_child.unmount();
-        }
+    if !leaving.is_empty() {
+        // Replacements were collected before the leftovers; restore old order.
+        leaving.sort_by_key(|child| old_order.iter().position(|id| *id == child.id()));
+        restore_leaving(&mut new_children, leaving, &old_order);
     }
 
     *children = new_children;
@@ -251,7 +522,7 @@ mod tests {
             })
             .collect();
         assert!(matches!(
-            update_children(&mut children, views, None),
+            update_children(&mut children, views, None, false),
             UpdateResult::Updated
         ));
         for (i, child) in children.iter().enumerate() {
@@ -278,6 +549,7 @@ mod tests {
                 Box::new(Text::new("one updated").key(1usize)),
             ],
             None,
+            false,
         );
 
         assert!(matches!(result, UpdateResult::Updated));

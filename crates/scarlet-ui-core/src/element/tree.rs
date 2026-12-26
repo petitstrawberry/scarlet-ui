@@ -373,6 +373,9 @@ impl ElementTree {
         viewport: Rect,
         candidates: &mut Vec<ElementId>,
     ) {
+        if element.is_leaving() {
+            return;
+        }
         let bounds = element.bounds();
         let origin = Point::new(
             parent_origin.x + bounds.origin.x,
@@ -513,6 +516,9 @@ impl ElementTree {
         element: &'a dyn Element,
         point: crate::geometry::Point,
     ) -> Option<&'a dyn Element> {
+        if element.is_leaving() {
+            return None;
+        }
         let local_point = crate::geometry::Point {
             x: point.x - element.position().x,
             y: point.y - element.position().y,
@@ -541,6 +547,9 @@ impl ElementTree {
     }
 
     fn point_inside_element_clip(element: &dyn Element, point: crate::geometry::Point) -> bool {
+        if element.is_leaving() {
+            return false;
+        }
         let Some(render_object) = element.render_object() else {
             return true;
         };
@@ -571,6 +580,9 @@ impl ElementTree {
     }
 
     fn find_keyboard_focus_recursive(element: &dyn Element, path: &mut Vec<ElementId>) -> bool {
+        if element.is_leaving() {
+            return false;
+        }
         path.push(element.id());
         if element.wants_keyboard_focus() {
             return true;

@@ -6,6 +6,7 @@
 #![allow(deprecated)]
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
@@ -144,6 +145,24 @@ pub trait RenderObject: Any {
     }
     fn finish_visual_animation(&mut self) -> bool {
         false
+    }
+
+    /// Whether this object presents a removed view that is still animating out.
+    fn is_leaving(&self) -> bool {
+        false
+    }
+    /// Whether insertion and removal transitions belong to the single child.
+    fn forwards_transitions(&self) -> bool {
+        false
+    }
+    /// Whether this object arranges a variable list of children and can keep
+    /// removed ones painted, outside layout, until their exit ends.
+    fn keeps_leaving_children(&self) -> bool {
+        false
+    }
+    /// Whether positions this layout assigns may be approached by animation.
+    fn animates_child_positions(&self) -> bool {
+        self.keeps_leaving_children()
     }
 
     /// Update policy inherited by children during reconciliation.
@@ -600,6 +619,11 @@ pub trait RenderObject: Any {
 /// # Type Parameters
 /// * `V` - The View type that created this element (must be Clone)
 /// * `R` - The RenderObject type that handles rendering
+struct Move {
+    target: Point,
+    position: crate::animation::Animated<Point>,
+}
+
 pub struct RenderElement<V: View + Clone, R: RenderObject> {
     id: ElementId,
     view: V,
@@ -613,6 +637,8 @@ pub struct RenderElement<V: View + Clone, R: RenderObject> {
     subscriptions: Vec<SubscriptionId>,
     mounted: bool,
     animation_registered: bool,
+    /// Children on their way to a position assigned by an animated layout.
+    moves: BTreeMap<ElementId, Move>,
     activation_key: Option<crate::event::KeyCode>,
     render_object_builder: Option<fn(&V) -> R>,
     render_object_updater: Option<fn(&mut R, &V) -> UpdateResult>,
@@ -663,6 +689,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             subscriptions: Vec::new(),
             mounted: false,
             animation_registered: false,
+            moves: BTreeMap::new(),
             activation_key: None,
             render_object_builder: None,
             render_object_updater: None,
@@ -690,6 +717,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             subscriptions: Vec::new(),
             mounted: false,
             animation_registered: false,
+            moves: BTreeMap::new(),
             activation_key: None,
             render_object_builder: Some(render_object_builder),
             render_object_updater: None,
@@ -712,6 +740,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             subscriptions: Vec::new(),
             mounted: false,
             animation_registered: false,
+            moves: BTreeMap::new(),
             activation_key: None,
             render_object_builder: None,
             render_object_updater: None,
@@ -746,6 +775,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             subscriptions: Vec::new(),
             mounted: false,
             animation_registered: false,
+            moves: BTreeMap::new(),
             activation_key: None,
             render_object_builder: Some(render_object_builder),
             render_object_updater: None,
@@ -793,6 +823,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             subscriptions: Vec::new(),
             mounted: false,
             animation_registered: false,
+            moves: BTreeMap::new(),
             activation_key: None,
             render_object_builder: Some(render_object_builder),
             render_object_updater: Some(render_object_updater),
@@ -876,15 +907,103 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
     }
 
     fn sync_visual_animation(&mut self) {
-        let active = self.mounted && self.render_object.has_visual_animation();
+        let active =
+            self.mounted && (self.render_object.has_visual_animation() || !self.moves.is_empty());
         if active != self.animation_registered {
             crate::animation::set_active(self.pipeline_id, self.id, active);
             self.animation_registered = active;
         }
     }
 
+    /// Continue gliding children toward their positions from the last layout.
+    fn advance_moves(&mut self, elapsed: Option<core::time::Duration>) -> bool {
+        if self.moves.is_empty() {
+            return false;
+        }
+        for child in &mut self.children {
+            if let Some(moving) = self.moves.get_mut(&child.id()) {
+                match elapsed {
+                    Some(elapsed) => moving.position.advance(elapsed),
+                    None => moving.position.finish(),
+                };
+                child.set_position(moving.position.value());
+            }
+        }
+        self.moves.retain(|_, moving| moving.position.is_active());
+        if self.mounted {
+            crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id);
+        }
+        true
+    }
+
+    /// Layout assigned final positions. Present children that moved because of
+    /// an animated structural change on their way there instead.
+    fn animate_moves(
+        &mut self,
+        animation: Option<crate::animation::Animation>,
+        previous: &[Option<Point>],
+    ) {
+        if animation.is_none() && self.moves.is_empty() {
+            return;
+        }
+        let mut old_moves = core::mem::take(&mut self.moves);
+        for (index, child) in self
+            .children
+            .iter_mut()
+            .filter(|child| child.occupies_layout())
+            .enumerate()
+        {
+            let target = child.position();
+            let moving = match (old_moves.remove(&child.id()), animation) {
+                (Some(mut moving), Some(animation)) if moving.target != target => {
+                    moving.position.retarget(target, Some(animation));
+                    Some(moving)
+                }
+                (Some(mut moving), _) => {
+                    // Ordinary layout moved the destination; keep the remaining
+                    // distance so other animations do not restart this one.
+                    moving.position.translate(Point::new(
+                        target.x - moving.target.x,
+                        target.y - moving.target.y,
+                    ));
+                    Some(moving)
+                }
+                (None, Some(animation)) => previous
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .filter(|from| *from != target)
+                    .map(|from| {
+                        let mut position = crate::animation::Animated::new(from);
+                        position.retarget(target, Some(animation));
+                        Move { target, position }
+                    }),
+                (None, None) => None,
+            };
+            if let Some(mut moving) = moving.filter(|moving| moving.position.is_active()) {
+                moving.target = target;
+                child.set_position(moving.position.value());
+                self.moves.insert(child.id(), moving);
+            }
+        }
+    }
+
+    fn transition_mut(&mut self) -> Option<&mut crate::views::modifiers::TransitionRenderObject> {
+        self.render_object.as_any_mut().downcast_mut()
+    }
+
+    /// The only child taking part in layout, if there is exactly one.
+    fn only_layout_child(&self) -> Option<&dyn Element> {
+        let mut children = self.children.iter().filter(|child| child.occupies_layout());
+        let only = children.next()?;
+        children.next().is_none().then_some(only.as_ref())
+    }
+
     fn visual_animation_changed(&mut self, changed: bool) -> bool {
         self.sync_visual_animation();
+        if self.render_object.is_leaving() && !self.render_object.has_visual_animation() {
+            crate::animation::removal_finished(self.pipeline_id, self.id);
+        }
         if !changed || !self.mounted {
             return changed;
         }
@@ -920,8 +1039,11 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
 
     fn update_render_object_from_view(&mut self) -> (UpdateResult, bool) {
         let needs_layout = self.render_object.update_needs_layout();
-        let forced_finish = crate::animation::current_transaction().disables_animations
-            && self.render_object.finish_visual_animation();
+        let disabled = crate::animation::current_transaction().disables_animations;
+        if disabled {
+            self.advance_moves(None);
+        }
+        let forced_finish = disabled && self.render_object.finish_visual_animation();
         let update_result = if let Some(updater) = self.render_object_updater {
             updater(&mut self.render_object, &self.view)
         } else {
@@ -951,20 +1073,110 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             .render_object
             .child_update_transaction(crate::animation::current_transaction());
         crate::animation::with_transaction(transaction, || {
-            crate::element::update_children(&mut self.children, child_views, mount_context)
+            crate::element::update_children(
+                &mut self.children,
+                child_views,
+                mount_context,
+                self.render_object.keeps_leaving_children(),
+            )
         })
     }
 }
 
 impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     fn advance_visual_animation(&mut self, elapsed: core::time::Duration) -> bool {
+        let moved = self.advance_moves(Some(elapsed));
         let changed = self.render_object.advance_visual_animation(elapsed);
-        self.visual_animation_changed(changed)
+        self.visual_animation_changed(changed) || moved
     }
 
     fn finish_visual_animation(&mut self) -> bool {
+        let moved = self.advance_moves(None);
         let changed = self.render_object.finish_visual_animation();
-        self.visual_animation_changed(changed)
+        self.visual_animation_changed(changed) || moved
+    }
+
+    fn occupies_layout(&self) -> bool {
+        if self.render_object.forwards_transitions() {
+            return self
+                .children
+                .first()
+                .is_none_or(|child| child.occupies_layout());
+        }
+        !self.render_object.is_leaving()
+    }
+
+    fn is_leaving(&self) -> bool {
+        self.render_object.is_leaving()
+            || (self.render_object.forwards_transitions()
+                && self
+                    .children
+                    .first()
+                    .is_some_and(|child| child.is_leaving()))
+    }
+
+    fn removal_finished(&self) -> bool {
+        if self.render_object.forwards_transitions() {
+            return self
+                .children
+                .first()
+                .is_some_and(|child| child.removal_finished());
+        }
+        self.render_object.is_leaving() && !self.render_object.has_visual_animation()
+    }
+
+    fn begin_insertion(&mut self) {
+        if let Some(transition) = self.transition_mut() {
+            transition.begin_insertion();
+            self.sync_visual_animation();
+        } else if self.render_object.forwards_transitions()
+            && let Some(child) = self.children.first_mut()
+        {
+            child.begin_insertion();
+        }
+    }
+
+    fn begin_removal(&mut self) -> bool {
+        if let Some(transition) = self.transition_mut() {
+            let leaving = transition.begin_removal();
+            self.sync_visual_animation();
+            return leaving;
+        }
+        self.render_object.forwards_transitions()
+            && self
+                .children
+                .first_mut()
+                .is_some_and(|child| child.begin_removal())
+    }
+
+    fn cancel_removal(&mut self) {
+        if let Some(transition) = self.transition_mut() {
+            transition.cancel_removal();
+            self.sync_visual_animation();
+        } else if self.render_object.forwards_transitions()
+            && let Some(child) = self.children.first_mut()
+        {
+            child.cancel_removal();
+        }
+    }
+
+    fn release_removed_children(&mut self) -> bool {
+        if !self.render_object.keeps_leaving_children()
+            || !crate::element::release_removed(&mut self.children)
+        {
+            return false;
+        }
+        if self.mounted {
+            crate::pipeline::mark_element_needs_layout(self.pipeline_id, self.id);
+        }
+        true
+    }
+
+    fn presentation_affects_subtree_bounds(&self) -> bool {
+        self.render_object.presentation_affects_subtree_bounds()
+            || !self.moves.is_empty()
+            || (self.render_object.keeps_leaving_children()
+                && self.children.iter().any(|child| child.is_leaving()))
     }
 
     fn id(&self) -> ElementId {
@@ -1172,11 +1384,8 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             return true;
         }
 
-        if self.children.len() == 1 {
-            return self.children[0].fill_width();
-        }
-
-        false
+        self.only_layout_child()
+            .is_some_and(|child| child.fill_width())
     }
 
     fn fill_height(&self) -> bool {
@@ -1203,11 +1412,8 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             return true;
         }
 
-        if self.children.len() == 1 {
-            return self.children[0].fill_height();
-        }
-
-        false
+        self.only_layout_child()
+            .is_some_and(|child| child.fill_height())
     }
 
     fn wants_keyboard_focus(&self) -> bool {
@@ -1318,9 +1524,46 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 constraints.max_height
             );
         }
-        let size = self
-            .render_object
-            .layout_with_children(constraints, &mut self.children);
+        let animation = (self.mounted && self.render_object.animates_child_positions())
+            .then(|| crate::animation::layout_animation(self.pipeline_id))
+            .flatten();
+        let previous: Vec<Option<Point>> = if animation.is_some() {
+            self.children
+                .iter()
+                .filter(|child| child.occupies_layout())
+                .map(|child| child.has_layout_position().then(|| child.position()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let size = if self.children.iter().all(|child| child.occupies_layout()) {
+            self.render_object
+                .layout_with_children(constraints, &mut self.children)
+        } else {
+            // Containers see only the children they arrange. The others keep
+            // their paint order and the position they were last given.
+            let slots: Vec<bool> = self.children.iter().map(|c| c.occupies_layout()).collect();
+            let (mut placed, others): (Vec<_>, Vec<_>) = core::mem::take(&mut self.children)
+                .into_iter()
+                .partition(|child| child.occupies_layout());
+            let size = self
+                .render_object
+                .layout_with_children(constraints, &mut placed);
+            let (mut placed, mut others) = (placed.into_iter(), others.into_iter());
+            self.children = slots
+                .into_iter()
+                .filter_map(|occupied| {
+                    if occupied {
+                        placed.next()
+                    } else {
+                        others.next()
+                    }
+                })
+                .collect();
+            size
+        };
+        self.animate_moves(animation, &previous);
+        self.sync_visual_animation();
         if crate::debug::is_enabled() {
             crate::logln!(
                 "[RenderElement::layout] render_object returned size={}x{}",

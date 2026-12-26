@@ -204,6 +204,10 @@ impl HStackRenderObject {
 }
 
 impl ElementRenderObject for HStackRenderObject {
+    fn keeps_leaving_children(&self) -> bool {
+        true
+    }
+
     fn update_needs_layout(&self) -> bool {
         true
     }

@@ -1803,6 +1803,9 @@ impl EventDispatcher {
         element: &'a dyn Element,
         point: Point,
     ) -> Option<(&'a dyn Element, Vec<&'a dyn Element>)> {
+        if element.is_leaving() {
+            return None;
+        }
         let local_point = Point {
             x: point.x - element.position().x,
             y: point.y - element.position().y,
@@ -1829,6 +1832,9 @@ impl EventDispatcher {
         element: &dyn Element,
         point: Point,
     ) -> Option<Vec<ElementId>> {
+        if element.is_leaving() {
+            return None;
+        }
         let local_point = Point {
             x: point.x - element.position().x,
             y: point.y - element.position().y,
@@ -1851,6 +1857,9 @@ impl EventDispatcher {
     }
 
     fn point_inside_element_clip(element: &dyn Element, point: Point) -> bool {
+        if element.is_leaving() {
+            return false;
+        }
         let Some(render_object) = element.render_object() else {
             return true;
         };

@@ -3115,10 +3115,7 @@ impl RenderingPipeline {
     }
 
     pub(crate) fn element_paint_bounds(element: &dyn Element, absolute_origin: Point) -> Rect {
-        if element
-            .render_object()
-            .is_some_and(|r| r.presentation_affects_subtree_bounds())
-        {
+        if element.presentation_affects_subtree_bounds() {
             return Self::presentation_subtree_bounds(element, absolute_origin);
         }
         Self::own_element_paint_bounds(element, absolute_origin)

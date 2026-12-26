@@ -8,11 +8,26 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
-use crate::element::{Element, ElementId, LayoutConstraints, UpdateResult};
+use crate::element::{ChildSlot, Element, ElementId, LayoutConstraints, UpdateResult};
 use crate::geometry::{EdgeInsets, Point, Size};
 use crate::pipeline::{MountContext, PipelineId};
 use crate::state::{InvalidationKind, SubscriptionId};
 use crate::view::View;
+
+/// Describes the child of a component, which some components can leave out.
+enum ChildBuilder<V> {
+    Always(fn(&V) -> Box<dyn View>),
+    Optional(fn(&V) -> Option<Box<dyn View>>),
+}
+
+impl<V> ChildBuilder<V> {
+    fn build(&self, view: &V) -> Option<Box<dyn View>> {
+        match self {
+            Self::Always(build) => Some(build(view)),
+            Self::Optional(build) => build(view),
+        }
+    }
+}
 
 /// Element that wraps a View and manages its lifecycle
 ///
@@ -23,8 +38,10 @@ use crate::view::View;
 pub struct ComponentElement<V: View + Clone> {
     id: ElementId,
     view: V,
-    build_child: fn(&V) -> Box<dyn View>,
-    child: Option<Box<dyn Element>>,
+    build_child: ChildBuilder<V>,
+    child: ChildSlot,
+    /// Whether the current child has been given a position by a layout.
+    placed: bool,
     size: Size,
     position: Point,
     last_constraints: Option<LayoutConstraints>,
@@ -52,14 +69,27 @@ impl<V: View + Clone> ComponentElement<V> {
     /// Component element that subscribes to `view` listenables and rebuilds
     /// its child through `build_child`.
     pub fn new_with_builder(view: V, build_child: fn(&V) -> Box<dyn View>) -> Self {
+        Self::with_builder(view, ChildBuilder::Always(build_child))
+    }
+
+    /// Create a component whose builder can return no child. Without one it
+    /// takes no space in a stack, including the stack's spacing.
+    pub fn new_with_optional_builder(
+        view: V,
+        build_child: fn(&V) -> Option<Box<dyn View>>,
+    ) -> Self {
+        Self::with_builder(view, ChildBuilder::Optional(build_child))
+    }
+
+    fn with_builder(view: V, build_child: ChildBuilder<V>) -> Self {
         let id = ElementId::generate();
-        let child_view = build_child(&view);
-        let child = child_view.create_element();
+        let child = build_child.build(&view).map(|child| child.create_element());
         Self {
             id,
             view,
             build_child,
-            child: Some(child),
+            child: ChildSlot::Single(child),
+            placed: false,
             size: Size::ZERO,
             position: Point::ZERO,
             last_constraints: None,
@@ -111,9 +141,20 @@ impl<V: View + Clone> ComponentElement<V> {
     }
 
     fn reconcile_built_child(&mut self) -> UpdateResult {
-        let child_view = (self.build_child)(&self.view);
+        let child_view = self.build_child.build(&self.view);
+        let absent = !self.occupies_layout();
         let mount_context = self.mounted.then(|| MountContext::new(self.pipeline_id));
-        crate::element::update_child(&mut self.child, Some(child_view.as_ref()), mount_context)
+        let result = self.child.update(child_view.as_deref(), mount_context);
+        // A child that returns mid-exit continues from where it is displayed.
+        if absent
+            && !self
+                .child
+                .current()
+                .is_some_and(|c| c.last_layout_constraints().is_some())
+        {
+            self.placed = false;
+        }
+        result
     }
 
     fn finish_reconciliation(&self, result: UpdateResult) -> UpdateResult {
@@ -152,17 +193,61 @@ impl<V: View + Clone> Element for ComponentElement<V> {
     }
 
     fn children(&self) -> &[Box<dyn Element>] {
-        match &self.child {
-            Some(child) => core::slice::from_ref(child),
-            None => &[],
-        }
+        self.child.as_slice()
     }
 
     fn children_mut(&mut self) -> &mut [Box<dyn Element>] {
-        match &mut self.child {
-            Some(child) => core::slice::from_mut(child),
-            None => &mut [],
+        self.child.as_mut_slice()
+    }
+
+    fn occupies_layout(&self) -> bool {
+        self.child
+            .current()
+            .is_some_and(|child| child.occupies_layout())
+    }
+
+    fn has_layout_position(&self) -> bool {
+        self.placed
+    }
+
+    fn is_leaving(&self) -> bool {
+        self.child.current().is_some_and(|child| child.is_leaving())
+    }
+
+    fn removal_finished(&self) -> bool {
+        self.child
+            .current()
+            .is_some_and(|child| child.removal_finished())
+    }
+
+    fn begin_insertion(&mut self) {
+        if let Some(child) = self.child.current_mut() {
+            child.begin_insertion();
         }
+    }
+
+    fn begin_removal(&mut self) -> bool {
+        self.child
+            .current_mut()
+            .is_some_and(|child| child.begin_removal())
+    }
+
+    fn cancel_removal(&mut self) {
+        if let Some(child) = self.child.current_mut() {
+            child.cancel_removal();
+        }
+    }
+
+    fn release_removed_children(&mut self) -> bool {
+        let released = self.child.release_removed();
+        if released && self.mounted {
+            crate::pipeline::mark_element_needs_layout(self.pipeline_id, self.id);
+        }
+        released
+    }
+
+    fn presentation_affects_subtree_bounds(&self) -> bool {
+        self.child.has_leaving()
     }
 
     fn update(&mut self, new_view: &dyn View) -> UpdateResult {
@@ -198,14 +283,14 @@ impl<V: View + Clone> Element for ComponentElement<V> {
         self.subscribe_view_listenables();
 
         // Mount the child
-        if let Some(ref mut child) = self.child {
+        for child in self.child.as_mut_slice() {
             child.mount(ctx);
         }
     }
 
     fn unmount(&mut self) {
         // Unmount the child first
-        if let Some(ref mut child) = self.child {
+        for child in self.child.as_mut_slice() {
             child.unmount();
         }
 
@@ -218,12 +303,13 @@ impl<V: View + Clone> Element for ComponentElement<V> {
     }
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
-        if let Some(child) = &mut self.child {
+        if let Some(child) = self.child.current_mut() {
             child.set_safe_area_insets(self.safe_area_insets);
         }
         self.last_constraints = Some(constraints);
+        self.placed = true;
         // Delegate layout to the child
-        if let Some(ref mut child) = self.child {
+        if let Some(child) = self.child.current_mut() {
             self.size = child.layout(constraints);
         } else {
             self.size = Size::ZERO;
@@ -276,7 +362,7 @@ impl<V: View + Clone> Element for ComponentElement<V> {
             x: point.x - self.position.x,
             y: point.y - self.position.y,
         };
-        if let Some(ref child) = self.child {
+        if let Some(child) = self.child.current() {
             child.hit_test(local_point)
         } else {
             self.bounds().contains(point)
@@ -289,7 +375,7 @@ impl<V: View + Clone> Element for ComponentElement<V> {
             return false;
         }
         // Delegate to child
-        if let Some(ref mut child) = self.child {
+        if let Some(child) = self.child.current_mut() {
             child.handle_event(event, phase)
         } else {
             false
@@ -298,20 +384,20 @@ impl<V: View + Clone> Element for ComponentElement<V> {
 
     fn take_window_action(&mut self) -> Option<crate::event::WindowEvent> {
         self.child
-            .as_mut()
+            .current_mut()
             .and_then(|child| child.take_window_action())
     }
 
     fn fill_width(&self) -> bool {
         self.child
-            .as_ref()
+            .current()
             .map(|child| child.fill_width())
             .unwrap_or(false)
     }
 
     fn fill_height(&self) -> bool {
         self.child
-            .as_ref()
+            .current()
             .map(|child| child.fill_height())
             .unwrap_or(false)
     }

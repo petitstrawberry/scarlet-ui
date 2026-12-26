@@ -371,6 +371,7 @@ impl PipelineOwner {
         }
         // 2. Layout Phase: Recalculate layout
         self.flush_layout(element_tree, window_size);
+        crate::animation::clear_layout_animation(self.pipeline_id);
         if geometry {
             crate::element::invalidate_scroll_structure();
         }

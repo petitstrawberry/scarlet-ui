@@ -157,6 +157,24 @@ pub trait ViewExt: View {
         crate::views::modifiers::Opacity::new(self, opacity)
     }
 
+    /// Animate this view's insertion into and removal from its parent.
+    ///
+    /// Runs when a [`VStack`](crate::VStack), [`HStack`](crate::HStack) or
+    /// [`ZStack`](crate::ZStack) gains or loses the view, or when an `Option`,
+    /// `Either` or component body switches to or from it, under an animation
+    /// such as [`with_animation`](crate::with_animation). A removed view keeps
+    /// painting until its exit ends but no longer takes layout space, input or
+    /// focus. Apply this last, except for `.animation(...)` and `.key(...)`.
+    fn transition(
+        self,
+        transition: crate::animation::Transition,
+    ) -> crate::views::modifiers::TransitionView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::modifiers::TransitionView::new(self, transition)
+    }
+
     /// Attach a right-click menu, preserving the wrapped view's layout and focus.
     /// Commands use the same callbacks, enabled states and separators as [`crate::views::Menu`].
     fn context_menu(self, menu: crate::views::Menu) -> crate::views::modifiers::ContextMenu<Self>

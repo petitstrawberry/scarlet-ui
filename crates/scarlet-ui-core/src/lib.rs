@@ -113,8 +113,8 @@ pub(crate) use logln;
 // Re-exports for convenience
 pub use activity::wake_application;
 pub use animation::{
-    Animatable, AnimatedValue, Animation, Transaction, with_animation, with_transaction,
-    without_animation,
+    Animatable, AnimatedValue, Animation, Edge, Transaction, Transition, with_animation,
+    with_transaction, without_animation,
 };
 pub use application::{Application, ApplicationRunner, ApplicationWaker};
 pub use buffer::Buffer;
@@ -169,7 +169,7 @@ pub use state::{InvalidationKind, Listenable, State, StateId, SubscriptionId, ge
 pub use view::{View, ViewExt, ViewKey};
 pub use views::modifiers::{
     AlignmentFrame, AnimationScope, Background, Border, Clip, Focusable, Frame, OffsetView, OnKey,
-    OnMouseButton, OnMouseDelta, Opacity, Padding, SafeArea, SetSize,
+    OnMouseButton, OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransitionView,
 };
 pub use views::{
     BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
@@ -201,8 +201,8 @@ pub use scarlet_ui_macros::preview;
 /// Prelude module for convenient imports
 pub mod prelude {
     pub use crate::animation::{
-        Animatable, AnimatedValue, Animation, Transaction, with_animation, with_transaction,
-        without_animation,
+        Animatable, AnimatedValue, Animation, Edge, Transaction, Transition, with_animation,
+        with_transaction, without_animation,
     };
     pub use crate::application::{Application, ApplicationRunner};
     pub use crate::color::{Color, ColorPalette, ColorScheme, SemanticColor};

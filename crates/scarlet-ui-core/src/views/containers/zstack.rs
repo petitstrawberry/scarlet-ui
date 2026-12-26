@@ -106,6 +106,10 @@ impl ZStackRenderObject {
 }
 
 impl ElementRenderObject for ZStackRenderObject {
+    fn keeps_leaving_children(&self) -> bool {
+        true
+    }
+
     fn update_needs_layout(&self) -> bool {
         true
     }

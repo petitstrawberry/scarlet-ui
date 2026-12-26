@@ -14,6 +14,7 @@ mod header;
 mod icon;
 mod image;
 mod keyed;
+mod optional;
 mod lazy_vstack;
 mod list;
 pub mod menu;

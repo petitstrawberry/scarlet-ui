@@ -15,6 +15,7 @@ mod presentation;
 mod repaint_boundary;
 mod safe_area;
 mod size;
+mod transition;
 
 pub use alignment::{AlignmentFrame, AlignmentRenderObject};
 pub use animation_scope::AnimationScope;
@@ -34,6 +35,7 @@ pub use presentation::{OffsetRenderObject, OffsetView, Opacity, OpacityRenderObj
 pub use repaint_boundary::{RepaintBoundary, RepaintBoundaryRenderObject};
 pub use safe_area::{SafeArea, SafeAreaRenderObject};
 pub use size::{SetSize, SizeRenderObject};
+pub use transition::{TransitionRenderObject, TransitionView};
 
 mod context_menu;
 pub use context_menu::ContextMenu;

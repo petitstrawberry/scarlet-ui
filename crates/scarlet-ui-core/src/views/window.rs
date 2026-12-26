@@ -1607,7 +1607,7 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
         let render_result = self.render_object.update_from_window_info(&window_info);
         let mount_context = self.mounted.then(|| MountContext::new(self.pipeline_id));
         let child_result =
-            crate::element::update_children(&mut self.children, child_views, mount_context);
+            crate::element::update_children(&mut self.children, child_views, mount_context, false);
 
         if safe_area_changed
             || chrome_changed

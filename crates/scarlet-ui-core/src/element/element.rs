@@ -291,6 +291,53 @@ pub trait Element {
         None
     }
 
+    /// Whether this child takes part in its parent's layout. Children that are
+    /// animating out and optional views without content do not.
+    fn occupies_layout(&self) -> bool {
+        true
+    }
+
+    /// Whether a layout has already given this child a position worth animating
+    /// from.
+    fn has_layout_position(&self) -> bool {
+        self.last_layout_constraints().is_some()
+    }
+
+    /// Whether this child was removed and only finishes its exit transition. It
+    /// is painted but receives no input or focus.
+    fn is_leaving(&self) -> bool {
+        false
+    }
+
+    /// Whether the exit of a leaving child has ended.
+    fn removal_finished(&self) -> bool {
+        false
+    }
+
+    /// Start an insertion transition after being mounted as a new child.
+    fn begin_insertion(&mut self) {}
+
+    /// Start an exit transition instead of being unmounted. Returning false asks
+    /// the parent to unmount immediately.
+    fn begin_removal(&mut self) -> bool {
+        false
+    }
+
+    /// Return from an unfinished exit because the view was inserted again.
+    fn cancel_removal(&mut self) {}
+
+    /// Unmount children whose exit has ended; returns whether any was released.
+    fn release_removed_children(&mut self) -> bool {
+        false
+    }
+
+    /// Whether descendants can currently draw outside this element's bounds
+    /// because of a presentation property.
+    fn presentation_affects_subtree_bounds(&self) -> bool {
+        self.render_object()
+            .is_some_and(|object| object.presentation_affects_subtree_bounds())
+    }
+
     /// Get child Elements
     fn children(&self) -> &[Box<dyn Element>];
 

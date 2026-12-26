@@ -6,10 +6,15 @@
 pub(crate) mod pending;
 mod runtime;
 mod timing;
+pub(crate) mod transition;
 
-pub(crate) use runtime::{VisualAnimations, set_active};
+pub(crate) use runtime::{
+    VisualAnimations, animate_next_layout, clear_layout_animation, layout_animation,
+    removal_finished, set_active,
+};
 pub(crate) use timing::AnimatedValue as Animated;
 pub use timing::{Animatable, AnimatedValue, Animation};
+pub use transition::{Edge, Transition};
 
 /// Animation policy carried from a state mutation into its deferred rebuild.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -127,6 +132,9 @@ pub fn without_animation<R>(body: impl FnOnce() -> R) -> R {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod transition_tests;
 
 #[cfg(test)]
 mod public_api_tests {
