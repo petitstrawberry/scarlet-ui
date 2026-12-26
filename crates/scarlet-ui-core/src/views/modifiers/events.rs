@@ -103,15 +103,28 @@ fn update_focusable_render_object<V: View>(
     render_object: &mut FocusableRenderObject,
     view: &Focusable<V>,
 ) -> UpdateResult {
+    // Focus draws nothing here, but moving it concerns the pipeline. So does
+    // an editor, which reports where its text is.
+    let focused = view.focused.get();
+    let same = core::mem::replace(&mut render_object.was_focused, focused) == focused
+        && render_object.tab_input == view.tab_input
+        && render_object.text_input.is_none()
+        && view.text_input.is_none();
     render_object.focused = view.focused.clone();
     render_object.text_input = view.text_input.clone();
     render_object.tab_input = view.tab_input;
-    UpdateResult::Updated
+    if same {
+        UpdateResult::NoChange
+    } else {
+        UpdateResult::Updated
+    }
 }
 
 /// Render object for [`Focusable`].
 pub struct FocusableRenderObject {
     focused: State<bool>,
+    /// At the last update.
+    was_focused: bool,
     tab_input: bool,
     text_input: Option<State<Option<TextInputElementState>>>,
     size: Size,
@@ -121,6 +134,7 @@ impl FocusableRenderObject {
     /// Create a new focusable render object.
     pub fn new(focused: State<bool>) -> Self {
         Self {
+            was_focused: focused.get(),
             focused,
             tab_input: false,
             text_input: None,

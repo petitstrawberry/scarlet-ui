@@ -9,7 +9,7 @@
 mod properties;
 mod tree;
 
-pub(crate) use properties::ListItems;
+pub(crate) use properties::{IsSelected, ListItems};
 pub(crate) use tree::{Collected, Collector};
 
 pub use properties::{

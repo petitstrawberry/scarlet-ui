@@ -830,9 +830,6 @@ impl RenderingPipeline {
                         && cached.scale_milli == self.scale_milli
                 })
             });
-        let repaint_composite_damage = has_paint_extensions
-            && self.pipeline_owner.last_paint_ids().is_empty()
-            && !self.pipeline_owner.last_composite_ids().is_empty();
 
         if self.paint_renderer.is_none() {
             self.paint_renderer = Some(CpuPaintRenderer::new(size, scale, background_color));
@@ -889,11 +886,10 @@ impl RenderingPipeline {
         self.dirty_scratch
             .ids
             .extend_from_slice(self.pipeline_owner.last_paint_ids());
-        if repaint_composite_damage {
-            self.dirty_scratch
-                .ids
-                .extend_from_slice(self.pipeline_owner.last_composite_ids());
-        }
+        // What scrolled moved its pixels, whatever else is painted as well.
+        self.dirty_scratch
+            .ids
+            .extend_from_slice(self.pipeline_owner.last_composite_ids());
         self.dirty_scratch.ids.sort_unstable();
         self.dirty_scratch.ids.dedup();
 

@@ -8,6 +8,7 @@ use scarlet_ui::hstack;
 use scarlet_ui::prelude::*;
 use scarlet_ui::vstack;
 use scarlet_ui::{NavigationLink, NavigationView};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
@@ -622,6 +623,34 @@ impl scarlet_ui::element::ElementRenderObject for FactoryPageLayout {
 }
 
 #[derive(Clone)]
+struct Planet {
+    name: &'static str,
+    kind: &'static str,
+    radius_km: u32,
+    moons: u32,
+}
+
+const fn planet(name: &'static str, kind: &'static str, radius_km: u32, moons: u32) -> Planet {
+    Planet {
+        name,
+        kind,
+        radius_km,
+        moons,
+    }
+}
+
+const PLANETS: [Planet; 8] = [
+    planet("Mercury", "Rocky", 2_440, 0),
+    planet("Venus", "Rocky", 6_052, 0),
+    planet("Earth", "Rocky", 6_371, 1),
+    planet("Mars", "Rocky", 3_390, 2),
+    planet("Jupiter", "Gas giant", 69_911, 95),
+    planet("Saturn", "Gas giant", 58_232, 146),
+    planet("Uranus", "Ice giant", 25_362, 28),
+    planet("Neptune", "Ice giant", 24_622, 16),
+];
+
+#[derive(Clone)]
 pub(crate) struct WidgetFactory {
     viewport: State<Size>,
     page_width: State<f32>,
@@ -631,6 +660,8 @@ pub(crate) struct WidgetFactory {
     sheet_shown: State<bool>,
     alert_shown: State<bool>,
     popover_shown: State<bool>,
+    planets: State<Vec<Planet>>,
+    planets_selected: State<BTreeSet<&'static str>>,
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
@@ -661,6 +692,8 @@ impl WidgetFactory {
             sheet_shown: State::new(StateId::new(36), false),
             alert_shown: State::new(StateId::new(37), false),
             popover_shown: State::new(StateId::new(38), false),
+            planets: State::new(StateId::new(39), PLANETS.to_vec()),
+            planets_selected: State::new(StateId::new(40), BTreeSet::from(["Earth"])),
             text_value: State::new(StateId::new(22), String::from("Factory text field")),
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
@@ -853,6 +886,32 @@ impl WidgetFactory {
                 .help("Change the text in place"),
         ]
         .spacing(8.0)
+    }
+
+    fn table(&self) -> impl View + Clone + use<> {
+        Table::new(
+            self.planets.clone(),
+            |planet: &Planet| planet.name,
+            [
+                TableColumn::text("Name", |planet: &Planet| planet.name)
+                    .sort_by_key(|planet| planet.name),
+                TableColumn::text("Kind", |planet: &Planet| planet.kind)
+                    .sort_by_key(|planet| planet.kind),
+                TableColumn::text("Radius", |planet: &Planet| {
+                    format!("{} km", planet.radius_km)
+                })
+                .sort_by_key(|planet| planet.radius_km)
+                .alignment(Alignment::Trailing)
+                .width(104.0),
+                TableColumn::text("Moons", |planet: &Planet| planet.moons.to_string())
+                    .sort_by_key(|planet| planet.moons)
+                    .alignment(Alignment::Trailing)
+                    .width(76.0),
+            ],
+        )
+        .multiple_selection(self.planets_selected.clone())
+        .accessibility_label("Planets")
+        .frame(self.demo_width(420.0), 170.0)
     }
 
     fn text_field(&self) -> impl View + Clone + use<> {
@@ -1301,6 +1360,7 @@ impl WidgetFactory {
         let content = vstack! {
             self.row("TextField", self.text_field()),
             self.row("Sheet, alert, popover", self.modals()),
+            self.row_top("Table", self.table()),
             self.row("Select", self.select()),
             self.row("Slider", self.slider()),
             self.row_top("TextView", self.text_view()),

@@ -5,7 +5,8 @@
 //! `ScrollView`.
 
 use crate::accessibility::{
-    AccessibilityInfo, AccessibilityProperties, AccessibilityRole, ListItems,
+    AccessibilityActions, AccessibilityInfo, AccessibilityProperties, AccessibilityRole,
+    IsSelected, ListItems,
 };
 use crate::element::{Element, ElementId, LayoutConstraints, UpdateResult};
 use crate::geometry::{Point, Rect, Size};
@@ -31,7 +32,8 @@ pub struct LazyVStack {
     builder: LazyItemBuilder,
     item_key: Option<Rc<dyn Fn(usize) -> crate::view::ViewKey>>,
     /// The selection of the list that draws these items.
-    selected: Option<State<Option<usize>>>,
+    selected: Option<IsSelected>,
+    item_role: AccessibilityRole,
 }
 
 impl LazyVStack {
@@ -54,6 +56,7 @@ impl LazyVStack {
             builder: Rc::new(move |index| Box::new(builder(index))),
             item_key: None,
             selected: None,
+            item_role: AccessibilityRole::ListItem,
         }
     }
 
@@ -88,8 +91,18 @@ impl LazyVStack {
 
     /// Name the selected item to assistive technology. It is read on demand
     /// and does not rebuild anything.
-    pub(crate) fn selection(mut self, selected: State<Option<usize>>) -> Self {
-        self.selected = Some(selected);
+    pub(crate) fn selection(self, selected: State<Option<usize>>) -> Self {
+        self.selected_items(move |index| selected.get() == Some(index))
+    }
+
+    pub(crate) fn selected_items(mut self, selected: impl Fn(usize) -> bool + 'static) -> Self {
+        self.selected = Some(Rc::new(selected));
+        self
+    }
+
+    /// What the items are. The rows of a table can be selected.
+    pub(crate) fn item_role(mut self, role: AccessibilityRole) -> Self {
+        self.item_role = role;
         self
     }
 
@@ -276,12 +289,23 @@ impl Element for LazyVStackElement {
     }
 
     fn accessibility(&self) -> Option<AccessibilityInfo> {
-        let mut info =
-            AccessibilityInfo::from(AccessibilityProperties::new(AccessibilityRole::List));
+        let rows = self.view.item_role == AccessibilityRole::Row;
+        // The table around its rows describes itself.
+        let mut info = AccessibilityInfo::from(AccessibilityProperties::new(if rows {
+            AccessibilityRole::Group
+        } else {
+            AccessibilityRole::List
+        }));
         info.items = Some(ListItems {
             first: self.child_indices.first().copied().unwrap_or(0),
             count: self.view.item_count,
-            selected: self.view.selected.as_ref().map(|selected| selected.get()),
+            role: self.view.item_role,
+            actions: if rows && self.view.selected.is_some() {
+                AccessibilityActions::ACTIVATE
+            } else {
+                AccessibilityActions::NONE
+            },
+            selected: self.view.selected.clone(),
         });
         Some(info)
     }
@@ -317,13 +341,21 @@ impl Element for LazyVStackElement {
         let Some(new_view) = new_view.as_any().downcast_ref::<LazyVStack>() else {
             return UpdateResult::Replaced;
         };
+        let same_layout = self.view.item_count == new_view.item_count
+            && self.view.stride() == new_view.stride()
+            && self.view.item_height == new_view.item_height;
         self.view = new_view.clone();
         self.children_need_update = true;
-        self.materialize_visible_children();
+        let rows_changed = self.materialize_visible_children();
         if let Some(constraints) = self.last_constraints {
             self.layout(constraints);
         }
-        UpdateResult::Updated
+        // Mounted rows that changed have asked for their own update.
+        if same_layout && !rows_changed {
+            UpdateResult::NoChange
+        } else {
+            UpdateResult::Updated
+        }
     }
 
     fn rebuild(&mut self) -> UpdateResult {

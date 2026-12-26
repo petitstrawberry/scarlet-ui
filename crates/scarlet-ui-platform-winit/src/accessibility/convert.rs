@@ -3,7 +3,7 @@
 use super::text::TextRuns;
 use accesskit::{
     Action, ActionData, ActionRequest, Affine, HasPopup, Live, Node, NodeId, Rect, Role,
-    ScrollUnit, Toggled,
+    ScrollUnit, SortDirection, Toggled,
 };
 use scarlet_ui_core::accessibility::{
     AccessibilityAction, AccessibilityActionRequest, AccessibilityActions, AccessibilityId,
@@ -28,6 +28,10 @@ fn role(role: AccessibilityRole) -> Role {
         AccessibilityRole::Image => Role::Image,
         AccessibilityRole::List => Role::List,
         AccessibilityRole::ListItem => Role::ListItem,
+        AccessibilityRole::Table => Role::Table,
+        AccessibilityRole::ColumnHeader => Role::ColumnHeader,
+        AccessibilityRole::Row => Role::Row,
+        AccessibilityRole::Cell => Role::Cell,
         AccessibilityRole::TabList => Role::TabList,
         AccessibilityRole::Tab => Role::Tab,
         AccessibilityRole::ComboBox => Role::ComboBox,
@@ -137,8 +141,20 @@ pub(super) fn node(node: &AccessibilityNode, runs: Option<&TextRuns>, scale: f64
         AccessibilityLive::Assertive => out.set_live(Live::Assertive),
     }
     if let Some((index, count)) = properties.position {
+        match role {
+            Role::Row => out.set_row_index(index),
+            Role::Cell | Role::ColumnHeader => out.set_column_index(index),
+            _ => {}
+        }
         out.set_position_in_set(index);
         out.set_size_of_set(count);
+    }
+    if let Some(descending) = properties.sorted_descending {
+        out.set_sort_direction(if descending {
+            SortDirection::Descending
+        } else {
+            SortDirection::Ascending
+        });
     }
 
     let mut children: Vec<_> = node.children.iter().map(|id| NodeId(id.get())).collect();

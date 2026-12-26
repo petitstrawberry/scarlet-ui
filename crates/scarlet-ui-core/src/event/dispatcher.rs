@@ -1185,6 +1185,15 @@ impl EventDispatcher {
             let mut handled = false;
             let mut handled_id = None;
             let mut handled_in_capture = false;
+            if matches!(event, crate::event::MouseEvent::ButtonPressed { .. }) {
+                // Those around the target can handle the press as well.
+                for depth in 1..path.len() {
+                    if let Some(element) = element_tree.element_mut_for_path(&path[..depth]) {
+                        element
+                            .handle_event(&Event::ModifiersChanged(self.modifiers), Phase::Capture);
+                    }
+                }
+            }
 
             // 2.1 Capture Phase: root → target (excluding target)
             for (index, id) in path.iter().take(path.len().saturating_sub(1)).enumerate() {

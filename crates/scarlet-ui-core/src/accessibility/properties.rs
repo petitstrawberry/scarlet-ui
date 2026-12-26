@@ -3,6 +3,7 @@
 use crate::accessibility::AccessibilityId;
 use crate::geometry::{Point, Rect};
 use crate::views::{TextDocument, TextSelection};
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -34,6 +35,11 @@ pub enum AccessibilityRole {
     Image,
     List,
     ListItem,
+    /// Rows of cells below column headers.
+    Table,
+    ColumnHeader,
+    Row,
+    Cell,
     TabList,
     Tab,
     /// A control showing one choice of a popup list.
@@ -214,6 +220,9 @@ pub struct AccessibilityProperties {
     pub live: AccessibilityLive,
     /// Zero-based position and the number of items, when not all are present.
     pub position: Option<(usize, usize)>,
+    /// For the column header that orders its table, whether it does so from the
+    /// largest to the smallest.
+    pub sorted_descending: Option<bool>,
     pub actions: AccessibilityActions,
 }
 
@@ -293,13 +302,28 @@ pub struct AccessibilityInfo {
     pub(crate) visible: Option<Rect>,
 }
 
-/// The mounted range of a virtual list.
-#[derive(Clone, Copy, Debug)]
+/// The mounted range of a virtual list, or the cells of a table row.
+#[derive(Clone)]
 pub(crate) struct ListItems {
     pub first: usize,
     pub count: usize,
+    pub role: AccessibilityRole,
+    /// What an item offers itself, whatever it draws.
+    pub actions: AccessibilityActions,
     /// None when the list has no selection at all.
-    pub selected: Option<Option<usize>>,
+    pub selected: Option<IsSelected>,
+}
+
+pub(crate) type IsSelected = Rc<dyn Fn(usize) -> bool>;
+
+impl core::fmt::Debug for ListItems {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ListItems")
+            .field("first", &self.first)
+            .field("count", &self.count)
+            .field("role", &self.role)
+            .finish_non_exhaustive()
+    }
 }
 
 impl From<AccessibilityProperties> for AccessibilityInfo {

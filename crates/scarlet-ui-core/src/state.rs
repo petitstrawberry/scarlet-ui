@@ -168,6 +168,15 @@ pub struct State<T> {
     inner: Arc<StateInner<T>>,
 }
 
+/// A state that does not keep its value alive.
+pub(crate) struct WeakState<T>(alloc::sync::Weak<StateInner<T>>);
+
+impl<T> WeakState<T> {
+    pub(crate) fn with<R>(&self, read: impl FnOnce(&T) -> R) -> Option<R> {
+        self.0.upgrade().map(|inner| read(&inner.value.lock()))
+    }
+}
+
 impl<T> State<T> {
     /// Create a new State with a specific ID and initial value
     ///
@@ -198,6 +207,16 @@ impl<T> State<T> {
         T: Clone,
     {
         self.inner.get()
+    }
+
+    /// Read the value in place. `read` must not use this state otherwise.
+    pub(crate) fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
+        read(&self.inner.value.lock())
+    }
+
+    /// For subscribers, which the state would otherwise keep alive for good.
+    pub(crate) fn downgrade(&self) -> WeakState<T> {
+        WeakState(Arc::downgrade(&self.inner))
     }
 
     /// Set a new value and notify subscribers

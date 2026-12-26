@@ -20,7 +20,7 @@ changed are sent.
 ## What is described
 
 Text and headings, buttons, toggles, sliders, progress, text fields and text
-views with their selection, selects and their options, lists with the position
+views with their selection, selects and their options, lists and tables with the position
 of each row, tabs, navigation, menus, scroll views, terminals, and the title bar
 buttons that ScarletUI draws. `TextStyle::Title` and `TextStyle::Headline` are
 headings; `Text::heading_level` sets another level.

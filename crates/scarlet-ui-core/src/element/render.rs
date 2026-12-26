@@ -241,6 +241,15 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// Whether an event this object just handled calls for layout or painting.
+    /// Return false when the states it listens to have asked for all of it.
+    fn event_needs_update(&self) -> bool {
+        true
+    }
+
+    /// The modifier keys held during the press that comes next.
+    fn set_pointer_modifiers(&mut self, _modifiers: crate::event::KeyModifiers) {}
+
     /// Whether the pointer can hit this object and its descendants. Otherwise it
     /// reaches what is painted below them.
     fn allows_hit_testing(&self) -> bool {
@@ -2012,6 +2021,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             {
                 object.pointer_modifiers = *modifiers;
             }
+            self.render_object.set_pointer_modifiers(*modifiers);
             return false;
         }
 
@@ -2699,6 +2709,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 }
             }
             if self.render_object.handle_event(_event, _phase) {
+                if !self.render_object.event_needs_update() {
+                    return true;
+                }
                 match self.render_object.apply_scroll_offset(&mut self.children) {
                     ScrollOffsetUpdate::ChildrenChanged => {
                         crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id);
@@ -2860,6 +2873,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         }
 
         if self.render_object.handle_event(_event, _phase) {
+            if !self.render_object.event_needs_update() {
+                return true;
+            }
             match self.render_object.apply_scroll_offset(&mut self.children) {
                 ScrollOffsetUpdate::ChildrenChanged => {
                     crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id);

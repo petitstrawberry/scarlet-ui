@@ -181,7 +181,8 @@ pub use views::{
     Alert, AlertButton, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
     HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView, ProgressView,
     ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select, SelectStyle, Slider,
-    TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView, Toggle, VectorImageData,
+    TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView, Table, TableColumn,
+    TableSort, Toggle, VectorImageData,
     VectorTriangle, VerticalSizeClass, WindowSizeClass,
 };
 pub use views::{
@@ -255,7 +256,8 @@ pub mod prelude {
         BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
         HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView, ProgressView,
         ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select, SelectStyle,
-        Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView, Toggle,
+        Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView, Table,
+        TableColumn, TableSort, Toggle,
         VectorImageData, VectorTriangle, VerticalSizeClass, WindowSizeClass,
     };
     pub use crate::views::{

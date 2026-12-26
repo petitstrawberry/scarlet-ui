@@ -294,14 +294,15 @@ impl Collector {
                 }];
                 let first = out.len();
                 self.collect(child.as_ref(), inside, out);
-                let Some(items) = items else {
+                let Some(items) = &items else {
                     continue;
                 };
                 // A row is one item however many nodes it draws.
                 let row = items.first + index;
-                let mut properties = AccessibilityProperties::new(AccessibilityRole::ListItem);
+                let mut properties = AccessibilityProperties::new(items.role);
+                properties.actions = items.actions;
                 properties.position = Some((row, items.count));
-                properties.selected = items.selected.map(|selected| selected == Some(row));
+                properties.selected = items.selected.as_ref().map(|selected| selected(row));
                 let position = child.bounds();
                 let row_bounds = inside.to_window(Rect::new(
                     Point::new(
