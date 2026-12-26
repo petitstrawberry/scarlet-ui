@@ -328,7 +328,9 @@ impl SgfxPaintEncoder {
                                                 ) - truncated_scaled(draw.snap_phase[1], factor),
                                             ]
                                         }
-                                        DrawSource::Solid | DrawSource::ClearOnly => offsets.shapes,
+                                        DrawSource::Solid
+                                        | DrawSource::ClearOnly
+                                        | DrawSource::SmoothGlyph(_) => offsets.shapes,
                                         DrawSource::PremultipliedTexture(_) => offsets.shapes,
                                         DrawSource::Backdrop(_) => {
                                             unreachable!("backdrops bypass mesh reuse")
@@ -563,7 +565,7 @@ impl SgfxPaintEncoder {
                         }
                     }
                 }
-                DrawSource::Glyph(id) | DrawSource::IconGlyph(id) => {
+                DrawSource::Glyph(id) | DrawSource::IconGlyph(id) | DrawSource::SmoothGlyph(id) => {
                     if let Some(atlas) = self.glyph_atlases.iter().find(|atlas| atlas.texture == id)
                     {
                         if !atlases.iter().any(|(texture, _)| *texture == id) {

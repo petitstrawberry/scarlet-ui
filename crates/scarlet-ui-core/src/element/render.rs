@@ -177,6 +177,15 @@ pub trait RenderObject: Any {
     fn subtree_opacity(&self) -> f32 {
         1.0
     }
+    /// Map applied to the children while painting and hit testing, in this
+    /// object's coordinates. It does not change layout. An object that returns
+    /// one must also return true from [`Self::has_opacity_scope`], because
+    /// retained CPU layers cannot be mapped.
+    fn subtree_transform(&self) -> Option<crate::geometry::Affine> {
+        None
+    }
+    /// Whether descendants need painting in one pass with their ancestors, for
+    /// opacity or a transform, instead of from retained CPU layers.
     fn has_opacity_scope(&self) -> bool {
         false
     }
@@ -1626,6 +1635,13 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         if self.render_object.set_viewport_hint(viewport) && self.mounted {
             crate::pipeline::mark_element_needs_self_paint(self.pipeline_id, self.id);
         }
+        // The region of the untransformed children that can be visible.
+        let viewport = match self.render_object.subtree_transform() {
+            Some(transform) => transform
+                .inverse()
+                .map_or(viewport, |inverse| inverse.map_rect(viewport)),
+            None => viewport,
+        };
         let mut changed = false;
         for child in self.children.iter_mut() {
             let child_pos = child.position();

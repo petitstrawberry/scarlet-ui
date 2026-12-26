@@ -135,7 +135,7 @@ pub use event::{
     LifecycleEvent, MouseButton, MouseEvent, ScrollSource, WheelPhase,
 };
 pub use geometry::{
-    Alignment, EdgeInsets, GeometryProxy, Offset, Point, Rect, SafeAreaEdges, Size,
+    Affine, Alignment, EdgeInsets, GeometryProxy, Offset, Point, Rect, SafeAreaEdges, Size,
 };
 pub use graphics::{
     Canvas, FontStack, GlyphRasterKey, RasterizedGlyph, add_default_font_fallback,
@@ -169,7 +169,7 @@ pub use state::{InvalidationKind, Listenable, State, StateId, SubscriptionId, ge
 pub use view::{View, ViewExt, ViewKey};
 pub use views::modifiers::{
     AlignmentFrame, AnimationScope, Background, Border, Clip, Focusable, Frame, OffsetView, OnKey,
-    OnMouseButton, OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransitionView,
+    OnMouseButton, OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransformView, TransitionView,
 };
 pub use views::{
     BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,

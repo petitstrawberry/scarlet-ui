@@ -157,6 +157,38 @@ pub trait ViewExt: View {
         crate::views::modifiers::Opacity::new(self, opacity)
     }
 
+    /// Resize content as drawn, around its center, without changing its layout
+    /// footprint. Input follows the drawn content. Use
+    /// [`anchor`](crate::views::modifiers::TransformView::anchor) on the result
+    /// to keep another point in place.
+    fn scale_effect(self, scale: f32) -> crate::views::modifiers::TransformView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        self.scale_effect_xy(scale, scale)
+    }
+
+    /// [`scale_effect`](Self::scale_effect) with separate factors. A negative
+    /// factor mirrors the content.
+    fn scale_effect_xy(self, x: f32, y: f32) -> crate::views::modifiers::TransformView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::modifiers::TransformView::new(self, x, y, 0.0)
+    }
+
+    /// Turn content clockwise by `degrees` around its center, without changing
+    /// its layout footprint. Input follows the drawn content. Animation runs
+    /// through the numeric range, so 360 is one full turn from 0. Use
+    /// [`anchor`](crate::views::modifiers::TransformView::anchor) on the result
+    /// to turn around another point.
+    fn rotation_effect(self, degrees: f32) -> crate::views::modifiers::TransformView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::modifiers::TransformView::new(self, 1.0, 1.0, degrees)
+    }
+
     /// Animate this view's insertion into and removal from its parent.
     ///
     /// Runs when a [`VStack`](crate::VStack), [`HStack`](crate::HStack) or

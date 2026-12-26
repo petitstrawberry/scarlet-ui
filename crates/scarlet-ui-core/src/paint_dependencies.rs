@@ -166,6 +166,18 @@ pub(super) fn command_dependencies(
             )
         }
         PaintCommand::Extension { dependencies, .. } => *dependencies,
+        PaintCommand::DrawTransformed { transform, list } => {
+            match list.cached_write_bounds(ExtentKey::current(scale)) {
+                PaintRegion::Empty => {
+                    PaintDependencies::new(PaintRegion::Empty, PaintRegion::Empty)
+                }
+                PaintRegion::Rect(rect) => PaintDependencies::new(
+                    PaintRegion::Rect(transform.map_paint(rect)),
+                    PaintRegion::Empty,
+                ),
+                PaintRegion::Unknown => PaintDependencies::UNKNOWN,
+            }
+        }
         PaintCommand::PushClip { .. } | PaintCommand::PopClip | PaintCommand::SetOpacity { .. } => {
             PaintDependencies::new(PaintRegion::Empty, PaintRegion::Empty)
         }
@@ -465,6 +477,18 @@ fn atoms(
     }
 }
 impl DisplayList {
+    /// Local bounds of everything a CPU backend can paint from this recording.
+    /// Paint of unknown extent belongs to other backends.
+    pub(super) fn paint_bounds(&self, scale: u32) -> Option<Rect> {
+        self.cached_dependencies(scale)
+            .iter()
+            .filter_map(|dep| match dep.writes {
+                PaintRegion::Rect(rect) => Some(rect),
+                _ => None,
+            })
+            .reduce(union)
+    }
+
     /// Conservative union of everything this recording paints. An unchanged
     /// child contributes its own cached union, so a new revision of a long
     /// list costs its direct children, not every descendant's text and paths.
@@ -568,7 +592,32 @@ impl DisplayList {
                         }
                     }
                 }
-            } else if a != b || matches!(a, PaintCommand::Extension { .. }) {
+            } else if let (
+                PaintCommand::DrawTransformed { transform, list },
+                PaintCommand::DrawTransformed {
+                    transform: old_transform,
+                    list: old_list,
+                },
+            ) = (a, b)
+                && !a.has_live_content()
+            {
+                if transform == old_transform {
+                    let Some(changes) = list.damage_since(old_list, scale) else {
+                        return Some(None);
+                    };
+                    for change in changes {
+                        add(&mut damage, transform.map_paint(change), &clips);
+                    }
+                } else {
+                    for command in [a, b] {
+                        match command_dependencies(command, &self.context, scale).writes {
+                            PaintRegion::Rect(rect) => add(&mut damage, rect, &clips),
+                            PaintRegion::Unknown => return Some(None),
+                            PaintRegion::Empty => {}
+                        }
+                    }
+                }
+            } else if a != b || a.has_live_content() {
                 return None;
             } else {
                 match a {
@@ -619,7 +668,7 @@ impl DisplayList {
                 if a.key == b.key
                     && a.origin == b.origin
                     && a.clips == b.clips
-                    && !matches!(a.key, AtomKey::Command(PaintCommand::Extension { .. }))
+                    && !matches!(&a.key, AtomKey::Command(command) if command.has_live_content())
                 {
                     continue;
                 }

@@ -18,6 +18,7 @@ use web_time::Instant;
 use scarlet_ui_core::buffer::Buffer;
 use scarlet_ui_core::color::Color as UiColor;
 use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::geometry::Affine;
 use scarlet_ui_core::graphics::{
     GlyphRasterKey, rasterize_text_cached, rasterize_text_cached_with_font_stack,
 };
@@ -78,6 +79,8 @@ enum DrawSource {
     PremultipliedTexture(TextureId),
     Glyph(TextureId),
     IconGlyph(TextureId),
+    /// A mask that a transform moved off the pixel grid.
+    SmoothGlyph(TextureId),
     // An ordered pass barrier, never batchable or retained as an isolated mesh.
     Backdrop(backdrop::Backdrop),
 }
@@ -682,11 +685,7 @@ impl SgfxPaintEncoder {
     /// External slots no longer referenced by this frame. A bound slot must
     /// be detached only after accepted GPU work retires, before recycling it.
     pub fn unused_external_textures(&self, paint: &PaintContext<'_>) -> Vec<(TextureId, bool)> {
-        if paint
-            .commands()
-            .iter()
-            .any(|command| matches!(command, PaintCommand::DrawDisplayList { .. }))
-        {
+        if paint.commands().iter().any(is_nested) {
             return self.unused_external_textures(&extension_context(paint));
         }
         let mut active = Vec::new();
@@ -753,11 +752,7 @@ impl SgfxPaintEncoder {
         &mut self,
         paint: &PaintContext<'_>,
     ) -> Result<Vec<SgfxExternalTextureBinding>> {
-        if paint
-            .commands()
-            .iter()
-            .any(|command| matches!(command, PaintCommand::DrawDisplayList { .. }))
-        {
+        if paint.commands().iter().any(is_nested) {
             return self.prepare_external_textures(&extension_context(paint));
         }
         let mut pending = Vec::new();
@@ -976,7 +971,7 @@ impl SgfxPaintEncoder {
             .commands()
             .iter()
             .any(|command| matches!(command, PaintCommand::DrawDisplayList { .. }));
-        if retained {
+        if paint.commands().iter().any(is_nested) {
             // Canvas payloads keep their existing preparation and import path.
             self.prepare_canvases(executor, &extension_context(paint), scale_milli)?;
         } else {
@@ -1183,17 +1178,80 @@ impl SgfxPaintEncoder {
         let mut draws = Vec::new();
         let mut uploads = Vec::new();
         let mut buffer_mappings: Vec<(u64, TextureId)> = Vec::new();
-        let mut opacity = 1.0f32;
+        self.lower_commands(
+            paint,
+            scale_milli,
+            1.0,
+            &mut tessellator,
+            &mut draws,
+            &mut uploads,
+            &mut buffer_mappings,
+        )?;
+
+        // SGFX requires every render pass to contain at least one draw. Keep a
+        // separate placeholder for damage that only clears removed content.
+        // Never merge its degenerate triangle into visible geometry: software
+        // Vulkan rasterizers can drop the preceding primitives in that draw.
+        let geometry = tessellator.dummy_draw()?;
+        push_draw(
+            &mut draws,
+            &mut tessellator,
+            geometry,
+            [0.0, 0.0, 0.0, 0.0],
+            DrawSource::ClearOnly,
+        )?;
+        let vertex_bytes = encode_paint_vertices(tessellator.vertices())?;
+        self.shape_cache = core::mem::take(&mut tessellator.shape_cache);
+        Ok(LoweredFrame {
+            vertex_bytes,
+            draws,
+            uploads,
+        })
+    }
+
+    /// Lower a flat recording at the tessellator's current transform.
+    #[expect(clippy::too_many_arguments, reason = "The parts of one frame")]
+    fn lower_commands<'frame>(
+        &mut self,
+        paint: &'frame PaintContext<'_>,
+        scale_milli: u32,
+        inherited_opacity: f32,
+        tessellator: &mut Tessellator,
+        draws: &mut Vec<Draw>,
+        uploads: &mut Vec<TextureUpload<'frame>>,
+        buffer_mappings: &mut Vec<(u64, TextureId)>,
+    ) -> Result<()> {
+        let mut opacity = inherited_opacity;
         let scale = scale_milli.max(1) as f32 / 1000.0;
 
         for command in paint.commands() {
             match command {
                 PaintCommand::DrawDisplayList { .. } => return Err(Error::InvalidFrame),
+                PaintCommand::DrawTransformed { transform, list } => {
+                    let inner = list.flat_context();
+                    let factor = raster_factor(*transform, inner, scale);
+                    if let Some(scope) = tessellator.enter_transform(*transform, factor as f32) {
+                        // Mesh replay cannot reproduce the snapping in here.
+                        let recording = core::mem::take(&mut self.recording_mesh);
+                        let lowered = self.lower_commands(
+                            inner,
+                            scale_milli.max(1).saturating_mul(factor),
+                            opacity,
+                            tessellator,
+                            draws,
+                            uploads,
+                            buffer_mappings,
+                        );
+                        self.recording_mesh = recording;
+                        tessellator.leave_transform(scope);
+                        lowered?;
+                    }
+                }
                 PaintCommand::FillPath { path, color } => {
                     if let Some(geometry) = tessellator.fill_path(path)? {
                         push_draw(
-                            &mut draws,
-                            &mut tessellator,
+                            draws,
+                            tessellator,
                             geometry,
                             ui_color(*color, opacity)?,
                             DrawSource::Solid,
@@ -1207,8 +1265,8 @@ impl SgfxPaintEncoder {
                 } => {
                     if let Some(geometry) = tessellator.fill_rounded_rect(*rect, *corner_radius)? {
                         push_draw(
-                            &mut draws,
-                            &mut tessellator,
+                            draws,
+                            tessellator,
                             geometry,
                             ui_color(*color, opacity)?,
                             DrawSource::Solid,
@@ -1222,9 +1280,36 @@ impl SgfxPaintEncoder {
                     tint,
                     refraction,
                 } => {
+                    if tessellator.is_transformed() {
+                        // Recording keeps blurs outside transforms. Here a
+                        // material is only its tint and rim.
+                        if let Some(geometry) =
+                            tessellator.fill_rounded_rect(*rect, *corner_radius)?
+                        {
+                            let color = ui_color(*tint, opacity)?;
+                            push_draw(draws, tessellator, geometry, color, DrawSource::Solid)?;
+                        }
+                        if *refraction > 0.0
+                            && let Some(geometry) = tessellator.glass_rim(
+                                *rect,
+                                *corner_radius,
+                                opacity * refraction.min(1.0),
+                            )?
+                        {
+                            draws.try_reserve(1).map_err(|_| Error::FrameTooComplex)?;
+                            draws.push(Draw {
+                                geometry,
+                                source: DrawSource::Solid,
+                                vertex_buffer: None,
+                                offset: [0.0, 0.0],
+                                snap_phase: [0.0, 0.0],
+                            });
+                        }
+                        continue;
+                    }
                     self.lower_backdrop(
-                        &mut tessellator,
-                        &mut draws,
+                        tessellator,
+                        draws,
                         *rect,
                         *corner_radius,
                         *blur_radius,
@@ -1241,6 +1326,21 @@ impl SgfxPaintEncoder {
                     bottom_color,
                 } => {
                     if !rect.size.height.is_finite() || rect.size.height <= 0.0 {
+                        continue;
+                    }
+                    if tessellator.is_transformed() {
+                        // Antialiased edges between bands would show as seams.
+                        if let Some(geometry) =
+                            tessellator.fill_rounded_rect(*rect, *corner_radius)?
+                        {
+                            tessellator.color_vertically(
+                                geometry,
+                                *rect,
+                                ui_color(*top_color, opacity)?,
+                                ui_color(*bottom_color, opacity)?,
+                            );
+                            push_draw(draws, tessellator, geometry, [1.0; 4], DrawSource::Solid)?;
+                        }
                         continue;
                     }
                     tessellator.push_clip(*rect, *corner_radius)?;
@@ -1261,8 +1361,8 @@ impl SgfxPaintEncoder {
                         if let Some(geometry) = tessellator.fill_rounded_rect(band, 0.0)? {
                             let amount = (index as f32 + 0.5) / GRADIENT_BAND_COUNT as f32;
                             push_draw(
-                                &mut draws,
-                                &mut tessellator,
+                                draws,
+                                tessellator,
                                 geometry,
                                 ui_color(
                                     interpolate_ui_color(*top_color, *bottom_color, amount),
@@ -1319,8 +1419,8 @@ impl SgfxPaintEncoder {
                         {
                             let layer_color = color.with_opacity(color.a * *weight);
                             push_draw(
-                                &mut draws,
-                                &mut tessellator,
+                                draws,
+                                tessellator,
                                 geometry,
                                 ui_color(layer_color, opacity)?,
                                 DrawSource::Solid,
@@ -1335,8 +1435,8 @@ impl SgfxPaintEncoder {
                 } => {
                     if let Some(geometry) = tessellator.stroke_path(path, *stroke_width)? {
                         push_draw(
-                            &mut draws,
-                            &mut tessellator,
+                            draws,
+                            tessellator,
                             geometry,
                             ui_color(*color, opacity)?,
                             DrawSource::Solid,
@@ -1350,8 +1450,8 @@ impl SgfxPaintEncoder {
                 } => {
                     if let Some(geometry) = tessellator.stroke_rect(*rect, 0.0, *stroke_width)? {
                         push_draw(
-                            &mut draws,
-                            &mut tessellator,
+                            draws,
+                            tessellator,
                             geometry,
                             ui_color(*color, opacity)?,
                             DrawSource::Solid,
@@ -1368,8 +1468,8 @@ impl SgfxPaintEncoder {
                         tessellator.stroke_rect(*rect, *corner_radius, *stroke_width)?
                     {
                         push_draw(
-                            &mut draws,
-                            &mut tessellator,
+                            draws,
+                            tessellator,
                             geometry,
                             ui_color(*color, opacity)?,
                             DrawSource::Solid,
@@ -1425,7 +1525,7 @@ impl SgfxPaintEncoder {
                         let (texture, atlas_bounds, upload_required) =
                             self.glyph_texture(glyph.key, glyph.width, glyph.height)?;
                         if upload_required
-                            && !texture_upload_scheduled(&uploads, texture, atlas_bounds)
+                            && !texture_upload_scheduled(uploads, texture, atlas_bounds)
                         {
                             uploads.try_reserve(1).map_err(|_| Error::FrameTooComplex)?;
                             uploads.push(TextureUpload {
@@ -1444,15 +1544,19 @@ impl SgfxPaintEncoder {
                             glyph.width as f32,
                             glyph.height as f32,
                         );
-                        if let Some(geometry) = tessellator
-                            .textured_rect(destination, atlas_tex_coords(atlas_bounds))?
+                        if let (Some(geometry), smooth) =
+                            tessellator.mask_rect(destination, atlas_tex_coords(atlas_bounds))?
                         {
                             push_draw_phase(
-                                &mut draws,
-                                &mut tessellator,
+                                draws,
+                                tessellator,
                                 geometry,
                                 color,
-                                DrawSource::Glyph(texture),
+                                if smooth {
+                                    DrawSource::SmoothGlyph(texture)
+                                } else {
+                                    DrawSource::Glyph(texture)
+                                },
                                 if self.recording_mesh {
                                     [position.x, position.y + ascent / scale]
                                 } else {
@@ -1481,7 +1585,7 @@ impl SgfxPaintEncoder {
                     let raster = rasterize_icon(*icon, pixel_size, *style);
                     let (texture, atlas_bounds, upload_required) =
                         self.icon_texture(raster.key, raster.width, raster.height)?;
-                    if upload_required && !texture_upload_scheduled(&uploads, texture, atlas_bounds)
+                    if upload_required && !texture_upload_scheduled(uploads, texture, atlas_bounds)
                     {
                         uploads.try_reserve(1).map_err(|_| Error::FrameTooComplex)?;
                         uploads.push(TextureUpload {
@@ -1500,15 +1604,17 @@ impl SgfxPaintEncoder {
                         raster.width as f32,
                         raster.height as f32,
                     );
-                    if let Some(geometry) =
-                        tessellator.textured_rect(destination, atlas_tex_coords(atlas_bounds))?
+                    if let (Some(geometry), smooth) =
+                        tessellator.mask_rect(destination, atlas_tex_coords(atlas_bounds))?
                     {
                         push_draw_phase(
-                            &mut draws,
-                            &mut tessellator,
+                            draws,
+                            tessellator,
                             geometry,
                             ui_color(*color, opacity)?,
-                            if self.recording_mesh {
+                            if smooth {
+                                DrawSource::SmoothGlyph(texture)
+                            } else if self.recording_mesh {
                                 DrawSource::IconGlyph(texture)
                             } else {
                                 DrawSource::Glyph(texture)
@@ -1526,8 +1632,8 @@ impl SgfxPaintEncoder {
                         continue;
                     };
                     if let Some((geometry, texture, upload)) = self.lower_buffer(
-                        &mut tessellator,
-                        &mut buffer_mappings,
+                        tessellator,
+                        buffer_mappings,
                         buffer,
                         FloatRect::new(0.0, 0.0, buffer.width() as f32, buffer.height() as f32),
                         FloatRect::new(
@@ -1540,8 +1646,8 @@ impl SgfxPaintEncoder {
                         self.retain_buffer_source(texture, paint, *buffer_idx);
                         uploads.extend(upload);
                         push_draw_phase(
-                            &mut draws,
-                            &mut tessellator,
+                            draws,
+                            tessellator,
                             geometry,
                             [1.0, 1.0, 1.0, opacity],
                             DrawSource::Texture(texture),
@@ -1577,8 +1683,8 @@ impl SgfxPaintEncoder {
                         truncated_scaled(dst.size.height, scale),
                     );
                     if let Some((geometry, texture, upload)) = self.lower_buffer(
-                        &mut tessellator,
-                        &mut buffer_mappings,
+                        tessellator,
+                        buffer_mappings,
                         buffer,
                         source,
                         destination,
@@ -1587,8 +1693,8 @@ impl SgfxPaintEncoder {
                         uploads.extend(upload);
                         let combined_opacity = finite_unit(*command_opacity)? * opacity;
                         push_draw_phase(
-                            &mut draws,
-                            &mut tessellator,
+                            draws,
+                            tessellator,
                             geometry,
                             [1.0, 1.0, 1.0, combined_opacity],
                             DrawSource::Texture(texture),
@@ -1608,7 +1714,7 @@ impl SgfxPaintEncoder {
                 PaintCommand::SetOpacity {
                     opacity: next_opacity,
                 } => {
-                    opacity = finite_unit(*next_opacity)?;
+                    opacity = inherited_opacity * finite_unit(*next_opacity)?;
                 }
                 PaintCommand::Extension { rect, payload, .. } => {
                     if let Some(image) = payload
@@ -1618,8 +1724,8 @@ impl SgfxPaintEncoder {
                     {
                         let buffer = &image.buffer;
                         if let Some((geometry, texture, upload)) = self.lower_buffer(
-                            &mut tessellator,
-                            &mut buffer_mappings,
+                            tessellator,
+                            buffer_mappings,
                             buffer,
                             FloatRect::new(0.0, 0.0, buffer.width() as f32, buffer.height() as f32),
                             FloatRect::new(
@@ -1631,11 +1737,15 @@ impl SgfxPaintEncoder {
                         )? {
                             uploads.extend(upload);
                             push_draw(
-                                &mut draws,
-                                &mut tessellator,
+                                draws,
+                                tessellator,
                                 geometry,
                                 [1.0, 1.0, 1.0, opacity],
-                                DrawSource::PixelTexture(texture),
+                                if tessellator.is_transformed() {
+                                    DrawSource::Texture(texture)
+                                } else {
+                                    DrawSource::PixelTexture(texture)
+                                },
                             )?;
                         }
                         continue;
@@ -1660,11 +1770,11 @@ impl SgfxPaintEncoder {
                             truncated_scaled(rect.size.height, scale),
                         );
                         if let Some(geometry) =
-                            tessellator.textured_rect(destination, CANVAS_TARGET_TEX_COORDS)?
+                            tessellator.image_rect(destination, CANVAS_TARGET_TEX_COORDS)?
                         {
                             push_draw(
-                                &mut draws,
-                                &mut tessellator,
+                                draws,
+                                tessellator,
                                 geometry,
                                 [1.0, 1.0, 1.0, opacity],
                                 DrawSource::Texture(texture.texture),
@@ -1676,14 +1786,16 @@ impl SgfxPaintEncoder {
                     else {
                         continue;
                     };
+                    // Prepared without knowledge of any transform.
+                    let canvas_scale = tessellator.frame_scale();
                     let canvas_width = rasterized_canvas_extent(
                         rect.size.width,
-                        scale,
+                        canvas_scale,
                         canvas.frame.raster_scale,
                     )?;
                     let canvas_height = rasterized_canvas_extent(
                         rect.size.height,
-                        scale,
+                        canvas_scale,
                         canvas.frame.raster_scale,
                     )?;
                     let Some(texture) = self.canvas_targets.iter().find(|target| {
@@ -1703,12 +1815,12 @@ impl SgfxPaintEncoder {
                     );
                     let u = texture.width as f32 / texture.capacity_width as f32;
                     let v = texture.height as f32 / texture.capacity_height as f32;
-                    if let Some(geometry) = tessellator
-                        .textured_rect(destination, [[0., 0.], [u, 0.], [u, v], [0., v]])?
+                    if let Some(geometry) =
+                        tessellator.image_rect(destination, [[0., 0.], [u, 0.], [u, v], [0., v]])?
                     {
                         push_draw(
-                            &mut draws,
-                            &mut tessellator,
+                            draws,
+                            tessellator,
                             geometry,
                             [1.0, 1.0, 1.0, opacity],
                             DrawSource::Texture(texture.texture),
@@ -1718,25 +1830,7 @@ impl SgfxPaintEncoder {
             }
         }
 
-        // SGFX requires every render pass to contain at least one draw. Keep a
-        // separate placeholder for damage that only clears removed content.
-        // Never merge its degenerate triangle into visible geometry: software
-        // Vulkan rasterizers can drop the preceding primitives in that draw.
-        let geometry = tessellator.dummy_draw()?;
-        push_draw(
-            &mut draws,
-            &mut tessellator,
-            geometry,
-            [0.0, 0.0, 0.0, 0.0],
-            DrawSource::ClearOnly,
-        )?;
-        let vertex_bytes = encode_paint_vertices(tessellator.vertices())?;
-        self.shape_cache = core::mem::take(&mut tessellator.shape_cache);
-        Ok(LoweredFrame {
-            vertex_bytes,
-            draws,
-            uploads,
-        })
+        Ok(())
     }
 
     fn prepare_canvases<E: CommandExecutor>(
@@ -2508,7 +2602,7 @@ impl SgfxPaintEncoder {
             [source_right * inverse_width, source_bottom * inverse_height],
             [source_left * inverse_width, source_bottom * inverse_height],
         ];
-        let Some(geometry) = tessellator.textured_rect(clipped_destination, tex_coords)? else {
+        let Some(geometry) = tessellator.image_rect(clipped_destination, tex_coords)? else {
             return Ok(None);
         };
 
@@ -2985,9 +3079,9 @@ impl SgfxPaintEncoder {
                         DrawSource::PremultipliedTexture(texture) => {
                             (premultiplied_pipeline, Some(texture))
                         }
-                        DrawSource::Glyph(texture) | DrawSource::IconGlyph(texture) => {
-                            (glyph_pipeline, Some(texture))
-                        }
+                        DrawSource::Glyph(texture)
+                        | DrawSource::IconGlyph(texture)
+                        | DrawSource::SmoothGlyph(texture) => (glyph_pipeline, Some(texture)),
                     };
                     pass.set_pipeline(pipeline)
                         .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
@@ -3148,7 +3242,10 @@ pub fn external_frame_leases(paint: &PaintContext<'_>) -> Vec<SgfxFrameLease> {
                         .downcast_ref::<ExternalGpuSurfacePaint>()
                         .and_then(|surface| surface.lease.clone()),
                 ),
-                PaintCommand::DrawDisplayList { list, .. } if list.has_extensions() => {
+                PaintCommand::DrawDisplayList { list, .. }
+                | PaintCommand::DrawTransformed { list, .. }
+                    if list.has_extensions() =>
+                {
                     visit(list.context(), out);
                 }
                 _ => {}
@@ -3158,6 +3255,46 @@ pub fn external_frame_leases(paint: &PaintContext<'_>) -> Vec<SgfxFrameLease> {
     let mut leases = Vec::new();
     visit(paint, &mut leases);
     leases
+}
+
+/// Extra resolution for the text and icons of a transformed recording, limited
+/// so that they fit the glyph atlases.
+fn raster_factor(transform: Affine, paint: &PaintContext<'_>, scale: f32) -> u32 {
+    const MAX_GLYPH_PIXELS: f32 = 256.0;
+    const MAX_TEXT_AREA: f32 = (GLYPH_ATLAS_SIZE * GLYPH_ATLAS_SIZE / 2) as f32;
+    let mut factor = transform.raster_factor();
+    if factor == 1 {
+        return factor;
+    }
+    let (mut largest, mut area) = (0.0f32, 0.0f32);
+    for command in paint.commands() {
+        let (size, count) = match command {
+            PaintCommand::DrawText {
+                text, font_size_px, ..
+            } => (*font_size_px * scale, text.chars().count()),
+            PaintCommand::DrawIcon { rect, .. } => {
+                (rect.size.width.min(rect.size.height) * scale, 1)
+            }
+            _ => continue,
+        };
+        largest = largest.max(size);
+        area += size * size * count as f32;
+    }
+    while factor > 1
+        && (largest * factor as f32 > MAX_GLYPH_PIXELS
+            || area * (factor * factor) as f32 > MAX_TEXT_AREA)
+    {
+        factor /= 2;
+    }
+    factor
+}
+
+/// Whether payloads can sit below this command.
+fn is_nested(command: &PaintCommand) -> bool {
+    matches!(
+        command,
+        PaintCommand::DrawDisplayList { .. } | PaintCommand::DrawTransformed { .. }
+    )
 }
 
 fn extension_context(paint: &PaintContext<'_>) -> PaintContext<'static> {
@@ -3186,6 +3323,10 @@ fn extension_context(paint: &PaintContext<'_>) -> PaintContext<'static> {
                         Point::new(origin.x + local.x, origin.y + local.y),
                         out,
                     );
+                }
+                // Only the payloads and their sizes matter to the callers.
+                PaintCommand::DrawTransformed { list, .. } if list.has_extensions() => {
+                    visit(list.context(), origin, out);
                 }
                 _ => {}
             }

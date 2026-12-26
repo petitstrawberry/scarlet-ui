@@ -3,7 +3,7 @@
 #[path = "input_panel_tests.rs"]
 mod tests;
 
-use crate::element::{Element, ElementId, ElementTree};
+use crate::element::{Element, ElementId, ElementTree, Space, subtree_transform};
 use crate::event::{Event, Phase};
 use crate::geometry::{Point, Rect};
 
@@ -56,7 +56,7 @@ impl OverlayState {
         }
         let focus = focused_identity(root.as_ref());
         let reveal = self.reveal || focus != self.focus;
-        avoid(root.as_mut(), Point::ZERO, self.occlusion, reveal);
+        avoid(root.as_mut(), Space::WINDOW, self.occlusion, reveal);
         self.focus = focused_identity(root.as_ref());
         self.reveal = false;
         self.dirty = false;
@@ -96,22 +96,22 @@ fn caret(element: &dyn Element) -> Option<Rect> {
         if let Some(mut rect) = caret(child.as_ref()) {
             let position = child.position();
             rect.origin = Point::new(rect.origin.x + position.x, rect.origin.y + position.y);
+            if let Some(transform) = subtree_transform(element) {
+                rect = transform.map_rect(rect);
+            }
             return Some(rect);
         }
     }
     None
 }
 
-fn avoid(element: &mut dyn Element, parent: Point, occlusion: Option<Rect>, reveal: bool) {
-    let position = element.position();
-    let origin = Point::new(parent.x + position.x, parent.y + position.y);
+fn avoid(element: &mut dyn Element, around: Space, occlusion: Option<Rect>, reveal: bool) {
+    let space = around.enter(element);
+    let around = space.children_of(element);
     for child in element.children_mut() {
-        avoid(child.as_mut(), origin, occlusion, reveal);
+        avoid(child.as_mut(), around, occlusion, reveal);
     }
-    let local = occlusion.map(|mut rect| {
-        rect.origin = Point::new(rect.origin.x - origin.x, rect.origin.y - origin.y);
-        rect
-    });
+    let local = occlusion.map(|rect| space.local_rect(rect));
     let target = caret(element);
     element.avoid_input_occlusion(local, target, reveal);
 }

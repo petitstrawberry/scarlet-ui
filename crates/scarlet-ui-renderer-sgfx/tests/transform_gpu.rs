@@ -1,0 +1,350 @@
+//! GPU pixels of scaled and rotated recordings, compared with the CPU renderer.
+#![cfg(not(target_arch = "wasm32"))]
+use scarlet_ui_core::{
+    buffer::Buffer,
+    color::Color,
+    geometry::{Affine, Offset, Point, Rect, Size},
+    renderer::{CpuPaintRenderer, DisplayList, PaintContext},
+};
+use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
+use sgfx::ir::{TextureFormat, TextureId};
+use sgfx_backend_wgpu::{Context, Device, Resources};
+use std::sync::Arc;
+
+const SIDE: u32 = 200;
+
+fn context() -> Option<Context> {
+    static FONT: std::sync::Once = std::sync::Once::new();
+    FONT.call_once(|| {
+        scarlet_ui_core::graphics::set_default_font(include_bytes!(
+            "../../../examples/web-counter/assets/DejaVuSans.ttf"
+        ))
+        .unwrap();
+    });
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::from_env_or_default());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        force_fallback_adapter: true,
+        ..Default::default()
+    }))
+    .or_else(|| pollster::block_on(instance.request_adapter(&Default::default())))
+    .filter(|adapter| {
+        adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::VIEW_FORMATS)
+    });
+    let device = adapter.and_then(|adapter| {
+        pollster::block_on(adapter.request_device(&Default::default(), None)).ok()
+    });
+    if device.is_none() {
+        assert!(
+            std::env::var_os("SCARLET_REQUIRE_GPU_TESTS").is_none(),
+            "GPU comparison requested but no usable WGPU adapter"
+        );
+        eprintln!("SKIP: no usable WGPU adapter; transformed pixels unverified");
+    }
+    device.map(|(device, queue)| Device::new(device, queue).create_context())
+}
+
+struct Target {
+    context: Context,
+    encoder: SgfxPaintEncoder,
+    resources: Resources,
+    texture: TextureId,
+    scale: u32,
+}
+
+impl Target {
+    fn new(context: &Context, scale: u32) -> Self {
+        let side = SIDE * scale / 1000;
+        let encoder = SgfxPaintEncoder::new(side, side, false).unwrap();
+        let texture = encoder.target_texture(0).unwrap();
+        let mut resources = context.create_resources(encoder.resource_table());
+        let image = context
+            .create_image(side, side, TextureFormat::Bgra8Unorm)
+            .unwrap();
+        resources.map_image(texture, image).unwrap();
+        Self {
+            context: context.clone(),
+            encoder,
+            resources,
+            texture,
+            scale,
+        }
+    }
+
+    fn draw(&mut self, paint: &PaintContext<'_>, area: Option<(u32, u32, u32, u32)>) -> Vec<u8> {
+        let side = SIDE * self.scale / 1000;
+        self.encoder
+            .encode_frame(
+                &mut self.context.create_queue().executor(&mut self.resources),
+                0,
+                None,
+                paint,
+                Color::WHITE,
+                self.scale,
+                &[area.unwrap_or((0, 0, side, side))],
+            )
+            .unwrap();
+        self.resources.read_texture(self.texture).unwrap()
+    }
+}
+
+/// A 100 by 100 card with every kind of paint.
+fn card() -> Arc<DisplayList> {
+    let mut paint = PaintContext::new();
+    paint.draw_rounded_rect_shadow(
+        Rect::from_xywh(5., 5., 90., 90.),
+        10.,
+        Offset::new(0., 3.),
+        8.,
+        0.,
+        Color::BLACK.with_opacity(0.4),
+    );
+    paint.fill_rounded_rect(
+        Rect::from_xywh(5., 5., 90., 90.),
+        10.,
+        Color::rgb(0.85, 0.9, 1.),
+    );
+    paint.stroke_rounded_rect(
+        Rect::from_xywh(5., 5., 90., 90.),
+        10.,
+        2.,
+        Color::rgb(0.1, 0.3, 0.8),
+    );
+    paint.fill_vertical_gradient_rounded_rect(
+        Rect::from_xywh(12., 12., 40., 20.),
+        5.,
+        Color::RED,
+        Color::BLUE,
+    );
+    paint.draw_text(Point::new(12., 36.), "Rotate", Color::BLACK, 14.);
+    let mut image = Buffer::new(Size::new(20., 20.));
+    image.clear(Color::rgb(0., 0.6, 0.2));
+    paint.draw_buffer(Rect::from_xywh(60., 12., 20., 20.), image);
+    paint.push_clip(Rect::from_xywh(12., 56., 30., 14.));
+    paint.fill_rect(
+        Rect::from_xywh(0., 50., 100., 100.),
+        Color::rgb(1., 0.6, 0.),
+    );
+    paint.pop_clip();
+    paint.push_rounded_clip(Rect::from_xywh(50., 56., 36., 30.), 12.);
+    paint.set_opacity(0.5);
+    paint.fill_rect(Rect::from_xywh(50., 56., 36., 30.), Color::BLACK);
+    paint.set_opacity(1.);
+    paint.pop_clip();
+    paint.stroke_rect(Rect::from_xywh(12., 76., 30., 12.), 1., Color::BLACK);
+    paint.into_display_list()
+}
+
+fn scene(transform: Affine, list: &Arc<DisplayList>) -> PaintContext<'static> {
+    let mut paint = PaintContext::new();
+    paint.fill_rect(
+        Rect::from_xywh(0., 90., 200., 20.),
+        Color::rgb(0.8, 0.8, 0.8),
+    );
+    paint.push_rounded_clip(Rect::from_xywh(4., 4., 192., 192.), 30.);
+    paint.draw_transformed(transform, Arc::clone(list));
+    paint.pop_clip();
+    paint.fill_rect(Rect::from_xywh(98., 0., 4., 12.), Color::BLACK);
+    paint
+}
+
+fn placed(scale_x: f32, scale_y: f32, degrees: f32) -> Affine {
+    Affine::scale_rotate(scale_x, scale_y, degrees, Point::new(50., 50.))
+        .placed_at(Point::new(50., 50.))
+}
+
+fn difference(a: &[u8], b: &[u8]) -> (f32, u8) {
+    assert_eq!(a.len(), b.len());
+    let differences = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b));
+    let max = differences.clone().max().unwrap();
+    let sum: u32 = differences.map(u32::from).sum();
+    (sum as f32 / a.len() as f32, max)
+}
+
+fn cpu(paint: &PaintContext<'_>, scale: u32) -> Vec<u8> {
+    let mut renderer =
+        CpuPaintRenderer::new(Size::new(SIDE as f32, SIDE as f32), scale, Color::WHITE);
+    renderer.execute(paint);
+    renderer.buffer().data().to_vec()
+}
+
+#[test]
+fn transformed_content_matches_the_cpu_renderer() {
+    let Some(context) = context() else { return };
+    let list = card();
+    for scale in [1000, 1500, 2000] {
+        let mut target = Target::new(&context, scale);
+        for (index, transform) in [
+            placed(1., 1., 0.01),
+            placed(1., 1., 30.),
+            placed(1.5, 1.5, 0.),
+            placed(0.4, 0.4, -20.),
+            placed(-1.3, 0.8, 100.),
+            placed(3., 3., 45.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let paint = scene(transform, &list);
+            let (gpu, cpu) = (target.draw(&paint, None), cpu(&paint, scale));
+            let (mean, _) = difference(&gpu, &cpu);
+            assert!(mean < 1.0, "scale {scale}, case {index}: mean {mean}");
+        }
+    }
+}
+
+#[test]
+fn partial_and_retained_frames_match_a_direct_one() {
+    let Some(context) = context() else { return };
+    let list = card();
+    for scale in [1000, 1250, 2000] {
+        let mut warm = Target::new(&context, scale);
+        let mut direct = Target::new(&context, scale);
+        for (index, transform) in [placed(1.4, 1.4, 25.), placed(0.7, 1.2, -70.)]
+            .into_iter()
+            .enumerate()
+        {
+            let paint = scene(transform, &list);
+            let full = direct.draw(&paint, None);
+            warm.draw(&paint, None);
+            let part = 60 * scale / 1000;
+            let partial = warm.draw(&paint, Some((part, part, part, part)));
+            assert!(
+                difference(&partial, &full).1 <= 2,
+                "partial, scale {scale}, case {index}: {:?}",
+                difference(&partial, &full)
+            );
+            // Below a scrolling page, which is cached in tiles.
+            for y in [0., -3., -10.5] {
+                let mut page = PaintContext::new();
+                page.append(&paint);
+                page.draw_text(Point::new(10., 180.), "page", Color::BLACK, 12.);
+                let page =
+                    page.into_cached_layer(Rect::from_xywh(0., 0., SIDE as f32, SIDE as f32));
+                let mut frame = PaintContext::new();
+                frame.draw_display_list(Point::new(0., y), page);
+                warm.draw(&frame, None);
+                let cached = warm.draw(&frame, None);
+                let flat = direct.draw(&frame.flattened(), None);
+                let (mean, max) = difference(&cached, &flat);
+                assert!(
+                    mean < 0.05,
+                    "page at {y}, scale {scale}, case {index}: mean {mean}, max {max}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn backdrop_filters_scale_with_their_recording() {
+    let Some(context) = context() else { return };
+    let glass = |rect: Rect, blur: f32, radius: f32| {
+        let mut paint = PaintContext::new();
+        paint.backdrop_filter_rounded_rect(rect, radius, blur, Color::WHITE.with_opacity(0.2));
+        paint.into_display_list()
+    };
+    let stripes = || {
+        let mut paint = PaintContext::new();
+        for x in 0..10 {
+            paint.fill_rect(Rect::from_xywh(x as f32 * 20., 0., 10., 200.), Color::RED);
+        }
+        paint
+    };
+    let mut target = Target::new(&context, 1000);
+    let mut scaled = stripes();
+    scaled.draw_transformed(
+        Affine::scale_rotate(2., 2., 0., Point::ZERO),
+        glass(Rect::from_xywh(20., 20., 60., 60.), 6., 8.),
+    );
+    let scaled = target.draw(&scaled, None);
+    let mut direct = stripes();
+    direct.draw_display_list(
+        Point::ZERO,
+        glass(Rect::from_xywh(40., 40., 120., 120.), 12., 16.),
+    );
+    assert_eq!(scaled, target.draw(&direct, None));
+}
+
+#[test]
+fn canvases_follow_the_transform_and_its_opacity() {
+    use scarlet_ui_core::view::View;
+    use scarlet_ui_renderer_sgfx::{SgfxCanvas, SgfxCanvasFrame, SgfxCanvasHandle};
+    let Some(context) = context() else { return };
+    let canvas = SgfxCanvas::new(
+        SgfxCanvasHandle::new(),
+        80.,
+        40.,
+        Arc::new(SgfxCanvasFrame::new(1, Color::BLUE)),
+    );
+    let mut element = canvas.create_element();
+    element.layout(scarlet_ui_core::element::LayoutConstraints::tight(80., 40.));
+    let mut inner = PaintContext::new();
+    element
+        .render_object()
+        .unwrap()
+        .paint(&mut inner, Point::new(10., 30.));
+    let inner = inner.into_display_list();
+    let mut upright = PaintContext::new();
+    upright.set_opacity(0.5);
+    upright.append(inner.context());
+    let mut turned = PaintContext::new();
+    turned.set_opacity(0.5);
+    turned.draw_transformed(placed(1.5, 1.5, 90.), Arc::clone(&inner));
+    for scale in [1000, 2000] {
+        let mut target = Target::new(&context, scale);
+        let at = |pixels: &[u8], x: u32, y: u32| {
+            let (x, y) = (x * scale / 1000, y * scale / 1000);
+            let index = ((y * SIDE * scale / 1000 + x) * 4) as usize;
+            [pixels[index + 2], pixels[index + 1], pixels[index]]
+        };
+        let color = at(&target.draw(&upright, None), 50, 50);
+        assert_ne!(color, [255; 3]);
+        let pixels = target.draw(&turned, None);
+        // Drawn as 60 by 120 around the middle.
+        for (x, y) in [(100, 100), (72, 42), (128, 158)] {
+            assert_eq!(at(&pixels, x, y), color, "at {x},{y}, scale {scale}");
+        }
+        for (x, y) in [(67, 100), (133, 100), (100, 37), (100, 163)] {
+            assert_eq!(at(&pixels, x, y), [255; 3], "at {x},{y}, scale {scale}");
+        }
+    }
+}
+
+#[test]
+fn rotated_glass_keeps_its_rim() {
+    let Some(context) = context() else { return };
+    let draw = |blur: f32, tint: Color, degrees: f32| {
+        let mut inner = PaintContext::new();
+        inner.refractive_glass_rounded_rect(
+            Rect::from_xywh(10., 20., 80., 60.),
+            16.,
+            blur,
+            tint,
+            1.,
+        );
+        let mut paint = PaintContext::new();
+        paint.draw_transformed(placed(1.5, 1.5, degrees), inner.into_display_list());
+        paint
+    };
+    let tint = Color::rgb(0.6, 0.7, 0.9);
+    for scale in [1000, 2000] {
+        let mut target = Target::new(&context, scale);
+        for degrees in [90., 30.] {
+            let paint = draw(6., tint.with_opacity(0.5), degrees);
+            let gpu = target.draw(&paint, None);
+            let software = cpu(&paint, scale);
+            let (mean, _) = difference(&gpu, &software);
+            assert!(mean < 0.6, "scale {scale}, {degrees} degrees: mean {mean}");
+            // Nothing is behind it to blur, but it has more than one color.
+            let mut plain = PaintContext::new();
+            let mut inner = PaintContext::new();
+            inner.fill_rounded_rect(Rect::from_xywh(10., 20., 80., 60.), 16., tint);
+            plain.draw_transformed(placed(1.5, 1.5, degrees), inner.into_display_list());
+            assert!(difference(&gpu, &target.draw(&plain, None)).1 > 25);
+            assert!(difference(&software, &cpu(&plain, scale)).1 > 25);
+        }
+    }
+}

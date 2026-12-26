@@ -31,7 +31,10 @@ pub use events::{
 pub use frame::{Frame, FrameRenderObject};
 pub use geometry::{OnGeometryChange, OnGeometryChangeRenderObject};
 pub use padding::{Padding, PaddingRenderObject};
-pub use presentation::{OffsetRenderObject, OffsetView, Opacity, OpacityRenderObject};
+pub use presentation::{
+    OffsetRenderObject, OffsetView, Opacity, OpacityRenderObject, TransformRenderObject,
+    TransformView,
+};
 pub use repaint_boundary::{RepaintBoundary, RepaintBoundaryRenderObject};
 pub use safe_area::{SafeArea, SafeAreaRenderObject};
 pub use size::{SetSize, SizeRenderObject};

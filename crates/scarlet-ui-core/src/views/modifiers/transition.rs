@@ -8,7 +8,7 @@ use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
     UpdateResult,
 };
-use crate::geometry::{Point, Size};
+use crate::geometry::{Affine, Point, Size};
 use crate::view::View;
 use alloc::{boxed::Box, vec};
 use core::{any::Any, time::Duration};
@@ -57,6 +57,8 @@ impl<V: View + Clone> View for TransitionView<V> {
 pub struct TransitionRenderObject {
     transition: Transition,
     presentation: Animated<Presentation>,
+    // Anchor of the scale and rotation, in units of the view's size.
+    anchor: Point,
     leaving: bool,
     size: Size,
 }
@@ -66,6 +68,7 @@ impl TransitionRenderObject {
         Self {
             transition,
             presentation: Animated::new(IDENTITY),
+            anchor: Point::ZERO,
             leaving: false,
             size: Size::ZERO,
         }
@@ -84,6 +87,7 @@ impl TransitionRenderObject {
     pub(crate) fn begin_insertion(&mut self) {
         let effect = self.transition.insertion;
         self.presentation = Animated::new(effect.hidden);
+        self.anchor = effect.anchor.unwrap_or_default().unit_point();
         self.animate(IDENTITY, effect);
     }
 
@@ -92,6 +96,10 @@ impl TransitionRenderObject {
         let effect = self.transition.removal;
         if effect.hidden == IDENTITY {
             return false;
+        }
+        // An interrupted insertion keeps its anchor, so nothing jumps.
+        if !self.presentation.is_active() {
+            self.anchor = effect.anchor.unwrap_or_default().unit_point();
         }
         self.animate(effect.hidden, effect);
         self.leaving = self.presentation.is_active();
@@ -105,7 +113,7 @@ impl TransitionRenderObject {
 
     /// Displayed translation, including any part relative to the view's size.
     pub fn offset(&self) -> Point {
-        let [_, x, y, widths, heights] = self.presentation.value();
+        let [_, x, y, widths, heights, ..] = self.presentation.value();
         Point::new(x + widths * self.size.width, y + heights * self.size.height)
     }
 }
@@ -126,7 +134,19 @@ impl ElementRenderObject for TransitionRenderObject {
 
     // At rest this is an ordinary wrapper, so retained layers stay available.
     fn has_opacity_scope(&self) -> bool {
-        self.presentation.is_active() || self.subtree_opacity() != 1.0
+        self.presentation.is_active()
+            || self.subtree_opacity() != 1.0
+            || self.subtree_transform().is_some()
+    }
+
+    fn subtree_transform(&self) -> Option<Affine> {
+        let [.., scale, degrees] = self.presentation.value();
+        let offset = self.offset();
+        let anchor = Point::new(
+            offset.x + self.anchor.x * self.size.width,
+            offset.y + self.anchor.y * self.size.height,
+        );
+        Affine::scale_rotate(scale, scale, degrees, anchor).unless_identity()
     }
 
     fn subtree_opacity(&self) -> f32 {

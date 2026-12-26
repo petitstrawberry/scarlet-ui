@@ -10,7 +10,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use crate::element::{Element, ElementId, TextInputElementState};
+use crate::element::{Element, ElementId, Space, TextInputElementState};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::pipeline::{MountContext, PipelineId};
 
@@ -273,20 +273,20 @@ impl ElementTree {
         None
     }
 
-    /// Collect the current origins along a retained route in one descent.
-    pub(crate) fn origins_for_path(&self, path: &[ElementId], out: &mut Vec<Point>) -> bool {
+    /// Collect the current spaces along a retained route in one descent.
+    pub(crate) fn spaces_for_path(&self, path: &[ElementId], out: &mut Vec<Space>) -> bool {
         out.clear();
         let Some(mut element) = self.root.as_deref() else {
             return false;
         };
-        let mut origin = Point::ZERO;
+        let mut space = Space::WINDOW;
         for (index, id) in path.iter().enumerate() {
             if element.id() != *id {
                 return false;
             }
-            origin.x += element.position().x;
-            origin.y += element.position().y;
-            out.push(origin);
+            let own = space.enter(element);
+            out.push(own);
+            space = own.children_of(element);
             if index + 1 == path.len() {
                 return true;
             }
@@ -415,7 +415,7 @@ impl ElementTree {
     /// Return text-input state for the focused editable element, if any.
     pub fn focused_text_input_state(&self) -> Option<TextInputElementState> {
         let root = self.root.as_deref()?;
-        Self::focused_text_input_state_recursive(root, Point::ZERO, None)
+        Self::focused_text_input_state_recursive(root, Space::WINDOW, None)
     }
 
     /// Perform a hit test to find the element at a point
@@ -492,10 +492,7 @@ impl ElementTree {
             return None;
         }
 
-        let local_point = crate::geometry::Point {
-            x: point.x - element.position().x,
-            y: point.y - element.position().y,
-        };
+        let local_point = super::space::point_for_children(element, point);
         // Check children first (reverse order for z-index)
         for child in element.children().iter().rev() {
             if let Some(found) = self.hit_test_recursive(child.as_ref(), local_point) {
@@ -519,10 +516,7 @@ impl ElementTree {
         if element.is_leaving() {
             return None;
         }
-        let local_point = crate::geometry::Point {
-            x: point.x - element.position().x,
-            y: point.y - element.position().y,
-        };
+        let local_point = super::space::point_for_children(element, point);
 
         for child in element.children().iter().rev() {
             if let Some(found) = self.hit_test_select_overlay_recursive(child.as_ref(), local_point)
@@ -600,14 +594,11 @@ impl ElementTree {
 
     fn focused_text_input_state_recursive(
         element: &dyn Element,
-        parent_origin: Point,
+        around: Space,
         ancestor_clip: Option<Rect>,
     ) -> Option<TextInputElementState> {
-        let bounds = element.bounds();
-        let absolute_origin = Point {
-            x: parent_origin.x + bounds.origin.x,
-            y: parent_origin.y + bounds.origin.y,
-        };
+        let space = around.enter(element);
+        let absolute_origin = space.origin;
 
         let intersect = |a: Rect, b: Rect| {
             let left = a.left().max(b.left());
@@ -622,7 +613,7 @@ impl ElementTree {
         let local_clip = element
             .render_object()
             .and_then(|render| render.clip_bounds(absolute_origin))
-            .map(|(rect, _)| rect);
+            .map(|(rect, _)| space.to_window(rect));
         let clip = match (ancestor_clip, local_clip) {
             (Some(a), Some(b)) => Some(intersect(a, b)),
             (a, b) => a.or(b),
@@ -633,6 +624,7 @@ impl ElementTree {
             state.editor_id = Some(element.id());
             state.input_rect.origin.x += absolute_origin.x;
             state.input_rect.origin.y += absolute_origin.y;
+            state.input_rect = space.to_window(state.input_rect);
             if let Some(clip) = clip {
                 state.input_rect = intersect(state.input_rect, clip);
             }
@@ -640,12 +632,14 @@ impl ElementTree {
             // still reveal an editor that has moved outside its viewport.
             state.cursor_rect.origin.x += absolute_origin.x;
             state.cursor_rect.origin.y += absolute_origin.y;
+            state.cursor_rect = space.to_window(state.cursor_rect);
             return Some(state);
         }
 
+        let around = space.children_of(element);
         for child in element.children() {
             if let Some(state) =
-                Self::focused_text_input_state_recursive(child.as_ref(), absolute_origin, clip)
+                Self::focused_text_input_state_recursive(child.as_ref(), around, clip)
             {
                 return Some(state);
             }

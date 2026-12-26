@@ -10,14 +10,14 @@ use crate::{
 use alloc::{boxed::Box, collections::BTreeMap, vec, vec::Vec};
 use core::{any::Any, cell::RefCell, time::Duration};
 
-const SIZE: Size = Size::new(120.0, 120.0);
-const MS: fn(u64) -> Duration = Duration::from_millis;
+pub(super) const SIZE: Size = Size::new(120.0, 120.0);
+pub(super) const MS: fn(u64) -> Duration = Duration::from_millis;
 
 /// A component whose body is chosen by the test.
 #[derive(Clone)]
-struct Host<T: Clone + 'static> {
-    state: State<T>,
-    body: fn(T) -> Box<dyn View>,
+pub(super) struct Host<T: Clone + 'static> {
+    pub state: State<T>,
+    pub body: fn(T) -> Box<dyn View>,
 }
 impl<T: Clone + 'static> View for Host<T> {
     fn create_element(&self) -> Box<dyn Element> {
@@ -33,7 +33,7 @@ impl<T: Clone + 'static> View for Host<T> {
     }
 }
 
-fn start<T: Clone + PartialEq + Send + Sync + 'static>(
+pub(super) fn start<T: Clone + PartialEq + Send + Sync + 'static>(
     value: T,
     retained: bool,
     body: fn(T) -> Box<dyn View>,
@@ -63,7 +63,7 @@ fn start<T: Clone + PartialEq + Send + Sync + 'static>(
     (state, pipeline)
 }
 
-fn snapshot(pipeline: &mut RenderingPipeline) -> Option<Vec<u32>> {
+pub(super) fn snapshot(pipeline: &mut RenderingPipeline) -> Option<Vec<u32>> {
     let PresentedFrame::Cpu { buffer, .. } = pipeline.render_for_present().unwrap() else {
         return None;
     };
@@ -80,25 +80,38 @@ std::thread_local! {
 
 /// Present incrementally and check the result against a full repaint. An idle
 /// frame leaves the previous picture on screen, so that has to match too.
-fn frame(pipeline: &mut RenderingPipeline) -> Vec<u32> {
+pub(super) fn frame(pipeline: &mut RenderingPipeline) -> Vec<u32> {
     let id = pipeline.element_tree().pipeline_id();
     let incremental =
         snapshot(pipeline).or_else(|| ON_SCREEN.with_borrow(|screen| screen.get(&id).cloned()));
     pipeline.request_redraw();
     let full = snapshot(pipeline).expect("a requested redraw presents");
     if let Some(incremental) = incremental {
-        assert!(incremental == full, "incremental frame left stale pixels");
+        let stale = (0..full.len()).filter(|index| incremental[*index] != full[*index]);
+        let stale: Vec<_> = stale
+            .map(|index| (index % SIZE.width as usize, index / SIZE.width as usize))
+            .collect();
+        assert!(
+            stale.is_empty(),
+            "incremental frame left {} stale pixels, first {:?}, last {:?} {:x?}",
+            stale.len(),
+            stale.first(),
+            stale.last(),
+            stale
+                .first()
+                .map(|(x, y)| (at(&incremental, *x, *y), at(&full, *x, *y)))
+        );
     }
     ON_SCREEN.with_borrow_mut(|screen| screen.insert(id, full.clone()));
     full
 }
 
-fn tick(pipeline: &mut RenderingPipeline, ms: u64) -> Vec<u32> {
+pub(super) fn tick(pipeline: &mut RenderingPipeline, ms: u64) -> Vec<u32> {
     pipeline.advance_visual_animations(MS(ms));
     frame(pipeline)
 }
 
-fn at(pixels: &[u32], x: usize, y: usize) -> u32 {
+pub(super) fn at(pixels: &[u32], x: usize, y: usize) -> u32 {
     pixels[y * SIZE.width as usize + x]
 }
 
@@ -106,7 +119,7 @@ fn block(color: Color) -> impl View + Clone {
     Spacer::new().frame(40.0, 20.0).background(color)
 }
 
-fn visit(element: &dyn Element, visitor: &mut impl FnMut(&dyn Element)) {
+pub(super) fn visit(element: &dyn Element, visitor: &mut impl FnMut(&dyn Element)) {
     visitor(element);
     for child in element.children() {
         visit(child.as_ref(), visitor);
@@ -142,7 +155,7 @@ fn count(pipeline: &RenderingPipeline) -> usize {
     count
 }
 
-fn linear(ms: u64) -> Animation {
+pub(super) fn linear(ms: u64) -> Animation {
     Animation::linear(MS(ms))
 }
 
@@ -430,10 +443,15 @@ fn many_leaving_views_are_released_together() {
 fn transitions_combine_and_split_by_direction() {
     let fade = Transition::opacity();
     let both = fade.combined(Transition::offset(3.0, f32::NAN));
-    assert_eq!(both.insertion.hidden, [0.0, 3.0, 0.0, 0.0, 0.0]);
+    assert_eq!(both.insertion.hidden, [0.0, 3.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
     let push = Transition::push(Edge::Bottom);
-    assert_eq!(push.insertion.hidden, [0.0, 0.0, 0.0, 0.0, 1.0]);
-    assert_eq!(push.removal.hidden, [0.0, 0.0, 0.0, 0.0, -1.0]);
+    assert_eq!(push.insertion.hidden, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0]);
+    assert_eq!(push.removal.hidden, [0.0, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0]);
+    let spin = Transition::scale(0.5)
+        .combined(Transition::scale(0.5).anchor(Alignment::Top))
+        .combined(Transition::rotation(-90.0));
+    assert_eq!(spin.removal.hidden, [1.0, 0.0, 0.0, 0.0, 0.0, 0.25, -90.0]);
+    assert_eq!(spin.removal.anchor, Some(Alignment::Top));
     let split = Transition::asymmetric(Transition::identity(), fade);
     assert_eq!(split.insertion.hidden, super::transition::IDENTITY);
     assert_eq!(split.removal.hidden[0], 0.0);

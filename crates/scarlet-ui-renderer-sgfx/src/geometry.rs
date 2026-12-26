@@ -2,7 +2,7 @@
 
 use alloc::{rc::Rc, vec::Vec};
 
-use scarlet_ui_core::geometry::{Point, Rect};
+use scarlet_ui_core::geometry::{Affine, Point, Rect};
 
 use crate::error::{Error, Result};
 
@@ -194,7 +194,7 @@ struct ClipShape {
 
 impl ClipShape {
     fn contains_in_rounded_core(&self, vertices: &[Vertex]) -> bool {
-        if self.corner_radius <= 0.0 || vertices.is_empty() {
+        if vertices.is_empty() {
             return false;
         }
 
@@ -310,8 +310,27 @@ impl ShapeCache {
     }
 }
 
+/// A transformed recording being tessellated in its own upright space.
+struct Scope {
+    /// From the scope's physical pixels to those around it.
+    map: Affine,
+    inverse: Affine,
+    /// Clips from here on belong to the scope.
+    first_clip: usize,
+    /// State to restore, and the visible part of the scope.
+    outer_scale: f32,
+    visible: FloatRect,
+}
+
+/// State of the innermost transform, for [`Tessellator::leave_transform`].
+#[must_use]
+pub(crate) struct ScopeGuard(());
+
 pub(crate) struct Tessellator {
     scale: f32,
+    scopes: Vec<Scope>,
+    // Half-width of antialiased edges inside a transform, in scope pixels.
+    fringe: f32,
     frame_width: u32,
     frame_height: u32,
     render_bounds: FloatRect,
@@ -334,6 +353,8 @@ impl Tessellator {
         }
         Ok(Self {
             scale: scale_milli as f32 / 1000.0,
+            scopes: Vec::new(),
+            fringe: 0.5,
             frame_width,
             frame_height,
             render_bounds,
@@ -343,6 +364,96 @@ impl Tessellator {
             #[cfg(test)]
             tessellation_work: TessellationWork::default(),
         })
+    }
+
+    /// Tessellate what follows in the space of a recording drawn through
+    /// `transform`, given in logical units, at `factor` times the resolution.
+    /// Returns `None`, without entering it, if none of it can be visible.
+    pub(crate) fn enter_transform(&mut self, transform: Affine, factor: f32) -> Option<ScopeGuard> {
+        let map = Affine {
+            xx: transform.xx / factor,
+            xy: transform.xy / factor,
+            yx: transform.yx / factor,
+            yy: transform.yy / factor,
+            dx: transform.dx * self.scale,
+            dy: transform.dy * self.scale,
+        };
+        let inverse = map.inverse()?;
+        let visible = self.visible_bounds()?;
+        let visible = inverse.map_rect(Rect::from_xywh(
+            visible.x,
+            visible.y,
+            visible.width,
+            visible.height,
+        ));
+        self.scopes.push(Scope {
+            map,
+            inverse,
+            first_clip: self.clip_stack.len(),
+            outer_scale: self.scale,
+            visible: FloatRect::from_logical(visible, 1.0),
+        });
+        self.scale *= factor;
+        self.update_fringe();
+        Some(ScopeGuard(()))
+    }
+
+    pub(crate) fn leave_transform(&mut self, _: ScopeGuard) {
+        if let Some(scope) = self.scopes.pop() {
+            self.clip_stack.truncate(scope.first_clip);
+            self.scale = scope.outer_scale;
+            self.update_fringe();
+        }
+    }
+
+    pub(crate) fn is_transformed(&self) -> bool {
+        !self.scopes.is_empty()
+    }
+
+    /// Scale of the frame itself, outside every transform.
+    pub(crate) fn frame_scale(&self) -> f32 {
+        self.scopes
+            .first()
+            .map_or(self.scale, |scope| scope.outer_scale)
+    }
+
+    // Edges stay about one device pixel wide. Steps of two keep the shape
+    // cache warm while a scale animates.
+    fn update_fringe(&mut self) {
+        let scale: f32 = self
+            .scopes
+            .iter()
+            .map(|scope| scope.map.mean_scale())
+            .product();
+        self.fringe = 0.5;
+        while self.fringe < 16.0 && scale * self.fringe < 0.35 {
+            self.fringe *= 2.0;
+        }
+    }
+
+    fn first_clip(&self) -> usize {
+        self.scopes.last().map_or(0, |scope| scope.first_clip)
+    }
+
+    /// The region that can still be visible, in the current space.
+    fn visible_bounds(&self) -> Option<FloatRect> {
+        let mut bounds = self
+            .scopes
+            .last()
+            .map_or(self.render_bounds, |scope| scope.visible);
+        for clip in &self.clip_stack[self.first_clip()..] {
+            bounds = bounds.intersect(clip.bounds)?;
+        }
+        if self.scopes.is_empty() {
+            let bounds = pixel_bounds(bounds, self.frame_width, self.frame_height)?;
+            return Some(FloatRect::new(
+                bounds.x as f32,
+                bounds.y as f32,
+                bounds.width as f32,
+                bounds.height as f32,
+            ));
+        }
+        Some(bounds)
     }
 
     pub(crate) fn vertices(&self) -> &[Vertex] {
@@ -369,6 +480,28 @@ impl Tessellator {
         Ok(())
     }
 
+    /// Color vertices from `top` to `bottom` along the height of `rect`.
+    pub(crate) fn color_vertically(
+        &mut self,
+        geometry: GeometryRange,
+        rect: Rect,
+        top: [f32; 4],
+        bottom: [f32; 4],
+    ) {
+        let bounds = FloatRect::from_logical(rect, self.scale);
+        let start = geometry.first_vertex as usize;
+        for vertex in &mut self.vertices[start..start + geometry.vertex_count as usize] {
+            let point = self.scopes.iter().fold(
+                Point::new(vertex.position[0], vertex.position[1]),
+                |point, scope| scope.inverse.apply(point),
+            );
+            let amount = ((point.y - bounds.y) / bounds.height).clamp(0.0, 1.0);
+            for (index, component) in vertex.color.iter_mut().enumerate() {
+                *component *= top[index] + (bottom[index] - top[index]) * amount;
+            }
+        }
+    }
+
     pub(crate) fn push_clip(&mut self, rect: Rect, corner_radius: f32) -> Result<()> {
         let bounds = FloatRect::from_logical(rect, self.scale);
         if bounds.is_empty() || !corner_radius.is_finite() {
@@ -382,7 +515,8 @@ impl Tessellator {
         let radius = (corner_radius.max(0.0) * self.scale)
             .min(bounds.width * 0.5)
             .min(bounds.height * 0.5);
-        let rounded_polygon = if radius > 0.0 {
+        // A scissor cannot follow a transform, so clip the geometry there.
+        let rounded_polygon = if radius > 0.0 || self.is_transformed() {
             Some(rounded_rect_points(bounds, radius))
         } else {
             None
@@ -396,7 +530,9 @@ impl Tessellator {
     }
 
     pub(crate) fn pop_clip(&mut self) {
-        self.clip_stack.pop();
+        if self.clip_stack.len() > self.first_clip() {
+            self.clip_stack.pop();
+        }
     }
 
     pub(crate) fn fill_path(&mut self, path: &[Point]) -> Result<Option<GeometryRange>> {
@@ -429,22 +565,39 @@ impl Tessellator {
         if points.len() < 3 {
             return Ok(None);
         }
+        if self.is_transformed()
+            && points.len() == 4
+            && (0..4).all(|index| {
+                let (a, b) = (points[index], points[(index + 1) % 4]);
+                a.x == b.x || a.y == b.y
+            })
+        {
+            let rect = Rect::from_xywh(
+                left / self.scale,
+                top / self.scale,
+                (right - left) / self.scale,
+                (bottom - top) / self.scale,
+            );
+            return self.fill_rounded_rect(rect, 0.0);
+        }
 
         // Validate the entire path before culling. A cold scroll tile can select
         // a large recording while only a few of its paths reach this scissor.
         // Keep a device-pixel margin for boundary rounding, as for cached shapes.
-        let Some(clip) = self.effective_scissor() else {
+        let Some(clip) = self.visible_bounds() else {
             return Ok(None);
         };
         // Unclipped full-frame lowering also records local meshes for later
         // translation. Their offscreen vertices must survive that recording.
         // Tile/damage bounds and explicit clips can safely reject whole paths.
         let full_frame = FloatRect::new(0., 0., self.frame_width as f32, self.frame_height as f32);
-        if (self.render_bounds != full_frame || !self.clip_stack.is_empty())
-            && (right < clip.x as f32 - 1.
-                || bottom < clip.y as f32 - 1.
-                || left > (clip.x + clip.width) as f32 + 1.
-                || top > (clip.y + clip.height) as f32 + 1.)
+        if (self.render_bounds != full_frame
+            || !self.clip_stack.is_empty()
+            || self.is_transformed())
+            && (right < clip.x - 1.
+                || bottom < clip.y - 1.
+                || left > clip.right() + 1.
+                || top > clip.bottom() + 1.)
         {
             return Ok(None);
         }
@@ -490,6 +643,9 @@ impl Tessellator {
         match kind {
             0 => {
                 local.fill_rounded_rect_raw(rect, radius)?;
+            }
+            3 => {
+                local.fill_soft_rect_raw(rect, radius, strength)?;
             }
             1 => {
                 local.refractive_rect_raw(
@@ -558,27 +714,27 @@ impl Tessellator {
             return Err(Error::InvalidFrame);
         }
         let bounds = FloatRect::from_logical(rect, self.scale);
-        let visible = self.effective_scissor().is_some_and(|clip| {
+        let fringe = self.fringe.max(1.0);
+        let visible = self.visible_bounds().is_some_and(|clip| {
             // Include the coverage fringe before rejecting the complete shape.
             // Cold tiles should not look up/tessellate/replay off-tile shadows.
             FloatRect::new(
-                bounds.x - 1.,
-                bounds.y - 1.,
-                bounds.width + 2.,
-                bounds.height + 2.,
+                bounds.x - fringe,
+                bounds.y - fringe,
+                bounds.width + 2. * fringe,
+                bounds.height + 2. * fringe,
             )
-            .intersect(FloatRect::new(
-                clip.x as f32,
-                clip.y as f32,
-                clip.width as f32,
-                clip.height as f32,
-            ))
+            .intersect(clip)
             .is_some()
         });
         if !visible {
             return Ok(None);
         }
-        let vertices = self.shape(rect, radius, 0, 0.0)?;
+        let vertices = if self.is_transformed() {
+            self.shape(rect, radius, 3, self.fringe)?
+        } else {
+            self.shape(rect, radius, 0, 0.0)?
+        };
         self.replay_shape(rect, &vertices, None, 1.0)
     }
     pub(crate) fn refractive_rect(
@@ -687,6 +843,54 @@ impl Tessellator {
         self.finish_range(start)
     }
 
+    /// A rectangle with antialiased straight edges too, for transforms: they
+    /// need not fall on pixel boundaries.
+    fn fill_soft_rect_raw(
+        &mut self,
+        rect: Rect,
+        corner_radius: f32,
+        fringe: f32,
+    ) -> Result<Option<GeometryRange>> {
+        let bounds = FloatRect::from_logical(rect, self.scale);
+        let radius = (corner_radius.max(0.0) * self.scale)
+            .min(bounds.width * 0.5)
+            .min(bounds.height * 0.5);
+        let start = self.vertices.len();
+        if radius > fringe && bounds.width.min(bounds.height) > 2.0 * fringe {
+            let segments = curve_segments(radius);
+            let outer = rounded_inset_points(bounds, radius, -fringe, segments);
+            let inner = rounded_inset_points(bounds, radius, fringe, segments);
+            self.coverage_band(&outer, 0.0, &inner, 1.0)?;
+            self.tessellate_even_odd(&inner)?;
+            return self.finish_range(start);
+        }
+        // Thinner than its edges: lower the peak to keep the covered area.
+        let inset = |size: f32| (size * 0.5).min(fringe);
+        let coverage = |size: f32| (size / (2.0 * fringe)).min(1.0);
+        let corners = |x: f32, y: f32| {
+            rounded_rect_points(
+                FloatRect::new(
+                    bounds.x + x,
+                    bounds.y + y,
+                    bounds.width - 2.0 * x,
+                    bounds.height - 2.0 * y,
+                ),
+                0.0,
+            )
+        };
+        let alpha = coverage(bounds.width) * coverage(bounds.height);
+        let inner = corners(inset(bounds.width), inset(bounds.height));
+        self.coverage_band(&corners(-fringe, -fringe), 0.0, &inner, alpha)?;
+        for corner in [[0, 1, 2], [0, 2, 3]] {
+            self.push_triangle(corner.map(|index| {
+                let mut vertex = Vertex::solid(inner[index]);
+                vertex.color[3] = alpha;
+                vertex
+            }))?;
+        }
+        self.finish_range(start)
+    }
+
     fn coverage_band(
         &mut self,
         outer: &[Point2],
@@ -772,12 +976,16 @@ impl Tessellator {
             .min(bounds.height * 0.5);
         let start = self.vertices.len();
         let width = stroke_width.max(1.0) * self.scale;
-        if radius > 0.0 && width * 2.0 + 1.0 < bounds.width.min(bounds.height) {
+        if (radius > 0.0 || self.is_transformed())
+            && width * 2.0 + 1.0 < bounds.width.min(bounds.height)
+        {
             let segments = curve_segments(radius);
-            let mut distances = [-0.5, 0.5, width - 0.5, width + 0.5];
+            let fringe = self.fringe;
+            let mut distances = [-fringe, fringe, width - fringe, width + fringe];
             distances.sort_by(|a, b| a.partial_cmp(b).unwrap());
             for pair in distances.windows(2) {
-                let coverage = |d: f32| (d + 0.5).min(width - d + 0.5).clamp(0., 1.);
+                let coverage =
+                    |d: f32| ((d + fringe).min(width - d + fringe) / (2.0 * fringe)).clamp(0., 1.);
                 self.coverage_band(
                     &rounded_inset_points(bounds, radius, pair[0], segments),
                     coverage(pair[0]),
@@ -860,6 +1068,87 @@ impl Tessellator {
             Vertex::textured(points[2], tex_coords[2]),
             Vertex::textured(points[3], tex_coords[3]),
         ])?;
+        self.finish_range(start)
+    }
+
+    /// [`Self::textured_rect`] for an image, whose edge is a visible edge. It is
+    /// antialiased inside a transform.
+    pub(crate) fn image_rect(
+        &mut self,
+        destination: FloatRect,
+        tex_coords: [[f32; 2]; 4],
+    ) -> Result<Option<GeometryRange>> {
+        let fringe = self.fringe;
+        if !self.is_transformed()
+            || destination.is_empty()
+            || destination.width.min(destination.height) <= 2.0 * fringe
+        {
+            return self.textured_rect(destination, tex_coords);
+        }
+        self.soft_textured_rect(destination, tex_coords, fringe, 0.0)
+    }
+
+    /// [`Self::textured_rect`] for a coverage mask at the current resolution.
+    /// Returns whether it needs filtering. Then its edges fade like filtered
+    /// texels with nothing next to them, whatever the atlas holds there.
+    pub(crate) fn mask_rect(
+        &mut self,
+        destination: FloatRect,
+        tex_coords: [[f32; 2]; 4],
+    ) -> Result<(Option<GeometryRange>, bool)> {
+        if !self.is_transformed() || destination.is_empty() {
+            return Ok((self.textured_rect(destination, tex_coords)?, false));
+        }
+        let geometry = self.soft_textured_rect(destination, tex_coords, 0.5, 0.5)?;
+        Ok((geometry, true))
+    }
+
+    /// Fade over `fringe` pixels to both sides of the edge, and sample no closer
+    /// to it than `margin`.
+    fn soft_textured_rect(
+        &mut self,
+        destination: FloatRect,
+        tex_coords: [[f32; 2]; 4],
+        fringe: f32,
+        margin: f32,
+    ) -> Result<Option<GeometryRange>> {
+        if !tex_coords
+            .iter()
+            .flatten()
+            .all(|component| component.is_finite())
+        {
+            return Err(Error::InvalidFrame);
+        }
+        // Texture coordinates of an upright rectangle are separable.
+        let [near, _, far, _] = tex_coords;
+        let ring = |inset: f32, alpha: f32| {
+            [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(right, bottom)| {
+                let x = inset + right * (destination.width - 2.0 * inset);
+                let y = inset + bottom * (destination.height - 2.0 * inset);
+                let unit = [
+                    x.min(destination.width - margin).max(margin) / destination.width,
+                    y.min(destination.height - margin).max(margin) / destination.height,
+                ];
+                let mut vertex = Vertex::textured(
+                    Point2::new(destination.x + x, destination.y + y),
+                    [
+                        near[0] + (far[0] - near[0]) * unit[0],
+                        near[1] + (far[1] - near[1]) * unit[1],
+                    ],
+                );
+                vertex.color[3] = alpha;
+                vertex
+            })
+        };
+        let start = self.vertices.len();
+        let (outer, inner) = (ring(-fringe, 0.0), ring(fringe, 1.0));
+        for index in 0..4 {
+            let next = (index + 1) % 4;
+            self.push_triangle([outer[index], outer[next], inner[next]])?;
+            self.push_triangle([outer[index], inner[next], inner[index]])?;
+        }
+        self.push_triangle([inner[0], inner[1], inner[2]])?;
+        self.push_triangle([inner[0], inner[2], inner[3]])?;
         self.finish_range(start)
     }
 
@@ -1207,30 +1496,29 @@ impl Tessellator {
         self.push_triangle([Vertex::solid(a), Vertex::solid(c), Vertex::solid(d)])
     }
 
-    fn push_triangle(&mut self, triangle: [Vertex; 3]) -> Result<()> {
+    fn push_triangle(&mut self, mut triangle: [Vertex; 3]) -> Result<()> {
         if !triangle_has_area(&triangle) {
             return Ok(());
         }
         let mut polygon: Option<Vec<Vertex>> = None;
-        for clip in &self.clip_stack {
-            let vertices = polygon.as_deref().unwrap_or(&triangle);
-            // Rectangular clips are applied by the GPU scissor. Reject whole
-            // invisible triangles here too, before they spend the bounded CPU
-            // and upload budget. Keep intersecting triangles unchanged.
-            if clip.excludes(vertices) {
+        let mut end = self.clip_stack.len();
+        for scope in self.scopes.iter().rev() {
+            if !clip_vertices(
+                &self.clip_stack[scope.first_clip..end],
+                &triangle,
+                &mut polygon,
+            )? {
                 return Ok(());
             }
-            let Some(rounded) = clip.rounded_polygon.as_ref() else {
-                continue;
-            };
-            if clip.contains_in_rounded_core(vertices) {
-                continue;
+            end = scope.first_clip;
+            for vertex in polygon.as_deref_mut().unwrap_or(&mut triangle) {
+                let [x, y] = vertex.position;
+                let point = scope.map.apply(Point::new(x, y));
+                vertex.position = [point.x, point.y];
             }
-            let clipped = clip_to_convex_polygon(vertices, rounded)?;
-            if clipped.len() < 3 {
-                return Ok(());
-            }
-            polygon = Some(clipped);
+        }
+        if !clip_vertices(&self.clip_stack[..end], &triangle, &mut polygon)? {
+            return Ok(());
         }
         let additional = polygon.as_ref().map_or(3, |vertices| {
             (1..vertices.len() - 1)
@@ -1274,13 +1562,49 @@ impl Tessellator {
         }))
     }
 
+    /// Pixels of the frame that can be painted. Clips inside a transform are
+    /// applied to the geometry instead.
     pub(crate) fn effective_scissor(&self) -> Option<PixelBounds> {
         let mut bounds = self.render_bounds;
-        for clip in &self.clip_stack {
+        let end = self
+            .scopes
+            .first()
+            .map_or(self.clip_stack.len(), |scope| scope.first_clip);
+        for clip in &self.clip_stack[..end] {
             bounds = bounds.intersect(clip.bounds)?;
         }
         pixel_bounds(bounds, self.frame_width, self.frame_height)
     }
+}
+
+/// Clip a triangle, or the polygon that is already left of it. Returns false
+/// when nothing is left.
+fn clip_vertices(
+    clips: &[ClipShape],
+    triangle: &[Vertex; 3],
+    polygon: &mut Option<Vec<Vertex>>,
+) -> Result<bool> {
+    for clip in clips {
+        let vertices = polygon.as_deref().unwrap_or(triangle);
+        // Rectangular clips are applied by the GPU scissor. Reject whole
+        // invisible triangles here too, before they spend the bounded CPU
+        // and upload budget. Keep intersecting triangles unchanged.
+        if clip.excludes(vertices) {
+            return Ok(false);
+        }
+        let Some(rounded) = clip.rounded_polygon.as_ref() else {
+            continue;
+        };
+        if clip.contains_in_rounded_core(vertices) {
+            continue;
+        }
+        let clipped = clip_to_convex_polygon(vertices, rounded)?;
+        if clipped.len() < 3 {
+            return Ok(false);
+        }
+        *polygon = Some(clipped);
+    }
+    Ok(true)
 }
 
 fn pixel_bounds(rect: FloatRect, frame_width: u32, frame_height: u32) -> Option<PixelBounds> {

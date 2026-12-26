@@ -134,6 +134,9 @@ pub fn without_animation<R>(body: impl FnOnce() -> R) -> R {
 mod tests;
 
 #[cfg(test)]
+mod transform_tests;
+
+#[cfg(test)]
 mod transition_tests;
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ use crate::color::Color;
 use crate::compositor::{Compositor, DamageRect};
 use crate::element::{Element, ElementId};
 use crate::error::Result;
-use crate::geometry::{Offset, Point, Rect, Size};
+use crate::geometry::{Affine, Offset, Point, Rect, Size};
 use crate::icon::{Icon, IconStyle};
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -130,6 +130,14 @@ pub enum PaintCommand {
         origin: Point,
         list: Arc<DisplayList>,
     },
+    /// Replay an immutable recording through an affine map. Its opacity is
+    /// relative to the opacity in effect here, and its clips stay inside it.
+    /// Record it with [`PaintContext::draw_transformed`], which places backdrop
+    /// filters outside the recording: backends do not sample through a map.
+    DrawTransformed {
+        transform: Affine,
+        list: Arc<DisplayList>,
+    },
     FillPath {
         path: Path,
         color: Color,
@@ -237,6 +245,16 @@ pub enum PaintCommand {
 }
 
 impl PaintCommand {
+    /// Whether equal commands can still paint differently: renderer payloads
+    /// may contain resources that change without a new recording.
+    pub(crate) fn has_live_content(&self) -> bool {
+        match self {
+            Self::Extension { .. } => true,
+            Self::DrawTransformed { list, .. } => list.has_extensions,
+            _ => false,
+        }
+    }
+
     fn translate(&mut self, offset: Point) {
         let shift = |point: &mut Point| {
             point.x += offset.x;
@@ -252,6 +270,10 @@ impl PaintCommand {
                 shift(position);
             }
             PaintCommand::DrawDisplayList { origin, .. } => shift(origin),
+            PaintCommand::DrawTransformed { transform, .. } => {
+                transform.dx += offset.x;
+                transform.dy += offset.y;
+            }
             PaintCommand::DrawBuffer { dst, .. } | PaintCommand::DrawBufferRect { dst, .. } => {
                 shift(&mut dst.origin)
             }
@@ -291,6 +313,9 @@ pub struct DisplayList {
     raster_bounds: Option<Rect>,
     reads_backdrop: bool,
     has_extensions: bool,
+    /// Contains a backdrop filter command at any depth, sampling or not.
+    has_material: bool,
+    pieces: core::cell::RefCell<Option<(bool, Arc<[TransformedPiece]>)>>,
     /// No backdrop filter, extension or opacity state at any depth: painting
     /// neither samples preceding pixels nor has unknown coverage.
     plain: bool,
@@ -318,7 +343,109 @@ impl Debug for DisplayList {
     }
 }
 
+/// Part of a recording that is painted through a transform.
+#[derive(Debug)]
+enum TransformedPiece {
+    Paint(Arc<DisplayList>),
+    /// A filter to place outside the transform, with the state around it.
+    Backdrop {
+        clips: Vec<(Rect, f32)>,
+        opacity: f32,
+        rect: Rect,
+        corner_radius: f32,
+        blur_radius: f32,
+        tint: Color,
+        refraction: f32,
+    },
+}
+
 impl DisplayList {
+    /// Split at backdrop filters. The parts do not depend on the transform
+    /// beyond `upright`, and are kept so that an animation can reuse them.
+    fn transformed_pieces(&self, upright: bool) -> Arc<[TransformedPiece]> {
+        if let Some((cached, pieces)) = self.pieces.borrow().as_ref()
+            && *cached == upright
+        {
+            return Arc::clone(pieces);
+        }
+        let mut pieces = Vec::new();
+        let mut clips: Vec<(Rect, f32)> = Vec::new();
+        let mut opacity = 1.0;
+        let mut segment = PaintContext::new();
+        let mut painted = false;
+        let finish = |mut segment: PaintContext<'_>, clips: &[(Rect, f32)]| {
+            for _ in clips {
+                segment.pop_clip();
+            }
+            TransformedPiece::Paint(segment.into_display_list())
+        };
+        let flat = self.flat_context();
+        for command in &flat.commands {
+            match command {
+                PaintCommand::PushClip {
+                    rect,
+                    corner_radius,
+                } => clips.push((*rect, *corner_radius)),
+                PaintCommand::PopClip => {
+                    clips.pop();
+                }
+                PaintCommand::SetOpacity { opacity: value } => opacity = *value,
+                PaintCommand::BackdropFilterRoundedRect {
+                    rect,
+                    corner_radius,
+                    blur_radius,
+                    tint,
+                    refraction,
+                } => {
+                    if !upright {
+                        // Without blur, a material is only its tint and rim.
+                        let alpha = if *blur_radius > 0.0 { 1.0 } else { tint.a };
+                        segment
+                            .commands
+                            .push(PaintCommand::BackdropFilterRoundedRect {
+                                rect: *rect,
+                                corner_radius: *corner_radius,
+                                blur_radius: 0.0,
+                                tint: tint.with_opacity(alpha),
+                                refraction: *refraction,
+                            });
+                        painted = true;
+                        continue;
+                    }
+                    let mut next = PaintContext::new();
+                    for (clip, radius) in &clips {
+                        next.push_rounded_clip(*clip, *radius);
+                    }
+                    if opacity != 1.0 {
+                        next.set_opacity(opacity);
+                    }
+                    let before = core::mem::replace(&mut segment, next);
+                    if core::mem::take(&mut painted) {
+                        pieces.push(finish(before, &clips));
+                    }
+                    pieces.push(TransformedPiece::Backdrop {
+                        clips: clips.clone(),
+                        opacity,
+                        rect: *rect,
+                        corner_radius: *corner_radius,
+                        blur_radius: *blur_radius,
+                        tint: *tint,
+                        refraction: *refraction,
+                    });
+                    continue;
+                }
+                _ => painted = true,
+            }
+            flat.append_command_at(command, &mut segment, Point::ZERO);
+        }
+        if painted {
+            pieces.push(finish(segment, &clips));
+        }
+        let pieces: Arc<[TransformedPiece]> = Arc::from(pieces);
+        *self.pieces.borrow_mut() = Some((upright, Arc::clone(&pieces)));
+        pieces
+    }
+
     /// Cached dependency on paint preceding this recording.
     pub fn reads_backdrop(&self) -> bool {
         self.reads_backdrop
@@ -448,7 +575,14 @@ impl<'a> PaintContext<'a> {
             }),
             has_extensions: self.commands.iter().any(|c| match c {
                 PaintCommand::Extension { .. } => true,
-                PaintCommand::DrawDisplayList { list, .. } => list.has_extensions(),
+                PaintCommand::DrawDisplayList { list, .. }
+                | PaintCommand::DrawTransformed { list, .. } => list.has_extensions(),
+                _ => false,
+            }),
+            pieces: core::cell::RefCell::new(None),
+            has_material: self.commands.iter().any(|c| match c {
+                PaintCommand::BackdropFilterRoundedRect { .. } => true,
+                PaintCommand::DrawDisplayList { list, .. } => list.has_material,
                 _ => false,
             }),
             plain: self.is_plain(),
@@ -512,10 +646,7 @@ impl<'a> PaintContext<'a> {
     pub fn same_recording(&self, previous: &DisplayList) -> bool {
         // Extension payloads may contain interior-mutable GPU resources. Pointer
         // equality is not a content revision, even with known spatial footprints.
-        !self
-            .commands
-            .iter()
-            .any(|c| matches!(c, PaintCommand::Extension { .. }))
+        !self.commands.iter().any(PaintCommand::has_live_content)
             && self.commands == previous.context.commands
             && self.buffers.len() == previous.context.buffers.len()
             && self
@@ -551,6 +682,7 @@ impl<'a> PaintContext<'a> {
     fn is_plain(&self) -> bool {
         self.commands.iter().all(|command| match command {
             PaintCommand::DrawDisplayList { list, .. } => list.plain,
+            PaintCommand::DrawTransformed { list, .. } => !list.has_extensions,
             PaintCommand::BackdropFilterRoundedRect { .. }
             | PaintCommand::Extension { .. }
             | PaintCommand::SetOpacity { .. } => false,
@@ -651,6 +783,7 @@ impl<'a> PaintContext<'a> {
                 PaintCommand::Extension { .. }
                 | PaintCommand::SetOpacity { .. }
                 | PaintCommand::DrawDisplayList { .. } => return false,
+                PaintCommand::DrawTransformed { list, .. } if list.has_extensions => return false,
                 _ => {}
             }
         }
@@ -661,6 +794,65 @@ impl<'a> PaintContext<'a> {
     pub fn draw_display_list(&mut self, origin: Point, list: Arc<DisplayList>) {
         self.commands
             .push(PaintCommand::DrawDisplayList { origin, list });
+    }
+
+    /// Replay a recording through an affine map, for example scaled or rotated.
+    /// A map without an inverse paints nothing.
+    ///
+    /// Backdrop filters are recorded at their mapped place instead, between the
+    /// paint before and after them. One that is no longer upright cannot sample
+    /// the scene and becomes its tint, opaque if it would have blurred.
+    pub fn draw_transformed(&mut self, transform: Affine, list: Arc<DisplayList>) {
+        if transform.inverse().is_none() {
+            return;
+        }
+        if !list.has_material {
+            self.commands
+                .push(PaintCommand::DrawTransformed { transform, list });
+            return;
+        }
+        let pieces = list.transformed_pieces(transform.is_upright());
+        let scale = transform.mean_scale();
+        for piece in pieces.iter() {
+            match piece {
+                TransformedPiece::Paint(list) => {
+                    self.commands.push(PaintCommand::DrawTransformed {
+                        transform,
+                        list: Arc::clone(list),
+                    });
+                }
+                TransformedPiece::Backdrop {
+                    clips,
+                    opacity,
+                    rect,
+                    corner_radius,
+                    blur_radius,
+                    tint,
+                    refraction,
+                } => {
+                    for (clip, radius) in clips {
+                        self.push_rounded_clip(transform.map_rect(*clip), radius * scale);
+                    }
+                    let inherited = self.subtree_opacity;
+                    if *opacity != 1.0 {
+                        self.set_opacity(inherited * opacity);
+                    }
+                    self.commands.push(PaintCommand::BackdropFilterRoundedRect {
+                        rect: transform.map_rect(*rect),
+                        corner_radius: corner_radius * scale,
+                        blur_radius: blur_radius * scale,
+                        tint: *tint,
+                        refraction: *refraction,
+                    });
+                    if *opacity != 1.0 {
+                        self.set_opacity(inherited);
+                    }
+                    for _ in clips {
+                        self.pop_clip();
+                    }
+                }
+            }
+        }
     }
 
     /// Expand retained recordings for a backend that consumes flat commands.
@@ -1307,6 +1499,11 @@ impl<'a> PaintContext<'a> {
                         rect.size.height + expansion * 2.0,
                     ));
                 }
+                PaintCommand::DrawTransformed { .. } => {
+                    if let Some(bounds) = command_paint_bounds(command, self, scale_milli) {
+                        include(bounds);
+                    }
+                }
                 // Unrecognized extensions remain backend-specific.
                 _ => {}
             }
@@ -1614,6 +1811,8 @@ pub struct CpuPaintRenderer {
     scratch: RasterScratch,
     shadow_cache: Vec<CpuShadowRaster>,
     backdrop: BackdropScratch,
+    // Opacity inherited by a recording that is painted for a transform.
+    base_opacity: f32,
 }
 
 // The CPU prototype bounds both memory and frame work independently of the
@@ -1821,6 +2020,9 @@ fn command_paint_bounds(
             }
             bounds?
         }
+        PaintCommand::DrawTransformed { transform, list } => {
+            transform.map_paint(list.paint_bounds(scale_milli)?)
+        }
         _ => return None,
     };
     if [rect.left(), rect.top(), rect.right(), rect.bottom()]
@@ -1919,6 +2121,7 @@ impl CpuPaintRenderer {
             scratch: RasterScratch::new(),
             shadow_cache: Vec::new(),
             backdrop: BackdropScratch::default(),
+            base_opacity: 1.0,
         }
     }
 
@@ -1944,6 +2147,7 @@ impl CpuPaintRenderer {
             scratch: RasterScratch::new(),
             shadow_cache: Vec::new(),
             backdrop: BackdropScratch::default(),
+            base_opacity: 1.0,
         };
         renderer.execute_with_damage(ctx, damage_rects);
         *buffer = renderer.into_buffer();
@@ -2316,7 +2520,7 @@ impl CpuPaintRenderer {
                 .min(MAX_BACKDROP_RADIUS as f32),
         ) as usize;
         let tint_pixel = tint.to_bgra();
-        if support == 0 && tint_pixel >> 24 == 0 {
+        if support == 0 && tint_pixel >> 24 == 0 && refraction <= 0.0 {
             return;
         }
         self.flush_backdrop_layers();
@@ -2473,7 +2677,8 @@ impl CpuPaintRenderer {
                 } else {
                     old
                 };
-                let (light, near, line) = if blur && refraction > 0.0 {
+                // Zero-radius glass keeps its rim, as on the GPU.
+                let (light, near, line) = if (blur || support == 0) && refraction > 0.0 {
                     let (d, nx, ny) = crate::glass::glass_edge(
                         rect,
                         radius,
@@ -2876,7 +3081,7 @@ impl CpuPaintRenderer {
 
         // Opacity is part of the backend-neutral paint stream. Keeping it as
         // state here makes translucent focus/selection layers match SGFX.
-        let mut opacity = 1.0f32;
+        let mut opacity = self.base_opacity;
 
         for cmd in ctx.commands() {
             if uses_backdrop && !self.layer_stack.is_empty() {
@@ -3299,7 +3504,10 @@ impl CpuPaintRenderer {
                         next_opacity.clamp(0.0, 1.0)
                     } else {
                         0.0
-                    };
+                    } * self.base_opacity;
+                }
+                PaintCommand::DrawTransformed { transform, list } => {
+                    self.paint_transformed(*transform, list, opacity, damage_rects);
                 }
                 PaintCommand::Extension {
                     rect: _,
@@ -3311,6 +3519,118 @@ impl CpuPaintRenderer {
 
         while !self.clip_entries.is_empty() {
             self.pop_clip(damage_rects);
+        }
+    }
+
+    /// Rasterize the visible part of a recording upright, then resample it.
+    fn paint_transformed(
+        &mut self,
+        transform: Affine,
+        list: &DisplayList,
+        opacity: f32,
+        damage_rects: Option<&[Rect]>,
+    ) {
+        let Some(inverse) = transform.inverse() else {
+            return;
+        };
+        let scale = self.scale_milli.max(1) as f32 / 1000.0;
+        let factor = transform.raster_factor();
+        let raster_milli = self.scale_milli.max(1).saturating_mul(factor);
+        let raster_scale = scale * factor as f32;
+        let Some(ink) = list.paint_bounds(raster_milli) else {
+            return;
+        };
+        let window = Rect::from_xywh(
+            0.0,
+            0.0,
+            self.buffer.width() as f32 / scale,
+            self.buffer.height() as f32 / scale,
+        );
+        let areas = match self.rebuild_effective_clip_rects(damage_rects) {
+            EffectiveClipRects::Unclipped => alloc::vec![window],
+            EffectiveClipRects::Empty => return,
+            EffectiveClipRects::Rects => self.scratch.clip_rects.clone(),
+        };
+        let painted = transform.map_rect(ink);
+        let areas = areas
+            .into_iter()
+            .filter_map(|area| intersect_rect(intersect_rect(area, window)?, painted))
+            .collect::<Vec<_>>();
+        let Some(visible) = areas.iter().copied().reduce(|a, b| union_rect(Some(a), b)) else {
+            return;
+        };
+        // Bilinear samples reach one texel past the visible source.
+        let margin = 2.0 / raster_scale;
+        let needed = inverse.map_rect(visible);
+        let Some(source) = intersect_rect(
+            Rect::from_xywh(
+                needed.left() - margin,
+                needed.top() - margin,
+                needed.size.width + 2.0 * margin,
+                needed.size.height + 2.0 * margin,
+            ),
+            Rect::from_xywh(
+                ink.left() - margin,
+                ink.top() - margin,
+                ink.size.width + 2.0 * margin,
+                ink.size.height + 2.0 * margin,
+            ),
+        ) else {
+            return;
+        };
+        // The raster origin decides how text and images snap to pixels. It must
+        // not depend on the damage, so move it only by whole physical pixels.
+        let whole = 1000 / greatest_common_divisor(raster_milli, 1000);
+        let origin = if whole <= 16 {
+            let whole = whole as f32;
+            Point::new(
+                libm::floorf(source.left() / whole) * whole,
+                libm::floorf(source.top() / whole) * whole,
+            )
+        } else {
+            Point::new(
+                libm::floorf(ink.left() - margin),
+                libm::floorf(ink.top() - margin),
+            )
+        };
+        let mut upright = CpuPaintRenderer::new(
+            Size::new(
+                libm::ceilf(source.right() - origin.x),
+                libm::ceilf(source.bottom() - origin.y),
+            ),
+            raster_milli,
+            Color::TRANSPARENT,
+        );
+        upright.base_opacity = opacity;
+        upright.shadow_cache = core::mem::take(&mut self.shadow_cache);
+        let mut context = PaintContext::new();
+        context.append_at(list.context(), Point::new(-origin.x, -origin.y));
+        upright.execute(&context);
+        self.shadow_cache = core::mem::take(&mut upright.shadow_cache);
+        // From a physical target pixel to a raster pixel.
+        let pixel = Affine {
+            xx: inverse.xx * factor as f32,
+            xy: inverse.xy * factor as f32,
+            yx: inverse.yx * factor as f32,
+            yy: inverse.yy * factor as f32,
+            dx: inverse.dx * raster_scale,
+            dy: inverse.dy * raster_scale,
+        };
+        // Offset whole texels after rounding, so that a pixel blends the same
+        // weights whichever part of the recording was rasterized.
+        let offset = (
+            libm::roundf(origin.x * raster_scale) as i32,
+            libm::roundf(origin.y * raster_scale) as i32,
+        );
+        for area in areas {
+            let area = self.scale_rect(area);
+            composite_transformed(
+                self.current_buffer_mut(),
+                &upright.buffer,
+                offset,
+                pixel,
+                area,
+            );
         }
     }
 
@@ -3774,6 +4094,78 @@ fn composite_scaled_buffer(
                 let index = y as usize * stride + x as usize;
                 pixels[index] = Buffer::blend_pixels(pixels[index], pixel, opacity);
             }
+        }
+    }
+}
+
+fn greatest_common_divisor(mut a: u32, mut b: u32) -> u32 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+/// Blend `source` into the pixels of `area`, sampling it through `pixel`, the
+/// map from target to source pixels, which start at `offset`. Samples are averaged in premultiplied
+/// color, and pixels outside the source are transparent.
+fn composite_transformed(
+    target: &mut Buffer,
+    source: &Buffer,
+    offset: (i32, i32),
+    pixel: Affine,
+    area: Rect,
+) {
+    let (left, top, right, bottom) = raster_bounds(target, area, None);
+    let (width, height) = (source.width() as i32, source.height() as i32);
+    let stride = target.width() as usize;
+    let texels = source.as_slice();
+    let pixels = target.as_mut_slice();
+    for y in top..bottom {
+        for x in left..right {
+            let at = pixel.apply(Point::new(x as f32 + 0.5, y as f32 + 0.5));
+            let (u, v) = (at.x - 0.5, at.y - 0.5);
+            let (column, row) = (libm::floorf(u), libm::floorf(v));
+            let (fx, fy) = (u - column, v - row);
+            let column = (column as i32).saturating_sub(offset.0);
+            let row = (row as i32).saturating_sub(offset.1);
+            if column < -1 || row < -1 || column >= width || row >= height {
+                continue;
+            }
+            let texel = |x: i32, y: i32| {
+                if x < 0 || y < 0 || x >= width || y >= height {
+                    0
+                } else {
+                    texels[y as usize * width as usize + x as usize]
+                }
+            };
+            let corners = [
+                texel(column, row),
+                texel(column + 1, row),
+                texel(column, row + 1),
+                texel(column + 1, row + 1),
+            ];
+            if corners.iter().all(|corner| corner >> 24 == 0) {
+                continue;
+            }
+            let color = if corners[1..].iter().all(|corner| *corner == corners[0]) {
+                corners[0]
+            } else {
+                let weights = [
+                    (1.0 - fx) * (1.0 - fy),
+                    fx * (1.0 - fy),
+                    (1.0 - fx) * fy,
+                    fx * fy,
+                ];
+                let mut sum = [0.0; 4];
+                for (corner, weight) in corners.into_iter().zip(weights) {
+                    for (total, value) in sum.iter_mut().zip(premultiply_pixel(corner)) {
+                        *total += value * weight;
+                    }
+                }
+                unpremultiply_pixel(sum)
+            };
+            let index = y as usize * stride + x as usize;
+            pixels[index] = Buffer::blend_pixels(pixels[index], color, 1.0);
         }
     }
 }

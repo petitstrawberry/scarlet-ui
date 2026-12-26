@@ -1,6 +1,7 @@
 //! How a view enters and leaves the tree.
 
 use super::Animation;
+use crate::geometry::Alignment;
 
 /// A side of a view, used by movement transitions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -23,14 +24,17 @@ impl Edge {
 }
 
 /// Appearance of a view that is entirely removed: opacity, a logical-unit
-/// translation, then a translation in multiples of the view's own size.
-pub(crate) type Presentation = [f32; 5];
+/// translation, a translation in multiples of the view's own size, a scale,
+/// then clockwise degrees.
+pub(crate) type Presentation = [f32; 7];
 /// Appearance of a view that is entirely present.
-pub(crate) const IDENTITY: Presentation = [1.0, 0.0, 0.0, 0.0, 0.0];
+pub(crate) const IDENTITY: Presentation = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Effect {
     pub hidden: Presentation,
+    /// The point that scaling and rotation keep in place.
+    pub anchor: Option<Alignment>,
     pub animation: Option<Animation>,
 }
 
@@ -50,6 +54,7 @@ impl Transition {
     const fn hidden(hidden: Presentation) -> Self {
         let effect = Effect {
             hidden,
+            anchor: None,
             animation: None,
         };
         Self {
@@ -65,14 +70,14 @@ impl Transition {
 
     /// Fade in and out.
     pub const fn opacity() -> Self {
-        Self::hidden([0.0, 0.0, 0.0, 0.0, 0.0])
+        Self::hidden([0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0])
     }
 
     /// Move from and to a displacement in logical units. Non-finite components
     /// become zero.
     pub fn offset(x: f32, y: f32) -> Self {
         let finite = |value: f32| if value.is_finite() { value } else { 0.0 };
-        Self::hidden([1.0, finite(x), finite(y), 0.0, 0.0])
+        Self::hidden([1.0, finite(x), finite(y), 0.0, 0.0, 1.0, 0.0])
     }
 
     /// Move in from `edge` and out toward it by the view's own size. The view is
@@ -84,7 +89,29 @@ impl Transition {
             Edge::Leading => (-1.0, 0.0),
             Edge::Trailing => (1.0, 0.0),
         };
-        Self::hidden([1.0, 0.0, 0.0, x, y])
+        Self::hidden([1.0, 0.0, 0.0, x, y, 1.0, 0.0])
+    }
+
+    /// Grow from `scale` times the full size and shrink back to it, around the
+    /// center unless [`anchor`](Self::anchor) moves it. A non-finite scale
+    /// becomes one.
+    pub fn scale(scale: f32) -> Self {
+        let scale = if scale.is_finite() { scale } else { 1.0 };
+        Self::hidden([1.0, 0.0, 0.0, 0.0, 0.0, scale, 0.0])
+    }
+
+    /// Turn in from `degrees` clockwise and back out to them, around the center
+    /// unless [`anchor`](Self::anchor) moves it. A non-finite angle becomes zero.
+    pub fn rotation(degrees: f32) -> Self {
+        let degrees = if degrees.is_finite() { degrees } else { 0.0 };
+        Self::hidden([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, degrees])
+    }
+
+    /// Scale and rotate around this point of the view.
+    pub const fn anchor(mut self, anchor: Alignment) -> Self {
+        self.insertion.anchor = Some(anchor);
+        self.removal.anchor = Some(anchor);
+        self
     }
 
     /// Move in from the leading edge and out toward the trailing edge.
@@ -109,17 +136,21 @@ impl Transition {
         }
     }
 
-    /// Apply both transitions at once: opacities multiply, movements add. An
-    /// animation attached to `other` replaces one attached to `self`.
+    /// Apply both transitions at once: opacities and scales multiply, movements
+    /// and rotations add. An animation or anchor attached to `other` replaces
+    /// one attached to `self`.
     pub fn combined(self, other: Self) -> Self {
         let combine = |a: Effect, b: Effect| {
             let mut hidden = a.hidden;
-            hidden[0] *= b.hidden[0];
-            for (value, other) in hidden.iter_mut().zip(b.hidden).skip(1) {
-                *value += other;
+            for (index, (value, other)) in hidden.iter_mut().zip(b.hidden).enumerate() {
+                match index {
+                    0 | 5 => *value *= other,
+                    _ => *value += other,
+                }
             }
             Effect {
                 hidden,
+                anchor: b.anchor.or(a.anchor),
                 animation: b.animation.or(a.animation),
             }
         };
