@@ -34,6 +34,8 @@ mod spacer;
 mod split;
 pub(crate) mod style;
 mod surface;
+#[cfg(feature = "svg")]
+mod svg;
 mod tab;
 mod tab_pane;
 mod text;
@@ -80,6 +82,8 @@ pub use select::{Select, SelectChangeCallback, SelectRenderObject, SelectStyle};
 pub use slider::{Slider, SliderRenderObject};
 pub use spacer::{Spacer, SpacerRenderObject};
 pub use split::{SplitAxis, SplitAxisPolicy, SplitView, SplitViewRenderObject};
+#[cfg(feature = "svg")]
+pub use svg::{Svg, SvgError, SvgImage};
 pub use surface::{ChromeStyle, ElevationRole, GlassMaterial, Surface, SurfaceRole, SurfaceStyle};
 pub use tab::{TabBarPlacement, TabBarPosition, TabItem, TabStyle, TabView, TabViewRenderObject};
 pub use tab_pane::TabPane;

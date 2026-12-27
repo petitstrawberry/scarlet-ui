@@ -10,13 +10,13 @@ crate-type = ["cdylib"]
 scarlet-ui-macros = { path = "../../crates/scarlet-ui-macros" }
 
 [target.'cfg(target_os = "scarlet")'.dependencies]
-scarlet-ui = { path = "../../crates/scarlet-ui", default-features = false, features = ["std", "platform-sws"] }
+scarlet-ui = { path = "../../crates/scarlet-ui", default-features = false, features = ["std", "svg", "platform-sws"] }
 
 [target.'cfg(all(not(target_os = "scarlet"), not(target_arch = "wasm32")))'.dependencies]
-scarlet-ui = { path = "../../crates/scarlet-ui", default-features = false, features = ["std", "platform-winit"] }
+scarlet-ui = { path = "../../crates/scarlet-ui", default-features = false, features = ["std", "svg", "platform-winit"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-scarlet-ui = { path = "../../crates/scarlet-ui", default-features = false, features = ["std", "platform-web"] }
+scarlet-ui = { path = "../../crates/scarlet-ui", default-features = false, features = ["std", "svg", "platform-web"] }
 web-time = "1"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

@@ -10,7 +10,7 @@ use scarlet_ui::vstack;
 use scarlet_ui::{NavigationLink, NavigationView};
 use scarlet_ui_macros::View;
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
@@ -662,6 +662,13 @@ impl EnvironmentKey for RowTone {
         TextTone::Primary
     }
 }
+
+static LANDSCAPE: LazyLock<SvgImage> = LazyLock::new(|| {
+    SvgImage::from_bytes(include_bytes!("../assets/landscape.svg")).expect("a valid picture")
+});
+static BOAT: LazyLock<SvgImage> = LazyLock::new(|| {
+    SvgImage::from_bytes(include_bytes!("../assets/boat.svg")).expect("a valid picture")
+});
 
 /// A card on the board, and the column it is in.
 #[derive(Clone)]
@@ -1691,6 +1698,23 @@ impl WidgetFactory {
         .text_selection(true)
     }
 
+    fn pictures() -> impl View + Clone + use<> {
+        hstack![
+            Svg::new(LANDSCAPE.clone()).frame(96.0, 64.0),
+            Svg::new(LANDSCAPE.clone())
+                .fit_mode(ImageFit::Cover)
+                .frame(48.0, 48.0)
+                .clip_radius(24.0),
+            Svg::new(LANDSCAPE.clone()).frame(36.0, 24.0),
+            Svg::new(BOAT.clone()).frame(36.0, 36.0),
+            Svg::new(BOAT.clone())
+                .tint(ColorPalette::default().accent())
+                .frame(36.0, 36.0),
+        ]
+        .spacing(8.0)
+        .alignment(Alignment::Center)
+    }
+
     fn display_page(&self) -> impl View + Clone + use<> {
         let content = vstack! {
             self.row_top(
@@ -1706,7 +1730,12 @@ impl WidgetFactory {
                 .alignment(Alignment::Leading),
             ),
             self.row_top("RichText", Self::rich_text()),
-            self.row("Rectangle", self.rectangle()),
+            vstack![
+                self.row("SVG", Self::pictures()),
+                self.row("Rectangle", self.rectangle()),
+            ]
+            .spacing(16.0)
+            .alignment(Alignment::Leading),
             self.row("Divider", self.divider()),
             self.row_top("Tabler Icons", self.icons()),
             self.row_top("Surface styles", self.surface_styles()),
