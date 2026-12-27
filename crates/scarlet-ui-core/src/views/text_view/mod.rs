@@ -1033,11 +1033,15 @@ impl ElementRenderObject for TextViewRenderObject {
         let desired = Size::new(
             if constraints.max_width.is_finite() {
                 constraints.max_width
+            } else if constraints.grows_width() {
+                constraints.min_width
             } else {
                 400.0
             },
             if constraints.max_height.is_finite() {
                 constraints.max_height
+            } else if constraints.grows_height() {
+                constraints.min_height
             } else {
                 300.0
             },

@@ -142,8 +142,21 @@ impl ElementRenderObject for ZStackRenderObject {
         let mut max_height: f32 = 0.0;
 
         for (index, child) in children.iter_mut().enumerate() {
-            let child_constraints =
-                LayoutConstraints::new(0.0, constraints.max_width, 0.0, constraints.max_height);
+            // A filler has no size of its own to add to scrolled content.
+            let child_constraints = LayoutConstraints::new(
+                0.0,
+                if constraints.grows_width() && child.fill_width() {
+                    constraints.min_width
+                } else {
+                    constraints.max_width
+                },
+                0.0,
+                if constraints.grows_height() && child.fill_height() {
+                    constraints.min_height
+                } else {
+                    constraints.max_height
+                },
+            );
             let child_size = child.layout(child_constraints);
             self.child_sizes[index] = child_size;
             max_width = max_width.max(child_size.width);
@@ -174,6 +187,29 @@ impl ElementRenderObject for ZStackRenderObject {
 
         for (index, child) in children.iter_mut().enumerate() {
             let mut child_size = self.child_sizes[index];
+
+            // Measured without a limit, a view that takes the offered space,
+            // such as a background shape, has not seen it yet.
+            let grows = (constraints.grows_width(), constraints.grows_height());
+            if (grows.0 && child_size.width < final_width)
+                || (grows.1 && child_size.height < final_height)
+            {
+                child_size = child.layout(LayoutConstraints::new(
+                    0.0,
+                    if grows.0 {
+                        final_width
+                    } else {
+                        constraints.max_width
+                    },
+                    0.0,
+                    if grows.1 {
+                        final_height
+                    } else {
+                        constraints.max_height
+                    },
+                ));
+                self.child_sizes[index] = child_size;
+            }
 
             if child.fill_width() || child.fill_height() {
                 let child_constraints = LayoutConstraints {

@@ -2,8 +2,9 @@ use super::*;
 use crate::source::{ExampleId, SourceFile};
 use scarlet_ui::{
     RenderingPipeline,
+    element::RenderElement,
     event::{Event, MouseButton, MouseEvent, ScrollSource, WheelPhase},
-    renderer::{BackendFrame, PaintBackend, PaintCommand},
+    renderer::{BackendFrame, PaintBackend, PaintCommand, PaintContext},
     views::{
         ButtonRenderObject, HeaderBarRenderObject, TextRenderObject,
         navigation::NavigationViewRenderObject,
@@ -50,7 +51,18 @@ fn bounds<T: 'static>(element: &dyn Element, parent: Point) -> Option<Rect> {
 }
 
 fn page_bounds(pipeline: &RenderingPipeline) -> Rect {
-    bounds::<NaturalLayout>(pipeline.element_tree().root().unwrap(), Point::ZERO).unwrap()
+    fn find(element: &dyn Element, parent: Point) -> Option<Rect> {
+        let position = element.position();
+        let origin = Point::new(parent.x + position.x, parent.y + position.y);
+        if element.view_key() == Some(&"animation-lab-page".into()) {
+            return Some(Rect::new(origin, element.bounds().size));
+        }
+        element
+            .children()
+            .iter()
+            .find_map(|child| find(child.as_ref(), origin))
+    }
+    find(pipeline.element_tree().root().unwrap(), Point::ZERO).unwrap()
 }
 
 fn header_bounds(pipeline: &RenderingPipeline) -> Rect {

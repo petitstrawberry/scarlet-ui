@@ -188,8 +188,12 @@ impl HStackRenderObject {
                     narrowed.push(index);
                     continue;
                 }
-                let size = children[index]
-                    .layout(LayoutConstraints::new(0.0, level, 0.0, constraints.max_height));
+                let size = children[index].layout(LayoutConstraints::new(
+                    0.0,
+                    level,
+                    0.0,
+                    constraints.max_height,
+                ));
                 if size.width < old.width - 0.5 && size.width > 0.0 {
                     narrowed.push(index);
                 }
@@ -244,6 +248,9 @@ impl ElementRenderObject for HStackRenderObject {
         let mut fixed_total_width: f32 = 0.0;
         let mut max_height: f32 = 0.0;
         let flex_total: u32 = children.iter().map(|child| child.flex_factor()).sum();
+        // Without a limit this is what has to be filled, or zero.
+        let room = constraints.width_to_fill();
+        let room = if room.is_finite() { room } else { 0.0 };
         self.greedy_indices.clear();
         self.child_sizes.clear();
         self.child_sizes.resize(child_count, Size::ZERO);
@@ -255,11 +262,7 @@ impl ElementRenderObject for HStackRenderObject {
                 // Explicit fillers need only the final allocation. Measuring
                 // them at the whole stack extent first can clamp a nested
                 // scroller and destroy its position before the final layout.
-                if flex_total == 0
-                    && child.fill_width()
-                    && constraints.max_width.is_finite()
-                    && constraints.max_width > 0.0
-                {
+                if flex_total == 0 && child.fill_width() && room > 0.0 {
                     self.greedy_indices.push(index);
                     continue;
                 }
@@ -273,11 +276,7 @@ impl ElementRenderObject for HStackRenderObject {
                 self.child_sizes[index] = child_size;
                 // Intrinsic content can hit the width cap without requesting
                 // expansion. Only explicit fill-width children share space.
-                if child.fill_width()
-                    && constraints.max_width.is_finite()
-                    && constraints.max_width > 0.0
-                    && child_size.width + 0.5 >= constraints.max_width
-                {
+                if child.fill_width() && room > 0.0 && child_size.width + 0.5 >= room {
                     self.greedy_indices.push(index);
                 } else {
                     fixed_total_width += child_size.width;
@@ -304,12 +303,8 @@ impl ElementRenderObject for HStackRenderObject {
                 .fold(0.0, f32::max);
         }
 
-        if flex_total == 0
-            && !self.greedy_indices.is_empty()
-            && constraints.max_width.is_finite()
-            && constraints.max_width > 0.0
-        {
-            let share = (constraints.max_width - fixed_total_width - spacing_total).max(0.0)
+        if flex_total == 0 && !self.greedy_indices.is_empty() && room > 0.0 {
+            let share = (room - fixed_total_width - spacing_total).max(0.0)
                 / self.greedy_indices.len() as f32;
             for &index in self.greedy_indices.iter() {
                 let child = &mut children[index];
@@ -326,9 +321,9 @@ impl ElementRenderObject for HStackRenderObject {
             }
         }
 
-        let max_width_finite = constraints.max_width.is_finite() && constraints.max_width > 0.0;
+        let max_width_finite = room > 0.0;
         let remaining_width = if max_width_finite {
-            (constraints.max_width - fixed_total_width - spacing_total).max(0.0)
+            (room - fixed_total_width - spacing_total).max(0.0)
         } else {
             0.0
         };
@@ -377,7 +372,7 @@ impl ElementRenderObject for HStackRenderObject {
                     "[HStackRenderObject::layout] loose height, using max_height from content"
                 );
             }
-            max_height
+            max_height.max(constraints.min_height)
         };
 
         let final_width = if constraints.min_width == constraints.max_width
@@ -396,18 +391,28 @@ impl ElementRenderObject for HStackRenderObject {
                     "[HStackRenderObject::layout] loose width, using child_x_offset from content"
                 );
             }
-            (fixed_total_width + spacing_total).min(constraints.max_width)
+            let width = (fixed_total_width + spacing_total).min(constraints.max_width);
+            if constraints.grows_width() {
+                width.max(constraints.min_width)
+            } else {
+                width
+            }
         };
 
         for (index, child) in children.iter_mut().enumerate() {
-            if !child.fill_height() {
+            let fills = child.fill_height();
+            // Measured without a limit, a view that takes the offered height
+            // has not seen it yet.
+            let unseen =
+                constraints.grows_height() && self.child_sizes[index].height < final_height;
+            if !fills && !unseen {
                 continue;
             }
             let width = self.child_sizes[index].width;
             let child_constraints = LayoutConstraints {
                 min_width: width,
                 max_width: width,
-                min_height: final_height,
+                min_height: if fills { final_height } else { 0.0 },
                 max_height: final_height,
             };
             let child_size = child.layout(child_constraints);

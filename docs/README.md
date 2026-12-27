@@ -13,6 +13,7 @@ The repository files below are the documentation sources; the website imports th
 - [Sheets, alerts, popovers and tooltips](SHEETS_AND_ALERTS.md): content above the window, dismissal, and focus.
 - [Images](IMAGES.md): JPEG, PNG and SVG pictures, reading in the background, sizes, one-color shapes, and what is supported.
 - [Drag and drop](DRAG_AND_DROP.md): dragging values between views, reordering, and scrolling while dragging.
+- [Scrolling](SCROLLING.md): content of any height, views that fill space, and a given content size.
 - [Lists and grids](LISTS.md): long collections, loading more at the end, and footers.
 - [Tables](TABLES.md): columns, sorting, column widths, and row selection.
 - [Platforms and backends](PLATFORM_GUIDE.md): feature selection, SGFX dependencies, crate layout, and platform integration.

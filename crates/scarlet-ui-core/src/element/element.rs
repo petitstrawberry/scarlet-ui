@@ -147,6 +147,36 @@ impl LayoutConstraints {
         self.is_tight_width() && self.is_tight_height()
     }
 
+    /// The height to share out: the limit, or with no limit the height that has
+    /// to be filled. Scrolled content gets the latter, so that a spacer or a
+    /// nested list still fills the viewport while everything fits.
+    pub(crate) fn height_to_fill(&self) -> f32 {
+        if self.max_height.is_finite() {
+            self.max_height
+        } else {
+            self.min_height
+        }
+    }
+
+    /// The width to share out; see [`Self::height_to_fill`].
+    pub(crate) fn width_to_fill(&self) -> f32 {
+        if self.max_width.is_finite() {
+            self.max_width
+        } else {
+            self.min_width
+        }
+    }
+
+    /// Whether the height has a lower limit only, as in a vertical ScrollView.
+    pub(crate) fn grows_height(&self) -> bool {
+        self.max_height == f32::INFINITY && self.min_height > 0.0
+    }
+
+    /// Whether the width has a lower limit only, as in a horizontal ScrollView.
+    pub(crate) fn grows_width(&self) -> bool {
+        self.max_width == f32::INFINITY && self.min_width > 0.0
+    }
+
     /// Constrain a size to fit within these constraints
     pub fn constrain(&self, size: Size) -> Size {
         Size {
