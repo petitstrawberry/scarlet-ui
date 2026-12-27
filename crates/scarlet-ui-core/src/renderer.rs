@@ -310,6 +310,8 @@ pub struct DisplayList {
     footprints: core::cell::RefCell<Vec<(u32, Arc<[PaintDependencies]>)>>,
     context: PaintContext<'static>,
     self_contained: bool,
+    /// Clips are balanced and the opacity ends at 1, where it starts.
+    restores_state: bool,
     raster_bounds: Option<Rect>,
     reads_backdrop: bool,
     has_extensions: bool,
@@ -554,7 +556,18 @@ impl<'a> PaintContext<'a> {
         static NEXT_LIST_ID: crate::id::IdAllocator = crate::id::IdAllocator::new();
         let mut depth = 0usize;
         let mut self_contained = true;
+        let mut restores_state = true;
+        let mut opacity = 1.0;
         for command in &self.commands {
+            match command {
+                PaintCommand::SetOpacity { opacity: value } => opacity = *value,
+                PaintCommand::PopClip => restores_state &= depth > 0,
+                // A stateful recording sets the opacity it was recorded for.
+                PaintCommand::DrawDisplayList { list, .. } if !list.self_contained => {
+                    restores_state &= list.restores_state && opacity == 1.0;
+                }
+                _ => {}
+            }
             match command {
                 PaintCommand::PushClip { .. } => depth += 1,
                 PaintCommand::PopClip if depth > 0 => depth -= 1,
@@ -591,6 +604,7 @@ impl<'a> PaintContext<'a> {
             write_bounds: core::cell::RefCell::new(Vec::new()),
             raster_bounds: None,
             self_contained: self_contained && depth == 0,
+            restores_state: restores_state && depth == 0 && opacity == 1.0,
             identity: NEXT_LIST_ID.allocate(),
             cache_identity: 0,
             nested: self.commands.iter().any(|c| matches!(c, PaintCommand::DrawDisplayList { .. })),

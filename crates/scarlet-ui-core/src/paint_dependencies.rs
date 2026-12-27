@@ -386,12 +386,14 @@ struct Atom {
     key: AtomKey,
     origin: Point,
     clips: Vec<ClipRegion>,
+    opacity: f32,
     writes: PaintRegion,
 }
 fn atoms(
     ctx: &PaintContext<'_>,
     origin: Point,
     clips: &mut Vec<ClipRegion>,
+    opacity: &mut f32,
     scale: u32,
     out: &mut Vec<Atom>,
 ) {
@@ -418,7 +420,7 @@ fn atoms(
                     .iter()
                     .any(|c| matches!(c, PaintCommand::DrawDisplayList { .. }))
                 {
-                    atoms(list.context(), p, clips, scale, out);
+                    atoms(list.context(), p, clips, opacity, scale, out);
                 } else {
                     let mut deps = Vec::new();
                     if list.self_contained {
@@ -436,16 +438,19 @@ fn atoms(
                         key: AtomKey::List(list.identity()),
                         origin: p,
                         clips: clips.clone(),
+                        opacity: *opacity,
                         writes,
                     });
+                    if !list.self_contained {
+                        for command in list.context().commands() {
+                            if let PaintCommand::SetOpacity { opacity: value } = command {
+                                *opacity = *value;
+                            }
+                        }
+                    }
                 }
             }
-            PaintCommand::SetOpacity { .. } => out.push(Atom {
-                key: AtomKey::Command(c.clone()),
-                origin,
-                clips: clips.clone(),
-                writes: PaintRegion::Unknown,
-            }),
+            PaintCommand::SetOpacity { opacity: value } => *opacity = *value,
             _ => {
                 // Keep the original buffer table when computing legacy image bounds.
                 let mut dep = command_dependencies(c, ctx, scale).translated(origin);
@@ -470,6 +475,7 @@ fn atoms(
                     },
                     origin,
                     clips: clips.clone(),
+                    opacity: *opacity,
                     writes: dep.writes,
                 });
             }
@@ -556,6 +562,8 @@ impl DisplayList {
         let key = ExtentKey::current(scale);
         let mut clips = Vec::new();
         let mut damage = Vec::new();
+        // A fade changes only the opacity, and with it all that follows.
+        let (mut opacity, mut old_opacity) = (1.0, 1.0);
         let add = |damage: &mut Vec<Rect>, mut rect: Rect, clips: &[Rect]| {
             for clip in clips {
                 let Some(clipped) = intersect(rect, *clip) else {
@@ -566,6 +574,43 @@ impl DisplayList {
             damage.push(rect);
         };
         for (a, b) in new.iter().zip(old) {
+            if let (
+                PaintCommand::SetOpacity { opacity: value },
+                PaintCommand::SetOpacity { opacity: old },
+            ) = (a, b)
+            {
+                (opacity, old_opacity) = (*value, *old);
+                continue;
+            }
+            // Its own opacities were recorded for a surrounding one of 1.
+            let stateful = |command: &PaintCommand| {
+                matches!(command, PaintCommand::DrawDisplayList { list, .. }
+                    | PaintCommand::DrawTransformed { list, .. } if !list.self_contained)
+            };
+            if (opacity, old_opacity) != (1.0, 1.0) && (stateful(a) || stateful(b)) {
+                return None;
+            }
+            if opacity != old_opacity
+                && !matches!(a, PaintCommand::PushClip { .. } | PaintCommand::PopClip)
+            {
+                for (command, context) in [(a, &self.context), (b, &previous.context)] {
+                    let writes = match command {
+                        PaintCommand::PushClip { .. }
+                        | PaintCommand::PopClip
+                        | PaintCommand::SetOpacity { .. } => return None,
+                        PaintCommand::DrawDisplayList { origin, list } => {
+                            list.cached_write_bounds(key).translated(*origin)
+                        }
+                        _ => command_dependencies(command, context, scale).writes,
+                    };
+                    match writes {
+                        PaintRegion::Rect(rect) => add(&mut damage, rect, &clips),
+                        PaintRegion::Unknown => return Some(None),
+                        PaintRegion::Empty => {}
+                    }
+                }
+                continue;
+            }
             if let (
                 PaintCommand::DrawDisplayList { origin: p, list: a },
                 PaintCommand::DrawDisplayList { origin: q, list: b },
@@ -644,9 +689,9 @@ impl DisplayList {
         if self.identity() == previous.identity() {
             return Some(Vec::new());
         }
-        // Cross-record opacity/clip state cannot be compared as independent
+        // State that leaks out of a recording cannot be compared as independent
         // atoms. Keep the existing complete replay fallback for those streams.
-        if !self.is_self_contained() || !previous.is_self_contained() {
+        if !self.restores_state || !previous.restores_state {
             return None;
         }
         if let Some(damage) = self.hierarchical_damage(previous, scale) {
@@ -658,6 +703,7 @@ impl DisplayList {
             previous.context(),
             Point::ZERO,
             &mut Vec::new(),
+            &mut 1.0,
             scale,
             &mut old,
         );
@@ -665,6 +711,7 @@ impl DisplayList {
             self.context(),
             Point::ZERO,
             &mut Vec::new(),
+            &mut 1.0,
             scale,
             &mut new,
         );
@@ -674,6 +721,7 @@ impl DisplayList {
                 if a.key == b.key
                     && a.origin == b.origin
                     && a.clips == b.clips
+                    && a.opacity == b.opacity
                     && !matches!(&a.key, AtomKey::Command(command) if command.has_live_content())
                 {
                     continue;
@@ -933,6 +981,64 @@ mod tests {
             assert!(repair.iter().any(|r| r.left() < 30. && r.right() > 150.));
         }
     }
+    #[test]
+    fn opacity_groups_damage_only_what_changed_or_fades() {
+        let tile = |x: f32, color| {
+            let mut ctx = PaintContext::new();
+            ctx.fill_rounded_rect(r(x, 0., 10., 10.), 0., color);
+            ctx.into_display_list()
+        };
+        let still = tile(0., Color::RED);
+        let after = tile(100., Color::RED);
+        let scene = |opacity: f32, x: f32, inside: &Arc<DisplayList>, nested: bool| {
+            let mut group = PaintContext::new();
+            group.draw_display_list(Point::ZERO, still.clone());
+            let previous = group.push_subtree_opacity(opacity);
+            group.draw_display_list(Point::new(x, 50.), inside.clone());
+            group.restore_subtree_opacity(previous);
+            group.draw_display_list(Point::ZERO, after.clone());
+            let group = group.into_display_list();
+            assert_eq!(group.is_self_contained(), opacity == 1.0);
+            if !nested {
+                return group;
+            }
+            let mut root = PaintContext::new();
+            root.draw_display_list(Point::ZERO, group);
+            root.into_display_list()
+        };
+        let inside = tile(0., Color::BLUE);
+        let covers = |damage: &[Rect], x: f32, y: f32| {
+            damage
+                .iter()
+                .any(|r| r.left() <= x && x <= r.right() && r.top() <= y && y <= r.bottom())
+        };
+        for nested in [false, true] {
+            let base = scene(0.5, 20., &inside, nested);
+            let same = base.damage_since(&scene(0.5, 20., &inside, nested), 1000);
+            assert_eq!(same, Some(Vec::new()));
+            for (next, x) in [
+                (scene(0.5, 60., &inside, nested), 65.),
+                (scene(0.8, 20., &inside, nested), 25.),
+                (scene(1.0, 20., &inside, nested), 25.),
+                (scene(0.5, 20., &tile(0., Color::GREEN), nested), 25.),
+            ] {
+                for (new, old) in [(&next, &base), (&base, &next)] {
+                    let damage = new.damage_since(old, 1000).unwrap();
+                    assert!(covers(&damage, 25., 55.) && covers(&damage, x, 55.));
+                    assert!(!covers(&damage, 5., 5.) && !covers(&damage, 105., 5.));
+                }
+            }
+        }
+        // An opacity that is never taken back also changes what follows.
+        let mut leaking = PaintContext::new();
+        leaking.set_opacity(0.5);
+        let leaking = leaking.into_display_list();
+        let mut scene = PaintContext::new();
+        scene.draw_display_list(Point::ZERO, leaking);
+        scene.draw_display_list(Point::ZERO, after.clone());
+        assert_eq!(scene.into_display_list().damage_since(&after, 1000), None);
+    }
+
     #[test]
     fn retained_revision_diff_preserves_static_children_and_reports_removal() {
         let mut static_paint = PaintContext::new();

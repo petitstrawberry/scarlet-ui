@@ -435,3 +435,106 @@ fn clips_inside_a_rotation_have_soft_edges() {
         }
     }
 }
+
+/// A fading and moving group between content that stays.
+fn faded(opacity: f32, x: f32, list: &Arc<DisplayList>) -> Arc<DisplayList> {
+    let mut group = PaintContext::new();
+    if opacity != 1.0 {
+        group.set_opacity(opacity);
+    }
+    group.draw_display_list(Point::new(x, 60.), list.clone());
+    if opacity != 1.0 {
+        group.set_opacity(1.0);
+    }
+    let mut row = PaintContext::new();
+    row.fill_rounded_rect(Rect::from_xywh(4., 4., 180., 24.), 6., Color::BLUE);
+    row.draw_text(Point::new(10., 8.), "Stays", Color::WHITE, 13.);
+    let row = row.into_display_list();
+    let mut scene = PaintContext::new();
+    scene.draw_display_list(Point::ZERO, row.clone());
+    scene.draw_display_list(Point::new(0., 90.), row.clone());
+    scene.draw_display_list(Point::ZERO, group.into_display_list());
+    scene.draw_display_list(Point::new(0., 165.), row);
+    scene.into_display_list()
+}
+
+#[test]
+fn repainting_the_damage_of_a_fade_matches_a_full_frame() {
+    let Some(context) = context() else { return };
+    let mut tile = PaintContext::new();
+    tile.draw_rounded_rect_shadow(
+        Rect::from_xywh(5., 5., 90., 40.),
+        10.,
+        Offset::new(0., 3.),
+        8.,
+        0.,
+        Color::BLACK.with_opacity(0.4),
+    );
+    tile.fill_rounded_rect(Rect::from_xywh(5., 5., 90., 40.), 10., Color::GREEN);
+    tile.push_rounded_clip(Rect::from_xywh(10., 10., 60., 25.), 8.);
+    tile.fill_rect(Rect::from_xywh(0., 0., 80., 40.), Color::YELLOW);
+    tile.draw_text(Point::new(12., 14.), "Fades", Color::BLACK, 14.);
+    tile.pop_clip();
+    let list = tile.into_display_list();
+    let steps = [
+        (0.85, 10.),
+        (0.85, 14.),
+        (0.85, 60.),
+        (0.4, 60.),
+        (1.0, 60.),
+        (0.2, 30.),
+    ];
+    for scale in [1000, 1500] {
+        let mut partial = Target::new(&context, scale);
+        let mut full = Target::new(&context, scale);
+        let viewport = Rect::from_xywh(0., 0., SIDE as f32, SIDE as f32);
+        let factor = scale as f32 / 1000.;
+        let mut last: Option<Arc<DisplayList>> = None;
+        for (step, (opacity, x)) in steps.into_iter().enumerate() {
+            let scene = faded(opacity, x, &list);
+            let pixels = if let Some(last) = &last {
+                let damage = scene.damage_since(last, scale).expect("known damage");
+                let damage = scene.context().dependent_damage(&damage, viewport, scale);
+                let bounds = damage
+                    .into_iter()
+                    .reduce(|a, b| {
+                        let (left, top) = (a.left().min(b.left()), a.top().min(b.top()));
+                        let right = a.right().max(b.right());
+                        Rect::from_xywh(left, top, right - left, a.bottom().max(b.bottom()) - top)
+                    })
+                    .unwrap();
+                assert!(
+                    bounds.top() > 30.,
+                    "the first row is left alone: {bounds:?}"
+                );
+                let (left, top) = (bounds.left() * factor, bounds.top() * factor);
+                let (left, top) = (left.floor() as u32, top.floor() as u32);
+                let side = SIDE * scale / 1000;
+                let right = ((bounds.right() * factor).ceil() as u32).min(side);
+                let bottom = ((bounds.bottom() * factor).ceil() as u32).min(side);
+                partial.draw(
+                    scene.context(),
+                    Some((left, top, right - left, bottom - top)),
+                )
+            } else {
+                partial.draw(scene.context(), None)
+            };
+            let expected = full.draw(scene.context(), None);
+            let side = (SIDE * scale / 1000) as usize;
+            let differing = (0..side * side)
+                .filter_map(|index| {
+                    let at = index * 4..index * 4 + 4;
+                    let difference = pixels[at.clone()]
+                        .iter()
+                        .zip(&expected[at])
+                        .map(|(a, b)| a.abs_diff(*b))
+                        .max()?;
+                    // Recordings that are replayed round soft edges differently.
+                    (difference > 1).then_some((index % side, index / side, difference))
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(differing, [], "step {step} at {scale}");
+            last = Some(scene);
+        }
+    }
+}
