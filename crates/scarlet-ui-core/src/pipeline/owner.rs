@@ -244,6 +244,9 @@ pub struct PipelineOwner {
     presented: alloc::vec::Vec<ElementId>,
     /// Those among them whose panel stays next to them.
     anchors: alloc::vec::Vec<ElementId>,
+    /// The preview of a drag, above everything else.
+    dragged: Option<crate::views::drag_drop::DragPreview>,
+    shows_dragged: bool,
 }
 
 impl PipelineOwner {
@@ -271,6 +274,8 @@ impl PipelineOwner {
             prepaint_changes: PrepaintChanges::default(),
             presented: alloc::vec::Vec::new(),
             anchors: alloc::vec::Vec::new(),
+            dragged: None,
+            shows_dragged: false,
         }
     }
 
@@ -579,7 +584,11 @@ impl PipelineOwner {
             let mut shown = alloc::vec::Vec::new();
             let mut dismissed = alloc::vec::Vec::new();
             collect(root.as_mut(), &mut shown, &mut dismissed);
-            if !shown.is_empty() || !self.presented.is_empty() {
+            if !shown.is_empty()
+                || !self.presented.is_empty()
+                || self.dragged.is_some()
+                || self.shows_dragged
+            {
                 // The most recently presented modal is on top.
                 let order = |id: &ElementId| {
                     self.presented
@@ -594,8 +603,14 @@ impl PipelineOwner {
                     .filter(|(_, presentation)| presentation.is_anchored())
                     .map(|(id, _)| *id)
                     .collect();
+                self.shows_dragged = self.dragged.is_some();
                 let mut views = shown
                     .into_iter()
+                    .chain(
+                        self.dragged
+                            .iter()
+                            .map(|dragged| (dragged.source, dragged.presentation())),
+                    )
                     .flat_map(|(id, presentation)| presentation.views(id))
                     .collect();
                 crate::animation::with_transaction(transaction, || {
@@ -604,6 +619,51 @@ impl PipelineOwner {
             }
             for action in dismissed {
                 action();
+            }
+        }
+    }
+
+    /// Show what is dragged where it is now, or nothing any more. Moving it
+    /// neither builds nor lays out anything.
+    pub(crate) fn set_dragged(
+        &mut self,
+        element_tree: &mut ElementTree,
+        dragged: Option<&crate::views::drag_drop::DragPreview>,
+    ) {
+        fn window(element: &mut dyn crate::element::Element) -> &mut [Box<dyn Element>] {
+            if !element.modal_layers_mut().is_empty() {
+                return element.modal_layers_mut();
+            }
+            match element.children_mut().first_mut() {
+                Some(child) => window(child.as_mut()),
+                None => &mut [],
+            }
+        }
+
+        use crate::element::Element;
+        let is_same = match (&self.dragged, dragged) {
+            (None, None) => return,
+            (Some(old), Some(new)) => old.serial == new.serial,
+            _ => false,
+        };
+        if !is_same {
+            self.dragged = dragged.cloned();
+            crate::animation::without_animation(|| mark_presentations_changed(self.pipeline_id));
+            return;
+        }
+        let (Some(old), Some(new)) = (&mut self.dragged, dragged) else {
+            return;
+        };
+        if old.follow == new.follow {
+            return;
+        }
+        old.follow = new.follow;
+        let Some(root) = element_tree.root_mut() else {
+            return;
+        };
+        for layer in window(root.as_mut()) {
+            if let Some(moved) = crate::views::modal::place_dragged(layer.as_mut(), new.follow) {
+                mark_element_needs_composite(self.pipeline_id, moved);
             }
         }
     }

@@ -11,6 +11,7 @@ use scarlet_ui::{NavigationLink, NavigationView};
 use scarlet_ui_macros::View;
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
@@ -662,6 +663,133 @@ impl EnvironmentKey for RowTone {
     }
 }
 
+/// A card on the board, and the column it is in.
+#[derive(Clone)]
+struct Card {
+    title: &'static str,
+    column: usize,
+}
+
+const COLUMNS: [&str; 3] = ["To do", "Doing", "Done"];
+const CARDS: [Card; 5] = [
+    card("Sketch the icon", 0),
+    card("Write the guide", 0),
+    card("Test on a tablet", 0),
+    card("Fix the tooltip", 1),
+    card("Pick a name", 2),
+];
+
+const fn card(title: &'static str, column: usize) -> Card {
+    Card { title, column }
+}
+
+/// What is dragged from card to card and from column to column.
+#[derive(Clone)]
+struct DraggedCard(&'static str);
+
+/// Cards that make room while one of them is dragged over the others.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct Board {
+    cards: State<Vec<Card>>,
+    dragged: State<Option<&'static str>>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl Board {
+    /// Move a card in front of another one, or to the end of a column.
+    fn place(cards: &State<Vec<Card>>, title: &str, column: usize, before: Option<&str>) {
+        with_animation(Animation::ease_out(Duration::from_millis(160)), || {
+            cards.update(|cards| {
+                let Some(from) = cards.iter().position(|card| card.title == title) else {
+                    return;
+                };
+                let to = before.and_then(|before| cards.iter().position(|card| card.title == before));
+                let mut card = cards.remove(from);
+                card.column = column;
+                cards.insert(to.unwrap_or(cards.len()).min(cards.len()), card);
+            });
+        });
+    }
+
+    fn card(&self, card: &Card, width: f32) -> impl View + Clone + use<> {
+        let (title, column) = (card.title, card.column);
+        let (cards, dragged) = (self.cards.clone(), self.dragged.clone());
+        let opacity = if self.dragged.get() == Some(title) {
+            0.35
+        } else {
+            1.0
+        };
+        Surface::new(
+            Text::new(title)
+                .text_style(TextStyle::Callout)
+                .padding(8.0)
+                .frame_width(width)
+                .content_alignment(Alignment::Leading),
+            SurfaceRole::Canvas,
+        )
+        .corner_radius(8.0)
+        .border_rounded(ColorPalette::default().border(), 1.0, 8.0)
+        .opacity(opacity)
+        .draggable(DraggedCard(title))
+        .on_drag(move |active| dragged.set(active.then_some(title)))
+        .drop_destination(|_: DraggedCard, _| {})
+        .on_enter(move |card| {
+            if card.0 != title {
+                Self::place(&cards, card.0, column, Some(title));
+            }
+        })
+        .key(title)
+    }
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let width = (self.width - 16.0) / 3.0;
+        let columns = (0..COLUMNS.len())
+            .map(|column| {
+                let cards = self.cards.clone();
+                let mut views: Vec<Box<dyn View>> = vec![Box::new(
+                    Text::new(COLUMNS[column])
+                        .text_style(TextStyle::Caption)
+                        .tone(TextTone::Secondary),
+                )];
+                views.extend(
+                    self.cards
+                        .get()
+                        .iter()
+                        .filter(|card| card.column == column)
+                        .map(|card| Box::new(self.card(card, width - 16.0)) as Box<dyn View>),
+                );
+                Box::new(
+                    Surface::new(
+                        VStack::new(views)
+                            .spacing(6.0)
+                            .alignment(Alignment::TopLeading)
+                            .padding(8.0)
+                            .frame(width, 210.0)
+                            .content_alignment(Alignment::TopLeading),
+                        SurfaceRole::Section,
+                    )
+                    .corner_radius(10.0)
+                    .drop_destination(|_: DraggedCard, _| {})
+                    .on_enter(move |card| {
+                        let there = cards
+                            .get()
+                            .iter()
+                            .any(|other| other.title == card.0 && other.column == column);
+                        if !there {
+                            Self::place(&cards, card.0, column, None);
+                        }
+                    }),
+                ) as Box<dyn View>
+            })
+            .collect::<Vec<_>>();
+        HStack::new(columns)
+            .spacing(8.0)
+            .alignment(Alignment::TopLeading)
+    }
+}
+
 /// All settings in one state; each control edits its part.
 #[derive(Clone)]
 struct Notifications {
@@ -755,6 +883,8 @@ pub(crate) struct WidgetFactory {
     planets: State<Vec<Planet>>,
     planets_selected: State<BTreeSet<&'static str>>,
     notifications: State<Notifications>,
+    cards: State<Vec<Card>>,
+    dragged_card: State<Option<&'static str>>,
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
@@ -796,6 +926,8 @@ impl WidgetFactory {
                     volume: 0.6,
                 },
             ),
+            cards: State::new(StateId::new(42), CARDS.to_vec()),
+            dragged_card: State::new(StateId::new(43), None),
             text_value: State::new(StateId::new(22), String::from("Factory text field")),
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
@@ -1466,6 +1598,14 @@ impl WidgetFactory {
             self.row("Select", self.select()),
             self.row("Slider", self.slider()),
             self.row_top("TextView", self.text_view()),
+            self.row_top(
+                "Drag and drop",
+                Board {
+                    cards: self.cards.clone(),
+                    dragged: self.dragged_card.clone(),
+                    width: self.demo_width(480.0),
+                },
+            ),
             self.row_top("Settings", NotificationSettings::new(&self.notifications)),
         }
         .spacing(16.0)

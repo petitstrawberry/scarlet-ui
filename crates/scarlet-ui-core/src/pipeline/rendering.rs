@@ -3901,6 +3901,7 @@ impl RenderingPipeline {
         let handled = self
             .event_dispatcher
             .dispatch(&mut self.element_tree, _event);
+        self.sync_drag_preview();
         if let Some(started) = started {
             crate::logln!(
                 "[ScrollTiming] input_us={} handled={handled}",
@@ -3952,8 +3953,21 @@ impl RenderingPipeline {
     }
 
     pub(crate) fn advance_interaction_animations(&mut self, elapsed: core::time::Duration) -> bool {
-        self.event_dispatcher
-            .advance_animations(&mut self.element_tree, elapsed)
+        let advanced = self
+            .event_dispatcher
+            .advance_animations(&mut self.element_tree, elapsed);
+        self.sync_drag_preview();
+        advanced
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_drag_preview(&self) -> bool {
+        self.event_dispatcher.drag_preview().is_some()
+    }
+
+    fn sync_drag_preview(&mut self) {
+        self.pipeline_owner
+            .set_dragged(&mut self.element_tree, self.event_dispatcher.drag_preview());
     }
 
     /// Advance animations using elapsed monotonic time from the application loop.
@@ -3966,6 +3980,7 @@ impl RenderingPipeline {
     pub fn cancel_animations(&mut self) {
         self.event_dispatcher
             .cancel_animations(&mut self.element_tree);
+        self.event_dispatcher.cancel_drag(&mut self.element_tree);
         self.visual_animations.advance(
             self.pipeline_id(),
             &mut self.element_tree,

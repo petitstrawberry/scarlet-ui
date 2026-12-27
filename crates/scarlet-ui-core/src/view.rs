@@ -809,6 +809,44 @@ pub trait ViewExt: View {
         crate::environment::EnvironmentView::new::<K>(self, value)
     }
 
+    /// Let the user drag this view onto a
+    /// [`drop_destination`](Self::drop_destination) for values of type `T` in
+    /// the same window, which gets a clone of `payload`.
+    ///
+    /// The mouse drags once it moves with its button down, a finger after
+    /// resting on the view. Clicks still work, and sliders, text fields and
+    /// other controls inside that are dragged themselves keep doing so.
+    ///
+    /// ```no_run
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// # let files = State::new(StateId::new(1), Vec::<String>::new());
+    /// let file = Text::new("notes.txt").draggable("notes.txt".to_string());
+    /// let folder = Text::new("Documents").drop_destination(move |name: String, _| {
+    ///     files.update(|files| files.push(name.clone()));
+    /// });
+    /// ```
+    fn draggable<T: Clone + 'static>(self, payload: T) -> crate::views::DraggableView<Self, T>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::DraggableView::new(self, payload)
+    }
+
+    /// Take values of type `T` that are dropped on this view. `on_drop` also
+    /// gets the place, in the coordinates of this view.
+    ///
+    /// Of nested destinations that take the value, the innermost one gets it.
+    fn drop_destination<T: Clone + 'static>(
+        self,
+        on_drop: impl Fn(T, crate::geometry::Point) + 'static,
+    ) -> crate::views::DropDestinationView<Self, T>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::DropDestinationView::new(self, on_drop)
+    }
+
     /// Let the user select and copy the [`Text`](crate::views::Text) and
     /// [`RichText`](crate::views::RichText) in this view.
     ///

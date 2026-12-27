@@ -3,6 +3,9 @@
 //! EventDispatcher implements hit testing and event routing through
 //! the element tree with three-phase event dispatching.
 
+#[path = "drag.rs"]
+mod drag;
+
 use crate::clock::Instant;
 use crate::element::{Element, ElementId, ElementTree, Space, point_for_children};
 use crate::event::{
@@ -123,6 +126,7 @@ pub struct EventDispatcher {
     held_choice: Option<crate::event::KeyCode>,
     ignored_choice: Option<crate::event::KeyCode>,
     tooltip: Option<Tooltip>,
+    drags: drag::Drags,
 }
 
 struct TouchRoute {
@@ -185,6 +189,7 @@ impl EventDispatcher {
             held_choice: None,
             ignored_choice: None,
             tooltip: None,
+            drags: drag::Drags::default(),
         }
     }
 
@@ -199,12 +204,14 @@ impl EventDispatcher {
         self.touch_arena = TouchArena::default();
         self.modals.clear();
         self.tooltip = None;
+        self.drags = drag::Drags::default();
     }
 
     /// Whether this window has scrolling motion or held-button repeats to advance.
     pub fn has_active_animation(&self) -> bool {
         self.scroll_momentum.is_some()
             || self.pointer_drag_animation.is_some()
+            || self.drag_needs_ticks()
             || self
                 .touch_routes
                 .iter()
@@ -218,6 +225,7 @@ impl EventDispatcher {
         elapsed: Duration,
     ) -> bool {
         let mut advanced = self.advance_scroll_momentum(element_tree, elapsed);
+        advanced |= self.advance_drag(element_tree, elapsed);
         if let Some(id) = self.pointer_drag_animation.take()
             && self.left_button_down
             && self.captured_id == Some(id)
@@ -332,6 +340,9 @@ impl EventDispatcher {
     pub fn dispatch(&mut self, element_tree: &mut ElementTree, event: &Event) -> bool {
         if crate::debug::is_enabled() {
             crate::logln!("[EventDispatcher] dispatch: {:?}", event);
+        }
+        if self.dispatch_drag(element_tree, event) {
+            return true;
         }
         if matches!(
             event,
@@ -467,6 +478,9 @@ impl EventDispatcher {
                 false
             }
         };
+        if matches!(event, Event::Mouse(crate::event::MouseEvent::Wheel { .. })) {
+            self.retarget_drag(element_tree);
+        }
         self.pointer_drag_animation = self.captured_id.filter(|id| {
             self.left_button_down
                 && element_tree
@@ -548,6 +562,9 @@ impl EventDispatcher {
                         .keeps_touch_press_within_bounds()
                         .then(|| space.to_window(Rect::new(space.origin, element.bounds().size)))
                 });
+                if drag_axis.is_none() && press_repeat.is_none() {
+                    self.arm_drag(element_tree, &path, None, point, Some(change));
+                }
                 self.touch_routes.push(TouchRoute {
                     id: change.id,
                     path,
@@ -1269,6 +1286,17 @@ impl EventDispatcher {
                 self.captured_id = Some(id);
                 self.captured_path = handler_path;
                 self.captured_point = Some(point);
+            }
+
+            if matches!(
+                event,
+                crate::event::MouseEvent::ButtonPressed {
+                    button: crate::event::MouseButton::Left,
+                    ..
+                }
+            ) && !handled_in_capture
+            {
+                self.arm_drag(element_tree, &path, handled_id, point, None);
             }
 
             // Lock the wheel gesture onto the element that actually handled

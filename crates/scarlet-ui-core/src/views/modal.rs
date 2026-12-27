@@ -61,9 +61,41 @@ pub(crate) struct Presentation {
     click_outside: Option<Action>,
     /// For Enter, when no control in the panel used it.
     confirm: Option<Action>,
+    follow: Option<Follow>,
+}
+
+/// Where the preview of a drag is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Follow {
+    /// The pointer, in the window.
+    pub at: Point,
+    /// The point of the preview to keep there, instead of its center.
+    pub grab: Option<Point>,
 }
 
 impl Presentation {
+    /// The preview of a drag.
+    pub(crate) fn dragged(content: Box<dyn View>, environment: Values, follow: Follow) -> Self {
+        Self {
+            kind: LayerKind::Dragged,
+            edge: None,
+            role: AccessibilityRole::Group,
+            label: String::new(),
+            // The view that is dragged is there for assistive technology.
+            content: Box::new(
+                Transplanted {
+                    content,
+                    environment,
+                }
+                .accessibility_hidden(true),
+            ),
+            cancel: None,
+            click_outside: None,
+            confirm: None,
+            follow: Some(follow),
+        }
+    }
+
     /// Whether the panel follows the presenting view.
     pub(crate) fn is_anchored(&self) -> bool {
         self.edge.is_some()
@@ -87,6 +119,7 @@ impl Presentation {
             cancel: self.cancel,
             click_outside: self.click_outside,
             confirm: self.confirm,
+            follow: self.follow,
         };
         let nearby = Transition::opacity().animation(APPEAR_NEARBY);
         match self.kind {
@@ -98,6 +131,14 @@ impl Presentation {
                 )];
             }
             LayerKind::Tooltip => return vec![keyed(self.kind, panel, nearby)],
+            // In place of what was grabbed, so at once.
+            LayerKind::Dragged => {
+                return vec![keyed(
+                    self.kind,
+                    panel,
+                    Transition::asymmetric(Transition::identity(), nearby),
+                )];
+            }
             LayerKind::Scrim | LayerKind::Panel => {}
         }
         let scrim = ModalLayer {
@@ -109,6 +150,7 @@ impl Presentation {
             cancel: None,
             click_outside: None,
             confirm: None,
+            follow: None,
         };
         let fade = Transition::opacity().animation(APPEAR);
         vec![
@@ -131,10 +173,12 @@ pub(crate) enum LayerKind {
     Panel,
     Popover,
     Tooltip,
+    /// The preview of a drag.
+    Dragged,
 }
 
 impl LayerKind {
-    const COUNT: u64 = 4;
+    const COUNT: u64 = 5;
 
     /// The kind of a child that a window mounted for a presentation.
     pub(crate) fn of(element: &dyn Element) -> Option<Self> {
@@ -145,7 +189,8 @@ impl LayerKind {
             0 => Self::Scrim,
             1 => Self::Panel,
             2 => Self::Popover,
-            _ => Self::Tooltip,
+            3 => Self::Tooltip,
+            _ => Self::Dragged,
         })
     }
 
@@ -170,6 +215,23 @@ pub(crate) fn place_anchored(layer: &mut dyn Element, anchor: Rect) -> Option<El
         Point::new(anchor.left() - origin.x, anchor.top() - origin.y),
         anchor.size,
     );
+    replace_panel(layer, |object| object.anchor = Some(anchor)).map(|(layer, _)| layer)
+}
+
+/// Put the preview of a drag, a child of a window, where the drag is now.
+/// Returns the preview if it moved.
+pub(crate) fn place_dragged(layer: &mut dyn Element, follow: Follow) -> Option<ElementId> {
+    if LayerKind::of(layer) != Some(LayerKind::Dragged) || layer.is_leaving() {
+        return None;
+    }
+    replace_panel(layer, |object| object.follow = Some(follow)).map(|(_, panel)| panel)
+}
+
+/// Returns the elements of the layer and of its panel if the panel moved.
+fn replace_panel(
+    layer: &mut dyn Element,
+    change: impl FnOnce(&mut ModalLayerRenderObject),
+) -> Option<(ElementId, ElementId)> {
     let mut element = layer;
     while !element
         .render_object()
@@ -181,14 +243,16 @@ pub(crate) fn place_anchored(layer: &mut dyn Element, anchor: Rect) -> Option<El
         .render_object_mut()?
         .as_any_mut()
         .downcast_mut::<ModalLayerRenderObject>()?;
-    object.anchor = Some(anchor);
+    change(object);
     let place = object.place(object.panel.size);
     if place == object.panel.origin {
         return None;
     }
     object.panel.origin = place;
-    element.children_mut().first_mut()?.set_position(place);
-    Some(element.id())
+    let layer = element.id();
+    let panel = element.children_mut().first_mut()?;
+    panel.set_position(place);
+    Some((layer, panel.id()))
 }
 
 /// The state and content behind a presenter.
@@ -237,6 +301,7 @@ impl<T: Clone + 'static, F: Fn(&State<T>) -> Option<Box<dyn View>>> Source for S
             cancel: dismiss.clone(),
             click_outside: dismiss,
             confirm: None,
+            follow: None,
         })
     }
 }
@@ -306,6 +371,7 @@ impl Source for HelpSource {
             cancel: None,
             click_outside: None,
             confirm: None,
+            follow: None,
         })
     }
 }
@@ -608,11 +674,13 @@ struct ModalLayer {
     cancel: Option<Action>,
     click_outside: Option<Action>,
     confirm: Option<Action>,
+    follow: Option<Follow>,
 }
 
 impl ModalLayer {
     fn describe(&self, object: &mut ModalLayerRenderObject) {
-        object.passive = self.kind == LayerKind::Tooltip;
+        object.passive = matches!(self.kind, LayerKind::Tooltip | LayerKind::Dragged);
+        object.follow = self.follow;
         object.edge = self.edge;
         object.properties = self
             .kind
@@ -665,6 +733,7 @@ pub(crate) struct ModalLayerRenderObject {
     edge: Option<Edge>,
     /// Bounds of the presenting view, once it was laid out.
     anchor: Option<Rect>,
+    follow: Option<Follow>,
     panel: Rect,
     size: Size,
 }
@@ -675,6 +744,11 @@ impl ModalLayerRenderObject {
         let within = |at: f32, extent: f32, panel: f32, margin: f32| {
             libm::roundf(at.min(extent - panel - margin).max(margin))
         };
+        if let Some(Follow { at, grab }) = self.follow {
+            let grab = grab.unwrap_or(Point::new(panel.width / 2.0, panel.height / 2.0));
+            // Not kept inside the window: it stays with the pointer.
+            return Point::new(libm::roundf(at.x - grab.x), libm::roundf(at.y - grab.y));
+        }
         let (Some(edge), Some(anchor)) = (self.edge, self.anchor) else {
             return Point::new(
                 libm::floorf((self.size.width - panel.width) / 2.0).max(0.0),
@@ -827,7 +901,9 @@ impl ElementRenderObject for ModalLayerRenderObject {
     ) -> Size {
         let size = self.layout(constraints);
         if let Some(panel) = children.first_mut() {
-            let margin = if self.edge.is_some() {
+            let margin = if self.follow.is_some() {
+                0.0
+            } else if self.edge.is_some() {
                 ANCHOR_MARGIN
             } else {
                 MARGIN
@@ -995,6 +1071,7 @@ impl Alert {
             cancel: choose(self.cancel_index()),
             confirm: choose(default),
             click_outside: None,
+            follow: None,
             content: panel(self.body(default, &dismiss)),
         }
     }
