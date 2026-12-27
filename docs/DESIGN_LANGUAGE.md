@@ -136,6 +136,8 @@ layer.
 - Focus and active-outline highlights share the same light primary tint across
   fields, editor borders, slider thumbs, and draggable dividers. Solid primary
   remains reserved for values and persistent selection indicators.
+- Buttons, toggles and slider thumbs have a 2 px primary outline, or a white one
+  on a primary face, while people move with Tab. A click leaves them unmarked.
 - Control hairlines are opaque semantic colors. Transparency is reserved for
   overlays and shadows so a strong parent surface cannot erase a control edge.
 - Text selection uses an opaque, precomposited primary tint. The primary is

@@ -10,6 +10,10 @@ previous one. Controls that are scrolled out of view are included, and are
 scrolled into view when they get the focus. Disabled controls, those without a
 size and those covered by a sheet or an alert are left out.
 
+The focused control is marked with an outline from the first Tab until the next
+click or touch. A button that was only clicked has the focus without the outline.
+Text fields and lists show every focus.
+
 Of a virtual list, the rows near the visible ones take part. More of them come up
 as Tab moves on.
 

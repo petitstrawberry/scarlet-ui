@@ -654,6 +654,12 @@ pub trait Element {
         false
     }
 
+    /// Mark this element as the one that the keyboard has gone to, or no longer.
+    /// Focus from a click is not marked. Return whether it looks different.
+    fn show_focus_ring(&mut self, _shown: bool) -> bool {
+        false
+    }
+
     /// Whether this element can receive keyboard focus.
     fn accepts_keyboard_focus(&self) -> bool {
         false

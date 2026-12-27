@@ -126,6 +126,10 @@ pub struct EventDispatcher {
     held_choice: Option<crate::event::KeyCode>,
     /// Where Tab has moved focus, until that is brought into view.
     tab_stop: Option<ElementId>,
+    /// Whether Tab was used since the last press of a pointer.
+    keyboard_navigation: bool,
+    /// The element that is marked as focused.
+    focus_ring: Option<ElementId>,
     ignored_choice: Option<crate::event::KeyCode>,
     tooltip: Option<Tooltip>,
     drags: drag::Drags,
@@ -190,6 +194,8 @@ impl EventDispatcher {
             modals: Vec::new(),
             held_choice: None,
             tab_stop: None,
+            keyboard_navigation: false,
+            focus_ring: None,
             ignored_choice: None,
             tooltip: None,
             drags: drag::Drags::default(),
@@ -341,6 +347,33 @@ impl EventDispatcher {
 
     /// Dispatch an event to the appropriate element
     pub fn dispatch(&mut self, element_tree: &mut ElementTree, event: &Event) -> bool {
+        if matches!(
+            event,
+            Event::Mouse(crate::event::MouseEvent::ButtonPressed { .. })
+        ) || matches!(event, Event::TouchFrame(frame) if frame.changes.iter().any(|change| change.phase == TouchPhase::Down))
+        {
+            self.keyboard_navigation = false;
+        }
+        let handled = self.dispatch_event(element_tree, event);
+        self.sync_focus_ring(element_tree);
+        handled
+    }
+
+    /// Mark the focused element while people move with Tab.
+    fn sync_focus_ring(&mut self, element_tree: &mut ElementTree) {
+        let target = self.focused_id.filter(|_| self.keyboard_navigation);
+        let previous = core::mem::replace(&mut self.focus_ring, target);
+        if previous == target {
+            return;
+        }
+        for (id, shown) in [(previous, false), (target, true)] {
+            if let Some(element) = id.and_then(|id| element_tree.find_element_mut(id)) {
+                element.show_focus_ring(shown);
+            }
+        }
+    }
+
+    fn dispatch_event(&mut self, element_tree: &mut ElementTree, event: &Event) -> bool {
         if crate::debug::is_enabled() {
             crate::logln!("[EventDispatcher] dispatch: {:?}", event);
         }
@@ -1700,6 +1733,7 @@ impl EventDispatcher {
         };
         self.set_focused_element(element_tree, target_id, &path);
         self.tab_stop = Some(target_id);
+        self.keyboard_navigation = true;
         true
     }
 
@@ -2226,6 +2260,11 @@ impl EventDispatcher {
     /// several are mounted together, the last declared request wins; this also
     /// lets an autofocus child take precedence over its focusable wrapper.
     pub(crate) fn reconcile_keyboard_focus(&mut self, element_tree: &mut ElementTree) {
+        self.reconcile_focus_target(element_tree);
+        self.sync_focus_ring(element_tree);
+    }
+
+    fn reconcile_focus_target(&mut self, element_tree: &mut ElementTree) {
         let restored = self.reconcile_modals(element_tree);
         let mut claims = element_tree.keyboard_focus_claims();
         if let Some((modal, _)) = self.modals.last().copied() {

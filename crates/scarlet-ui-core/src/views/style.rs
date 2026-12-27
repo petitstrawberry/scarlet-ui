@@ -53,6 +53,7 @@ pub(crate) struct VisualMetrics {
     pub(crate) popover_radius: f32,
     pub(crate) border_width: f32,
     pub(crate) focus_stroke_width: f32,
+    pub(crate) keyboard_focus_stroke_width: f32,
     pub(crate) minimum_control_height: f32,
     pub(crate) navigation_indicator_width: f32,
     pub(crate) navigation_item_height: f32,
@@ -81,6 +82,7 @@ const DESKTOP_VISUAL_METRICS: VisualMetrics = VisualMetrics {
     popover_radius: 8.0,
     border_width: 1.0,
     focus_stroke_width: 1.5,
+    keyboard_focus_stroke_width: 2.0,
     minimum_control_height: 24.0,
     navigation_indicator_width: 3.0,
     navigation_item_height: 40.0,
@@ -424,6 +426,41 @@ pub(crate) fn control_focus(ctx: &mut PaintContext<'_>, rect: Rect, palette: &Co
 pub(crate) fn focus_indicator(ctx: &mut PaintContext<'_>, rect: Rect, tint: Color) {
     let radius = radius_for(rect, metrics().control_radius);
     ctx.stroke_rounded_rect(rect, radius, metrics().focus_stroke_width, tint);
+}
+
+/// Show where Tab has moved to: on the edge of a control with this `face`, or
+/// around one that leaves the color of the window visible.
+pub(crate) fn keyboard_focus(
+    ctx: &mut PaintContext<'_>,
+    rect: Rect,
+    radius: f32,
+    face: Option<Color>,
+) {
+    let palette = ColorPalette::default();
+    let primary = palette.primary();
+    let width = metrics().keyboard_focus_stroke_width;
+    let radius = radius_for(rect, radius);
+    let is_primary = face.is_some_and(|face| {
+        face.a > 0.5
+            && (face.r - primary.r).abs()
+                + (face.g - primary.g).abs()
+                + (face.b - primary.b).abs()
+                < 0.6
+    });
+    if is_primary {
+        // Inside, since the window may be as light as this line.
+        let inset = 2.0;
+        let rect = Rect::from_xywh(
+            rect.left() + inset,
+            rect.top() + inset,
+            (rect.size.width - 2.0 * inset).max(0.0),
+            (rect.size.height - 2.0 * inset).max(0.0),
+        );
+        let color = Color::WHITE.with_opacity(0.9);
+        ctx.stroke_rounded_rect(rect, (radius - inset).max(0.0), width, color);
+    } else {
+        ctx.stroke_rounded_rect(rect, radius, width, primary);
+    }
 }
 
 /// Match focus contrast to an explicitly supplied light or dark glass face.

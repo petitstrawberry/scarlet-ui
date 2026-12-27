@@ -845,3 +845,74 @@ fn embedded_control_can_keep_tab_and_reverse_tab_without_moving_focus() {
     assert_eq!(received.get(), 3);
     pipeline.teardown();
 }
+
+/// The outlines of keyboard focus, which nothing else draws this wide.
+fn focus_rings(element: &dyn Element) -> usize {
+    let mut paint = crate::renderer::PaintContext::new();
+    if let Some(object) = element.render_object() {
+        object.paint_overlay(&mut paint, Point::ZERO);
+    }
+    let own = paint
+        .commands()
+        .iter()
+        .filter(|command| {
+            matches!(command, crate::renderer::PaintCommand::StrokeRoundedRect { stroke_width, .. }
+                if *stroke_width == 2.0)
+        })
+        .count();
+    own + element
+        .children()
+        .iter()
+        .map(|child| focus_rings(child.as_ref()))
+        .sum::<usize>()
+}
+
+#[test]
+fn only_focus_from_the_keyboard_has_a_ring() {
+    let click = |pipeline: &mut RenderingPipeline| {
+        for event in [
+            crate::event::MouseEvent::ButtonPressed {
+                button: crate::event::MouseButton::Left,
+                x: 20,
+                y: 10,
+                click_count: 1,
+            },
+            crate::event::MouseEvent::ButtonReleased {
+                button: crate::event::MouseButton::Left,
+                x: 20,
+                y: 10,
+                click_count: 1,
+            },
+        ] {
+            pipeline.handle_event(&Event::Mouse(event));
+        }
+    };
+    let rings = |pipeline: &RenderingPipeline| focus_rings(pipeline.element_tree().root().unwrap());
+    let open = state(false);
+    let mut pipeline = pipeline(
+        VStack::new((
+            Button::new("Go").frame(100.0, 40.0),
+            Toggle::new(state(false)),
+            Slider::new(state(0.5)),
+        ))
+        .alignment(crate::geometry::Alignment::Leading)
+        .sheet(open.clone(), || Button::new("Done")),
+    );
+    click(&mut pipeline);
+    assert!(focused(&pipeline).is_some());
+    assert_eq!(rings(&pipeline), 0);
+    for _ in 0..4 {
+        assert!(tab(&mut pipeline, false));
+        assert_eq!(rings(&pipeline), 1);
+    }
+    // It comes back with the focus after a sheet.
+    open.set(true);
+    pipeline.render_for_present().unwrap();
+    assert_eq!(rings(&pipeline), 0);
+    open.set(false);
+    pipeline.render_for_present().unwrap();
+    press(&mut pipeline, KeyCode::F(1));
+    assert_eq!(rings(&pipeline), 1);
+    click(&mut pipeline);
+    assert_eq!(rings(&pipeline), 0);
+}

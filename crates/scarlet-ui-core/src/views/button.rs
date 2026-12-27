@@ -424,6 +424,8 @@ pub struct ButtonRenderObject {
     enabled: bool,
     hovered: bool,
     focused: bool,
+    /// Whether focus came from the keyboard, so that it has to be seen.
+    pub(crate) focus_ring: bool,
     keyboard_pressed: bool,
     keyboard_key: Option<crate::event::KeyCode>,
     repeats_on_press: bool,
@@ -514,6 +516,7 @@ impl ButtonRenderObject {
             enabled: true,
             hovered: false,
             focused: false,
+            focus_ring: false,
             keyboard_pressed: false,
             keyboard_key: None,
             repeats_on_press: false,
@@ -789,6 +792,22 @@ impl ElementRenderObject for ButtonRenderObject {
 
     fn reads_backdrop(&self) -> bool {
         self.appearance == ButtonAppearance::Raised && self.material.is_some()
+    }
+
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+        let shown = self.focus_ring && self.is_focused();
+        if shown {
+            let face = self
+                .material
+                .map_or_else(|| self.current_background(), |material| material.tint);
+            style::keyboard_focus(
+                ctx,
+                Rect::new(origin, self.size),
+                style::metrics().control_radius,
+                Some(face),
+            );
+        }
+        shown
     }
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {

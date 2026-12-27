@@ -1677,6 +1677,25 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             .is_some_and(|focusable| focusable.is_focused())
     }
 
+    fn show_focus_ring(&mut self, shown: bool) -> bool {
+        let object = self.render_object.as_any_mut();
+        let ring = if let Some(button) = object.downcast_mut::<crate::views::ButtonRenderObject>() {
+            &mut button.focus_ring
+        } else if let Some(toggle) = object.downcast_mut::<crate::views::ToggleRenderObject>() {
+            &mut toggle.focus_ring
+        } else if let Some(slider) = object.downcast_mut::<crate::views::SliderRenderObject>() {
+            &mut slider.focus_ring
+        } else {
+            // The others show every focus, or leave it to the application.
+            return false;
+        };
+        if core::mem::replace(ring, shown) == shown {
+            return false;
+        }
+        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+        true
+    }
+
     fn accepts_keyboard_focus(&self) -> bool {
         if self.control_is_disabled() {
             return false;
