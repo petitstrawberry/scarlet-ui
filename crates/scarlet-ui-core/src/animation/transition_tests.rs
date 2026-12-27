@@ -80,6 +80,10 @@ std::thread_local! {
 
 /// Present incrementally and check the result against a full repaint. An idle
 /// frame leaves the previous picture on screen, so that has to match too.
+///
+/// A channel may be one step off. What is transformed is rasterized from another
+/// origin when less of it is repainted, and the coverage of an edge that lies
+/// right between two steps is then rounded the other way.
 pub(super) fn frame(pipeline: &mut RenderingPipeline) -> Vec<u32> {
     let id = pipeline.element_tree().pipeline_id();
     let incremental =
@@ -87,7 +91,11 @@ pub(super) fn frame(pipeline: &mut RenderingPipeline) -> Vec<u32> {
     pipeline.request_redraw();
     let full = snapshot(pipeline).expect("a requested redraw presents");
     if let Some(incremental) = incremental {
-        let stale = (0..full.len()).filter(|index| incremental[*index] != full[*index]);
+        let same = |a: u32, b: u32| {
+            let mut channels = a.to_be_bytes().into_iter().zip(b.to_be_bytes());
+            channels.all(|(a, b)| a.abs_diff(b) <= 1)
+        };
+        let stale = (0..full.len()).filter(|index| !same(incremental[*index], full[*index]));
         let stale: Vec<_> = stale
             .map(|index| (index % SIZE.width as usize, index / SIZE.width as usize))
             .collect();
