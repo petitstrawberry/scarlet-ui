@@ -984,6 +984,7 @@ try {
   try {
     await editingTouch.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
     await page.mouse.click(740,520);await assertNoEditor();
+    const beforeDrag=await screenshot('factory-touch-drag-before');
     await editingTouch.send('Input.dispatchTouchEvent',{type:'touchStart',
       touchPoints:[{x:260,y:420,id:1,radiusX:3,radiusY:3,force:1}]});
     editingContact=true;
@@ -992,6 +993,9 @@ try {
     await editingTouch.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
     editingContact=false;
     await assertNoEditor();
+    // The drag scrolls the page. Return to the top, where the views were measured.
+    await page.mouse.move(260,420);await page.mouse.wheel(0,-2000);
+    await untilPixels('factory-touch-drag-returned',img=>changedPixels(beforeDrag,img,fieldPixels)===0);
     await editingTouch.send('Input.dispatchTouchEvent',{type:'touchStart',
       touchPoints:[{x:450,y:viewY,id:1,radiusX:3,radiusY:3,force:1}]});
     editingContact=true;

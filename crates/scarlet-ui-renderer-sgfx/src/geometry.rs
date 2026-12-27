@@ -678,8 +678,9 @@ impl Tessellator {
         }
     }
 
-    /// Tessellate a rounded rectangle. A clip of the same shape would only fade
-    /// its antialiased edge a second time.
+    /// Tessellate a rounded rectangle or a material. A clip of the same shape
+    /// would only cut its antialiased edge into more triangles and fade it a
+    /// second time.
     fn within_equal_clip<T>(
         &mut self,
         rect: Rect,
@@ -915,10 +916,14 @@ impl Tessellator {
         strength: f32,
     ) -> Result<Option<GeometryRange>> {
         let vertices = self.shape(rect, radius, 1, strength)?;
-        self.replay_shape(rect, &vertices, Some(source), 1.0)
+        self.within_equal_clip(rect, radius, |this| {
+            this.replay_shape(rect, &vertices, Some(source), 1.0)
+        })
     }
 
-    pub(crate) fn rim_clip_mode(&self, rect: Rect, radius: f32) -> Option<bool> {
+    /// Whether no clip needs to cut the rim of a material, except for the
+    /// scissor. Then its mesh is the same wherever the material is.
+    pub(crate) fn rim_is_uncut(&self, rect: Rect, radius: f32) -> bool {
         let bounds = FloatRect::from_logical(rect, self.scale);
         // Include the half-device-pixel coverage fringe and rounding. The
         // straight core of a rounded ancestor needs only a GPU scissor.
@@ -932,47 +937,24 @@ impl Tessellator {
         let radius = (radius.max(0.) * self.scale)
             .min(bounds.width * 0.5)
             .min(bounds.height * 0.5);
-        let mut clip_material = false;
+        let mut within_equal_clip = false;
         for clip in &self.clip_stack {
             if clip.corner_radius == 0. || clip.contains_in_rounded_core(&corners) {
                 continue;
             }
-            // A material-sized clip is translation invariant too. Cache its
-            // precisely clipped mesh instead of clipping every contour triangle
-            // again while scrolling a floating navigation bar.
-            if !clip_material && clip.bounds == bounds && clip.corner_radius == radius {
-                clip_material = true;
+            // The rim fades at its own edge, so a clip of the same shape does
+            // not change it, as in `within_equal_clip`.
+            if !within_equal_clip && clip.bounds == bounds && clip.corner_radius == radius {
+                within_equal_clip = true;
             } else {
-                return None;
+                return false;
             }
         }
-        Some(clip_material)
+        true
     }
 
-    pub(crate) fn rim_template(
-        &mut self,
-        rect: Rect,
-        radius: f32,
-        clip_material: bool,
-    ) -> Result<Rc<Vec<Vertex>>> {
-        let vertices = self.shape(rect, radius, 2, 0.)?;
-        if !clip_material {
-            return Ok(vertices);
-        }
-        let local_rect = Rect::from_xywh(0., 0., rect.size.width, rect.size.height);
-        let bounds = FloatRect::from_logical(local_rect, self.scale);
-        let mut local = Self::new(
-            (self.scale * 1000.) as u32,
-            self.frame_width,
-            self.frame_height,
-            FloatRect::new(-1., -1., bounds.width + 2., bounds.height + 2.),
-        )?;
-        // Preserve the caller's exact scale when milli -> f32 -> milli would
-        // truncate (for example 1333). The clip must match the live path.
-        local.scale = self.scale;
-        local.push_clip(local_rect, radius)?;
-        local.replay_shape(local_rect, &vertices, None, 1.)?;
-        Ok(Rc::new(local.vertices))
+    pub(crate) fn rim_template(&mut self, rect: Rect, radius: f32) -> Result<Rc<Vec<Vertex>>> {
+        self.shape(rect, radius, 2, 0.)
     }
 
     pub(crate) fn glass_rim(
@@ -982,7 +964,9 @@ impl Tessellator {
         opacity: f32,
     ) -> Result<Option<GeometryRange>> {
         let vertices = self.shape(rect, radius, 2, 0.0)?;
-        self.replay_shape(rect, &vertices, None, opacity)
+        self.within_equal_clip(rect, radius, |this| {
+            this.replay_shape(rect, &vertices, None, opacity)
+        })
     }
 
     fn fill_rounded_rect_raw(
@@ -2536,6 +2520,31 @@ mod tests {
         }
         assert!(tess.shape_cache.entries.len() <= 64);
         assert!(tess.shape_cache.vertices <= MAX_SHAPE_CACHE_VERTICES);
+    }
+
+    #[test]
+    fn a_clip_of_the_same_shape_leaves_a_material_as_it_is() {
+        let rect = Rect::from_xywh(8.0, 780.0, 374.0, 56.0);
+        let source = FloatRect::new(0.0, 0.0, 1170.0, 2532.0);
+        let mesh = |clip: bool, rim: bool| {
+            let mut tess = Tessellator::new(3000, 1170, 2532, source).unwrap();
+            if clip {
+                tess.push_clip(rect, 28.0).unwrap();
+            }
+            if rim {
+                tess.glass_rim(rect, 28.0, 1.0).unwrap();
+            } else {
+                tess.refractive_rect(rect, 28.0, source, 1.0).unwrap();
+            }
+            tess.vertices
+                .iter()
+                .map(|v| (v.position, v.color, v.tex_coord))
+                .collect::<Vec<_>>()
+        };
+        for rim in [false, true] {
+            assert!(!mesh(true, rim).is_empty());
+            assert!(mesh(true, rim) == mesh(false, rim));
+        }
     }
 
     #[test]
