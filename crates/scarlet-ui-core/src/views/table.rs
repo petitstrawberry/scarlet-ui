@@ -455,6 +455,7 @@ pub struct Table<T: Clone + 'static, K: Ord + Clone + Send + 'static> {
     key: Rc<dyn Fn(&T) -> K>,
     columns: Rc<[TableColumn<T>]>,
     sort: Option<State<Option<TableSort>>>,
+    reach_end: Option<super::list_end::ReachEnd>,
     shared: Rc<Shared<T, K>>,
 }
 
@@ -468,6 +469,7 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Clone for Table<T, K> 
             key: self.key.clone(),
             columns: self.columns.clone(),
             sort: self.sort.clone(),
+            reach_end: self.reach_end.clone(),
             shared: Rc::new(Shared::new(
                 shared.selection.clone(),
                 shared.activate.clone(),
@@ -489,6 +491,7 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
             key: Rc::new(key),
             columns: columns.into().into(),
             sort: None,
+            reach_end: None,
             shared: Rc::new(Shared::new(Selection::None, None, ROW_HEIGHT)),
         }
     }
@@ -538,6 +541,41 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
         self
     }
 
+    /// Call `load` when the end comes near, to add more items to the collection.
+    ///
+    /// Near means that less than one more viewport is left to scroll.
+    /// It is called once for the items that are there, and again when others
+    /// have been added and the end is still near, or when it comes near anew.
+    /// An empty collection counts as well, so this also loads the first items.
+    ///
+    /// `load` runs on the UI thread and must not block. It can be called while
+    /// it is still loading, so remember that:
+    ///
+    /// ```no_run
+    /// # use scarlet_ui_core::{State, Table, run_on_ui_thread};
+    /// # fn fetch(from: usize) -> Vec<String> { Vec::new() }
+    /// # fn example(table: Table<String, String>, items: State<Vec<String>>, loading: State<bool>) {
+    /// table.on_reach_end(move || {
+    ///     if loading.get() {
+    ///         return;
+    ///     }
+    ///     loading.set(true);
+    ///     let (items, loading) = (items.clone(), loading.clone());
+    ///     std::thread::spawn(move || {
+    ///         let more = fetch(items.get().len());
+    ///         run_on_ui_thread(move || {
+    ///             items.update(|items| items.extend(more));
+    ///             loading.set(false);
+    ///         });
+    ///     });
+    /// });
+    /// # }
+    /// ```
+    pub fn on_reach_end(mut self, load: impl Fn() + Send + Sync + 'static) -> Self {
+        self.reach_end = Some(alloc::sync::Arc::new(load));
+        self
+    }
+
     fn sort_state(&self) -> &State<Option<TableSort>> {
         self.sort.as_ref().unwrap_or(&self.shared.sort)
     }
@@ -572,6 +610,7 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
         let content = Content {
             shared: self.shared.clone(),
             columns: self.columns.clone(),
+            reach_end: self.reach_end.clone(),
         };
         let keys = self.shared.clone();
         Box::new(
@@ -1114,6 +1153,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TableR
 struct Content<T: 'static, K> {
     shared: Rc<Shared<T, K>>,
     columns: Rc<[TableColumn<T>]>,
+    reach_end: Option<super::list_end::ReachEnd>,
 }
 
 impl<T, K> Clone for Content<T, K> {
@@ -1121,6 +1161,7 @@ impl<T, K> Clone for Content<T, K> {
         Self {
             shared: self.shared.clone(),
             columns: self.columns.clone(),
+            reach_end: self.reach_end.clone(),
         }
     }
 }
@@ -1153,7 +1194,8 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Content<T, K> {
                         row,
                     }
                 })
-                .item_role(AccessibilityRole::Row);
+                .item_role(AccessibilityRole::Row)
+                .reach_end(view.reach_end.clone());
                 if !matches!(shared.selection, Selection::None) {
                     list = list.selected_items(move |row| shared.selection.contains(rows.key(row)));
                 }

@@ -34,6 +34,7 @@ pub struct LazyVStack {
     /// The selection of the list that draws these items.
     selected: Option<IsSelected>,
     item_role: AccessibilityRole,
+    reach_end: Option<super::list_end::ReachEnd>,
 }
 
 impl LazyVStack {
@@ -57,6 +58,7 @@ impl LazyVStack {
             item_key: None,
             selected: None,
             item_role: AccessibilityRole::ListItem,
+            reach_end: None,
         }
     }
 
@@ -76,6 +78,19 @@ impl LazyVStack {
     /// Set extra logical pixels to materialize above and below the viewport.
     pub fn cache_extent(mut self, extent: f32) -> Self {
         self.cache_extent = extent.max(0.0);
+        self
+    }
+
+    /// Call `load` when less than one more viewport is left to scroll in the
+    /// [`ScrollView`](super::ScrollView) around this stack. See
+    /// [`ListView::on_reach_end`](super::ListView::on_reach_end).
+    pub fn on_reach_end(mut self, load: impl Fn() + Send + Sync + 'static) -> Self {
+        self.reach_end = Some(alloc::sync::Arc::new(load));
+        self
+    }
+
+    pub(crate) fn reach_end(mut self, load: Option<super::list_end::ReachEnd>) -> Self {
+        self.reach_end = load;
         self
     }
 
@@ -148,6 +163,7 @@ struct LazyVStackElement {
     environment: crate::environment::Values,
     children_need_update: bool,
     children_needing_layout: Vec<usize>,
+    end: super::list_end::EndWatch,
 }
 
 impl LazyVStackElement {
@@ -165,6 +181,7 @@ impl LazyVStackElement {
             environment: crate::environment::current(),
             children_need_update: false,
             children_needing_layout: Vec::new(),
+            end: Default::default(),
         }
     }
 
@@ -187,6 +204,17 @@ impl LazyVStackElement {
         let start = (libm::floorf(start_y / stride) as usize).min(self.view.item_count);
         let end = (libm::ceilf(end_y / stride) as usize + 1).min(self.view.item_count);
         start..end.max(start)
+    }
+
+    fn check_end(&mut self) {
+        let view = &self.view;
+        self.end.check(
+            view.reach_end.as_ref(),
+            self.viewport_hint,
+            view.total_height(),
+            view.item_count,
+            || Some(view.item_key.as_ref()?(view.item_count.checked_sub(1)?)),
+        );
     }
 
     fn materialize_visible_children(&mut self) -> bool {
@@ -379,6 +407,7 @@ impl Element for LazyVStackElement {
             child.unmount();
         }
         self.mount_context = None;
+        self.end.cancel();
     }
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
@@ -391,6 +420,7 @@ impl Element for LazyVStackElement {
         self.size = Size::new(width, self.view.total_height());
         self.materialize_visible_children();
         self.layout_visible_children(false);
+        self.check_end();
         self.size
     }
 
@@ -415,6 +445,7 @@ impl Element for LazyVStackElement {
             return false;
         }
         self.viewport_hint = Some(viewport);
+        self.check_end();
         let changed = self.materialize_visible_children();
         if changed {
             // Scrolling changes position, not the constraints of retained rows.
