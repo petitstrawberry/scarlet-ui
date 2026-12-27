@@ -98,6 +98,8 @@ struct DirtyQueues {
     self_paint: BTreeSet<ElementId>,
     children: BTreeSet<ElementId>,
     composite: alloc::vec::Vec<ElementId>,
+    /// Sheets or alerts may have to be shown, updated or taken away.
+    presentations: Option<crate::animation::Transaction>,
 }
 
 /// Global dirty element IDs for State change callbacks, partitioned by pipeline.
@@ -176,6 +178,12 @@ pub fn mark_element_needs_self_paint(owner: PipelineId, id: ElementId) {
     });
 }
 
+/// A presenter's state changed, or what it presents was described anew.
+pub(crate) fn mark_presentations_changed(owner: PipelineId) {
+    let transaction = crate::animation::current_transaction();
+    queue_dirty(owner, |queue| queue.presentations = Some(transaction));
+}
+
 pub(crate) fn clear_global_dirty(owner: PipelineId) {
     GLOBAL_DIRTY.lock().remove(&owner);
 }
@@ -188,6 +196,7 @@ pub(crate) fn has_global_dirty(owner: PipelineId) -> bool {
             || !queue.self_paint.is_empty()
             || !queue.children.is_empty()
             || !queue.composite.is_empty()
+            || queue.presentations.is_some()
     })
 }
 
@@ -231,6 +240,13 @@ pub struct PipelineOwner {
     /// State registry for managing State instances
     state_registry: StateRegistry,
     prepaint_changes: PrepaintChanges,
+    /// Presenters with a modal on screen, in the order they were shown.
+    presented: alloc::vec::Vec<ElementId>,
+    /// Those among them whose panel stays next to them.
+    anchors: alloc::vec::Vec<ElementId>,
+    /// The preview of a drag, above everything else.
+    dragged: Option<crate::views::drag_drop::DragPreview>,
+    shows_dragged: bool,
 }
 
 impl PipelineOwner {
@@ -256,6 +272,10 @@ impl PipelineOwner {
             last_composite_ids: alloc::vec::Vec::new(),
             state_registry: StateRegistry::new(),
             prepaint_changes: PrepaintChanges::default(),
+            presented: alloc::vec::Vec::new(),
+            anchors: alloc::vec::Vec::new(),
+            dragged: None,
+            shows_dragged: false,
         }
     }
 
@@ -361,6 +381,7 @@ impl PipelineOwner {
 
         // 1. Build Phase: Rebuild Elements whose State changed
         self.flush_build(element_tree);
+        self.sync_presentations(element_tree);
         self.collect_global_dirty();
         let built = elapsed();
         let layout_ids = self.dirty_layout.len();
@@ -371,6 +392,8 @@ impl PipelineOwner {
         }
         // 2. Layout Phase: Recalculate layout
         self.flush_layout(element_tree, window_size);
+        self.place_anchored(element_tree);
+        crate::animation::clear_layout_animation(self.pipeline_id);
         if geometry {
             crate::element::invalidate_scroll_structure();
         }
@@ -504,6 +527,204 @@ impl PipelineOwner {
                 }
             },
         );
+    }
+
+    /// Bring the modals of the window in line with the presenters in the tree.
+    /// Walks the tree, but only after a presenter reported a change.
+    fn sync_presentations(&mut self, element_tree: &mut ElementTree) {
+        use crate::element::Element;
+        use crate::views::modal::PresenterRenderObject;
+
+        fn collect(
+            element: &mut dyn Element,
+            shown: &mut alloc::vec::Vec<(ElementId, crate::views::modal::Presentation)>,
+            dismissed: &mut alloc::vec::Vec<alloc::rc::Rc<dyn Fn()>>,
+        ) {
+            if element.is_leaving() {
+                return;
+            }
+            let id = element.id();
+            if let Some(presenter) = element
+                .render_object_mut()
+                .and_then(|object| object.as_any_mut().downcast_mut::<PresenterRenderObject>())
+            {
+                let (presentation, on_dismiss) = presenter.sync();
+                shown.extend(presentation.map(|presentation| (id, presentation)));
+                dismissed.extend(on_dismiss);
+            }
+            for child in element.children_mut() {
+                collect(child.as_mut(), shown, dismissed);
+            }
+        }
+
+        fn present(
+            element: &mut dyn Element,
+            views: &mut alloc::vec::Vec<Box<dyn crate::view::View>>,
+        ) -> bool {
+            element.set_modal_views(views)
+                || element
+                    .children_mut()
+                    .iter_mut()
+                    .any(|child| present(child.as_mut(), views))
+        }
+
+        // Mounting a modal can present another from inside it, and a dismissal
+        // can lead to the next one. Leave endless chains to later frames.
+        for _ in 0..8 {
+            let Some(transaction) = GLOBAL_DIRTY
+                .lock()
+                .get_mut(&self.pipeline_id)
+                .and_then(|queue| queue.presentations.take())
+            else {
+                return;
+            };
+            let Some(root) = element_tree.root_mut() else {
+                return;
+            };
+            let mut shown = alloc::vec::Vec::new();
+            let mut dismissed = alloc::vec::Vec::new();
+            collect(root.as_mut(), &mut shown, &mut dismissed);
+            if !shown.is_empty()
+                || !self.presented.is_empty()
+                || self.dragged.is_some()
+                || self.shows_dragged
+            {
+                // The most recently presented modal is on top.
+                let order = |id: &ElementId| {
+                    self.presented
+                        .iter()
+                        .position(|presented| presented == id)
+                        .unwrap_or(usize::MAX)
+                };
+                shown.sort_by_key(|(id, _)| order(id));
+                self.presented = shown.iter().map(|(id, _)| *id).collect();
+                self.anchors = shown
+                    .iter()
+                    .filter(|(_, presentation)| presentation.is_anchored())
+                    .map(|(id, _)| *id)
+                    .collect();
+                self.shows_dragged = self.dragged.is_some();
+                let mut views = shown
+                    .into_iter()
+                    .chain(
+                        self.dragged
+                            .iter()
+                            .map(|dragged| (dragged.source, dragged.presentation())),
+                    )
+                    .flat_map(|(id, presentation)| presentation.views(id))
+                    .collect();
+                crate::animation::with_transaction(transaction, || {
+                    present(root.as_mut(), &mut views)
+                });
+            }
+            for action in dismissed {
+                action();
+            }
+        }
+    }
+
+    /// Show what is dragged where it is now, or nothing any more. Moving it
+    /// neither builds nor lays out anything.
+    pub(crate) fn set_dragged(
+        &mut self,
+        element_tree: &mut ElementTree,
+        dragged: Option<&crate::views::drag_drop::DragPreview>,
+    ) {
+        fn window(element: &mut dyn crate::element::Element) -> &mut [Box<dyn Element>] {
+            if !element.modal_layers_mut().is_empty() {
+                return element.modal_layers_mut();
+            }
+            match element.children_mut().first_mut() {
+                Some(child) => window(child.as_mut()),
+                None => &mut [],
+            }
+        }
+
+        use crate::element::Element;
+        let is_same = match (&self.dragged, dragged) {
+            (None, None) => return,
+            (Some(old), Some(new)) => old.serial == new.serial,
+            _ => false,
+        };
+        if !is_same {
+            self.dragged = dragged.cloned();
+            crate::animation::without_animation(|| mark_presentations_changed(self.pipeline_id));
+            return;
+        }
+        let (Some(old), Some(new)) = (&mut self.dragged, dragged) else {
+            return;
+        };
+        if old.follow == new.follow {
+            return;
+        }
+        old.follow = new.follow;
+        let Some(root) = element_tree.root_mut() else {
+            return;
+        };
+        for layer in window(root.as_mut()) {
+            if let Some(moved) = crate::views::modal::place_dragged(layer.as_mut(), new.follow) {
+                mark_element_needs_composite(self.pipeline_id, moved);
+            }
+        }
+    }
+
+    /// Keep popovers and tooltips next to the views presenting them, which any
+    /// frame can have moved. Free while none is shown.
+    fn place_anchored(&mut self, element_tree: &mut ElementTree) {
+        use crate::element::Element;
+        use crate::views::modal;
+
+        fn layers<'a>(
+            element: &'a mut dyn Element,
+            path: &[ElementId],
+        ) -> &'a mut [Box<dyn Element>] {
+            // Borrow through the window only once it is known to be one.
+            if !element.modal_layers_mut().is_empty() {
+                return element.modal_layers_mut();
+            }
+            let Some((next, rest)) = path.split_first() else {
+                return &mut [];
+            };
+            match element
+                .children_mut()
+                .iter_mut()
+                .find(|child| child.id() == *next)
+            {
+                Some(child) => layers(child.as_mut(), rest),
+                None => &mut [],
+            }
+        }
+
+        let mut spaces = alloc::vec::Vec::new();
+        for index in 0..self.anchors.len() {
+            let presenter = self.anchors[index];
+            let Some(path) = element_tree.find_path_ids(presenter) else {
+                continue;
+            };
+            let Some(size) = element_tree
+                .element_and_absolute_origin_for_path(&path)
+                .map(|(element, _)| element.bounds().size)
+            else {
+                continue;
+            };
+            if !element_tree.spaces_for_path(&path, &mut spaces) {
+                continue;
+            }
+            let Some(space) = spaces.last() else {
+                continue;
+            };
+            let anchor = space.to_window(crate::geometry::Rect::new(space.origin, size));
+            let Some(root) = element_tree.root_mut() else {
+                return;
+            };
+            for layer in layers(root.as_mut(), &path[1..]) {
+                if modal::presented_by(layer.as_ref(), presenter)
+                    && let Some(moved) = modal::place_anchored(layer.as_mut(), anchor)
+                {
+                    self.mark_needs_composite(moved);
+                }
+            }
+        }
     }
 
     /// Flush the layout phase

@@ -1,0 +1,571 @@
+use super::*;
+use crate::event::{
+    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, ScrollSource, TouchChange,
+    TouchFrame, TouchPhase, WheelPhase,
+};
+use crate::pipeline::RenderingPipeline;
+use crate::renderer::PresentedFrame;
+use crate::state::{Listenable, State, generate_state_id};
+use crate::views::{Button, Rectangle, ScrollView, Slider, VStack, Window};
+use crate::{Alignment, Color};
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+use core::time::Duration;
+
+const WIDTH: usize = 300;
+const HEIGHT: usize = 200;
+const RED: Color = Color::RED;
+const BLUE: Color = Color::BLUE;
+
+type Log = Rc<RefCell<Vec<String>>>;
+
+struct Host {
+    pipeline: RenderingPipeline,
+    screen: Vec<u32>,
+    now: u64,
+}
+
+impl Host {
+    fn new(content: impl View + Clone) -> Self {
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_root(
+            Window::new("Test", content)
+                .decorated(false)
+                .size(Size::new(WIDTH as f32, HEIGHT as f32))
+                .create_element(),
+        );
+        pipeline.layout_initial();
+        let mut host = Self {
+            pipeline,
+            screen: Vec::new(),
+            now: 1,
+        };
+        host.frame();
+        host
+    }
+
+    fn snapshot(&mut self) -> Option<Vec<u32>> {
+        let PresentedFrame::Cpu { buffer, .. } = self.pipeline.render_for_present().unwrap() else {
+            return None;
+        };
+        Some(
+            (0..WIDTH * HEIGHT)
+                .map(|index| {
+                    buffer
+                        .get_pixel((index % WIDTH) as u32, (index / WIDTH) as u32)
+                        .unwrap()
+                })
+                .collect(),
+        )
+    }
+
+    /// Present, and check that partial repainting left nothing stale.
+    fn frame(&mut self) {
+        if let Some(screen) = self.snapshot() {
+            self.screen = screen;
+        }
+        self.pipeline.request_redraw();
+        let full = self.snapshot().expect("a requested redraw presents");
+        let stale = (0..full.len())
+            .filter(|index| full[*index] != self.screen[*index])
+            .count();
+        assert_eq!(stale, 0, "stale pixels");
+    }
+
+    fn pixel(&self, x: usize, y: usize) -> [u8; 4] {
+        self.screen[y * WIDTH + x].to_be_bytes()
+    }
+
+    fn tick(&mut self, ms: u64) {
+        self.pipeline.advance_animations(Duration::from_millis(ms));
+        self.frame();
+    }
+
+    fn press(&mut self, x: i32, y: i32) {
+        self.send(MouseEvent::ButtonPressed {
+            button: MouseButton::Left,
+            x,
+            y,
+            click_count: 1,
+        });
+    }
+
+    fn move_to(&mut self, x: i32, y: i32) {
+        self.send(MouseEvent::Moved { x, y });
+    }
+
+    fn release(&mut self, x: i32, y: i32) {
+        self.send(MouseEvent::ButtonReleased {
+            button: MouseButton::Left,
+            x,
+            y,
+            click_count: 1,
+        });
+    }
+
+    fn send(&mut self, event: MouseEvent) {
+        self.pipeline.handle_event(&Event::Mouse(event));
+        self.frame();
+    }
+
+    fn drag(&mut self, from: (i32, i32), to: (i32, i32)) {
+        self.press(from.0, from.1);
+        self.move_to(to.0, to.1);
+        self.release(to.0, to.1);
+        self.tick(500);
+    }
+
+    fn touch(&mut self, phase: TouchPhase, x: i32, y: i32) {
+        self.now += 10_000_000;
+        let change = TouchChange {
+            seat_id: 0,
+            serial: self.now,
+            time_ns: self.now,
+            id: 7,
+            phase,
+            x,
+            y,
+            pressure: None,
+            touch_major: None,
+        };
+        self.pipeline.handle_event(&Event::TouchFrame(TouchFrame {
+            seat_id: 0,
+            serial: self.now,
+            time_ns: self.now,
+            changes: vec![change],
+        }));
+        self.frame();
+    }
+
+    fn is_dragging(&self) -> bool {
+        self.pipeline.has_drag_preview()
+    }
+}
+
+fn state<T: Clone + 'static>(value: T) -> State<T> {
+    State::new(generate_state_id(), value)
+}
+
+fn log() -> (Log, impl Fn(String) + Clone + 'static) {
+    let log = Log::default();
+    let write = log.clone();
+    (log, move |line| write.borrow_mut().push(line))
+}
+
+fn taken(log: &Log) -> Vec<String> {
+    core::mem::take(&mut log.borrow_mut())
+}
+
+fn tile(color: Color) -> impl View + Clone {
+    Rectangle::new().fill(color).frame(100.0, 40.0)
+}
+
+/// A column from the top left corner of the window.
+fn column(views: Vec<Box<dyn View>>) -> impl View + Clone {
+    VStack::new(views)
+        .spacing(0.0)
+        .alignment(Alignment::TopLeading)
+        .frame(WIDTH as f32, HEIGHT as f32)
+        .content_alignment(Alignment::TopLeading)
+}
+
+fn source_and_target(write: impl Fn(String) + Clone + 'static) -> impl View + Clone {
+    let (drag, targeted, enter, dropped) = (write.clone(), write.clone(), write.clone(), write);
+    column(vec![
+        Box::new(
+            tile(RED)
+                .draggable(5_u32)
+                .on_drag(move |on| drag(alloc::format!("drag {on}"))),
+        ),
+        Box::new(tile(BLUE)),
+        Box::new(
+            tile(BLUE)
+                .drop_destination(move |value: u32, at| {
+                    dropped(alloc::format!("drop {value} at {},{}", at.x, at.y))
+                })
+                .on_targeted(move |on| targeted(alloc::format!("target {on}")))
+                .on_enter(move |value| enter(alloc::format!("enter {value}"))),
+        ),
+    ])
+}
+
+#[test]
+fn a_value_is_dropped_where_the_pointer_lets_go() {
+    let (log, write) = log();
+    let mut host = Host::new(source_and_target(write));
+    host.press(20, 10);
+    host.move_to(22, 12);
+    assert!(!host.is_dragging(), "still a click");
+    host.move_to(40, 60);
+    assert!(host.is_dragging());
+    assert_eq!(taken(&log), ["drag true"]);
+    // The copy keeps the grabbed point below the pointer, and is translucent.
+    let [_, red, _, blue] = host.pixel(22, 52);
+    assert!(red > 180 && blue > 20 && blue < 80, "{red} {blue}");
+    assert_eq!(host.pixel(18, 52), host.pixel(5, 75));
+    assert_eq!(host.pixel(10, 10), host.pixel(90, 30), "the source stays");
+
+    host.move_to(40, 90);
+    host.move_to(50, 95);
+    assert_eq!(taken(&log), ["target true", "enter 5"]);
+    host.move_to(40, 60);
+    assert_eq!(taken(&log), ["target false"]);
+    host.move_to(30, 100);
+    host.release(30, 105);
+    assert_eq!(
+        taken(&log),
+        [
+            "target true",
+            "enter 5",
+            "target false",
+            "drop 5 at 30,25",
+            "drag false"
+        ]
+    );
+    host.tick(500);
+    assert!(!host.is_dragging());
+    assert_eq!(host.pixel(30, 60), host.pixel(5, 75), "no preview is left");
+    assert!(!host.pipeline.has_active_animation());
+}
+
+#[test]
+fn a_drag_without_a_drop_returns_to_its_view() {
+    type End = fn(&mut Host);
+    let ends: [End; 4] = [
+        |host| host.release(250, 60),
+        |host| {
+            host.pipeline
+                .handle_event(&Event::Keyboard(KeyEvent::Pressed {
+                    keycode: KeyCode::Escape,
+                    modifiers: KeyModifiers::empty(),
+                }));
+        },
+        |host| {
+            host.pipeline
+                .handle_event(&Event::Focus(crate::event::FocusEvent::Lost));
+        },
+        |host| {
+            host.send(MouseEvent::ButtonCancelled {
+                button: MouseButton::Left,
+                x: 250,
+                y: 60,
+            })
+        },
+    ];
+    for end in ends {
+        let (log, write) = log();
+        let mut host = Host::new(source_and_target(write));
+        host.press(20, 10);
+        host.move_to(250, 60);
+        end(&mut host);
+        assert_eq!(taken(&log), ["drag true", "drag false"]);
+        assert!(host.is_dragging(), "on the way back");
+        host.tick(60);
+        host.tick(500);
+        host.tick(500);
+        assert!(!host.is_dragging() && !host.pipeline.has_active_animation());
+        assert_eq!(host.pixel(250, 60), host.pixel(299, 199));
+        // The button may still be down.
+        host.move_to(20, 100);
+        host.release(20, 100);
+        assert_eq!(taken(&log), [""; 0]);
+    }
+}
+
+#[test]
+fn destinations_choose_by_type_value_and_nesting() {
+    let (log, write) = log();
+    let (outer, inner, text) = (write.clone(), write.clone(), write);
+    let content = column(vec![
+        Box::new(tile(RED).draggable(5_u32)),
+        Box::new(
+            column(vec![
+                Box::new(
+                    tile(BLUE)
+                        .drop_destination(move |value: u32, _| {
+                            inner(alloc::format!("inner {value}"))
+                        })
+                        .accepts(|value| *value < 5),
+                ),
+                Box::new(tile(BLUE).drop_destination(move |value: String, _| text(value))),
+                Box::new(
+                    tile(BLUE)
+                        .drop_destination(|_: u32, _| panic!())
+                        .disabled(true),
+                ),
+            ])
+            .frame(300.0, 160.0)
+            .drop_destination(move |value: u32, _| outer(alloc::format!("outer {value}"))),
+        ),
+    ]);
+    let mut host = Host::new(content);
+    for y in [50, 90, 130] {
+        host.drag((20, 10), (30, y));
+        assert_eq!(taken(&log), ["outer 5"], "{y}");
+    }
+}
+
+#[test]
+fn clicks_and_inner_drags_keep_working() {
+    let (log, write) = log();
+    let (click, dropped) = (write.clone(), write);
+    let value = state(0.0_f32);
+    let content = column(vec![
+        Box::new(
+            Button::new("Press")
+                .on_click(move || click("click".into()))
+                .frame(100.0, 40.0)
+                .draggable(1_u32),
+        ),
+        Box::new(
+            Slider::new(value.clone())
+                .frame(100.0, 40.0)
+                .draggable(2_u32),
+        ),
+        Box::new(tile(RED).draggable(3_u32).disabled(true)),
+        Box::new(
+            tile(BLUE)
+                .drop_destination(move |value: u32, _| dropped(alloc::format!("drop {value}"))),
+        ),
+    ]);
+    let mut host = Host::new(content);
+    host.press(20, 20);
+    host.release(21, 21);
+    assert_eq!(taken(&log), ["click"]);
+    host.drag((20, 20), (20, 130));
+    assert_eq!(taken(&log), ["drop 1"], "and no click");
+    host.press(20, 60);
+    host.move_to(80, 60);
+    assert!(value.get() > 0.5);
+    host.move_to(80, 130);
+    host.release(80, 130);
+    host.drag((20, 100), (20, 130));
+    assert_eq!(taken(&log), [""; 0]);
+}
+
+/// Rows that make room while one of them is dragged over the others.
+#[derive(Clone)]
+struct Rows {
+    items: State<Vec<u32>>,
+}
+
+impl View for Rows {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(crate::element::ComponentElement::new_with_builder(
+            self.clone(),
+            |rows: &Self| {
+                let views: Vec<Box<dyn View>> = rows
+                    .items
+                    .get()
+                    .into_iter()
+                    .map(|item| {
+                        let items = rows.items.clone();
+                        Box::new(
+                            tile(if item == 1 { RED } else { BLUE })
+                                .draggable(item)
+                                .drop_destination(|_: u32, _| {})
+                                .on_enter(move |dragged| {
+                                    let dragged = *dragged;
+                                    items.update(|items| {
+                                        let to = items.iter().position(|other| *other == item);
+                                        items.retain(|other| *other != dragged);
+                                        items.insert(to.unwrap().min(items.len()), dragged);
+                                    });
+                                })
+                                .key(u64::from(item)),
+                        ) as Box<dyn View>
+                    })
+                    .collect();
+                Box::new(VStack::new(views).spacing(0.0))
+            },
+        ))
+    }
+
+    fn listenables(&self) -> Vec<&dyn Listenable> {
+        vec![&self.items]
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+#[test]
+fn rows_reorder_while_one_is_dragged() {
+    let items = state(vec![1, 2, 3, 4]);
+    let mut host = Host::new(column(vec![Box::new(Rows {
+        items: items.clone(),
+    })]));
+    host.press(20, 10);
+    host.move_to(20, 50);
+    assert_eq!(items.get(), [2, 1, 3, 4]);
+    host.move_to(20, 55);
+    assert_eq!(items.get(), [2, 1, 3, 4], "over itself now");
+    host.move_to(20, 130);
+    assert_eq!(items.get(), [2, 3, 4, 1]);
+    host.move_to(20, 10);
+    host.release(20, 10);
+    assert_eq!(items.get(), [1, 2, 3, 4]);
+}
+
+#[test]
+fn the_drag_outlives_its_view() {
+    let items = state(vec![1, 2]);
+    let (log, write) = log();
+    let content = column(vec![
+        Box::new(
+            tile(BLUE).drop_destination(move |value: u32, _| write(alloc::format!("drop {value}"))),
+        ),
+        Box::new(Rows {
+            items: items.clone(),
+        }),
+    ]);
+    let mut host = Host::new(content);
+    host.press(20, 50);
+    host.move_to(200, 50);
+    items.set(vec![2]);
+    host.frame();
+    host.move_to(200, 60);
+    let [_, red, _, _] = host.pixel(200, 60);
+    assert!(red > 180, "the preview is still there");
+    host.move_to(20, 10);
+    host.release(20, 10);
+    assert_eq!(taken(&log), ["drop 1"]);
+    host.tick(500);
+    // Without a view to return to, it just ends.
+    items.set(vec![1, 2]);
+    host.frame();
+    host.press(20, 50);
+    host.move_to(200, 50);
+    items.set(vec![2]);
+    host.frame();
+    host.release(200, 50);
+    assert!(!host.is_dragging());
+}
+
+fn scrolling(write: impl Fn(String) + Clone + 'static) -> impl View + Clone {
+    let rows = (0..20_u32)
+        .map(|row| {
+            let write = write.clone();
+            Box::new(
+                tile(if row % 2 == 0 { RED } else { BLUE })
+                    .draggable(row)
+                    .drop_destination(move |value: u32, _| {
+                        write(alloc::format!("{value} on {row}"))
+                    }),
+            ) as Box<dyn View>
+        })
+        .collect::<Vec<_>>();
+    ScrollView::new(VStack::new(rows).spacing(0.0))
+        .content_size(300.0, 800.0)
+        .frame(300.0, 200.0)
+}
+
+#[test]
+fn holding_a_drag_at_the_edge_scrolls() {
+    let (log, write) = log();
+    let mut host = Host::new(scrolling(write));
+    host.press(150, 50);
+    host.move_to(150, 100);
+    assert!(!host.pipeline.has_active_animation(), "idle in the middle");
+    host.move_to(150, 198);
+    assert!(host.pipeline.has_active_animation());
+    for _ in 0..200 {
+        host.pipeline.advance_animations(Duration::from_millis(16));
+    }
+    host.frame();
+    assert!(!host.pipeline.has_active_animation(), "idle at the end");
+    host.release(150, 198);
+    assert_eq!(taken(&log), ["1 on 19"]);
+    // The wheel scrolls as well, and what is below the pointer changes.
+    host.tick(500);
+    host.press(150, 100);
+    host.move_to(150, 110);
+    for _ in 0..40 {
+        host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
+            delta_x: 0,
+            delta_y: 120,
+            x: 150,
+            y: 110,
+            phase: WheelPhase::Moved,
+            source: ScrollSource::Wheel,
+        }));
+    }
+    host.frame();
+    host.release(150, 110);
+    assert_eq!(taken(&log), ["17 on 2"]);
+}
+
+#[test]
+fn a_resting_finger_lifts_and_a_moving_one_scrolls() {
+    let (log, write) = log();
+    let mut host = Host::new(scrolling(write));
+    host.touch(TouchPhase::Down, 150, 90);
+    host.tick(200);
+    host.touch(TouchPhase::Move, 152, 92);
+    assert!(!host.is_dragging());
+    host.tick(250);
+    assert!(host.is_dragging());
+    host.touch(TouchPhase::Move, 150, 130);
+    host.touch(TouchPhase::Up, 150, 130);
+    assert_eq!(taken(&log), ["2 on 3"]);
+    host.tick(500);
+
+    host.touch(TouchPhase::Down, 150, 150);
+    host.touch(TouchPhase::Move, 150, 110);
+    host.tick(600);
+    assert!(!host.is_dragging());
+    host.touch(TouchPhase::Up, 150, 110);
+    host.tick(3000);
+    // Scrolled by the finger, so another row is at the top.
+    host.touch(TouchPhase::Down, 150, 100);
+    host.tick(450);
+    host.touch(TouchPhase::Up, 150, 100);
+    let dropped = taken(&log);
+    assert!(dropped.len() == 1 && dropped[0] != "2 on 2", "{dropped:?}");
+    host.tick(500);
+    // A cancelled contact drops nothing.
+    host.touch(TouchPhase::Down, 150, 100);
+    host.tick(450);
+    host.touch(TouchPhase::Cancel, 150, 100);
+    assert_eq!(taken(&log), [""; 0]);
+}
+
+#[test]
+fn an_own_preview_is_centered_on_the_pointer() {
+    let content =
+        column(vec![Box::new(tile(BLUE).draggable(1_u32).drag_preview(
+            || Rectangle::new().fill(RED).frame(20.0, 20.0),
+        ))]);
+    let mut host = Host::new(content);
+    host.press(5, 5);
+    host.move_to(200, 100);
+    for (x, y, inside) in [
+        (191, 91, true),
+        (208, 108, true),
+        (188, 100, false),
+        (212, 100, false),
+    ] {
+        assert_eq!(host.pixel(x, y) != host.pixel(299, 199), inside, "{x},{y}");
+    }
+}
+
+#[test]
+fn a_scaled_destination_gets_its_own_coordinates() {
+    let (log, write) = log();
+    let content = column(vec![
+        Box::new(tile(RED).draggable(1_u32)),
+        Box::new(
+            tile(BLUE)
+                .drop_destination(move |_: u32, at| write(alloc::format!("{},{}", at.x, at.y)))
+                .scale_effect(0.5),
+        ),
+    ]);
+    let mut host = Host::new(content);
+    // Half as large around its center, so from 25,50 to 75,70.
+    host.drag((20, 10), (10, 45));
+    assert_eq!(taken(&log), [""; 0]);
+    host.drag((20, 10), (45, 55));
+    assert_eq!(taken(&log), ["40,10"]);
+}

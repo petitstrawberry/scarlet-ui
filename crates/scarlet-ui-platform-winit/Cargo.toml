@@ -4,22 +4,39 @@ version = "1.0.0"
 edition = "2024"
 
 [features]
-default = ["std", "sgfx"]
+default = ["std", "sgfx", "accessibility"]
 std = ["scarlet-ui-core/std"]
 sgfx = ["dep:raw-window-handle", "dep:sgfx"]
+# Screen readers and other assistive technology, through AccessKit.
+accessibility = [
+    "dep:accesskit",
+    "dep:accesskit_macos",
+    "dep:accesskit_unix",
+    "dep:accesskit_windows",
+    "dep:unicode-segmentation",
+]
 
 [dependencies]
 scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false, features = ["std"] }
 scarlet-ui-renderer-sgfx = { path = "../scarlet-ui-renderer-sgfx", default-features = false, features = ["std"] }
 
 [target.'cfg(not(target_os = "scarlet"))'.dependencies]
+accesskit = { version = "0.25.2", optional = true }
 arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
 softbuffer = "0.4.8"
 winit = "0.30.13"
 raw-window-handle = { version = "0.6", optional = true }
 sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "f19cc61dddd720335a4df1183efd588a70716a69", package = "sgfx", default-features = false, features = ["std", "backend-wgpu"], optional = true }
+unicode-segmentation = { version = "1", optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+accesskit_unix = { version = "0.24.2", optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+accesskit_windows = { version = "0.35.3", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+accesskit_macos = { version = "0.27.3", optional = true }
 objc2-app-kit = { version = "0.2.2", default-features = false, features = ["NSView", "NSWindow", "NSPanel", "NSResponder", "NSApplication", "NSOpenPanel", "NSSavePanel", "NSMenu", "NSMenuItem", "NSEvent", "NSCell", "block2", "objc2-quartz-core"] }
 objc2-quartz-core = { version = "0.2.2", default-features = false, features = ["CALayer"] }
 serde = { version = "1", features = ["derive"] }
@@ -32,3 +49,6 @@ block2 = "0.5.1"
 [lib]
 name = "scarlet_ui_platform_winit"
 path = "src/lib.rs"
+
+[dev-dependencies]
+accesskit_consumer = "0.39.3"

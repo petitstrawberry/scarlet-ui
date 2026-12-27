@@ -8,7 +8,10 @@ use scarlet_ui::hstack;
 use scarlet_ui::prelude::*;
 use scarlet_ui::vstack;
 use scarlet_ui::{NavigationLink, NavigationView};
+use scarlet_ui_macros::View;
+use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
@@ -502,6 +505,7 @@ impl Specimen {
                 Slider::new(self.line_width.clone())
                     .min(1.0)
                     .max(8.0)
+                    .accessibility_label("Line width")
                     .frame((self.paper_width() - 144.0).max(100.0), 26.0)
             ]
             .spacing(6.0),
@@ -621,12 +625,266 @@ impl scarlet_ui::element::ElementRenderObject for FactoryPageLayout {
 }
 
 #[derive(Clone)]
+struct Planet {
+    name: &'static str,
+    kind: &'static str,
+    radius_km: u32,
+    moons: u32,
+}
+
+const fn planet(name: &'static str, kind: &'static str, radius_km: u32, moons: u32) -> Planet {
+    Planet {
+        name,
+        kind,
+        radius_km,
+        moons,
+    }
+}
+
+const PLANETS: [Planet; 8] = [
+    planet("Mercury", "Rocky", 2_440, 0),
+    planet("Venus", "Rocky", 6_052, 0),
+    planet("Earth", "Rocky", 6_371, 1),
+    planet("Mars", "Rocky", 3_390, 2),
+    planet("Jupiter", "Gas giant", 69_911, 95),
+    planet("Saturn", "Gas giant", 58_232, 146),
+    planet("Uranus", "Ice giant", 25_362, 28),
+    planet("Neptune", "Ice giant", 24_622, 16),
+];
+
+/// How strongly the rows of a group of settings are written.
+struct RowTone;
+
+impl EnvironmentKey for RowTone {
+    type Value = TextTone;
+
+    fn default_value() -> TextTone {
+        TextTone::Primary
+    }
+}
+
+/// A card on the board, and the column it is in.
+#[derive(Clone)]
+struct Card {
+    title: &'static str,
+    column: usize,
+}
+
+const COLUMNS: [&str; 3] = ["To do", "Doing", "Done"];
+const CARDS: [Card; 5] = [
+    card("Sketch the icon", 0),
+    card("Write the guide", 0),
+    card("Test on a tablet", 0),
+    card("Fix the tooltip", 1),
+    card("Pick a name", 2),
+];
+
+const fn card(title: &'static str, column: usize) -> Card {
+    Card { title, column }
+}
+
+/// What is dragged from card to card and from column to column.
+#[derive(Clone)]
+struct DraggedCard(&'static str);
+
+/// Cards that make room while one of them is dragged over the others.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct Board {
+    cards: State<Vec<Card>>,
+    dragged: State<Option<&'static str>>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl Board {
+    /// Move a card in front of another one, or to the end of a column.
+    fn place(cards: &State<Vec<Card>>, title: &str, column: usize, before: Option<&str>) {
+        with_animation(Animation::ease_out(Duration::from_millis(160)), || {
+            cards.update(|cards| {
+                let Some(from) = cards.iter().position(|card| card.title == title) else {
+                    return;
+                };
+                let to = before.and_then(|before| cards.iter().position(|card| card.title == before));
+                let mut card = cards.remove(from);
+                card.column = column;
+                cards.insert(to.unwrap_or(cards.len()).min(cards.len()), card);
+            });
+        });
+    }
+
+    fn card(&self, card: &Card, width: f32) -> impl View + Clone + use<> {
+        let (title, column) = (card.title, card.column);
+        let (cards, dragged) = (self.cards.clone(), self.dragged.clone());
+        let opacity = if self.dragged.get() == Some(title) {
+            0.35
+        } else {
+            1.0
+        };
+        Surface::new(
+            Text::new(title)
+                .text_style(TextStyle::Callout)
+                .padding(8.0)
+                .frame_width(width)
+                .content_alignment(Alignment::Leading),
+            SurfaceRole::Canvas,
+        )
+        .corner_radius(8.0)
+        .border_rounded(ColorPalette::default().border(), 1.0, 8.0)
+        .opacity(opacity)
+        .draggable(DraggedCard(title))
+        .on_drag(move |active| dragged.set(active.then_some(title)))
+        .drop_destination(|_: DraggedCard, _| {})
+        .on_enter(move |card| {
+            if card.0 != title {
+                Self::place(&cards, card.0, column, Some(title));
+            }
+        })
+        .key(title)
+    }
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let width = (self.width - 16.0) / 3.0;
+        let columns = (0..COLUMNS.len())
+            .map(|column| {
+                let cards = self.cards.clone();
+                let mut views: Vec<Box<dyn View>> = vec![Box::new(
+                    Text::new(COLUMNS[column])
+                        .text_style(TextStyle::Caption)
+                        .tone(TextTone::Secondary),
+                )];
+                views.extend(
+                    self.cards
+                        .get()
+                        .iter()
+                        .filter(|card| card.column == column)
+                        .map(|card| Box::new(self.card(card, width - 16.0)) as Box<dyn View>),
+                );
+                Box::new(
+                    Surface::new(
+                        VStack::new(views)
+                            .spacing(6.0)
+                            .alignment(Alignment::TopLeading)
+                            .padding(8.0)
+                            .frame(width, 210.0)
+                            .content_alignment(Alignment::TopLeading),
+                        SurfaceRole::Section,
+                    )
+                    .corner_radius(10.0)
+                    .drop_destination(|_: DraggedCard, _| {})
+                    .on_enter(move |card| {
+                        let there = cards
+                            .get()
+                            .iter()
+                            .any(|other| other.title == card.0 && other.column == column);
+                        if !there {
+                            Self::place(&cards, card.0, column, None);
+                        }
+                    }),
+                ) as Box<dyn View>
+            })
+            .collect::<Vec<_>>();
+        HStack::new(columns)
+            .spacing(8.0)
+            .alignment(Alignment::TopLeading)
+    }
+}
+
+/// All settings in one state; each control edits its part.
+#[derive(Clone)]
+struct Notifications {
+    enabled: bool,
+    sound: bool,
+    badges: bool,
+    volume: f32,
+}
+
+#[derive(View, Clone)]
+#[view(body = content)]
+struct SettingRow {
+    title: &'static str,
+    value: Binding<bool>,
+}
+
+impl SettingRow {
+    fn content(&self) -> impl View + Clone + use<> {
+        hstack![
+            Toggle::new(self.value.clone()).accessibility_label(self.title),
+            Text::new(self.title)
+                .text_style(TextStyle::Callout)
+                .tone(RowTone::current()),
+        ]
+        .spacing(8.0)
+        .alignment(Alignment::Center)
+    }
+}
+
+#[derive(View, Clone)]
+#[view(body = content)]
+struct NotificationSettings {
+    #[view(untracked)]
+    settings: State<Notifications>,
+    enabled: Binding<bool>,
+}
+
+impl NotificationSettings {
+    fn new(settings: &State<Notifications>) -> Self {
+        Self {
+            settings: settings.clone(),
+            enabled: settings.bind(|settings| &mut settings.enabled),
+        }
+    }
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let enabled = self.enabled.get();
+        vstack![
+            SettingRow {
+                title: "Notifications",
+                value: self.enabled.clone(),
+            },
+            vstack![
+                SettingRow {
+                    title: "Sound",
+                    value: self.settings.bind(|settings| &mut settings.sound),
+                },
+                SettingRow {
+                    title: "Badges",
+                    value: self.settings.bind(|settings| &mut settings.badges),
+                },
+                Slider::new(self.settings.bind(|settings| &mut settings.volume))
+                    .accessibility_label("Volume")
+                    .frame_width(180.0),
+            ]
+            .spacing(8.0)
+            .alignment(Alignment::Leading)
+            .padding_insets(EdgeInsets::new(24.0, 0.0, 0.0, 0.0))
+            .disabled(!enabled)
+            .environment::<RowTone>(if enabled {
+                TextTone::Primary
+            } else {
+                TextTone::Secondary
+            }),
+        ]
+        .spacing(8.0)
+        .alignment(Alignment::Leading)
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct WidgetFactory {
     viewport: State<Size>,
     page_width: State<f32>,
     slider_value: State<f32>,
     toggle_on: State<bool>,
     toggle_off: State<bool>,
+    sheet_shown: State<bool>,
+    alert_shown: State<bool>,
+    popover_shown: State<bool>,
+    planets: State<Vec<Planet>>,
+    planets_selected: State<BTreeSet<&'static str>>,
+    notifications: State<Notifications>,
+    cards: State<Vec<Card>>,
+    dragged_card: State<Option<&'static str>>,
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
@@ -654,6 +912,22 @@ impl WidgetFactory {
             slider_value: State::new(StateId::new(20), 0.42),
             toggle_on: State::new(StateId::new(21), true),
             toggle_off: State::new(StateId::new(33), false),
+            sheet_shown: State::new(StateId::new(36), false),
+            alert_shown: State::new(StateId::new(37), false),
+            popover_shown: State::new(StateId::new(38), false),
+            planets: State::new(StateId::new(39), PLANETS.to_vec()),
+            planets_selected: State::new(StateId::new(40), BTreeSet::from(["Earth"])),
+            notifications: State::new(
+                StateId::new(41),
+                Notifications {
+                    enabled: true,
+                    sound: true,
+                    badges: false,
+                    volume: 0.6,
+                },
+            ),
+            cards: State::new(StateId::new(42), CARDS.to_vec()),
+            dragged_card: State::new(StateId::new(43), None),
             text_value: State::new(StateId::new(22), String::from("Factory text field")),
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
@@ -802,6 +1076,78 @@ impl WidgetFactory {
         Button::new("Factory Button")
     }
 
+    fn modals(&self) -> impl View + Clone + use<> {
+        let (open, ask) = (self.sheet_shown.clone(), self.alert_shown.clone());
+        let (done, name) = (self.sheet_shown.clone(), self.text_value.clone());
+        let cleared = self.text_value.clone();
+        let (more, value) = (self.popover_shown.clone(), self.text_value.clone());
+        hstack![
+            Button::new("Edit...")
+                .on_click(move || open.set(true))
+                .sheet(self.sheet_shown.clone(), move || {
+                    let done = done.clone();
+                    vstack![
+                        Text::new("Edit the text").text_style(TextStyle::Title),
+                        TextField::new(name.clone()).frame_width(280.0),
+                        Button::new("Done")
+                            .on_click(move || done.set(false))
+                            .frame_width(280.0),
+                    ]
+                    .spacing(14.0)
+                    .padding(24.0)
+                })
+                .presentation_label("Edit the text"),
+            Button::new("Clear...")
+                .on_click(move || ask.set(true))
+                .alert(
+                    self.alert_shown.clone(),
+                    Alert::new("Clear the text?")
+                        .message("This cannot be undone.")
+                        .button(AlertButton::cancel("Cancel"))
+                        .button(AlertButton::destructive("Clear", move || {
+                            cleared.set(String::new())
+                        })),
+                )
+                .help("Empty the text, after asking"),
+            Button::new("Rename...")
+                .on_click(move || more.set(true))
+                .popover(self.popover_shown.clone(), move || {
+                    TextField::new(value.clone())
+                        .frame_width(180.0)
+                        .padding(12.0)
+                })
+                .presentation_label("Rename the text")
+                .help("Change the text in place"),
+        ]
+        .spacing(8.0)
+    }
+
+    fn table(&self) -> impl View + Clone + use<> {
+        Table::new(
+            self.planets.clone(),
+            |planet: &Planet| planet.name,
+            [
+                TableColumn::text("Name", |planet: &Planet| planet.name)
+                    .sort_by_key(|planet| planet.name),
+                TableColumn::text("Kind", |planet: &Planet| planet.kind)
+                    .sort_by_key(|planet| planet.kind),
+                TableColumn::text("Radius", |planet: &Planet| {
+                    format!("{} km", planet.radius_km)
+                })
+                .sort_by_key(|planet| planet.radius_km)
+                .alignment(Alignment::Trailing)
+                .width(104.0),
+                TableColumn::text("Moons", |planet: &Planet| planet.moons.to_string())
+                    .sort_by_key(|planet| planet.moons)
+                    .alignment(Alignment::Trailing)
+                    .width(76.0),
+            ],
+        )
+        .multiple_selection(self.planets_selected.clone())
+        .accessibility_label("Planets")
+        .frame(self.demo_width(420.0), 170.0)
+    }
+
     fn text_field(&self) -> impl View + Clone + use<> {
         TextField::new(self.text_value.clone())
             .placeholder("Enter value")
@@ -812,13 +1158,14 @@ impl WidgetFactory {
         Slider::new(self.slider_value.clone())
             .min(0.0)
             .max(1.0)
+            .accessibility_label("Slider")
             .frame_width(self.demo_width(320.0))
     }
 
     fn toggle(&self) -> impl View + Clone + use<> {
         hstack![
             hstack![
-                Toggle::new(self.toggle_off.clone()),
+                Toggle::new(self.toggle_off.clone()).accessibility_label("First toggle"),
                 Text::new(if self.toggle_off.get() { "On" } else { "Off" })
                     .text_style(TextStyle::Callout)
                     .tone(TextTone::Secondary),
@@ -826,7 +1173,7 @@ impl WidgetFactory {
             .spacing(8.0)
             .alignment(Alignment::Center),
             hstack![
-                Toggle::new(self.toggle_on.clone()),
+                Toggle::new(self.toggle_on.clone()).accessibility_label("Second toggle"),
                 Text::new(if self.toggle_on.get() { "On" } else { "Off" })
                     .text_style(TextStyle::Callout)
                     .tone(TextTone::Secondary),
@@ -1246,9 +1593,20 @@ impl WidgetFactory {
     fn inputs_page(&self) -> impl View + Clone + use<> {
         let content = vstack! {
             self.row("TextField", self.text_field()),
+            self.row("Sheet, alert, popover", self.modals()),
+            self.row_top("Table", self.table()),
             self.row("Select", self.select()),
             self.row("Slider", self.slider()),
             self.row_top("TextView", self.text_view()),
+            self.row_top(
+                "Drag and drop",
+                Board {
+                    cards: self.cards.clone(),
+                    dragged: self.dragged_card.clone(),
+                    width: self.demo_width(480.0),
+                },
+            ),
+            self.row_top("Settings", NotificationSettings::new(&self.notifications)),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
@@ -1308,6 +1666,31 @@ impl WidgetFactory {
         ))
     }
 
+    fn rich_text() -> impl View + Clone + use<> {
+        vstack![
+            RichText::markdown(
+                "Mix **bold**, *italic*, ***both***, ~~struck~~ and `code` in one \
+                 paragraph. It wraps between any two pieces, and 日本語の**太字**も使えます。",
+            ),
+            RichText::new("Any ")
+                .span(TextSpan::new("size").font_size(26.0).weight(FontWeight::Semibold))
+                .text(", ")
+                .span(TextSpan::new("color").color(Color::rgb(200, 40, 90)))
+                .text(" or ")
+                .span(TextSpan::new("highlight").background(Color::rgba(255, 200, 0, 110)))
+                .text(" on one baseline."),
+            RichText::markdown(
+                "Links such as [the project page](https://github.com/petitstrawberry/scarlet-ui) \
+                 open in the browser. Reach them with Tab, follow them with Enter. All of this can be selected and copied.",
+            )
+            .text_style(TextStyle::Callout)
+            .tone(TextTone::Secondary),
+        ]
+        .spacing(10.0)
+        .alignment(Alignment::Leading)
+        .text_selection(true)
+    }
+
     fn display_page(&self) -> impl View + Clone + use<> {
         let content = vstack! {
             self.row_top(
@@ -1322,6 +1705,7 @@ impl WidgetFactory {
                 .spacing(8.0)
                 .alignment(Alignment::Leading),
             ),
+            self.row_top("RichText", Self::rich_text()),
             self.row("Rectangle", self.rectangle()),
             self.row("Divider", self.divider()),
             self.row_top("Tabler Icons", self.icons()),

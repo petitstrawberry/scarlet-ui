@@ -2,6 +2,7 @@
 //!
 //! This module provides view modifiers that wrap and transform child views.
 
+mod accessibility;
 mod alignment;
 mod animation_scope;
 mod background;
@@ -15,7 +16,10 @@ mod presentation;
 mod repaint_boundary;
 mod safe_area;
 mod size;
+mod transition;
 
+pub(crate) use accessibility::{AccessibilityAttributes, AccessibilityRenderObject};
+pub use accessibility::{AccessibilityChildren, AccessibilityView};
 pub use alignment::{AlignmentFrame, AlignmentRenderObject};
 pub use animation_scope::AnimationScope;
 pub use background::{Background, BackgroundRenderObject};
@@ -30,10 +34,15 @@ pub use events::{
 pub use frame::{Frame, FrameRenderObject};
 pub use geometry::{OnGeometryChange, OnGeometryChangeRenderObject};
 pub use padding::{Padding, PaddingRenderObject};
-pub use presentation::{OffsetRenderObject, OffsetView, Opacity, OpacityRenderObject};
+pub use presentation::{
+    OffsetRenderObject, OffsetView, Opacity, OpacityRenderObject, TransformRenderObject,
+    TransformView,
+};
 pub use repaint_boundary::{RepaintBoundary, RepaintBoundaryRenderObject};
 pub use safe_area::{SafeArea, SafeAreaRenderObject};
 pub use size::{SetSize, SizeRenderObject};
+pub use transition::{TransitionRenderObject, TransitionView};
 
 mod context_menu;
 pub use context_menu::ContextMenu;
+pub(crate) use context_menu::ContextMenuRenderObject;

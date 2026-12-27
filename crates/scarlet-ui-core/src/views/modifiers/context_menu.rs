@@ -38,7 +38,7 @@ impl<V: View + Clone> View for ContextMenu<V> {
         self
     }
 }
-struct ContextMenuRenderObject {
+pub(crate) struct ContextMenuRenderObject {
     menu: Menu,
     size: Size,
 }

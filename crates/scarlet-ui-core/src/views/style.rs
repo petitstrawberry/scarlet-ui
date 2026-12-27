@@ -274,6 +274,11 @@ impl Default for GlassMaterial {
     }
 }
 
+/// The accent of a control that is disabled: the same, but faint.
+pub(crate) fn disabled_accent(color: Color) -> Color {
+    color.with_opacity(color.a * 0.4)
+}
+
 pub(crate) fn paint_glass_material(
     ctx: &mut PaintContext<'_>,
     rect: Rect,

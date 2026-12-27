@@ -291,6 +291,53 @@ pub trait Element {
         None
     }
 
+    /// Whether this child takes part in its parent's layout. Children that are
+    /// animating out and optional views without content do not.
+    fn occupies_layout(&self) -> bool {
+        true
+    }
+
+    /// Whether a layout has already given this child a position worth animating
+    /// from.
+    fn has_layout_position(&self) -> bool {
+        self.last_layout_constraints().is_some()
+    }
+
+    /// Whether this child was removed and only finishes its exit transition. It
+    /// is painted but receives no input or focus.
+    fn is_leaving(&self) -> bool {
+        false
+    }
+
+    /// Whether the exit of a leaving child has ended.
+    fn removal_finished(&self) -> bool {
+        false
+    }
+
+    /// Start an insertion transition after being mounted as a new child.
+    fn begin_insertion(&mut self) {}
+
+    /// Start an exit transition instead of being unmounted. Returning false asks
+    /// the parent to unmount immediately.
+    fn begin_removal(&mut self) -> bool {
+        false
+    }
+
+    /// Return from an unfinished exit because the view was inserted again.
+    fn cancel_removal(&mut self) {}
+
+    /// Unmount children whose exit has ended; returns whether any was released.
+    fn release_removed_children(&mut self) -> bool {
+        false
+    }
+
+    /// Whether descendants can currently draw outside this element's bounds
+    /// because of a presentation property.
+    fn presentation_affects_subtree_bounds(&self) -> bool {
+        self.render_object()
+            .is_some_and(|object| object.presentation_affects_subtree_bounds())
+    }
+
     /// Get child Elements
     fn children(&self) -> &[Box<dyn Element>];
 
@@ -470,6 +517,24 @@ pub trait Element {
         None
     }
 
+    /// Replace the layers this window presents above its content, in order from
+    /// back to front. Returns false, leaving `views` alone, for other elements.
+    fn set_modal_views(&mut self, _views: &mut Vec<Box<dyn View>>) -> bool {
+        false
+    }
+
+    /// The layers last set with [`Self::set_modal_views`], and leaving ones.
+    fn modal_layers_mut(&mut self) -> &mut [Box<dyn Element>] {
+        &mut []
+    }
+
+    /// Children before this index are covered by a modal: they stay visible but
+    /// take no keyboard focus or popup input and are hidden from assistive
+    /// technology. Zero unless this is a window presenting a modal.
+    fn modal_start(&self) -> usize {
+        0
+    }
+
     /// Get per-window size limits if this element represents a Window.
     fn get_window_size_limits(&self) -> Option<WindowSizeLimits> {
         None
@@ -480,10 +545,34 @@ pub trait Element {
         false
     }
 
+    /// Describe this element to assistive technology, apart from its children.
+    /// Called only while such technology is active.
+    fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
+        self.render_object()
+            .and_then(|object| object.accessibility())
+    }
+
+    /// Carry out an action offered by [`Self::accessibility`], for the element
+    /// (part zero) or one of its parts. Return whether anything was done.
+    fn perform_accessibility_action(
+        &mut self,
+        part: u32,
+        action: &crate::accessibility::AccessibilityAction,
+    ) -> bool {
+        self.render_object_mut()
+            .is_some_and(|object| object.perform_accessibility_action(part, action))
+    }
+
     /// Get text-input state if this element is the focused editable control.
     /// Editable snapshot for standard clipboard actions, including unfocused editors.
     fn text_edit_state(&self) -> Option<crate::clipboard::TextEditState> {
         None
+    }
+
+    /// Whether the text of [`Self::text_edit_state`] can only be selected and
+    /// copied.
+    fn text_is_read_only(&self) -> bool {
+        false
     }
 
     /// Apply an already authorized edit. `text` is present only after a platform

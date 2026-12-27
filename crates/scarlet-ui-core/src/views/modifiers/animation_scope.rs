@@ -87,6 +87,10 @@ impl<K: Clone + PartialEq + 'static> ElementRenderObject for AnimationScopeRende
         false
     }
 
+    fn forwards_transitions(&self) -> bool {
+        true
+    }
+
     fn update_needs_layout(&self) -> bool {
         false
     }

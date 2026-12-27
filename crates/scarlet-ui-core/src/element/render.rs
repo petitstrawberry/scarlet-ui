@@ -6,6 +6,7 @@
 #![allow(deprecated)]
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
@@ -51,7 +52,23 @@ fn sync_slider_dragging(
     crate::pipeline::mark_element_needs_paint(pipeline_id, id);
 }
 
-fn activate_toggle(
+/// Give a slider an exact value and report a change.
+pub(super) fn set_slider_value(
+    render_object: &mut crate::views::SliderRenderObject,
+    slider: &crate::views::Slider,
+    pipeline_id: PipelineId,
+    id: ElementId,
+    value: f32,
+) {
+    if slider.get_value().get() != value {
+        slider.get_value().set(value);
+        slider.invoke_on_change(value);
+    }
+    render_object.set_value(slider.get_value().get());
+    crate::pipeline::mark_element_needs_paint(pipeline_id, id);
+}
+
+pub(super) fn activate_toggle(
     toggle: &crate::views::Toggle,
     render_object: &mut crate::views::ToggleRenderObject,
     pipeline_id: PipelineId,
@@ -66,6 +83,34 @@ fn activate_toggle(
     crate::pipeline::mark_element_needs_paint(pipeline_id, id);
 }
 
+pub(super) fn choose_option(select: &crate::views::Select, index: usize) {
+    let selected_state = select.selected_index().clone();
+    if selected_state.get() != index {
+        selected_state.set(index);
+        select.invoke_on_change(index);
+    }
+}
+
+pub(super) fn close_select(
+    select: &crate::views::Select,
+    render_object: &mut crate::views::SelectRenderObject,
+) {
+    select.expanded().set(false);
+    render_object.set_expanded(false);
+    render_object.set_hovered_index(None);
+}
+
+pub(super) fn open_select(
+    select: &crate::views::Select,
+    render_object: &mut crate::views::SelectRenderObject,
+    highlight_selection: bool,
+) {
+    select.expanded().set(true);
+    render_object.set_expanded(true);
+    render_object.set_hovered_index(highlight_selection.then(|| select.selected_index().get()));
+    render_object.adjust_scroll();
+}
+
 fn activate_select(
     select: &crate::views::Select,
     render_object: &mut crate::views::SelectRenderObject,
@@ -76,23 +121,29 @@ fn activate_select(
 ) {
     if render_object.is_expanded() {
         if let Some(index) = render_object.option_index_at_point(point) {
-            let selected_state = select.selected_index().clone();
-            if selected_state.get() != index {
-                selected_state.set(index);
-                select.invoke_on_change(index);
-            }
+            choose_option(select, index);
         }
-        select.expanded().set(false);
-        render_object.set_expanded(false);
-        render_object.set_hovered_index(None);
+        close_select(select, render_object);
     } else if select.option_count() > 0 {
-        select.expanded().set(true);
-        render_object.set_expanded(true);
-        render_object
-            .set_hovered_index(highlight_selection_on_open.then(|| select.selected_index().get()));
-        render_object.adjust_scroll();
+        open_select(select, render_object, highlight_selection_on_open);
     }
     crate::pipeline::mark_element_needs_paint(pipeline_id, id);
+}
+
+pub(super) fn choose_sidebar_item(
+    render_object: &crate::views::navigation::NavigationSidebarRenderObject,
+    index: usize,
+    pipeline_id: PipelineId,
+    id: ElementId,
+) {
+    let selected_state = render_object.selected_index();
+    if selected_state.get() != index {
+        selected_state.set(index);
+        crate::pipeline::mark_element_needs_self_paint(pipeline_id, id);
+        if let Some(callback) = render_object.selection_callback(index) {
+            callback();
+        }
+    }
 }
 
 fn activate_sidebar(
@@ -105,14 +156,7 @@ fn activate_sidebar(
     let Some(index) = render_object.index_at_point(x as f32, y as f32) else {
         return false;
     };
-    let selected_state = render_object.selected_index();
-    if selected_state.get() != index {
-        selected_state.set(index);
-        crate::pipeline::mark_element_needs_self_paint(pipeline_id, id);
-        if let Some(callback) = render_object.selection_callback(index) {
-            callback();
-        }
-    }
+    choose_sidebar_item(render_object, index, pipeline_id, id);
     true
 }
 
@@ -146,6 +190,24 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// Whether this object presents a removed view that is still animating out.
+    fn is_leaving(&self) -> bool {
+        false
+    }
+    /// Whether insertion and removal transitions belong to the single child.
+    fn forwards_transitions(&self) -> bool {
+        false
+    }
+    /// Whether this object arranges a variable list of children and can keep
+    /// removed ones painted, outside layout, until their exit ends.
+    fn keeps_leaving_children(&self) -> bool {
+        false
+    }
+    /// Whether positions this layout assigns may be approached by animation.
+    fn animates_child_positions(&self) -> bool {
+        self.keeps_leaving_children()
+    }
+
     /// Update policy inherited by children during reconciliation.
     fn child_update_transaction(
         &self,
@@ -158,6 +220,15 @@ pub trait RenderObject: Any {
     fn subtree_opacity(&self) -> f32 {
         1.0
     }
+    /// Map applied to the children while painting and hit testing, in this
+    /// object's coordinates. It does not change layout. An object that returns
+    /// one must also return true from [`Self::has_opacity_scope`], because
+    /// retained CPU layers cannot be mapped.
+    fn subtree_transform(&self) -> Option<crate::geometry::Affine> {
+        None
+    }
+    /// Whether descendants need painting in one pass with their ancestors, for
+    /// opacity or a transform, instead of from retained CPU layers.
     fn has_opacity_scope(&self) -> bool {
         false
     }
@@ -170,10 +241,42 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// Whether an event this object just handled calls for layout or painting.
+    /// Return false when the states it listens to have asked for all of it.
+    fn event_needs_update(&self) -> bool {
+        true
+    }
+
+    /// The modifier keys held during the press that comes next.
+    fn set_pointer_modifiers(&mut self, _modifiers: crate::event::KeyModifiers) {}
+
+    /// Whether the pointer can hit this object and its descendants. Otherwise it
+    /// reaches what is painted below them.
+    fn allows_hit_testing(&self) -> bool {
+        true
+    }
+
     /// Build the current right-click menu. The pipeline presents it above the scene
     /// without changing keyboard focus. Called only when opening the menu.
     fn context_menu(&self) -> Option<crate::views::Menu> {
         None
+    }
+
+    /// Describe this object to assistive technology. Built-in controls do so
+    /// already. Called only while such technology is active.
+    fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
+        None
+    }
+
+    /// Carry out an action that [`Self::accessibility`] offers, for this
+    /// object (part zero) or one of its parts. Return whether anything was
+    /// done; the object is then painted again.
+    fn perform_accessibility_action(
+        &mut self,
+        _part: u32,
+        _action: &crate::accessibility::AccessibilityAction,
+    ) -> bool {
+        false
     }
 
     /// Whether this render object expands to the offered viewport width.
@@ -600,6 +703,11 @@ pub trait RenderObject: Any {
 /// # Type Parameters
 /// * `V` - The View type that created this element (must be Clone)
 /// * `R` - The RenderObject type that handles rendering
+struct Move {
+    target: Point,
+    position: crate::animation::Animated<Point>,
+}
+
 pub struct RenderElement<V: View + Clone, R: RenderObject> {
     id: ElementId,
     view: V,
@@ -613,14 +721,83 @@ pub struct RenderElement<V: View + Clone, R: RenderObject> {
     subscriptions: Vec<SubscriptionId>,
     mounted: bool,
     animation_registered: bool,
+    /// Children on their way to a position assigned by an animated layout.
+    moves: BTreeMap<ElementId, Move>,
     activation_key: Option<crate::event::KeyCode>,
     render_object_builder: Option<fn(&V) -> R>,
     render_object_updater: Option<fn(&mut R, &V) -> UpdateResult>,
     child_views_builder: Option<fn(&V) -> Vec<Box<dyn View>>>,
+    /// What surrounds the view, for when it rebuilds on its own.
+    environment: crate::environment::Values,
 }
 
 impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
     // Check the view, not just hit testing: captured input can outlive enabled state.
+    /// Move the children to a changed scroll offset and request their drawing.
+    fn show_scroll_offset(&mut self) {
+        match self.render_object.apply_scroll_offset(&mut self.children) {
+            ScrollOffsetUpdate::ChildrenChanged => {
+                crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id)
+            }
+            ScrollOffsetUpdate::NeedsComposite => {
+                crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id)
+            }
+            ScrollOffsetUpdate::NeedsPaint | ScrollOffsetUpdate::None => {
+                crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id)
+            }
+        }
+    }
+
+    /// Disable a control that is inside a disabled view. Returns whether that
+    /// changed the view. The next description starts out enabled again.
+    fn follow_environment(&mut self) -> bool {
+        use crate::environment::{EnvironmentKey, IsEnabled};
+        if self.environment.is_empty() || IsEnabled::current() {
+            return false;
+        }
+        let view: &mut dyn Any = &mut self.view;
+        if let Some(button) = view.downcast_mut::<crate::views::Button>() {
+            button.disable();
+        } else if let Some(field) = view.downcast_mut::<crate::views::TextField>() {
+            field.disable();
+        } else if let Some(select) = view.downcast_mut::<crate::views::Select>() {
+            select.disable();
+        } else if let Some(toggle) = view.downcast_mut::<crate::views::Toggle>() {
+            toggle.disable();
+        } else if let Some(slider) = view.downcast_mut::<crate::views::Slider>() {
+            slider.disable();
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// A text the user may select, although it cannot be edited.
+    fn selectable_text(&self) -> Option<&dyn crate::views::SelectableText> {
+        let object = self.render_object.as_any();
+        let text: &dyn crate::views::SelectableText =
+            if let Some(text) = object.downcast_ref::<crate::views::TextRenderObject>() {
+                text
+            } else {
+                object.downcast_ref::<crate::views::RichTextRenderObject>()?
+            };
+        text.selecting().is_some().then_some(text)
+    }
+
+    fn selectable_text_mut(&mut self) -> Option<&mut dyn crate::views::SelectableText> {
+        self.selectable_text()?;
+        let object = self.render_object.as_any_mut();
+        if object.is::<crate::views::TextRenderObject>() {
+            object
+                .downcast_mut::<crate::views::TextRenderObject>()
+                .map(|text| text as _)
+        } else {
+            object
+                .downcast_mut::<crate::views::RichTextRenderObject>()
+                .map(|text| text as _)
+        }
+    }
+
     fn control_is_disabled(&self) -> bool {
         self.view
             .as_any()
@@ -650,7 +827,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
 
     /// Create a new RenderElement with a View and RenderObject
     pub fn new(view: V, render_object: R) -> Self {
-        Self {
+        let mut element = Self {
             id: ElementId::generate(),
             view,
             render_object,
@@ -663,11 +840,17 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             subscriptions: Vec::new(),
             mounted: false,
             animation_registered: false,
+            moves: BTreeMap::new(),
             activation_key: None,
             render_object_builder: None,
             render_object_updater: None,
             child_views_builder: None,
+            environment: crate::environment::current(),
+        };
+        if element.follow_environment() {
+            element.render_object.update(&element.view);
         }
+        element
     }
 
     /// Create a leaf RenderElement whose RenderObject can be recreated locally.
@@ -690,10 +873,12 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             subscriptions: Vec::new(),
             mounted: false,
             animation_registered: false,
+            moves: BTreeMap::new(),
             activation_key: None,
             render_object_builder: Some(render_object_builder),
             render_object_updater: None,
             child_views_builder: None,
+            environment: crate::environment::current(),
         }
     }
 
@@ -712,10 +897,12 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             subscriptions: Vec::new(),
             mounted: false,
             animation_registered: false,
+            moves: BTreeMap::new(),
             activation_key: None,
             render_object_builder: None,
             render_object_updater: None,
             child_views_builder: None,
+            environment: crate::environment::current(),
         }
     }
 
@@ -746,10 +933,12 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             subscriptions: Vec::new(),
             mounted: false,
             animation_registered: false,
+            moves: BTreeMap::new(),
             activation_key: None,
             render_object_builder: Some(render_object_builder),
             render_object_updater: None,
             child_views_builder: Some(child_views_builder),
+            environment: crate::environment::current(),
         }
     }
 
@@ -793,10 +982,12 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             subscriptions: Vec::new(),
             mounted: false,
             animation_registered: false,
+            moves: BTreeMap::new(),
             activation_key: None,
             render_object_builder: Some(render_object_builder),
             render_object_updater: Some(render_object_updater),
             child_views_builder: Some(child_views_builder),
+            environment: crate::environment::current(),
         }
     }
 
@@ -818,6 +1009,14 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         for listenable in listenables {
             let element_id = self.id;
             let pipeline_id = self.pipeline_id;
+            if self.presenter().is_some() {
+                // Only the window has to change, not the wrapped view.
+                self.subscriptions
+                    .push(listenable.subscribe_any(Arc::new(move || {
+                        crate::pipeline::mark_presentations_changed(pipeline_id)
+                    })));
+                continue;
+            }
             let invalidation_kind = listenable.invalidation_kind();
             let callback = Arc::new(move || match invalidation_kind {
                 InvalidationKind::Build => {
@@ -876,15 +1075,118 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
     }
 
     fn sync_visual_animation(&mut self) {
-        let active = self.mounted && self.render_object.has_visual_animation();
+        let active =
+            self.mounted && (self.render_object.has_visual_animation() || !self.moves.is_empty());
         if active != self.animation_registered {
             crate::animation::set_active(self.pipeline_id, self.id, active);
             self.animation_registered = active;
         }
     }
 
+    /// Continue gliding children toward their positions from the last layout.
+    fn advance_moves(&mut self, elapsed: Option<core::time::Duration>) -> bool {
+        if self.moves.is_empty() {
+            return false;
+        }
+        for child in &mut self.children {
+            if let Some(moving) = self.moves.get_mut(&child.id()) {
+                match elapsed {
+                    Some(elapsed) => moving.position.advance(elapsed),
+                    None => moving.position.finish(),
+                };
+                child.set_position(moving.position.value());
+            }
+        }
+        self.moves.retain(|_, moving| moving.position.is_active());
+        if self.mounted {
+            crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id);
+        }
+        true
+    }
+
+    /// Layout assigned final positions. Present children that moved because of
+    /// an animated structural change on their way there instead.
+    fn animate_moves(
+        &mut self,
+        animation: Option<crate::animation::Animation>,
+        previous: &[Option<Point>],
+    ) {
+        if animation.is_none() && self.moves.is_empty() {
+            return;
+        }
+        let mut old_moves = core::mem::take(&mut self.moves);
+        for (index, child) in self
+            .children
+            .iter_mut()
+            .filter(|child| child.occupies_layout())
+            .enumerate()
+        {
+            let target = child.position();
+            let moving = match (old_moves.remove(&child.id()), animation) {
+                (Some(mut moving), Some(animation)) if moving.target != target => {
+                    moving.position.retarget(target, Some(animation));
+                    Some(moving)
+                }
+                (Some(mut moving), _) => {
+                    // Ordinary layout moved the destination; keep the remaining
+                    // distance so other animations do not restart this one.
+                    moving.position.translate(Point::new(
+                        target.x - moving.target.x,
+                        target.y - moving.target.y,
+                    ));
+                    Some(moving)
+                }
+                (None, Some(animation)) => previous
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .filter(|from| *from != target)
+                    .map(|from| {
+                        let mut position = crate::animation::Animated::new(from);
+                        position.retarget(target, Some(animation));
+                        Move { target, position }
+                    }),
+                (None, None) => None,
+            };
+            if let Some(mut moving) = moving.filter(|moving| moving.position.is_active()) {
+                moving.target = target;
+                child.set_position(moving.position.value());
+                self.moves.insert(child.id(), moving);
+            }
+        }
+    }
+
+    fn presenter(&self) -> Option<&crate::views::modal::PresenterRenderObject> {
+        self.render_object.as_any().downcast_ref()
+    }
+
+    /// A presented modal was described anew, or its presenter comes or goes.
+    fn presentation_changed(&self) {
+        if self.mounted
+            && self
+                .presenter()
+                .is_some_and(|presenter| presenter.is_presented())
+        {
+            crate::pipeline::mark_presentations_changed(self.pipeline_id);
+        }
+    }
+
+    fn transition_mut(&mut self) -> Option<&mut crate::views::modifiers::TransitionRenderObject> {
+        self.render_object.as_any_mut().downcast_mut()
+    }
+
+    /// The only child taking part in layout, if there is exactly one.
+    fn only_layout_child(&self) -> Option<&dyn Element> {
+        let mut children = self.children.iter().filter(|child| child.occupies_layout());
+        let only = children.next()?;
+        children.next().is_none().then_some(only.as_ref())
+    }
+
     fn visual_animation_changed(&mut self, changed: bool) -> bool {
         self.sync_visual_animation();
+        if self.render_object.is_leaving() && !self.render_object.has_visual_animation() {
+            crate::animation::removal_finished(self.pipeline_id, self.id);
+        }
         if !changed || !self.mounted {
             return changed;
         }
@@ -920,8 +1222,11 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
 
     fn update_render_object_from_view(&mut self) -> (UpdateResult, bool) {
         let needs_layout = self.render_object.update_needs_layout();
-        let forced_finish = crate::animation::current_transaction().disables_animations
-            && self.render_object.finish_visual_animation();
+        let disabled = crate::animation::current_transaction().disables_animations;
+        if disabled {
+            self.advance_moves(None);
+        }
+        let forced_finish = disabled && self.render_object.finish_visual_animation();
         let update_result = if let Some(updater) = self.render_object_updater {
             updater(&mut self.render_object, &self.view)
         } else {
@@ -951,20 +1256,110 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             .render_object
             .child_update_transaction(crate::animation::current_transaction());
         crate::animation::with_transaction(transaction, || {
-            crate::element::update_children(&mut self.children, child_views, mount_context)
+            crate::element::update_children(
+                &mut self.children,
+                child_views,
+                mount_context,
+                self.render_object.keeps_leaving_children(),
+            )
         })
     }
 }
 
 impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     fn advance_visual_animation(&mut self, elapsed: core::time::Duration) -> bool {
+        let moved = self.advance_moves(Some(elapsed));
         let changed = self.render_object.advance_visual_animation(elapsed);
-        self.visual_animation_changed(changed)
+        self.visual_animation_changed(changed) || moved
     }
 
     fn finish_visual_animation(&mut self) -> bool {
+        let moved = self.advance_moves(None);
         let changed = self.render_object.finish_visual_animation();
-        self.visual_animation_changed(changed)
+        self.visual_animation_changed(changed) || moved
+    }
+
+    fn occupies_layout(&self) -> bool {
+        if self.render_object.forwards_transitions() {
+            return self
+                .children
+                .first()
+                .is_none_or(|child| child.occupies_layout());
+        }
+        !self.render_object.is_leaving()
+    }
+
+    fn is_leaving(&self) -> bool {
+        self.render_object.is_leaving()
+            || (self.render_object.forwards_transitions()
+                && self
+                    .children
+                    .first()
+                    .is_some_and(|child| child.is_leaving()))
+    }
+
+    fn removal_finished(&self) -> bool {
+        if self.render_object.forwards_transitions() {
+            return self
+                .children
+                .first()
+                .is_some_and(|child| child.removal_finished());
+        }
+        self.render_object.is_leaving() && !self.render_object.has_visual_animation()
+    }
+
+    fn begin_insertion(&mut self) {
+        if let Some(transition) = self.transition_mut() {
+            transition.begin_insertion();
+            self.sync_visual_animation();
+        } else if self.render_object.forwards_transitions()
+            && let Some(child) = self.children.first_mut()
+        {
+            child.begin_insertion();
+        }
+    }
+
+    fn begin_removal(&mut self) -> bool {
+        if let Some(transition) = self.transition_mut() {
+            let leaving = transition.begin_removal();
+            self.sync_visual_animation();
+            return leaving;
+        }
+        self.render_object.forwards_transitions()
+            && self
+                .children
+                .first_mut()
+                .is_some_and(|child| child.begin_removal())
+    }
+
+    fn cancel_removal(&mut self) {
+        if let Some(transition) = self.transition_mut() {
+            transition.cancel_removal();
+            self.sync_visual_animation();
+        } else if self.render_object.forwards_transitions()
+            && let Some(child) = self.children.first_mut()
+        {
+            child.cancel_removal();
+        }
+    }
+
+    fn release_removed_children(&mut self) -> bool {
+        if !self.render_object.keeps_leaving_children()
+            || !crate::element::release_removed(&mut self.children)
+        {
+            return false;
+        }
+        if self.mounted {
+            crate::pipeline::mark_element_needs_layout(self.pipeline_id, self.id);
+        }
+        true
+    }
+
+    fn presentation_affects_subtree_bounds(&self) -> bool {
+        self.render_object.presentation_affects_subtree_bounds()
+            || !self.moves.is_empty()
+            || (self.render_object.keeps_leaving_children()
+                && self.children.iter().any(|child| child.is_leaving()))
     }
 
     fn id(&self) -> ElementId {
@@ -1013,6 +1408,8 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             self.unsubscribe_view_listenables();
         }
         self.view = typed_view.clone();
+        self.environment = crate::environment::current();
+        self.follow_environment();
         if self.control_is_disabled() {
             self.activation_key = None;
         }
@@ -1028,6 +1425,8 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         if self.mounted {
             self.subscribe_view_listenables();
         }
+
+        self.presentation_changed();
 
         let needs_layout = matches!(child_result, UpdateResult::Updated)
             || (matches!(render_result, UpdateResult::Updated) && render_needs_layout);
@@ -1070,12 +1469,15 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn rebuild(&mut self) -> UpdateResult {
+        let _environment = self.environment.enter();
         let (render_result, render_needs_layout) = self.update_render_object_from_view();
         if matches!(render_result, UpdateResult::Replaced) {
             return UpdateResult::Replaced;
         }
         self.sync_visual_animation();
         let child_result = self.update_children_from_view();
+        self.presentation_changed();
+
         let needs_layout = matches!(child_result, UpdateResult::Updated)
             || (matches!(render_result, UpdateResult::Updated) && render_needs_layout);
         let scroll_update = if !needs_layout {
@@ -1121,6 +1523,12 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         self.mounted = true;
         self.sync_visual_animation();
         self.subscribe_view_listenables();
+        if self
+            .presenter()
+            .is_some_and(|presenter| presenter.wants_presentation())
+        {
+            crate::pipeline::mark_presentations_changed(self.pipeline_id);
+        }
         for child in &mut self.children {
             child.mount(ctx);
         }
@@ -1131,6 +1539,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             child.unmount();
         }
         self.unsubscribe_view_listenables();
+        self.presentation_changed();
         if self.animation_registered {
             crate::animation::set_active(self.pipeline_id, self.id, false);
             self.animation_registered = false;
@@ -1172,11 +1581,8 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             return true;
         }
 
-        if self.children.len() == 1 {
-            return self.children[0].fill_width();
-        }
-
-        false
+        self.only_layout_child()
+            .is_some_and(|child| child.fill_width())
     }
 
     fn fill_height(&self) -> bool {
@@ -1203,11 +1609,8 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             return true;
         }
 
-        if self.children.len() == 1 {
-            return self.children[0].fill_height();
-        }
-
-        false
+        self.only_layout_child()
+            .is_some_and(|child| child.fill_height())
     }
 
     fn wants_keyboard_focus(&self) -> bool {
@@ -1232,6 +1635,14 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             .as_any()
             .downcast_ref::<crate::views::ButtonRenderObject>()
             .is_some_and(|button| button.is_focused())
+            || self
+                .render_object
+                .as_any()
+                .downcast_ref::<crate::views::LinkRenderObject>()
+                .is_some_and(|link| link.is_focused())
+            || self
+                .selectable_text()
+                .is_some_and(|text| text.is_focused())
         {
             return true;
         }
@@ -1273,6 +1684,12 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         self.view.as_any().is::<crate::views::Button>()
             || self.view.as_any().is::<crate::views::Toggle>()
             || self.view.as_any().is::<crate::views::Slider>()
+            || self
+                .render_object
+                .as_any()
+                .downcast_ref::<crate::views::LinkRenderObject>()
+                .is_some_and(|link| link.is_enabled())
+            || self.selectable_text().is_some()
             || self
                 .view
                 .as_any()
@@ -1318,9 +1735,46 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 constraints.max_height
             );
         }
-        let size = self
-            .render_object
-            .layout_with_children(constraints, &mut self.children);
+        let animation = (self.mounted && self.render_object.animates_child_positions())
+            .then(|| crate::animation::layout_animation(self.pipeline_id))
+            .flatten();
+        let previous: Vec<Option<Point>> = if animation.is_some() {
+            self.children
+                .iter()
+                .filter(|child| child.occupies_layout())
+                .map(|child| child.has_layout_position().then(|| child.position()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let size = if self.children.iter().all(|child| child.occupies_layout()) {
+            self.render_object
+                .layout_with_children(constraints, &mut self.children)
+        } else {
+            // Containers see only the children they arrange. The others keep
+            // their paint order and the position they were last given.
+            let slots: Vec<bool> = self.children.iter().map(|c| c.occupies_layout()).collect();
+            let (mut placed, others): (Vec<_>, Vec<_>) = core::mem::take(&mut self.children)
+                .into_iter()
+                .partition(|child| child.occupies_layout());
+            let size = self
+                .render_object
+                .layout_with_children(constraints, &mut placed);
+            let (mut placed, mut others) = (placed.into_iter(), others.into_iter());
+            self.children = slots
+                .into_iter()
+                .filter_map(|occupied| {
+                    if occupied {
+                        placed.next()
+                    } else {
+                        others.next()
+                    }
+                })
+                .collect();
+            size
+        };
+        self.animate_moves(animation, &previous);
+        self.sync_visual_animation();
         if crate::debug::is_enabled() {
             crate::logln!(
                 "[RenderElement::layout] render_object returned size={}x{}",
@@ -1383,6 +1837,13 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         if self.render_object.set_viewport_hint(viewport) && self.mounted {
             crate::pipeline::mark_element_needs_self_paint(self.pipeline_id, self.id);
         }
+        // The region of the untransformed children that can be visible.
+        let viewport = match self.render_object.subtree_transform() {
+            Some(transform) => transform
+                .inverse()
+                .map_or(viewport, |inverse| inverse.map_rect(viewport)),
+            None => viewport,
+        };
         let mut changed = false;
         for child in self.children.iter_mut() {
             let child_pos = child.position();
@@ -1459,15 +1920,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         {
             return false;
         }
-        match self.render_object.apply_scroll_offset(&mut self.children) {
-            ScrollOffsetUpdate::ChildrenChanged => {
-                crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id)
-            }
-            ScrollOffsetUpdate::NeedsComposite => {
-                crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id)
-            }
-            _ => crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id),
-        }
+        self.show_scroll_offset();
         true
     }
 
@@ -1475,21 +1928,55 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         if !self.render_object.reveal_text_input(request) {
             return false;
         }
-        match self.render_object.apply_scroll_offset(&mut self.children) {
-            ScrollOffsetUpdate::ChildrenChanged => {
-                crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id)
-            }
-            ScrollOffsetUpdate::NeedsComposite => {
-                crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id)
-            }
-            ScrollOffsetUpdate::NeedsPaint | ScrollOffsetUpdate::None => {
-                crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id)
-            }
+        self.show_scroll_offset();
+        true
+    }
+
+    fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
+        super::accessibility::describe(self.view.as_any(), self.render_object.as_any())
+            .or_else(|| self.render_object.accessibility())
+    }
+
+    fn perform_accessibility_action(
+        &mut self,
+        part: u32,
+        action: &crate::accessibility::AccessibilityAction,
+    ) -> bool {
+        if self.control_is_disabled() {
+            return false;
+        }
+        if let Some(done) = super::accessibility::perform(
+            self.view.as_any(),
+            self.render_object.as_any_mut(),
+            self.pipeline_id,
+            self.id,
+            part,
+            action,
+        ) {
+            return done;
+        }
+        if !self
+            .render_object
+            .perform_accessibility_action(part, action)
+        {
+            return false;
+        }
+        if action.required() == crate::accessibility::AccessibilityActions::SCROLL {
+            self.show_scroll_offset();
+        } else {
+            crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
         }
         true
     }
 
+    fn text_is_read_only(&self) -> bool {
+        self.selectable_text().is_some()
+    }
+
     fn text_edit_state(&self) -> Option<crate::clipboard::TextEditState> {
+        if let Some(text) = self.selectable_text() {
+            return text.edit_state();
+        }
         if self.control_is_disabled() {
             return None;
         }
@@ -1550,7 +2037,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             return false;
         }
         let handled =
-            if let Some(view) = self.view.as_any().downcast_ref::<crate::views::TextField>() {
+            if let Some(text) = self.selectable_text_mut() {
+                text.apply(action)
+            } else if let Some(view) = self.view.as_any().downcast_ref::<crate::views::TextField>() {
                 self.render_object
                     .as_any_mut()
                     .downcast_mut::<crate::views::TextFieldRenderObject>()
@@ -1619,6 +2108,10 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             {
                 object.pointer_modifiers = *modifiers;
             }
+            if let Some(text) = self.selectable_text_mut() {
+                text.set_pointer_modifiers(*modifiers);
+            }
+            self.render_object.set_pointer_modifiers(*modifiers);
             return false;
         }
 
@@ -1651,7 +2144,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     && let crate::event::KeyEvent::Pressed { keycode, .. } = key_event
                 {
                     use crate::event::KeyCode;
-                    let step = (slider.get_max() - slider.get_min()) / 100.0;
+                    let step = slider.keyboard_step();
                     let value = slider.get_value().get();
                     let next = match keycode {
                         KeyCode::Left | KeyCode::Down => Some(value - step),
@@ -1664,15 +2157,27 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     };
                     if let Some(next) = next {
                         let next = next.clamp(slider.get_min(), slider.get_max());
-                        if next != value {
-                            slider.get_value().set(next);
-                            slider.invoke_on_change(next);
-                        }
-                        object.set_value(slider.get_value().get());
-                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                        set_slider_value(object, slider, self.pipeline_id, self.id, next);
                         return true;
                     }
                 }
+            }
+            if _phase == Phase::Target
+                && let Some(text) = self.selectable_text_mut()
+            {
+                let handled = text.handle_keyboard(*key_event);
+                if handled {
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                }
+                return handled;
+            }
+            if _phase == Phase::Target
+                && let Some(link) = self
+                    .render_object
+                    .as_any()
+                    .downcast_ref::<crate::views::LinkRenderObject>()
+            {
+                return link.handle_keyboard(*key_event);
             }
             if _phase == Phase::Target
                 && let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>()
@@ -1867,6 +2372,20 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             if _phase == Phase::Capture {
                 return false;
             }
+            if let Some(modal) = self
+                .render_object
+                .as_any()
+                .downcast_ref::<crate::views::modal::ModalLayerRenderObject>()
+            {
+                // Without focus the modal stands in for the window root, which
+                // also offers unrouted keys to its content.
+                return (_phase == Phase::Target
+                    && self
+                        .children
+                        .iter_mut()
+                        .any(|child| child.handle_event(_event, _phase)))
+                    || modal.handle_key(key_event);
+            }
             // Scroll containers receive unconsumed navigation on the normal
             // ancestor route, after the focused editor/control has handled it.
             if self.render_object.owns_child_viewport()
@@ -1965,12 +2484,26 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 if !focused {
                     self.activation_key = None;
                 }
+                if let Some(text) = self.selectable_text_mut() {
+                    text.handle_focus(*focus_event);
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                    return true;
+                }
                 if let Some(object) = self
                     .render_object
                     .as_any_mut()
                     .downcast_mut::<crate::views::ToggleRenderObject>()
                 {
                     object.set_focused(focused);
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                    return true;
+                }
+                if let Some(link) = self
+                    .render_object
+                    .as_any_mut()
+                    .downcast_mut::<crate::views::LinkRenderObject>()
+                {
+                    link.set_focused(focused);
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                     return true;
                 }
@@ -2095,12 +2628,21 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     .render_object
                     .as_any_mut()
                     .downcast_mut::<crate::views::modifiers::OnClickRenderObject>()
+                    .filter(|click| click.is_enabled())
                 {
                     click.invoke_on_click();
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                     return true;
                 }
                 if _phase == Phase::Target {
+                    if let Some(link) = self
+                        .render_object
+                        .as_any()
+                        .downcast_ref::<crate::views::LinkRenderObject>()
+                    {
+                        link.activate();
+                        return true;
+                    }
                     if let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>()
                     {
                         button.invoke_on_click();
@@ -2170,6 +2712,13 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     .hit_test(Point::new(*x as f32, *y as f32))
             {
                 let select_word = matches!(gesture, crate::event::TouchGesture::LongPress { .. });
+                let point = Point::new(*x as f32, *y as f32);
+                if let Some(text) = self.selectable_text_mut()
+                    && text.handle_touch(point, select_word)
+                {
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                    return true;
+                }
                 if self
                     .view
                     .as_any()
@@ -2297,6 +2846,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 }
             }
             if self.render_object.handle_event(_event, _phase) {
+                if !self.render_object.event_needs_update() {
+                    return true;
+                }
                 match self.render_object.apply_scroll_offset(&mut self.children) {
                     ScrollOffsetUpdate::ChildrenChanged => {
                         crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id);
@@ -2381,6 +2933,14 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         let is_target_phase = _phase == Phase::Target;
         let is_bubble_phase = _phase == Phase::Bubble;
 
+        if is_target_phase && let Some(text) = self.selectable_text_mut() {
+            let handled = text.handle_mouse(mouse_event);
+            if handled {
+                crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+            }
+            return handled;
+        }
+
         if is_target_phase
             && let Some(text_field) = self.view.as_any().downcast_ref::<crate::views::TextField>()
             && let Some(render_object) = self
@@ -2433,7 +2993,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .render_object
                 .as_any_mut()
                 .downcast_mut::<crate::views::modifiers::OnClickRenderObject>()
-                .is_some()
+                .is_some_and(|click| click.is_enabled())
         {
             if let MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
@@ -2458,6 +3018,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         }
 
         if self.render_object.handle_event(_event, _phase) {
+            if !self.render_object.event_needs_update() {
+                return true;
+            }
             match self.render_object.apply_scroll_offset(&mut self.children) {
                 ScrollOffsetUpdate::ChildrenChanged => {
                     crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id);

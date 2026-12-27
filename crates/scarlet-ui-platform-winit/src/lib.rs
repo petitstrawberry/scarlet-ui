@@ -54,6 +54,8 @@ use ::winit::window::{
     CursorGrabMode, Fullscreen, Window as WinitWindow, WindowAttributes, WindowId,
 };
 
+#[cfg(feature = "accessibility")]
+mod accessibility;
 mod clipboard;
 #[cfg(target_os = "macos")]
 mod file_dialog;
@@ -798,7 +800,13 @@ impl WinitEventState {
     }
 }
 
+/// Shared by the window and the native event handler.
+#[cfg(feature = "accessibility")]
+type SharedAccessibility = Rc<RefCell<Option<accessibility::WindowAccessibility>>>;
+
 struct WinitWindowEntry {
+    #[cfg(feature = "accessibility")]
+    accessibility: SharedAccessibility,
     clipboard_access: std::sync::Arc<clipboard::Access>,
     state: Rc<RefCell<WinitEventState>>,
     window: Rc<WinitWindow>,
@@ -834,6 +842,22 @@ impl WinitSharedState {
             .borrow()
             .get(&window_id)
             .map(|entry| (entry.state.clone(), entry.window.clone()))
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn process_accessibility_event(&self, window_id: WindowId, event: &WindowEvent) {
+        let entry = self
+            .windows
+            .borrow()
+            .get(&window_id)
+            .map(|entry| (entry.accessibility.clone(), entry.window.clone()));
+        // Raising accessibility events can deliver window events.
+        if let Some((accessibility, window)) = entry
+            && let Ok(mut accessibility) = accessibility.try_borrow_mut()
+            && let Some(accessibility) = accessibility.as_mut()
+        {
+            accessibility.process_event(&window, event);
+        }
     }
 
     fn remove_window(&self, window_id: WindowId) {
@@ -1013,6 +1037,8 @@ impl ApplicationHandler for WinitPumpHandler {
         let Some((state, window)) = self.shared.window_entry(window_id) else {
             return;
         };
+        #[cfg(feature = "accessibility")]
+        self.shared.process_accessibility_event(window_id, &event);
         let mut state = state.borrow_mut();
 
         // Winit does not expose a dedicated fullscreen-changed event. Its
@@ -1231,7 +1257,9 @@ impl ApplicationHandler for WinitPumpHandler {
                     use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
                     if let Key::Character(key) = event.key_without_modifiers() {
                         let action = self.shared.menus.borrow().option_shortcut(
-                            window_id, key.as_str(), state.modifiers,
+                            window_id,
+                            key.as_str(),
+                            state.modifiers,
                         );
                         if let Some((surface, action)) = action {
                             if event.state == WinitElementState::Pressed {
@@ -1347,6 +1375,8 @@ fn mark_pointer_lock_released(state: &mut WinitEventState) {
 }
 
 pub struct WinitPlatformWindow {
+    #[cfg(feature = "accessibility")]
+    accessibility: SharedAccessibility,
     clipboard: scarlet_ui_core::clipboard::TextClipboard,
     shared: Rc<WinitSharedState>,
     #[cfg(feature = "sgfx")]
@@ -1462,6 +1492,10 @@ impl WinitPlatformWindow {
         if let Some(position) = requested_position {
             attributes = attributes.with_position(position);
         }
+        #[cfg(feature = "accessibility")]
+        if accessibility::NEEDS_HIDDEN_WINDOW {
+            attributes = attributes.with_visible(false);
+        }
         let context = if let Some(active_loop) = active_loop {
             SoftbufferContext::new(active_loop.owned_display_handle())
                 .map_err(|_| Error::IoError)?
@@ -1484,6 +1518,14 @@ impl WinitPlatformWindow {
                     .map_err(|_| Error::WindowCreationFailed)?,
             )
         };
+        #[cfg(feature = "accessibility")]
+        let accessibility: SharedAccessibility = Rc::new(RefCell::new(
+            accessibility::WindowAccessibility::new(&window),
+        ));
+        #[cfg(feature = "accessibility")]
+        if accessibility::NEEDS_HIDDEN_WINDOW {
+            window.set_visible(true);
+        }
         window.set_ime_allowed(false);
         if matches!(
             placement,
@@ -1543,12 +1585,16 @@ impl WinitPlatformWindow {
         shared.windows.borrow_mut().insert(
             window.id(),
             WinitWindowEntry {
+                #[cfg(feature = "accessibility")]
+                accessibility: accessibility.clone(),
                 clipboard_access,
                 state: state.clone(),
                 window: window.clone(),
             },
         );
         Ok(Self {
+            #[cfg(feature = "accessibility")]
+            accessibility,
             clipboard,
             shared,
             #[cfg(feature = "sgfx")]
@@ -1954,6 +2000,28 @@ impl PlatformWindow for WinitPlatformWindow {
         Ok(())
     }
 
+    #[cfg(feature = "accessibility")]
+    fn accessibility_active(&mut self) -> bool {
+        self.accessibility
+            .borrow_mut()
+            .as_mut()
+            .is_some_and(|accessibility| accessibility.is_active())
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn sync_accessibility(&mut self, tree: scarlet_ui_core::accessibility::AccessibilityTree) {
+        if let Some(accessibility) = self.accessibility.borrow_mut().as_mut() {
+            accessibility.sync(tree, self.window.scale_factor());
+        }
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn poll_accessibility_action(
+        &mut self,
+    ) -> Option<scarlet_ui_core::accessibility::AccessibilityActionRequest> {
+        self.accessibility.borrow_mut().as_mut()?.poll_action()
+    }
+
     fn sync_text_input(&mut self, state: Option<&TextInputElementState>) {
         let Some(state) = state else {
             let mut event_state = self.state.borrow_mut();
@@ -2292,7 +2360,7 @@ mod tests {
     fn platform_defaults_and_window_limits_reach_native_attributes() {
         assert_eq!(WINIT_WINDOW_DEFAULTS.decoration, WindowDecoration::SYSTEM);
         let mut request = WindowCreateRequest {
-                output_id: None,
+            output_id: None,
             app_id: "test.window".into(),
             title: "Native".into(),
             size: Size::new(800., 600.),
@@ -2340,12 +2408,23 @@ mod tests {
 
     #[test]
     fn system_overlay_keeps_native_controls_and_requires_a_supported_frame() {
-        assert!(system_window_decorations_enabled(WindowDecoration::SYSTEM_OVERLAY));
-        assert_eq!(validate_window_decoration(WindowDecoration::new(WindowFrame::Custom, WindowTitleBar::SystemOverlay)), Err(Error::WindowDecorationUnsupported));
+        assert!(system_window_decorations_enabled(
+            WindowDecoration::SYSTEM_OVERLAY
+        ));
+        assert_eq!(
+            validate_window_decoration(WindowDecoration::new(
+                WindowFrame::Custom,
+                WindowTitleBar::SystemOverlay
+            )),
+            Err(Error::WindowDecorationUnsupported)
+        );
         #[cfg(target_os = "macos")]
         assert!(validate_window_decoration(WindowDecoration::SYSTEM_OVERLAY).is_ok());
         #[cfg(not(target_os = "macos"))]
-        assert_eq!(validate_window_decoration(WindowDecoration::SYSTEM_OVERLAY), Err(Error::WindowDecorationUnsupported));
+        assert_eq!(
+            validate_window_decoration(WindowDecoration::SYSTEM_OVERLAY),
+            Err(Error::WindowDecorationUnsupported)
+        );
     }
 
     #[test]

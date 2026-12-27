@@ -15,6 +15,8 @@ const BASE_TILES: usize = 64;
 // slots instead of cycling through whole phases on each subpixel scroll.
 const MAX_TILES: usize = 128;
 const MAX_TILE_DEPTH: usize = 8;
+/// Changed regions of a tile that are drawn on their own.
+const MAX_TILE_PASSES: usize = 4;
 
 // Failed cold tiles must not be retried at the same density every frame.
 // Plans hold weak recordings; immutable revisions and DPI changes get a new plan.
@@ -46,7 +48,12 @@ pub(super) struct Tile {
 // Only truncating image/icon origins need a sign-dependent key. Text rounds
 // on the physical grid and is invariant under integer translations, including
 // when it crosses the window origin.
-fn snap_dependencies(list: &DisplayList, tile: FloatRect, scale: u32) -> Vec<(Point, f32)> {
+// Only `selected` paint reaches the tile, so nothing else can depend on it.
+fn snap_dependencies(
+    selected: &PaintContext<'_>,
+    tile: FloatRect,
+    scale: u32,
+) -> Vec<(Point, f32)> {
     let factor = scale as f32 / 1000.;
     let intersects = |rect: FloatRect| {
         // Include both signs of physical truncation and fractional coverage.
@@ -54,7 +61,7 @@ fn snap_dependencies(list: &DisplayList, tile: FloatRect, scale: u32) -> Vec<(Po
             .intersect(tile)
             .is_some()
     };
-    list.flat_context()
+    selected
         .commands()
         .iter()
         .filter_map(|command| match command {
@@ -119,27 +126,40 @@ pub(super) fn pipeline(table: &ResourceTable) -> Result<RenderPipelineId> {
         .id())
 }
 
+// Opacity state already makes a recording non-self-contained. Every remaining
+// command except an opaque extension has a known, replayable footprint.
 fn eligible(list: &DisplayList) -> bool {
-    list.is_self_contained()
-        && list.flat_context().commands().iter().all(|command| {
-            matches!(
-                command,
-                PaintCommand::FillRoundedRect { .. }
-                    | PaintCommand::FillVerticalGradientRoundedRect { .. }
-                    | PaintCommand::StrokeRect { .. }
-                    | PaintCommand::StrokeRoundedRect { .. }
-                    | PaintCommand::DrawText { .. }
-                    | PaintCommand::DrawIcon { .. }
-                    | PaintCommand::FillPath { .. }
-                    | PaintCommand::StrokePath { .. }
-                    | PaintCommand::DrawRoundedRectShadow { .. }
-                    | PaintCommand::BackdropFilterRoundedRect { .. }
-                    | PaintCommand::DrawBuffer { .. }
-                    | PaintCommand::DrawBufferRect { .. }
-                    | PaintCommand::PushClip { .. }
-                    | PaintCommand::PopClip
-            )
+    list.is_self_contained() && !list.has_extensions()
+}
+
+// Widest physical footprint any filter in this picture samples around itself.
+// Descend only into recordings that do sample; a long list has none.
+fn sampling_halo(list: &DisplayList, factor: f32) -> f32 {
+    if !list.reads_backdrop() {
+        return 0.;
+    }
+    list.context()
+        .commands()
+        .iter()
+        .map(|command| match command {
+            PaintCommand::DrawDisplayList { list, .. } => sampling_halo(list, factor),
+            PaintCommand::BackdropFilterRoundedRect {
+                blur_radius,
+                refraction,
+                ..
+            } => {
+                let blur = (blur_radius.max(0.) * factor).min(64.);
+                blur + (blur / 4.).max(1.)
+                    + 2.
+                    + if *refraction > 0. {
+                        12. * 1.4 * factor
+                    } else {
+                        0.
+                    }
+            }
+            _ => 0.,
         })
+        .fold(0., f32::max)
 }
 
 fn contains_rect(outer: PixelBounds, inner: FloatRect) -> bool {
@@ -425,28 +445,7 @@ impl SgfxPaintEncoder {
         {
             tile.padding
         } else {
-            let mut halo = 0_f32;
-            if list.reads_backdrop() {
-                for command in list.flat_context().commands() {
-                    if let PaintCommand::BackdropFilterRoundedRect {
-                        blur_radius,
-                        refraction,
-                        ..
-                    } = command
-                    {
-                        let blur = (blur_radius.max(0.) * factor).min(64.);
-                        halo = halo.max(
-                            blur + (blur / 4.).max(1.)
-                                + 2.
-                                + if *refraction > 0. {
-                                    12. * 1.4 * factor
-                                } else {
-                                    0.
-                                },
-                        );
-                    }
-                }
-            }
+            let halo = sampling_halo(list, factor);
             (libm::ceilf(halo / factor) as u32) * unit
         };
         if padding * 2 >= extent {
@@ -477,6 +476,7 @@ impl SgfxPaintEncoder {
                 vertex_bytes: Vec::new(),
                 draws: Vec::new(),
                 uploads: Vec::new(),
+                transformed_meshes: Vec::new(),
             }));
         };
         let live = if list.reads_backdrop() {
@@ -635,19 +635,18 @@ impl SgfxPaintEncoder {
                         (padding as f32 - x as f32 * side as f32) / factor,
                         (padding as f32 - y as f32 * side as f32) / factor,
                     );
-                    let selected;
+                    let selected = list.context_for_region(
+                        Rect::from_xywh(
+                            -tile_offset.x - phase_values[0],
+                            -tile_offset.y - phase_values[1],
+                            extent as f32 / factor,
+                            extent as f32 / factor,
+                        ),
+                        scale,
+                    );
                     let source = if list.has_cached_descendants() {
                         list.context()
                     } else {
-                        selected = list.context_for_region(
-                            Rect::from_xywh(
-                                -tile_offset.x - phase_values[0],
-                                -tile_offset.y - phase_values[1],
-                                extent as f32 / factor,
-                                extent as f32 / factor,
-                            ),
-                            scale,
-                        );
                         &selected
                     };
                     let flat =
@@ -707,29 +706,44 @@ impl SgfxPaintEncoder {
                     self.backdrop_filters = 0;
                     self.backdrop_fallbacks = 0;
                     let rendered = (|| {
-                        for region in &regions {
-                            let left = libm::floorf(region.left() * factor).max(0.) as u32;
-                            let top = libm::floorf(region.top() * factor).max(0.) as u32;
-                            let right = (libm::ceilf(region.right() * factor) as u32).min(extent);
-                            let bottom = (libm::ceilf(region.bottom() * factor) as u32).min(extent);
-                            if right <= left || bottom <= top {
+                        let mut areas: Vec<_> = regions
+                            .iter()
+                            .filter_map(|region| {
+                                let left = libm::floorf(region.left() * factor).max(0.) as u32;
+                                let top = libm::floorf(region.top() * factor).max(0.) as u32;
+                                let right =
+                                    (libm::ceilf(region.right() * factor) as u32).min(extent);
+                                let bottom =
+                                    (libm::ceilf(region.bottom() * factor) as u32).min(extent);
+                                (right > left && bottom > top).then(|| PixelBounds {
+                                    x: left,
+                                    y: top,
+                                    width: right - left,
+                                    height: bottom - top,
+                                })
+                            })
+                            .collect();
+                        // Filters must not sample foreground left between the
+                        // regions, so those are reconstructed one by one. Other
+                        // regions share one lowering, and many of them one pass:
+                        // drawing at most a tile again costs less than a pass each.
+                        let separate = list.reads_backdrop();
+                        if !separate && areas.len() > MAX_TILE_PASSES {
+                            areas = super::bounding_area(&areas).into_iter().collect();
+                        }
+                        let batches = areas.chunks(if separate { 1 } else { MAX_TILE_PASSES });
+                        for areas in batches {
+                            let Some(area) = super::bounding_area(areas) else {
                                 continue;
-                            }
-                            let area = PixelBounds {
-                                x: left,
-                                y: top,
-                                width: right - left,
-                                height: bottom - top,
                             };
                             let frame = if nested {
                                 // Keep the reconstruction scissor around child composites too.
                                 let mut clipped = PaintContext::new();
-                                clipped.push_clip(Rect::new(
-                                    Point::new(left as f32 / factor, top as f32 / factor),
-                                    scarlet_ui_core::geometry::Size::new(
-                                        (right - left) as f32 / factor,
-                                        (bottom - top) as f32 / factor,
-                                    ),
+                                clipped.push_clip(Rect::from_xywh(
+                                    area.x as f32 / factor,
+                                    area.y as f32 / factor,
+                                    area.width as f32 / factor,
+                                    area.height as f32 / factor,
                                 ));
                                 clipped.append_retained_at(&flat, Point::ZERO);
                                 clipped.pop_clip();
@@ -739,7 +753,7 @@ impl SgfxPaintEncoder {
                             } else {
                                 super::retained::owned_frame(self.lower_once(&flat, scale, area)?)
                             };
-                            self.submit(executor, texture, UiColor::TRANSPARENT, &[area], &frame)?;
+                            self.submit(executor, texture, UiColor::TRANSPARENT, areas, &frame)?;
                         }
                         Ok::<_, FrameError<E::Error>>(())
                     })();
@@ -783,7 +797,7 @@ impl SgfxPaintEncoder {
                         return self.lower_cached_layer(executor, list, origin, scale, clips, full);
                     }
                     let dependencies = snap_dependencies(
-                        list,
+                        &selected,
                         FloatRect::new(
                             (x as f32 * side as f32 - padding as f32) / factor,
                             (y as f32 * side as f32 - padding as f32) / factor,
@@ -823,6 +837,7 @@ impl SgfxPaintEncoder {
                 if let Some(geometry) =
                     tessellator.textured_rect(rect, [[lo, lo], [hi, lo], [hi, hi], [lo, hi]])?
                 {
+                    tessellator.premultiply_geometry(geometry)?;
                     for scissor in subtract_regions(geometry.scissor, &live) {
                         push_draw(
                             &mut draws,
@@ -842,6 +857,7 @@ impl SgfxPaintEncoder {
             vertex_bytes: encode_paint_vertices(tessellator.vertices())?,
             draws,
             uploads: Vec::new(),
+            transformed_meshes: Vec::new(),
         };
         for area in live {
             // Cached output is absent throughout the dependency closure. Replay
@@ -1223,6 +1239,37 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn many_changed_records_share_one_pass_over_their_tile() {
+        let mut renderer = SgfxPaintEncoder::new(400, 400, false).unwrap();
+        let mut trace = Trace::default();
+        let mut list: Option<Arc<DisplayList>> = None;
+        for color in [UiColor::RED, UiColor::BLUE] {
+            let mut paint = PaintContext::new();
+            for row in 0..40 {
+                let mut record = PaintContext::new();
+                record.fill_rect(Rect::from_xywh(10., row as f32 * 10., 80., 5.), color);
+                paint.draw_display_list(Point::ZERO, record.into_display_list());
+            }
+            let bounds = Rect::from_xywh(0., 0., 400., 400.);
+            let layer = match &list {
+                Some(old) => paint.into_cached_layer_revision(bounds, old),
+                None => paint.into_cached_layer(bounds),
+            };
+            let mut scene = PaintContext::new();
+            scene.draw_display_list(Point::ZERO, layer.clone());
+            list = Some(layer);
+            trace.targets.clear();
+            let area = [(0, 0, 400, 400)];
+            renderer
+                .encode_frame(&mut trace, 0, None, &scene, UiColor::WHITE, 1000, &area)
+                .unwrap();
+        }
+        let tile = renderer.raster_tiles[0].texture;
+        let window = renderer.target_texture(0).unwrap();
+        assert_eq!(trace.targets, [tile, window]);
     }
 
     #[test]

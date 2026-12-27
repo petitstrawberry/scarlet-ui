@@ -935,6 +935,37 @@ impl TextGridRenderObject {
 }
 
 impl ElementRenderObject for TextGridRenderObject {
+    fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
+        use crate::accessibility::{AccessibilityProperties, AccessibilityRole, AccessibilityText};
+        let mut text = alloc::string::String::new();
+        let mut caret = 0;
+        // The second cell of a wide character is null.
+        fn characters(cells: &[TextGridCell]) -> impl Iterator<Item = char> {
+            cells.iter().map(|cell| cell.ch).filter(|ch| *ch != '\0')
+        }
+        for (index, row) in self
+            .grid
+            .cells()
+            .chunks(self.grid.columns().max(1))
+            .enumerate()
+        {
+            if let Some(cursor) = self.cursor.filter(|cursor| cursor.row == index) {
+                let before = characters(&row[..cursor.column.min(row.len())]);
+                caret = text.len() + before.map(char::len_utf8).sum::<usize>();
+            }
+            text.extend(characters(row));
+            text.truncate(text.trim_end_matches(' ').len());
+            text.push('\n');
+        }
+        text.truncate(text.trim_end().len());
+        let mut properties = AccessibilityProperties::new(AccessibilityRole::Terminal);
+        properties.text = Some(AccessibilityText {
+            document: crate::views::TextDocument::from_str(&text),
+            selection: crate::views::TextSelection::collapsed(text.floor_char_boundary(caret)),
+        });
+        Some(properties.into())
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let natural_width = self.grid.columns() as f32 * self.cell_width;
         let natural_height = self.grid.rows() as f32 * self.cell_height;

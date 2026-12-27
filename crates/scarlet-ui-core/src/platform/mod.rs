@@ -688,6 +688,23 @@ pub trait PlatformWindow: Any {
     /// Synchronize shared-popup keyboard ownership before text input state.
     fn sync_context_menu(&mut self, _open: bool) {}
 
+    /// Whether assistive technology is reading this window. The pipeline
+    /// describes its content only while this returns true.
+    fn accessibility_active(&mut self) -> bool {
+        false
+    }
+
+    /// Publish the content of the window to assistive technology.
+    fn sync_accessibility(&mut self, _tree: crate::accessibility::AccessibilityTree) {}
+
+    /// Take the next action that assistive technology asked for. Return it
+    /// once, on the thread that polls events.
+    fn poll_accessibility_action(
+        &mut self,
+    ) -> Option<crate::accessibility::AccessibilityActionRequest> {
+        None
+    }
+
     /// Synchronize focused text-input state with the backend.
     fn sync_text_input(&mut self, _state: Option<&TextInputElementState>) {}
 

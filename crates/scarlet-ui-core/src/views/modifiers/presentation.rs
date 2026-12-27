@@ -5,7 +5,7 @@ use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
     UpdateResult,
 };
-use crate::geometry::{Point, Size};
+use crate::geometry::{Affine, Alignment, Point, Size};
 use crate::view::View;
 use alloc::{boxed::Box, vec};
 use core::{any::Any, time::Duration};
@@ -318,6 +318,155 @@ impl ElementRenderObject for OpacityRenderObject {
 
     fn finish_visual_animation(&mut self) -> bool {
         self.opacity.finish()
+    }
+
+    fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+        self.size = constraints.constrain(Size::ZERO);
+        self.size
+    }
+
+    fn layout_with_children(
+        &mut self,
+        constraints: LayoutConstraints,
+        children: &mut [Box<dyn Element>],
+    ) -> Size {
+        self.size = layout_child(constraints, children, Point::ZERO);
+        self.size
+    }
+
+    fn size(&self) -> Size {
+        self.size
+    }
+
+    fn render(&mut self) {}
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+/// Scale factors, clockwise degrees, then the anchor in units of the view's size.
+type Transform = [f32; 5];
+
+/// Scale and rotate a child without changing the space reserved for it by layout.
+#[derive(Clone)]
+pub struct TransformView<V: View> {
+    inner: V,
+    transform: Transform,
+}
+
+impl<V: View> TransformView<V> {
+    /// Scale, then rotate clockwise by `degrees`, both around the center until
+    /// [`Self::anchor`] moves it. A negative scale mirrors. A non-finite scale
+    /// becomes one, and a non-finite angle zero.
+    pub fn new(inner: V, scale_x: f32, scale_y: f32, degrees: f32) -> Self {
+        let or = |value: f32, default: f32| if value.is_finite() { value } else { default };
+        Self {
+            inner,
+            transform: [
+                or(scale_x, 1.0),
+                or(scale_y, 1.0),
+                or(degrees, 0.0),
+                0.5,
+                0.5,
+            ],
+        }
+    }
+
+    /// The point of the view that stays in place.
+    pub fn anchor(mut self, anchor: Alignment) -> Self {
+        let anchor = anchor.unit_point();
+        self.transform[3..].copy_from_slice(&[anchor.x, anchor.y]);
+        self
+    }
+
+    pub fn inner(&self) -> &V {
+        &self.inner
+    }
+}
+
+impl<V: View + Clone> View for TransformView<V> {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(RenderElement::with_view_children_and_updater(
+            self.clone(),
+            |view| TransformRenderObject {
+                transform: Animated::new(view.transform),
+                size: Size::ZERO,
+            },
+            |render, view| {
+                let animation = current_transaction().effective_animation();
+                if render.transform.retarget(view.transform, animation) {
+                    UpdateResult::Updated
+                } else {
+                    UpdateResult::NoChange
+                }
+            },
+            |view| vec![view.inner.clone_view()],
+        ))
+    }
+
+    fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
+        self.inner.listenables()
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// Supplies a transform to paint and hit tests; emits no paint commands itself.
+pub struct TransformRenderObject {
+    transform: Animated<Transform>,
+    size: Size,
+}
+
+impl ElementRenderObject for TransformRenderObject {
+    // Only transformed descendants own a hit region, as with an offset.
+    fn hit_test(&self, _point: Point) -> bool {
+        false
+    }
+
+    fn presentation_affects_subtree_bounds(&self) -> bool {
+        true
+    }
+
+    // At rest without a transform this is an ordinary wrapper.
+    fn has_opacity_scope(&self) -> bool {
+        self.transform.is_active() || self.subtree_transform().is_some()
+    }
+
+    fn subtree_transform(&self) -> Option<Affine> {
+        let [x, y, degrees, anchor_x, anchor_y] = self.transform.value();
+        let anchor = Point::new(anchor_x * self.size.width, anchor_y * self.size.height);
+        Affine::scale_rotate(x, y, degrees, anchor).unless_identity()
+    }
+
+    fn update_needs_composite(&self) -> bool {
+        true
+    }
+
+    fn update_needs_layout(&self) -> bool {
+        false
+    }
+
+    fn update_needs_subtree_paint(&self) -> bool {
+        false
+    }
+
+    fn has_visual_animation(&self) -> bool {
+        self.transform.is_active()
+    }
+
+    fn advance_visual_animation(&mut self, delta: Duration) -> bool {
+        self.transform.advance(delta)
+    }
+
+    fn finish_visual_animation(&mut self) -> bool {
+        self.transform.finish()
     }
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {

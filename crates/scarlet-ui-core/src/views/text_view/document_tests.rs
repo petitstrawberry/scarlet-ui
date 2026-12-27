@@ -119,6 +119,37 @@ fn mixed_edits_match_string_and_preserve_undo_snapshots() {
 }
 
 #[test]
+fn walking_lines_matches_indexed_lookup_across_chunks_and_after_flattening() {
+    let long = "長い行".repeat(tree::CHUNK_BYTES / 4);
+    for text in [
+        String::new(),
+        "one".into(),
+        "\n".into(),
+        "a\r\n\nb\n".into(),
+        format!("{long}\n{long}"),
+        format!("{long}\n\n{}{long}\n", "short\n".repeat(900)),
+    ] {
+        let document = TextDocument::from_str(&text);
+        let walk = || {
+            let mut lines = Vec::new();
+            document.for_each_line(|range, line| lines.push((range, String::from(line))));
+            lines
+        };
+        let indexed = (0..document.line_count())
+            .map(|line| {
+                (
+                    document.line_range(line).unwrap(),
+                    document.line_text(line).unwrap().into_owned(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(walk(), indexed);
+        assert_eq!(document.as_str(), text);
+        assert_eq!(walk(), indexed, "a flattened revision has the same lines");
+    }
+}
+
+#[test]
 fn local_edits_and_queries_do_not_flatten_the_document() {
     let original = TextDocument::from_str(&"line\n".repeat(10000));
     let (edited, _) = original.insert(TextPosition::new(25000), "日本語\n");

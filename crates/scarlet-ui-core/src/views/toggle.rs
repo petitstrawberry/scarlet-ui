@@ -7,7 +7,7 @@ use crate::color::{Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{EdgeInsets, Offset, Point, Rect, Size};
 use crate::renderer::PaintContext;
-use crate::state::State;
+use crate::state::{Binding, State};
 use crate::view::View;
 use crate::views::style::{self, SurfaceRole};
 use alloc::boxed::Box;
@@ -25,9 +25,9 @@ pub struct Toggle {
 
 impl Toggle {
     /// Create a new Toggle
-    pub fn new(is_on: State<bool>) -> Self {
+    pub fn new(is_on: impl Into<Binding<bool>>) -> Self {
         Self {
-            is_on,
+            is_on: is_on.into().into_state(),
             enabled: true,
             on_change: None,
         }
@@ -51,6 +51,10 @@ impl Toggle {
 
     pub fn is_enabled(&self) -> bool {
         self.enabled
+    }
+
+    pub(crate) fn disable(&mut self) {
+        self.enabled = false;
     }
 
     /// Get the is_on state
@@ -288,7 +292,10 @@ impl ElementRenderObject for ToggleRenderObject {
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
         let palette = ColorPalette::default();
-        let (bg_color, thumb_color) = self.colors(&palette);
+        let (mut bg_color, thumb_color) = self.colors(&palette);
+        if !self.enabled {
+            bg_color = style::disabled_accent(bg_color);
+        }
         // Keep the existing hit target; the visible reference switch is a slim capsule.
         let track_height = 16.0;
         let track_y = origin.y + (self.size.height - track_height) / 2.0;

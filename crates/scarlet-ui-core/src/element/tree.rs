@@ -10,7 +10,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use crate::element::{Element, ElementId, TextInputElementState};
+use crate::element::{Element, ElementId, Space, TextInputElementState};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::pipeline::{MountContext, PipelineId};
 
@@ -174,6 +174,39 @@ impl ElementTree {
         Self::find_element_recursive(self.root.as_deref()?, id)
     }
 
+    /// Visit the elements with the given distinct IDs in one walk, in tree
+    /// order. Looking up each ID by itself is quadratic when many change.
+    pub(crate) fn visit_elements(&self, ids: &[ElementId], visit: &mut dyn FnMut(&dyn Element)) {
+        fn walk(
+            element: &dyn Element,
+            ids: &[ElementId],
+            remaining: &mut usize,
+            visit: &mut dyn FnMut(&dyn Element),
+        ) {
+            if ids.binary_search(&element.id()).is_ok() {
+                *remaining -= 1;
+                visit(element);
+            }
+            for child in element.children() {
+                if *remaining == 0 {
+                    return;
+                }
+                walk(child.as_ref(), ids, remaining, visit);
+            }
+        }
+
+        let Some(root) = self.root.as_deref() else {
+            return;
+        };
+        let mut ids = Vec::from(ids);
+        ids.sort_unstable();
+        ids.dedup();
+        let mut remaining = ids.len();
+        if remaining > 0 {
+            walk(root, &ids, &mut remaining, visit);
+        }
+    }
+
     /// Select a relayout ancestor in one search of the current tree. Inspect
     /// ancestors while unwinding, without allocating a path or searching from
     /// the root again for each ancestor's constraints and size.
@@ -273,20 +306,20 @@ impl ElementTree {
         None
     }
 
-    /// Collect the current origins along a retained route in one descent.
-    pub(crate) fn origins_for_path(&self, path: &[ElementId], out: &mut Vec<Point>) -> bool {
+    /// Collect the current spaces along a retained route in one descent.
+    pub(crate) fn spaces_for_path(&self, path: &[ElementId], out: &mut Vec<Space>) -> bool {
         out.clear();
         let Some(mut element) = self.root.as_deref() else {
             return false;
         };
-        let mut origin = Point::ZERO;
+        let mut space = Space::WINDOW;
         for (index, id) in path.iter().enumerate() {
             if element.id() != *id {
                 return false;
             }
-            origin.x += element.position().x;
-            origin.y += element.position().y;
-            out.push(origin);
+            let own = space.enter(element);
+            out.push(own);
+            space = own.children_of(element);
             if index + 1 == path.len() {
                 return true;
             }
@@ -334,6 +367,31 @@ impl ElementTree {
         }
     }
 
+    /// Path to the layer of the modal that takes this window's input, if any.
+    pub(crate) fn active_modal_path(&self) -> Option<Vec<ElementId>> {
+        let mut path = Vec::new();
+        let mut element = self.root.as_deref()?;
+        let mut found = false;
+        loop {
+            path.push(element.id());
+            if element.render_object().is_some_and(|object| {
+                object
+                    .as_any()
+                    .is::<crate::views::modal::ModalLayerRenderObject>()
+            }) {
+                return found.then_some(path);
+            }
+            let start = element.modal_start();
+            found |= start > 0;
+            // Only single wrappers stand above a window or a modal layer.
+            element = match &element.children()[start..] {
+                [child] => child.as_ref(),
+                [child, ..] if start > 0 => child.as_ref(),
+                _ => return None,
+            };
+        }
+    }
+
     /// Mounted elements requesting focus, in declaration order. Reconciliation
     /// uses this to adopt autofocus requests and clear competing focus state.
     pub(crate) fn keyboard_focus_claims(&self) -> Vec<ElementId> {
@@ -367,12 +425,20 @@ impl ElementTree {
         candidates
     }
 
+    /// Text that is only selectable takes focus from a click, not from Tab.
+    fn is_tab_stop(element: &dyn Element) -> bool {
+        element.accepts_keyboard_focus() && !element.text_is_read_only()
+    }
+
     fn collect_keyboard_focus_candidates(
         element: &dyn Element,
         parent_origin: Point,
         viewport: Rect,
         candidates: &mut Vec<ElementId>,
     ) {
+        if element.is_leaving() {
+            return;
+        }
         let bounds = element.bounds();
         let origin = Point::new(
             parent_origin.x + bounds.origin.x,
@@ -401,10 +467,10 @@ impl ElementTree {
         } else {
             viewport
         };
-        if element.accepts_keyboard_focus() && bounds.overlaps(&viewport) {
+        if Self::is_tab_stop(element) && bounds.overlaps(&viewport) {
             candidates.push(element.id());
         }
-        for child in element.children() {
+        for child in &element.children()[element.modal_start()..] {
             Self::collect_keyboard_focus_candidates(child.as_ref(), origin, viewport, candidates);
         }
     }
@@ -412,7 +478,7 @@ impl ElementTree {
     /// Return text-input state for the focused editable element, if any.
     pub fn focused_text_input_state(&self) -> Option<TextInputElementState> {
         let root = self.root.as_deref()?;
-        Self::focused_text_input_state_recursive(root, Point::ZERO, None)
+        Self::focused_text_input_state_recursive(root, Space::WINDOW, None)
     }
 
     /// Perform a hit test to find the element at a point
@@ -489,10 +555,7 @@ impl ElementTree {
             return None;
         }
 
-        let local_point = crate::geometry::Point {
-            x: point.x - element.position().x,
-            y: point.y - element.position().y,
-        };
+        let local_point = super::space::point_for_children(element, point);
         // Check children first (reverse order for z-index)
         for child in element.children().iter().rev() {
             if let Some(found) = self.hit_test_recursive(child.as_ref(), local_point) {
@@ -513,12 +576,12 @@ impl ElementTree {
         element: &'a dyn Element,
         point: crate::geometry::Point,
     ) -> Option<&'a dyn Element> {
-        let local_point = crate::geometry::Point {
-            x: point.x - element.position().x,
-            y: point.y - element.position().y,
-        };
+        if element.is_leaving() {
+            return None;
+        }
+        let local_point = super::space::point_for_children(element, point);
 
-        for child in element.children().iter().rev() {
+        for child in element.children()[element.modal_start()..].iter().rev() {
             if let Some(found) = self.hit_test_select_overlay_recursive(child.as_ref(), local_point)
             {
                 return Some(found);
@@ -541,9 +604,15 @@ impl ElementTree {
     }
 
     fn point_inside_element_clip(element: &dyn Element, point: crate::geometry::Point) -> bool {
+        if element.is_leaving() {
+            return false;
+        }
         let Some(render_object) = element.render_object() else {
             return true;
         };
+        if !render_object.allows_hit_testing() {
+            return false;
+        }
         let Some((clip_rect, _radius)) = render_object.clip_bounds(element.position()) else {
             return true;
         };
@@ -571,6 +640,9 @@ impl ElementTree {
     }
 
     fn find_keyboard_focus_recursive(element: &dyn Element, path: &mut Vec<ElementId>) -> bool {
+        if element.is_leaving() {
+            return false;
+        }
         path.push(element.id());
         if element.wants_keyboard_focus() {
             return true;
@@ -588,14 +660,11 @@ impl ElementTree {
 
     fn focused_text_input_state_recursive(
         element: &dyn Element,
-        parent_origin: Point,
+        around: Space,
         ancestor_clip: Option<Rect>,
     ) -> Option<TextInputElementState> {
-        let bounds = element.bounds();
-        let absolute_origin = Point {
-            x: parent_origin.x + bounds.origin.x,
-            y: parent_origin.y + bounds.origin.y,
-        };
+        let space = around.enter(element);
+        let absolute_origin = space.origin;
 
         let intersect = |a: Rect, b: Rect| {
             let left = a.left().max(b.left());
@@ -610,7 +679,7 @@ impl ElementTree {
         let local_clip = element
             .render_object()
             .and_then(|render| render.clip_bounds(absolute_origin))
-            .map(|(rect, _)| rect);
+            .map(|(rect, _)| space.to_window(rect));
         let clip = match (ancestor_clip, local_clip) {
             (Some(a), Some(b)) => Some(intersect(a, b)),
             (a, b) => a.or(b),
@@ -621,6 +690,7 @@ impl ElementTree {
             state.editor_id = Some(element.id());
             state.input_rect.origin.x += absolute_origin.x;
             state.input_rect.origin.y += absolute_origin.y;
+            state.input_rect = space.to_window(state.input_rect);
             if let Some(clip) = clip {
                 state.input_rect = intersect(state.input_rect, clip);
             }
@@ -628,12 +698,14 @@ impl ElementTree {
             // still reveal an editor that has moved outside its viewport.
             state.cursor_rect.origin.x += absolute_origin.x;
             state.cursor_rect.origin.y += absolute_origin.y;
+            state.cursor_rect = space.to_window(state.cursor_rect);
             return Some(state);
         }
 
+        let around = space.children_of(element);
         for child in element.children() {
             if let Some(state) =
-                Self::focused_text_input_state_recursive(child.as_ref(), absolute_origin, clip)
+                Self::focused_text_input_state_recursive(child.as_ref(), around, clip)
             {
                 return Some(state);
             }

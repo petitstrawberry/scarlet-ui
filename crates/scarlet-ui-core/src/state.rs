@@ -10,6 +10,13 @@ use core::any::Any;
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::println;
 
+mod binding;
+#[cfg(test)]
+mod binding_tests;
+
+pub use binding::Binding;
+use binding::{Access, Source};
+
 /// Unique identifier for State instances
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub struct StateId(u32);
@@ -115,29 +122,7 @@ impl<T> StateInner<T> {
         }
     }
 
-    fn get(&self) -> T
-    where
-        T: Clone,
-    {
-        self.value.lock().clone()
-    }
-
-    fn set(&self, value: T) {
-        *self.value.lock() = value;
-    }
-
-    fn update<F>(&self, f: F)
-    where
-        F: FnOnce(&mut T),
-    {
-        let mut value = self.value.lock();
-        f(&mut value);
-    }
-
-    fn notify(&self)
-    where
-        T: Clone,
-    {
+    fn notify(&self) {
         let subscribers = self.subscribers.lock();
         if crate::debug::is_enabled() {
             println!("[State] Notifying {} subscribers", subscribers.len());
@@ -162,10 +147,64 @@ impl<T> StateInner<T> {
 ///
 /// `State<T>` is a reference-counted container that can be cloned and shared.
 /// When the value is updated, all subscribers are notified.
+///
+/// Give a component a [`Binding`] when it should edit a value that is part of a
+/// larger state, or whose owner it does not need to know.
 #[derive(Clone)]
 pub struct State<T> {
     id: StateId,
-    inner: Arc<StateInner<T>>,
+    inner: Storage<T>,
+}
+
+/// Where the value of a state is.
+enum Storage<T> {
+    Own(Arc<StateInner<T>>),
+    /// Reached through another state. Only a [`Binding`] has one of these.
+    Derived(Arc<dyn Source<T> + Send + Sync>),
+}
+
+impl<T> Clone for Storage<T> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Own(inner) => Self::Own(inner.clone()),
+            Self::Derived(source) => Self::Derived(source.clone()),
+        }
+    }
+}
+
+// As for a value behind a mutex, which every kind of storage ends in.
+impl<T> core::panic::UnwindSafe for State<T> {}
+impl<T> core::panic::RefUnwindSafe for State<T> {}
+
+/// A state that does not keep its value alive.
+pub(crate) enum WeakState<T> {
+    Own(alloc::sync::Weak<StateInner<T>>),
+    Derived(Arc<dyn Access<T> + Send + Sync>),
+}
+
+impl<T> WeakState<T> {
+    pub(crate) fn with<R>(&self, read: impl FnOnce(&T) -> R) -> Option<R> {
+        match self {
+            Self::Own(inner) => inner.upgrade().map(|inner| read(&inner.value.lock())),
+            Self::Derived(source) => access(source.as_ref(), false, |value| read(value)),
+        }
+    }
+}
+
+/// Run a function on the value behind an object-safe source.
+fn access<T, R>(
+    source: &(impl Access<T> + ?Sized),
+    write: bool,
+    run: impl FnOnce(&mut T) -> R,
+) -> Option<R> {
+    let mut run = Some(run);
+    let mut result = None;
+    source.access(write, &mut |value| {
+        if let Some(run) = run.take() {
+            result = Some(run(value));
+        }
+    });
+    result
 }
 
 impl<T> State<T> {
@@ -183,7 +222,7 @@ impl<T> State<T> {
     pub fn new(id: StateId, value: T) -> Self {
         Self {
             id,
-            inner: Arc::new(StateInner::new(value)),
+            inner: Storage::Own(Arc::new(StateInner::new(value))),
         }
     }
 
@@ -197,7 +236,48 @@ impl<T> State<T> {
     where
         T: Clone,
     {
-        self.inner.get()
+        self.with(T::clone)
+    }
+
+    /// Read the value in place. `read` must not use this state otherwise.
+    pub(crate) fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
+        match &self.inner {
+            Storage::Own(inner) => read(&inner.value.lock()),
+            Storage::Derived(source) => access(source.as_ref(), false, |value| read(value))
+                .expect("a derived state always has a value to read"),
+        }
+    }
+
+    /// Change the value in place, without telling the subscribers. Returns
+    /// whether there was something to change.
+    fn write(&self, change: impl FnOnce(&mut T)) -> bool {
+        match &self.inner {
+            Storage::Own(inner) => {
+                change(&mut inner.value.lock());
+                true
+            }
+            Storage::Derived(source) => access(source.as_ref(), true, change).is_some(),
+        }
+    }
+
+    fn notify(&self) {
+        match &self.inner {
+            Storage::Own(inner) => inner.notify(),
+            Storage::Derived(source) => source.notify(),
+        }
+    }
+
+    /// Whether this is a view into another state, made anew with each view.
+    pub(crate) fn is_derived(&self) -> bool {
+        matches!(self.inner, Storage::Derived(_))
+    }
+
+    /// For subscribers, which the state would otherwise keep alive for good.
+    pub(crate) fn downgrade(&self) -> WeakState<T> {
+        match &self.inner {
+            Storage::Own(inner) => WeakState::Own(Arc::downgrade(inner)),
+            Storage::Derived(source) => source.downgrade(),
+        }
     }
 
     /// Set a new value and notify subscribers
@@ -205,10 +285,7 @@ impl<T> State<T> {
     where
         T: Clone,
     {
-        self.inner.set(value);
-        self.inner.notify();
-        // Last, so a woken runner sees what the subscribers changed too.
-        crate::activity::wake_application();
+        self.update(|current| *current = value);
     }
 
     /// Update the value in place and notify subscribers
@@ -217,19 +294,27 @@ impl<T> State<T> {
         F: FnOnce(&mut T),
         T: Clone,
     {
-        self.inner.update(f);
-        self.inner.notify();
-        crate::activity::wake_application();
+        if self.write(f) {
+            self.notify();
+            // Last, so a woken runner sees what the subscribers changed too.
+            crate::activity::wake_application();
+        }
     }
 
     /// Subscribe to value changes with a type-erased callback
     fn subscribe_any_impl(&self, callback: AnyCallback) -> SubscriptionId {
-        self.inner.subscribe_any(callback)
+        match &self.inner {
+            Storage::Own(inner) => inner.subscribe_any(callback),
+            Storage::Derived(source) => source.subscribe(callback),
+        }
     }
 
     /// Unsubscribe a previously registered subscription
     pub fn unsubscribe(&self, id: SubscriptionId) -> bool {
-        self.inner.unsubscribe(id)
+        match &self.inner {
+            Storage::Own(inner) => inner.unsubscribe(id),
+            Storage::Derived(source) => source.unsubscribe(id),
+        }
     }
 }
 
@@ -249,7 +334,7 @@ impl<T: Default> State<T> {
     pub fn initial(id: StateId) -> Self {
         Self {
             id,
-            inner: Arc::new(StateInner::new(T::default())),
+            inner: Storage::Own(Arc::new(StateInner::new(T::default()))),
         }
     }
 }
@@ -257,12 +342,12 @@ impl<T: Default> State<T> {
 impl<T> State<alloc::vec::Vec<T>> {
     /// Return the item count without cloning the vector or its items.
     pub fn len(&self) -> usize {
-        self.inner.value.lock().len()
+        self.with(alloc::vec::Vec::len)
     }
 
     /// Return whether the vector is empty without cloning its items.
     pub fn is_empty(&self) -> bool {
-        self.inner.value.lock().is_empty()
+        self.with(alloc::vec::Vec::is_empty)
     }
 }
 

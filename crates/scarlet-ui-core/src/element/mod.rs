@@ -1,5 +1,6 @@
 //! Element module - runtime components for ScarletUI
 
+pub(crate) mod accessibility;
 mod component;
 mod dirty;
 mod element;
@@ -8,6 +9,7 @@ mod hstack;
 mod id;
 mod reconcile;
 mod render;
+mod space;
 mod tree;
 mod vstack;
 
@@ -19,8 +21,9 @@ pub use element::{
 pub(crate) use focus::{focused_descendant_path, restore_focus_at_path};
 pub use hstack::HStackElement;
 pub use id::ElementId;
-pub(crate) use reconcile::{update_child, update_children};
+pub(crate) use reconcile::{ChildSlot, release_removed, update_child, update_children};
 pub use render::{RenderElement, RenderObject as ElementRenderObject, ScrollOffsetUpdate};
+pub(crate) use space::{Space, point_for_children, subtree_transform};
 pub use tree::{ElementTree, generate_element_id};
 pub use vstack::VStackElement;
 

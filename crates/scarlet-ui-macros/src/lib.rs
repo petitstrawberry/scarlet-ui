@@ -39,7 +39,63 @@ use syn::{
 ///
 /// This macro generates:
 /// - `impl View for CounterApp` - collects listenables and creates ComponentElement when a body is specified
-/// - `impl Default for CounterApp` - auto-initializes State fields with auto-generated StateId
+/// - `impl Default for CounterApp` - auto-initializes State fields with auto-generated StateId,
+///   if every field is a State
+///
+/// A component can also take values from its parent, including a `Binding` to a
+/// state that the parent owns. It rebuilds when a bound value changes:
+///
+/// ```rust
+/// use scarlet_ui::{Binding, HStack, State, StateId, Text, Toggle, View as _};
+/// use scarlet_ui_macros::View;
+///
+/// #[derive(View, Clone)]
+/// #[view(body = content)]
+/// struct SettingRow {
+///     title: &'static str,
+///     value: Binding<bool>,
+/// }
+///
+/// impl SettingRow {
+///     fn content(&self) -> HStack<(Text, Toggle)> {
+///         HStack::new((Text::new(self.title), Toggle::new(self.value.clone())))
+///     }
+/// }
+///
+/// let settings = State::new(StateId::new(1), (true, false));
+/// let row = SettingRow {
+///     title: "Sound",
+///     value: settings.bind(|settings| &mut settings.0),
+/// };
+/// assert_eq!(row.listenables().len(), 1);
+/// ```
+///
+/// Mark a field `#[view(untracked)]` when the component only hands it on, such
+/// as a state whose parts it binds. A change of it then rebuilds what uses it,
+/// but not the component:
+///
+/// ```rust
+/// use scarlet_ui::{HStack, State, StateId, Toggle, View as _};
+/// use scarlet_ui_macros::View;
+///
+/// #[derive(View, Clone)]
+/// #[view(body = content)]
+/// struct Switches {
+///     #[view(untracked)]
+///     values: State<(bool, bool)>,
+/// }
+///
+/// impl Switches {
+///     fn content(&self) -> HStack<(Toggle, Toggle)> {
+///         HStack::new((
+///             Toggle::new(self.values.bind(|values| &mut values.0)),
+///             Toggle::new(self.values.bind(|values| &mut values.1)),
+///         ))
+///     }
+/// }
+///
+/// assert!(Switches::default().listenables().is_empty());
+/// ```
 ///
 /// The type must implement `Clone`. Reusable components select an inherent
 /// method with `#[view(body = method_name)]`. It takes `&self` and returns an
@@ -142,17 +198,27 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
         },
     };
 
-    // Parse struct fields to find State<T> fields
-    let (state_fields, state_indices) = match &input.data {
-        Data::Struct(DataStruct { fields, .. }) => extract_state_fields_with_indices(fields),
-        _ => {
-            // For enums or other types, return empty
-            (Punctuated::new(), Vec::new())
-        }
+    // Parse struct fields to find State<T> and Binding<T> fields
+    let no_fields = Fields::Unit;
+    let fields = match &input.data {
+        Data::Struct(DataStruct { fields, .. }) => fields,
+        _ => &no_fields,
     };
+    let mut listenable_fields = std::vec::Vec::new();
+    for field in fields {
+        match is_untracked(field) {
+            Ok(true) => {}
+            Ok(false) if is_type(&field.ty, &["State", "Binding"]) => {
+                listenable_fields.extend(field.ident.as_ref())
+            }
+            Ok(false) => {}
+            Err(error) => return error.into_compile_error().into(),
+        }
+    }
+    let (state_fields, state_indices) = extract_state_fields_with_indices(fields);
 
-    // Generate code to collect State fields
-    let collect_state_fields: std::vec::Vec<proc_macro2::TokenStream> = state_fields
+    // Generate code to collect State and Binding fields
+    let collect_state_fields: std::vec::Vec<proc_macro2::TokenStream> = listenable_fields
         .iter()
         .map(|field_name| {
             let field_ident = quote::format_ident!("{}", field_name);
@@ -178,9 +244,10 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
         })
         .collect();
 
-    let has_state_fields = !state_fields.is_empty();
+    // There is no value to give to any other field.
+    let only_state_fields = !state_fields.is_empty() && state_fields.len() == fields.len();
 
-    let default_impl = if has_state_fields {
+    let default_impl = if only_state_fields {
         quote! {
             impl core::default::Default for #name {
                 fn default() -> Self {
@@ -215,6 +282,25 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
     };
 
     proc_macro::TokenStream::from(expanded)
+}
+
+/// Whether a field is marked `#[view(untracked)]`.
+fn is_untracked(field: &syn::Field) -> syn::Result<bool> {
+    let mut untracked = false;
+    for attr in field
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("view"))
+    {
+        attr.parse_nested_meta(|meta| {
+            if !meta.path.is_ident("untracked") {
+                return Err(meta.error("expected `untracked`"));
+            }
+            untracked = true;
+            Ok(())
+        })?;
+    }
+    Ok(untracked)
 }
 
 fn view_body(input: &DeriveInput) -> syn::Result<Option<syn::Ident>> {
@@ -398,8 +484,7 @@ fn extract_state_fields(fields: &Fields) -> Punctuated<syn::Ident, syn::token::C
         for field in &named_fields.named {
             let field_name = field.ident.as_ref().unwrap();
 
-            // Check if field type is State<T>
-            if is_state_type(&field.ty) {
+            if is_type(&field.ty, &["State"]) {
                 state_fields.push(field_name.clone());
             }
         }
@@ -417,25 +502,39 @@ fn extract_state_fields_with_indices(
     (state_fields, state_indices)
 }
 
-/// Check if a type is State<T> (either scarlet_ui::state::State or just State)
-fn is_state_type(ty: &syn::Type) -> bool {
+/// Check if a type has one of the names, whether or not it is written with its
+/// module. For simplicity, any type of that name is accepted.
+fn is_type(ty: &syn::Type, names: &[&str]) -> bool {
     if let syn::Type::Path(TypePath { path, .. }) = ty {
-        // Get the last segment of the path
-        if let Some(last_segment) = path.segments.last() {
-            // Check if it's "State"
-            if last_segment.ident == "State" {
-                // Optionally check if it's from scarlet_ui::state module
-                // For simplicity, we accept any "State" identifier
-                return true;
-            }
-        }
+        return path
+            .segments
+            .last()
+            .is_some_and(|last| names.iter().any(|name| last.ident == name));
     }
     false
 }
 
 #[cfg(test)]
 mod tests {
-    use super::view_body;
+    use super::{is_untracked, view_body};
+
+    #[test]
+    fn fields_accept_only_the_untracked_option() {
+        for (attrs, expected) in [
+            ("", Some(false)),
+            ("#[view(untracked)]", Some(true)),
+            ("#[view(body = content)]", None),
+        ] {
+            let input: syn::DeriveInput =
+                syn::parse_str(&format!("struct Row {{ {attrs} value: State<bool> }}"))
+                    .expect("syntactically valid derive input");
+            let syn::Data::Struct(data) = &input.data else {
+                unreachable!()
+            };
+            let field = data.fields.iter().next().expect("one field");
+            assert_eq!(is_untracked(field).ok(), expected, "{attrs}");
+        }
+    }
 
     #[test]
     fn view_body_is_optional_for_application_state() {

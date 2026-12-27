@@ -186,6 +186,72 @@ animation scopes. Nested synchronous scopes restore the preceding policy when
 they return. These policies travel with state invalidation into the deferred
 view rebuild; they are not a request to interpolate the `State` itself.
 
+## Insertion, removal and list changes
+
+`.transition(...)` describes how a view appears and disappears. It runs when the
+view is inserted or removed under an animation:
+
+```rust
+let rows: Vec<_> = items
+    .iter()
+    .map(|item| {
+        Text::new(item.name.clone())
+            .padding(8.0)
+            .transition(Transition::push(Edge::Trailing))
+            .key(item.id)
+    })
+    .collect();
+
+scarlet_ui::vstack! {
+    show_banner.then(|| {
+        Text::new("Saved").transition(Transition::opacity())
+    }),
+    VStack::new(rows).spacing(6.0),
+}
+```
+
+```rust
+with_animation(Animation::spring(Duration::from_millis(500), 0.8), || {
+    items.update(|items| { items.remove(0); });
+});
+```
+
+| Transition | Effect |
+| --- | --- |
+| `Transition::opacity()` | Fade. |
+| `Transition::offset(x, y)` | Move from and to a displacement in logical units. |
+| `Transition::move_edge(edge)` | Move from and toward an edge by the view's own size. |
+| `Transition::slide()` | In from the leading edge, out toward the trailing edge. |
+| `Transition::push(edge)` | Fade and move in from `edge`, out the opposite way. |
+| `Transition::scale(factor)` | Grow from a fraction of the full size, and shrink back to it. |
+| `Transition::rotation(degrees)` | Turn in from an angle, and back out to it. |
+| `Transition::identity()` | No motion, even under an animation. |
+| `Transition::asymmetric(a, b)` | Insert with `a`, remove with `b`. |
+| `a.combined(b)` | Both at once. |
+| `.anchor(alignment)` | Scale and rotate around this point instead of the center. |
+| `.animation(animation)` | Use this animation, with or without a surrounding one. |
+
+An `Option` of a view is a view, so `condition.then(|| ...)` shows or hides
+content. `None` takes no space in a stack, nor any stack spacing. `VStack`,
+`HStack` and `ZStack` accept a `Vec` of views; give its items a `.key(...)` so
+that they keep their identity when the list changes.
+
+A removed view leaves the layout at once and keeps painting, without receiving
+input or focus, until its exit ends. Inserting it again before then continues
+from where it is displayed, with its state intact. In `VStack`, `HStack`,
+`ZStack`, `.frame(...)` and `.alignment(...)`, the other children move smoothly
+to the positions that an animated insertion, removal or reorder gives them. This
+needs no modifier; `without_animation` makes the change immediate.
+
+Transitions belong to the inserted or removed view itself, not to views nested
+inside it. Apply `.transition(...)` outside other modifiers, with only
+`.animation(...)` and `.key(...)` after it. They run for direct children of
+the three stacks and for the content of an `Option`, an `Either` or a component
+body. `LazyVStack`, `ListView`, `GridView` and window content still insert and
+remove immediately. Two branches with the same view type are one view that
+changes; give them different keys to replace one with the other. Moving views are
+not clipped, and a container's own size and background change immediately.
+
 ## Timing and interruption
 
 | Constructor | Behavior |
@@ -211,8 +277,10 @@ target. Color channels and opacity additionally clamp to their valid ranges;
 presented frame dimensions and constraints clamp to nonnegative lengths.
 
 A new target during motion starts from the currently displayed value, avoiding
-a positional jump. It starts a fresh curve and duration; spring velocity is
-reset rather than preserved. Ordinary duplicate target updates do not restart
+a positional jump. It starts a fresh curve and duration. A finite spring also
+continues at the displayed velocity, whichever curve produced it, so reversing
+or redirecting motion bends toward the new target; the other curves start from
+their own initial speed. Ordinary duplicate target updates do not restart
 the timer. Keep the same view type, structural position, and stable key to
 retain its identity and transition.
 
@@ -226,25 +294,54 @@ target and stops repetition.
 ## Supported properties and current limits
 
 Arbitrary `View` subtrees can be wrapped in the supported frame, background,
-offset, and opacity modifiers. A custom component containing these modifiers
+offset, scale, rotation, and opacity modifiers. A custom component containing these modifiers
 works too: its supported properties animate when their targets change under
 an animation policy. This lets a card with text, charts, and buttons move,
-resize, change its background, or fade as composed content. Resizing a frame
-changes layout; it does not scale the contents or interpolate their font sizes.
+resize, turn, change its background, or fade as composed content. Resizing a
+frame changes layout; use `.scale_effect(...)` to enlarge the contents as drawn.
 
 | Property | Supported animation | Boundary |
 | --- | --- | --- |
 | `Frame` / `.frame(...)`, `.frame_width(...)`, `.frame_height(...)` | Finite dimensions and min/max constraints. | Layout changes as the displayed frame changes. Adding/removing an explicit dimension or changing to/from unbounded sizing snaps that field. |
 | `Background` / `.background(color)` | Base RGBA color. | Stored channels interpolate independently and clamp to `[0, 1]`; no gamma conversion or alpha premultiplication. This does not animate every color property, such as `Rectangle::fill` or a hover override. |
 | `.offset(x, y)` | Both translation coordinates. | Moves presentation and hit-testing coordinates without changing the layout footprint; reserve enough room for travel and overshoot. |
+| `.scale_effect(factor)`, `.scale_effect_xy(x, y)` | Both factors. | Enlarges the drawn content and its hit regions around the center without changing the layout footprint. Negative factors mirror. |
+| `.rotation_effect(degrees)` | The clockwise angle. | Turns the drawn content and its hit regions around the center without changing the layout footprint. The angle animates numerically, so 0 to 360 is a full turn and 350 to 10 goes backward. |
 | `.opacity(value)` | Opacity clamped to `[0, 1]`. | Modulates drawing primitives; overlapping descendants are not rendered into an isolated compositing group. |
 
-Initial insertion displays the initial values immediately. Animation currently
-applies to updates of these existing properties, not insertion/removal
-transitions or automatic layout matching. Scale, rotation, `Text` color or font
-size, `Rectangle::fill`, and custom graphics properties are not automatically
+Initial insertion displays the initial values of these properties immediately;
+use a transition, described above, to animate a view in or out. `Text` color or
+font size, `Rectangle::fill`, and custom graphics properties are not automatically
 animated. Arbitrary `State<T>` fields are not interpolated; a boolean or enum
 may choose target property values without itself being interpolated.
+
+### Scaling and rotating
+
+```rust
+Text::new("Hello")
+    .padding(12.0)
+    .background(Color::BLUE)
+    .scale_effect(if hovered { 1.1 } else { 1.0 })
+    .rotation_effect(if open { 90.0 } else { 0.0 })
+    .animation(Animation::spring(Duration::from_millis(400), 0.7), (hovered, open))
+```
+
+Append `.anchor(Alignment::TopLeading)`, for example, to a scale or rotation to
+keep that point in place instead of the center. Pointer and touch input, carets
+and popups follow the drawn content, and handlers receive coordinates of the
+untransformed view. Text and icons are drawn at a higher resolution when
+enlarged. Reserve room around the view, or clip its container, since neighbors do
+not move away.
+
+A blurred material, such as glass, keeps its blur while it is scaled up or down.
+While it is rotated or mirrored, it shows an opaque tint and its rim instead of
+the blur.
+
+While only the scale, rotation, offset, or opacity of a view changes, GPU backends
+keep its content on the GPU and submit a new matrix for each frame. This does not
+apply while a rounded clip outside the view cuts through it, or to custom paint
+extensions such as canvases inside it; then the content is prepared again for each
+frame.
 
 The public `Animatable` trait supplies interpolation for `f32`, `f64`,
 `[f32; N]`, `Point`, `Size`, and `Color`; implementing it for a custom model does

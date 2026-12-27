@@ -157,6 +157,56 @@ pub trait ViewExt: View {
         crate::views::modifiers::Opacity::new(self, opacity)
     }
 
+    /// Resize content as drawn, around its center, without changing its layout
+    /// footprint. Input follows the drawn content. Use
+    /// [`anchor`](crate::views::modifiers::TransformView::anchor) on the result
+    /// to keep another point in place.
+    fn scale_effect(self, scale: f32) -> crate::views::modifiers::TransformView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        self.scale_effect_xy(scale, scale)
+    }
+
+    /// [`scale_effect`](Self::scale_effect) with separate factors. A negative
+    /// factor mirrors the content.
+    fn scale_effect_xy(self, x: f32, y: f32) -> crate::views::modifiers::TransformView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::modifiers::TransformView::new(self, x, y, 0.0)
+    }
+
+    /// Turn content clockwise by `degrees` around its center, without changing
+    /// its layout footprint. Input follows the drawn content. Animation runs
+    /// through the numeric range, so 360 is one full turn from 0. Use
+    /// [`anchor`](crate::views::modifiers::TransformView::anchor) on the result
+    /// to turn around another point.
+    fn rotation_effect(self, degrees: f32) -> crate::views::modifiers::TransformView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::modifiers::TransformView::new(self, 1.0, 1.0, degrees)
+    }
+
+    /// Animate this view's insertion into and removal from its parent.
+    ///
+    /// Runs when a [`VStack`](crate::VStack), [`HStack`](crate::HStack) or
+    /// [`ZStack`](crate::ZStack) gains or loses the view, or when an `Option`,
+    /// `Either` or component body switches to or from it, under an animation
+    /// such as [`with_animation`](crate::with_animation). A removed view keeps
+    /// painting until its exit ends but no longer takes layout space, input or
+    /// focus. Apply this last, except for `.animation(...)` and `.key(...)`.
+    fn transition(
+        self,
+        transition: crate::animation::Transition,
+    ) -> crate::views::modifiers::TransitionView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::modifiers::TransitionView::new(self, transition)
+    }
+
     /// Attach a right-click menu, preserving the wrapped view's layout and focus.
     /// Commands use the same callbacks, enabled states and separators as [`crate::views::Menu`].
     fn context_menu(self, menu: crate::views::Menu) -> crate::views::modifiers::ContextMenu<Self>
@@ -164,6 +214,131 @@ pub trait ViewExt: View {
         Self: Sized + Clone,
     {
         crate::views::modifiers::ContextMenu::new(self, menu)
+    }
+
+    /// Present `content` above the window while `shown` is true.
+    ///
+    /// The sheet is centered at its own size, at most that of the window, and
+    /// takes all input until it is dismissed: by setting `shown` to false, with
+    /// Escape, or with a click outside it. The surface adds no padding. This
+    /// view keeps its layout and can be anywhere inside a [`Window`](crate::Window).
+    ///
+    /// ```no_run
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// # let editing = State::new(StateId::new(1), false);
+    /// let open = editing.clone();
+    /// let view = Button::new("Edit").on_click(move || open.set(true)).sheet(
+    ///     editing,
+    ///     || Text::new("Details").padding(24.0),
+    /// );
+    /// ```
+    fn sheet<W: View + Clone>(
+        self,
+        shown: impl Into<crate::state::Binding<bool>>,
+        content: impl Fn() -> W + 'static,
+    ) -> crate::views::PresentationView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::PresentationView::sheet(self, shown.into().into_state(), false, content)
+    }
+
+    /// Present a sheet about `item` while there is one. Dismissing it sets the
+    /// state to `None`. See [`Self::sheet`].
+    fn sheet_item<T: Clone + 'static, W: View + Clone>(
+        self,
+        item: impl Into<crate::state::Binding<Option<T>>>,
+        content: impl Fn(T) -> W + 'static,
+    ) -> crate::views::PresentationView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::PresentationView::sheet_item(self, item.into().into_state(), content)
+    }
+
+    /// Present `content` next to this view while `shown` is true.
+    ///
+    /// The popover appears below the view, or where
+    /// [`popover_edge`](crate::PresentationView::popover_edge) says, and stays
+    /// inside the window. It takes input and is dismissed like a
+    /// [`sheet`](Self::sheet), but the window behind it is not dimmed.
+    ///
+    /// ```no_run
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// # let shown = State::new(StateId::new(1), false);
+    /// let open = shown.clone();
+    /// let view = Button::new("Options").on_click(move || open.set(true)).popover(
+    ///     shown,
+    ///     || Text::new("Details").padding(12.0),
+    /// );
+    /// ```
+    fn popover<W: View + Clone>(
+        self,
+        shown: impl Into<crate::state::Binding<bool>>,
+        content: impl Fn() -> W + 'static,
+    ) -> crate::views::PresentationView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::PresentationView::sheet(self, shown.into().into_state(), true, content)
+    }
+
+    /// Explain this view in a tooltip when the pointer rests on it, and as its
+    /// hint to assistive technology. Where helped views nest, the innermost one
+    /// answers. The tooltip goes away with the next key, click or scroll.
+    ///
+    /// ```no_run
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let view = Button::new("Sync").help("Fetch changes from the server");
+    /// ```
+    fn help(self, text: impl Into<String>) -> crate::views::HelpView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::HelpView::new(self, text.into())
+    }
+
+    /// Ask `alert` above the window while `shown` is true. Each of its buttons
+    /// sets `shown` to false before running its action.
+    ///
+    /// ```no_run
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// # let asking = State::new(StateId::new(1), false);
+    /// let ask = asking.clone();
+    /// let view = Button::new("Delete").on_click(move || ask.set(true)).alert(
+    ///     asking,
+    ///     Alert::new("Delete this file?")
+    ///         .message("This cannot be undone.")
+    ///         .button(AlertButton::cancel("Cancel"))
+    ///         .button(AlertButton::destructive("Delete", || {})),
+    /// );
+    /// ```
+    fn alert(
+        self,
+        shown: impl Into<crate::state::Binding<bool>>,
+        alert: crate::views::Alert,
+    ) -> crate::views::PresentationView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::PresentationView::alert(self, shown.into().into_state(), alert)
+    }
+
+    /// Ask an alert about `item` while there is one. Its buttons set the state
+    /// to `None`. See [`Self::alert`].
+    fn alert_item<T: Clone + 'static>(
+        self,
+        item: impl Into<crate::state::Binding<Option<T>>>,
+        alert: impl Fn(T) -> crate::views::Alert + 'static,
+    ) -> crate::views::PresentationView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::PresentationView::alert_item(self, item.into().into_state(), alert)
     }
 
     /// Apply a shared appearance to rectangular bounds without adding padding.
@@ -483,18 +658,219 @@ pub trait ViewExt: View {
         crate::views::modifiers::OnEvent::new_capture(self, callback)
     }
 
+    /// Name this view for screen readers and other assistive technology.
+    ///
+    /// Controls that show their own text do not need it. Pictures, toggles and
+    /// sliders do. A modifier applied later replaces an earlier one, and it
+    /// describes the one node inside or a container of several.
+    fn accessibility_label(
+        self,
+        label: impl Into<String>,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_label(label)
+    }
+
+    /// State the current value in words, such as "3 of 5 stars".
+    fn accessibility_value(
+        self,
+        value: impl Into<String>,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_value(value)
+    }
+
+    /// Say what using this view does.
+    fn accessibility_hint(
+        self,
+        hint: impl Into<String>,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_hint(hint)
+    }
+
+    /// Leave this view and its content out for assistive technology. Use it for
+    /// decoration and for text that repeats a label.
+    fn accessibility_hidden(self, hidden: bool) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_hidden(hidden)
+    }
+
+    /// Say what kind of control this view is.
+    fn accessibility_role(
+        self,
+        role: crate::accessibility::AccessibilityRole,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_role(role)
+    }
+
+    /// Make this view a heading. Level 1 is the most important.
+    fn accessibility_heading(self, level: u8) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_heading(level)
+    }
+
+    /// Say whether this view is the selected one among its siblings.
+    fn accessibility_selected(
+        self,
+        selected: bool,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_selected(selected)
+    }
+
+    /// Announce changes to this view without focus moving to it.
+    fn accessibility_live(
+        self,
+        live: crate::accessibility::AccessibilityLive,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_live(live)
+    }
+
+    /// Choose how the content of this view appears: merged into one node, kept
+    /// in a container, or replaced by this view's own description.
+    fn accessibility_element(
+        self,
+        children: crate::views::modifiers::AccessibilityChildren,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_element(children)
+    }
+
+    /// Offer a primary action. A plain view becomes a button.
+    fn accessibility_action(
+        self,
+        action: impl Fn() + 'static,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_action(action)
+    }
+
+    /// Offer increment (`true`) and decrement (`false`). A plain view becomes a
+    /// slider.
+    fn accessibility_adjustable(
+        self,
+        action: impl Fn(bool) + 'static,
+    ) -> crate::views::modifiers::AccessibilityView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::AccessibilityView::new(self).accessibility_adjustable(action)
+    }
+
     /// Make this view accept keyboard focus.
     ///
     /// # Arguments
     /// * `focused` - State that tracks whether the view is focused.
     fn focusable(
         self,
-        focused: crate::state::State<bool>,
+        focused: impl Into<crate::state::Binding<bool>>,
     ) -> crate::views::modifiers::Focusable<Self>
     where
         Self: Sized,
     {
         crate::views::modifiers::Focusable::new(self, focused)
+    }
+
+    /// Set a value for this view and everything inside it, which can read it
+    /// with [`EnvironmentKey::current`](crate::EnvironmentKey::current).
+    ///
+    /// Name the key: `view.environment::<Accent>(Color::RED)`. Of several
+    /// surrounding views that set it, the closest one counts.
+    fn environment<K: crate::environment::EnvironmentKey>(
+        self,
+        value: K::Value,
+    ) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::environment::EnvironmentView::new::<K>(self, value)
+    }
+
+    /// Let the user drag this view onto a
+    /// [`drop_destination`](Self::drop_destination) for values of type `T` in
+    /// the same window, which gets a clone of `payload`.
+    ///
+    /// The mouse drags once it moves with its button down, a finger after
+    /// resting on the view. Clicks still work, and sliders, text fields and
+    /// other controls inside that are dragged themselves keep doing so.
+    ///
+    /// ```no_run
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// # let files = State::new(StateId::new(1), Vec::<String>::new());
+    /// let file = Text::new("notes.txt").draggable("notes.txt".to_string());
+    /// let folder = Text::new("Documents").drop_destination(move |name: String, _| {
+    ///     files.update(|files| files.push(name.clone()));
+    /// });
+    /// ```
+    fn draggable<T: Clone + 'static>(self, payload: T) -> crate::views::DraggableView<Self, T>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::DraggableView::new(self, payload)
+    }
+
+    /// Take values of type `T` that are dropped on this view. `on_drop` also
+    /// gets the place, in the coordinates of this view.
+    ///
+    /// Of nested destinations that take the value, the innermost one gets it.
+    fn drop_destination<T: Clone + 'static>(
+        self,
+        on_drop: impl Fn(T, crate::geometry::Point) + 'static,
+    ) -> crate::views::DropDestinationView<Self, T>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::DropDestinationView::new(self, on_drop)
+    }
+
+    /// Let the user select and copy the [`Text`](crate::views::Text) and
+    /// [`RichText`](crate::views::RichText) in this view.
+    ///
+    /// A selection stays within one text. The text does not react to clicks
+    /// for a view around it while the pointer selects, so do not use this for
+    /// the labels of clickable things.
+    fn text_selection(self, enabled: bool) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        self.environment::<crate::views::TextSelectionEnabled>(enabled)
+    }
+
+    /// Disable the buttons, toggles, sliders, text fields, selects and
+    /// `on_click` actions in this view.
+    ///
+    /// A control is enabled only if nothing around it is disabled, and it is
+    /// not disabled by itself. A sheet that is presented from inside stays
+    /// usable.
+    fn disabled(self, disabled: bool) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::environment::EnvironmentView::disabled(self, disabled)
     }
 
     /// Cache this view's rendered subtree behind a repaint boundary.

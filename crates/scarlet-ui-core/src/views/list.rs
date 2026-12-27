@@ -5,7 +5,7 @@
 //! power a file manager, settings list, contact list, or search results.
 
 use crate::element::{ComponentElement, Element};
-use crate::state::{Listenable, State};
+use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::{LazyVStack, ScrollView, ScrollbarVisibility};
 use alloc::boxed::Box;
@@ -45,8 +45,8 @@ impl<T: Clone + 'static> ListView<T> {
     ///
     /// A virtualized list view.
     pub fn new<V>(
-        items: State<Vec<T>>,
-        selected: State<Option<usize>>,
+        items: impl Into<Binding<Vec<T>>>,
+        selected: impl Into<Binding<Option<usize>>>,
         row_height: f32,
         row_builder: impl Fn(usize, T, Option<usize>) -> V + 'static,
     ) -> Self
@@ -54,8 +54,8 @@ impl<T: Clone + 'static> ListView<T> {
         V: View + 'static,
     {
         Self {
-            items,
-            selected,
+            items: items.into().into_state(),
+            selected: selected.into().into_state(),
             row_height: row_height.max(1.0),
             row_builder: Rc::new(move |index, item, selected| {
                 Box::new(row_builder(index, item, selected))
@@ -159,7 +159,8 @@ fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn 
             .cloned()
             .expect("ListView row index must be within item count");
         AnyView::new((row_builder)(index, item, selected.get()))
-    });
+    })
+    .selection(view.selected.clone());
     if let Some(key) = view.item_key.clone() {
         rows = rows.item_key(move |index| key(&key_items[index]));
     }

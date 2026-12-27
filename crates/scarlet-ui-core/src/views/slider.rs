@@ -8,7 +8,7 @@ use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{EdgeInsets, Offset, Point, Rect, Size};
 use crate::os::Mutex;
 use crate::renderer::PaintContext;
-use crate::state::State;
+use crate::state::{Binding, State};
 use crate::view::View;
 use crate::views::style;
 use alloc::boxed::Box;
@@ -21,6 +21,10 @@ static SLIDER_DRAGGING_REGISTRY: Mutex<BTreeMap<crate::state::StateId, State<boo
     Mutex::new(BTreeMap::new());
 
 fn slider_dragging_state(value_state: &State<f32>) -> State<bool> {
+    if value_state.is_derived() {
+        // Nothing would find it again; the render object knows of its drag.
+        return State::initial(crate::state::generate_state_id());
+    }
     let id = value_state.id();
     let mut registry = SLIDER_DRAGGING_REGISTRY.lock();
     if let Some(state) = registry.get(&id) {
@@ -44,7 +48,8 @@ pub struct Slider {
 
 impl Slider {
     /// Create a new Slider
-    pub fn new(value: State<f32>) -> Self {
+    pub fn new(value: impl Into<Binding<f32>>) -> Self {
+        let value = value.into().into_state();
         let dragging = slider_dragging_state(&value);
         Self {
             value,
@@ -63,6 +68,10 @@ impl Slider {
 
     pub fn is_enabled(&self) -> bool {
         self.enabled
+    }
+
+    pub(crate) fn disable(&mut self) {
+        self.enabled = false;
     }
 
     /// Set minimum value
@@ -125,6 +134,11 @@ impl Slider {
     /// Get max
     pub fn get_max(&self) -> f32 {
         self.max
+    }
+
+    /// The change one arrow key press makes.
+    pub(crate) fn keyboard_step(&self) -> f32 {
+        (self.max - self.min) / 100.0
     }
 
     /// Get dragging state
@@ -398,6 +412,9 @@ impl ElementRenderObject for SliderRenderObject {
             .blend_over(style::surface_color(&palette, style::SurfaceRole::Section));
         let fill_color = if self.dragging {
             palette.primary().darken(0.035)
+        } else if !self.enabled {
+            // On the track, which must not become fainter below it.
+            style::disabled_accent(palette.primary()).blend_over(track_color)
         } else {
             palette.primary()
         };

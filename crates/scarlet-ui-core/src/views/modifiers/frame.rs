@@ -468,6 +468,10 @@ impl FrameRenderObject {
 }
 
 impl ElementRenderObject for FrameRenderObject {
+    fn animates_child_positions(&self) -> bool {
+        true
+    }
+
     fn update_needs_layout(&self) -> bool {
         true
     }

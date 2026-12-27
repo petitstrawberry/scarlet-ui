@@ -3,12 +3,20 @@
 //! never borrow mutable elements; removed virtual rows release their resources.
 use super::rendering::RenderingPipeline;
 use crate::{
-    element::{Element, ElementId, ElementTree},
-    geometry::{Point, Rect},
+    element::{Element, ElementId, ElementTree, subtree_transform},
+    geometry::{Affine, Point, Rect},
     renderer::{DisplayList, PaintContext},
 };
-use alloc::{sync::Arc, vec::Vec};
+use alloc::{boxed::Box, sync::Arc, vec::Vec};
+use core::cell::RefCell;
 use hashbrown::{HashMap, HashSet};
+
+struct Transformed {
+    map: Affine,
+    // The children, recorded without the transform and kept while only the
+    // transform changes.
+    layer: RefCell<Option<(u64, Arc<DisplayList>)>>,
+}
 
 struct Node {
     generation: u64,
@@ -23,12 +31,30 @@ struct Node {
     subtree_bounds: Rect,
     clip: Option<(Rect, f32)>,
     opacity: f32,
+    // Boxed because few nodes have one.
+    transform: Option<Box<Transformed>>,
     children: Vec<ElementId>,
     paint: Option<Arc<DisplayList>>,
     overlay: Option<Arc<DisplayList>>,
     group: Option<(u64, Arc<DisplayList>)>,
     reads_backdrop: bool,
     deferred_paint: bool,
+}
+
+impl Node {
+    fn set_transform(&mut self, map: Option<Affine>) {
+        match (&mut self.transform, map) {
+            (Some(transform), Some(map)) => transform.map = map,
+            (transform, map) => {
+                *transform = map.map(|map| {
+                    Box::new(Transformed {
+                        map,
+                        layer: RefCell::new(None),
+                    })
+                });
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -244,6 +270,7 @@ impl RetainedPaint {
             subtree_bounds: Rect::default(),
             clip: None,
             opacity: 1.0,
+            transform: None,
             children: Vec::new(),
             paint: None,
             overlay: None,
@@ -257,6 +284,7 @@ impl RetainedPaint {
         let bounds = RenderingPipeline::element_paint_bounds(element, Point::ZERO);
         let clip = RenderingPipeline::clip_for_element(element, Point::ZERO);
         let opacity = element.render_object().map_or(1.0, |r| r.subtree_opacity());
+        let transform = subtree_transform(element);
         let moved = node.position != position;
         let children_changed = !node
             .children
@@ -266,6 +294,7 @@ impl RetainedPaint {
         let changed = node.bounds != bounds
             || node.clip != clip
             || node.opacity != opacity
+            || node.transform.as_ref().map(|t| t.map) != transform
             || children_changed;
         let old_paint = node.paint.as_ref().map_or(0, |list| list.identity());
         let old_overlay = node.overlay.as_ref().map_or(0, |list| list.identity());
@@ -275,7 +304,11 @@ impl RetainedPaint {
         node.bounds = bounds;
         node.clip = clip;
         node.opacity = opacity;
+        node.set_transform(transform);
         if children_changed {
+            if let Some(transform) = &node.transform {
+                transform.layer.replace(None);
+            }
             node.children.clear();
             node.children
                 .extend(element.children().iter().map(|child| child.id()));
@@ -349,6 +382,8 @@ impl RetainedPaint {
             || element
                 .render_object()
                 .is_some_and(|r| r.owns_child_viewport());
+        // Offsets below a transform are not window offsets.
+        let defer_outside = defer_outside.filter(|_| transform.is_none());
         for child in element.children() {
             let (child_stamp, child_reads_backdrop) = self.sync(
                 child.as_ref(),
@@ -442,6 +477,9 @@ impl RetainedPaint {
                 ),
                 local.size,
             );
+            if let Some(transform) = &node.transform {
+                child_bounds = transform.map.map_paint(child_bounds);
+            }
             if let Some((clip, _)) = node.clip {
                 let Some(clipped) = intersect(child_bounds, clip) else {
                     continue;
@@ -472,11 +510,16 @@ impl RetainedPaint {
         let bounds = RenderingPipeline::element_paint_bounds(element, Point::ZERO);
         let clip = RenderingPipeline::clip_for_element(element, Point::ZERO);
         let opacity = element.render_object().map_or(1.0, |r| r.subtree_opacity());
-        let mut changed = node.bounds != bounds || node.clip != clip || node.opacity != opacity;
+        let transform = subtree_transform(element);
+        let mut changed = node.bounds != bounds
+            || node.clip != clip
+            || node.opacity != opacity
+            || node.transform.as_ref().map(|t| t.map) != transform;
         node.position = element.position();
         node.bounds = bounds;
         node.clip = clip;
         node.opacity = opacity;
+        node.set_transform(transform);
         let mut context = PaintContext::new();
         RenderingPipeline::paint_element_overlay(&mut context, element, Point::ZERO);
         let same_overlay = node
@@ -529,36 +572,48 @@ impl RetainedPaint {
     /// translations stay on ancestors; no absolute-bounds table is rebuilt for
     /// every descendant of an unchanged picture.
     pub fn bounds(&self, id: ElementId) -> Option<Rect> {
-        let mut path = Vec::new();
-        let mut current = Some(id);
-        while let Some(id) = current {
-            let node = self.nodes.get(&id)?;
-            path.push(id);
-            current = node.parent;
-        }
-        let mut origin = Point::ZERO;
-        let mut clip = None;
-        for ancestor in path.into_iter().rev() {
-            let node = self.nodes.get(&ancestor)?;
-            origin.x += node.position.x;
-            origin.y += node.position.y;
-            if ancestor == id {
-                let bounds = Rect::new(
-                    Point::new(origin.x + node.bounds.left(), origin.y + node.bounds.top()),
-                    node.bounds.size,
-                );
-                return clip.map_or(Some(bounds), |clip| intersect(bounds, clip));
+        let mut node = self.nodes.get(&id)?;
+        let mut bounds = node.bounds;
+        loop {
+            bounds.origin.x += node.position.x;
+            bounds.origin.y += node.position.y;
+            let Some(parent) = node.parent else {
+                return Some(bounds);
+            };
+            node = self.nodes.get(&parent)?;
+            if let Some(transform) = &node.transform {
+                bounds = transform.map.map_paint(bounds);
             }
-            if let Some((local, _)) = node.clip {
-                let bounds = Rect::new(
-                    Point::new(origin.x + local.left(), origin.y + local.top()),
-                    local.size,
-                );
-                clip = Some(clip.map_or(Some(bounds), |clip| intersect(bounds, clip))?);
+            if let Some((clip, _)) = node.clip {
+                bounds = intersect(bounds, clip)?;
             }
         }
-        None
     }
+
+    /// Children of a transformed node in its own coordinates.
+    fn transformed_layer(&self, node: &Node, transform: &Transformed) -> Arc<DisplayList> {
+        // Changing the list of children discards the layer.
+        let stamp = node
+            .children
+            .iter()
+            .filter_map(|child| self.nodes.get(child))
+            .map(|child| child.subtree_stamp)
+            .max()
+            .unwrap_or(0);
+        if let Some((recorded, list)) = transform.layer.borrow().as_ref()
+            && *recorded == stamp
+        {
+            return Arc::clone(list);
+        }
+        let mut inner = PaintContext::new();
+        for child in &node.children {
+            self.replay_node(*child, &mut inner, Point::ZERO, None, None, true);
+        }
+        let list = inner.into_display_list();
+        *transform.layer.borrow_mut() = Some((stamp, Arc::clone(&list)));
+        list
+    }
+
     pub fn replay(&self, context: &mut PaintContext<'_>, damage: Option<&[Rect]>) {
         if let Some(root) = self.root {
             self.replay_node(root, context, Point::ZERO, None, damage, true);
@@ -636,7 +691,15 @@ impl RetainedPaint {
             (a, b) => a.or(b),
         };
         if !(active_clip.is_some() && node.clip.is_some() && next_clip.is_none()) {
-            for child in &node.children {
+            if let Some(transform) = &node.transform {
+                if !node.children.is_empty() {
+                    context.draw_transformed(
+                        transform.map.placed_at(abs),
+                        self.transformed_layer(node, transform),
+                    );
+                }
+            }
+            for child in node.children.iter().filter(|_| node.transform.is_none()) {
                 // Suppress only the group being recorded, not independently
                 // retained descendants such as nested scrolling content.
                 self.replay_node(*child, context, abs, next_clip, damage, true);
@@ -957,6 +1020,7 @@ mod tests {
         let hidden = picture(Rect::from_xywh(-100., 0., 200., 20.), Color::BLUE);
         let node = |position, clip, paint, overlay, children| Node {
             opacity: 1.0,
+            transform: None,
             generation: 1,
             parent: None,
             subtree_stamp: 1,

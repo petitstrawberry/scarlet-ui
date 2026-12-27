@@ -61,6 +61,41 @@ impl ViewTuple for () {
     }
 }
 
+/// A list of views of one type. Give items a `.key(...)` so that they keep their
+/// identity, and can animate, when the list changes.
+impl<V: View + Clone> ViewTuple for Vec<V> {
+    fn create_elements(&self) -> Vec<Box<dyn Element>> {
+        self.iter().map(|view| view.create_element()).collect()
+    }
+
+    fn clone_views(&self) -> Vec<Box<dyn View>> {
+        self.iter().map(|view| view.clone_view()).collect()
+    }
+
+    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
+        for view in self {
+            collector.extend(view.listenables());
+        }
+    }
+}
+
+/// A list of views of different types.
+impl ViewTuple for Vec<Box<dyn View>> {
+    fn create_elements(&self) -> Vec<Box<dyn Element>> {
+        self.iter().map(|view| view.create_element()).collect()
+    }
+
+    fn clone_views(&self) -> Vec<Box<dyn View>> {
+        self.clone()
+    }
+
+    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
+        for view in self {
+            collector.extend(view.listenables());
+        }
+    }
+}
+
 // Implement ViewTuple for 1-tuple
 impl<V1: View> ViewTuple for (V1,) {
     fn create_elements(&self) -> Vec<Box<dyn Element>> {

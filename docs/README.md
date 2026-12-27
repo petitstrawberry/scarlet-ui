@@ -6,7 +6,13 @@ The repository files below are the documentation sources; the website imports th
 ## Application and platform guides
 
 - [Application guide](APPLICATION_GUIDE.md): scenes, windows, layout, input, and common views.
+- [Bindings and the environment](STATE_AND_ENVIRONMENT.md): editing a part of a state, values for a whole subtree, and disabling it.
+- [Rich text](RICH_TEXT.md): pieces with their own look, inline Markdown, links, selecting and copying, and fonts.
+- [Accessibility](ACCESSIBILITY.md): screen readers, describing custom views, and testing by role and name.
 - [Animations](ANIMATIONS.md): state-driven transitions, scoped animations, interruption, and immediate updates.
+- [Sheets, alerts, popovers and tooltips](SHEETS_AND_ALERTS.md): content above the window, dismissal, and focus.
+- [Drag and drop](DRAG_AND_DROP.md): dragging values between views, reordering, and scrolling while dragging.
+- [Tables](TABLES.md): columns, sorting, column widths, and row selection.
 - [Platforms and backends](PLATFORM_GUIDE.md): feature selection, SGFX dependencies, crate layout, and platform integration.
 - [Live preview](LIVE_PREVIEW.md): preview declarations, host commands, state ownership, and reload.
 - [Preview server protocol](PREVIEW_PROTOCOL.md): editor integration and the complete Protocol v1 wire format.

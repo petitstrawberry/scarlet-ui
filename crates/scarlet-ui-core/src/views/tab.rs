@@ -3,6 +3,10 @@
 //! `TabView` renders a tab strip and builds only the selected tab content as a
 //! child element. Non-selected tab pages are not present in the element tree.
 
+use crate::accessibility::{
+    AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityPart,
+    AccessibilityProperties, AccessibilityRole,
+};
 use crate::color::{Color, ColorPalette};
 use crate::element::{
     ComponentElement, Element, ElementRenderObject, LayoutConstraints, RenderElement,
@@ -12,7 +16,7 @@ use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics;
 use crate::input_environment::InteractionMode;
 use crate::renderer::PaintContext;
-use crate::state::{Listenable, State};
+use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::style;
 use crate::views::{HorizontalSizeClass, WindowSizeClass};
@@ -212,15 +216,18 @@ impl TabView {
     /// # Arguments
     ///
     /// * `tabs` - Tab items.
-    /// * `selected_index` - State storing the selected tab index.
+    /// * `selected_index` - State or binding storing the selected tab index.
     ///
     /// # Returns
     ///
     /// New tab view bound to `selected_index`.
-    pub fn with_selected_index(tabs: Vec<TabItem>, selected_index: State<usize>) -> Self {
+    pub fn with_selected_index(
+        tabs: Vec<TabItem>,
+        selected_index: impl Into<Binding<usize>>,
+    ) -> Self {
         Self {
             tabs,
-            selected_index,
+            selected_index: selected_index.into().into_state(),
             tab_bar_height: style::metrics().tab_bar_height,
             tab_bar_placement: TabBarPlacement::Automatic,
             tab_padding: 16.0,
@@ -681,6 +688,47 @@ impl TabViewRenderObject {
 }
 
 impl ElementRenderObject for TabViewRenderObject {
+    fn accessibility(&self) -> Option<AccessibilityInfo> {
+        let selected = self
+            .selected_index
+            .get()
+            .min(self.labels.len().saturating_sub(1));
+        let mut bar = AccessibilityPart::new(
+            1,
+            self.bar_rect(),
+            AccessibilityProperties::new(AccessibilityRole::TabList),
+        );
+        bar.children = self
+            .labels
+            .iter()
+            .enumerate()
+            .map(|(index, label)| {
+                AccessibilityPart::new(
+                    index as u32 + 2,
+                    self.tab_rect(index),
+                    AccessibilityProperties::new(AccessibilityRole::Tab)
+                        .label(label.as_str())
+                        .selected(index == selected)
+                        .actions(AccessibilityActions::ACTIVATE),
+                )
+            })
+            .collect();
+        Some(AccessibilityInfo::default().parts(vec![bar]))
+    }
+
+    fn perform_accessibility_action(&mut self, part: u32, action: &AccessibilityAction) -> bool {
+        let Some(index) = (part as usize).checked_sub(2) else {
+            return false;
+        };
+        if *action != AccessibilityAction::Activate || index >= self.labels.len() {
+            return false;
+        }
+        if self.selected_index.get() != index {
+            self.selected_index.set(index);
+        }
+        true
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(
             finite_tab_axis(constraints.min_width, constraints.max_width),

@@ -115,6 +115,7 @@ fn fractional_origins_snap_on_the_output_grid_without_an_upward_bias() {
 fn text_layout_prefix_widths_match_complete_run_measurement() {
     let stack = stack();
     let measure = TextMeasure {
+        variant_stack: None,
         font_stack: Some(stack.clone()),
         font_size: 14.,
         font_revision: stack.cache_id(),
@@ -155,6 +156,7 @@ fn missing_join_and_variation_controls_add_neither_ink_nor_width() {
         rasterize_text_with_font_stack("A日", 14., 1250, &stack)
     );
     let measure = TextMeasure {
+        variant_stack: None,
         font_stack: Some(stack.clone()),
         font_size: 14.,
         font_revision: stack.cache_id(),
@@ -277,9 +279,9 @@ fn fractional_glyph_coverage_preserves_spacing_instead_of_truncating_each_origin
 #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
 #[test]
 fn shaping_uses_the_selected_collection_face() {
-    let face = discovered_font_ref(DiscoveredFont {
-        bytes: include_bytes!("../testing/fonts/shaping-collection.ttc").to_vec(), index: 1,
-    }).unwrap();
+    let face = FontFace::from_collection(
+        include_bytes!("../testing/fonts/shaping-collection.ttc").to_vec(), 1,
+    ).unwrap();
     let font = FontStack { primary: face, fallbacks: Vec::new(), cache_id: next_font_stack_id() };
     let expected = shaping::shape_text("AVfi", 20., &shaping_stack());
     let actual = shaping::shape_text("AVfi", 20., &font);

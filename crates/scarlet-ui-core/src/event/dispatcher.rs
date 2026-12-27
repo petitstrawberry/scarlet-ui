@@ -3,8 +3,11 @@
 //! EventDispatcher implements hit testing and event routing through
 //! the element tree with three-phase event dispatching.
 
+#[path = "drag.rs"]
+mod drag;
+
 use crate::clock::Instant;
-use crate::element::{Element, ElementId, ElementTree};
+use crate::element::{Element, ElementId, ElementTree, Space, point_for_children};
 use crate::event::{
     Event, GesturePhase, TouchArena, TouchChange, TouchDragAxis, TouchFrame, TouchGesture,
     TouchPhase,
@@ -65,6 +68,16 @@ impl<'a> HitResult<'a> {
     }
 }
 
+/// How long the pointer rests on a view before its tooltip appears.
+const TOOLTIP_DELAY: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 600 });
+
+/// The hovered view with a tooltip, whether that is due, visible or used up.
+struct Tooltip {
+    view: ElementId,
+    shown: alloc::sync::Arc<core::sync::atomic::AtomicBool>,
+    timer: Option<crate::schedule::TimerHandle>,
+}
+
 /// Event Dispatcher for routing events to elements
 ///
 /// The dispatcher implements:
@@ -86,7 +99,7 @@ pub struct EventDispatcher {
     wheel_target: Option<ElementId>,
     wheel_path: Vec<ElementId>,
     hit_path_scratch: Vec<ElementId>,
-    path_origins_scratch: Vec<Point>,
+    path_spaces_scratch: Vec<Space>,
     /// Timestamp of the most recent wheel event, used to expire idle discrete
     /// (non-trackpad) wheel gestures via `WHEEL_GESTURE_IDLE`.
     wheel_last_event_at: Option<Instant>,
@@ -107,6 +120,13 @@ pub struct EventDispatcher {
     text_input_reveal_path: Vec<ElementId>,
     // Outer Option means queued; inner None is a queued restoration.
     pending_text_input_reveal: Option<Option<Rect>>,
+    // Presented modals from back to front, each with the focus it took over.
+    modals: Vec<(ElementId, Option<ElementId>)>,
+    // Enter or Escape while held down, and the one whose repeats are ignored.
+    held_choice: Option<crate::event::KeyCode>,
+    ignored_choice: Option<crate::event::KeyCode>,
+    tooltip: Option<Tooltip>,
+    drags: drag::Drags,
 }
 
 struct TouchRoute {
@@ -150,7 +170,7 @@ impl EventDispatcher {
             wheel_target: None,
             wheel_path: Vec::new(),
             hit_path_scratch: Vec::new(),
-            path_origins_scratch: Vec::new(),
+            path_spaces_scratch: Vec::new(),
             wheel_last_event_at: None,
             left_button_down: false,
             modifiers: crate::event::KeyModifiers::empty(),
@@ -165,6 +185,11 @@ impl EventDispatcher {
             pointer_drag_animation: None,
             text_input_reveal_path: Vec::new(),
             pending_text_input_reveal: None,
+            modals: Vec::new(),
+            held_choice: None,
+            ignored_choice: None,
+            tooltip: None,
+            drags: drag::Drags::default(),
         }
     }
 
@@ -177,12 +202,16 @@ impl EventDispatcher {
         self.pending_text_input_reveal = None;
         self.touch_routes.clear();
         self.touch_arena = TouchArena::default();
+        self.modals.clear();
+        self.tooltip = None;
+        self.drags = drag::Drags::default();
     }
 
     /// Whether this window has scrolling motion or held-button repeats to advance.
     pub fn has_active_animation(&self) -> bool {
         self.scroll_momentum.is_some()
             || self.pointer_drag_animation.is_some()
+            || self.drag_needs_ticks()
             || self
                 .touch_routes
                 .iter()
@@ -196,6 +225,7 @@ impl EventDispatcher {
         elapsed: Duration,
     ) -> bool {
         let mut advanced = self.advance_scroll_momentum(element_tree, elapsed);
+        advanced |= self.advance_drag(element_tree, elapsed);
         if let Some(id) = self.pointer_drag_animation.take()
             && self.left_button_down
             && self.captured_id == Some(id)
@@ -311,6 +341,9 @@ impl EventDispatcher {
         if crate::debug::is_enabled() {
             crate::logln!("[EventDispatcher] dispatch: {:?}", event);
         }
+        if self.dispatch_drag(element_tree, event) {
+            return true;
+        }
         if matches!(
             event,
             Event::Mouse(
@@ -321,6 +354,7 @@ impl EventDispatcher {
         ) || matches!(event, Event::TouchFrame(frame) if frame.changes.iter().any(|change| change.phase == TouchPhase::Down))
         {
             self.cancel_animations(element_tree);
+            self.hide_tooltip(element_tree);
         }
         let handled = match event {
             Event::ModifiersChanged(modifiers) => {
@@ -398,6 +432,8 @@ impl EventDispatcher {
             }
             Event::Focus(focus_event) => {
                 if *focus_event == crate::event::FocusEvent::Lost {
+                    self.held_choice = None;
+                    self.ignored_choice = None;
                     self.modifiers = crate::event::KeyModifiers::empty();
                     if self.left_button_down {
                         let point = self.captured_point.unwrap_or(Point::ZERO);
@@ -442,6 +478,9 @@ impl EventDispatcher {
                 false
             }
         };
+        if matches!(event, Event::Mouse(crate::event::MouseEvent::Wheel { .. })) {
+            self.retarget_drag(element_tree);
+        }
         self.pointer_drag_animation = self.captured_id.filter(|id| {
             self.left_button_down
                 && element_tree
@@ -489,9 +528,10 @@ impl EventDispatcher {
                             .is_some_and(|object| object.accepts_touch_scroll())
                     })
                 });
-                let origins = Self::path_origins(element_tree, &path);
-                let drag_axis = path.iter().zip(&origins).rev().find_map(|(id, origin)| {
-                    let local = Point::new(point.x - origin.x, point.y - origin.y);
+                let spaces = Self::path_spaces(element_tree, &path);
+                let drag_axis = path.iter().zip(&spaces).rev().find_map(|(id, space)| {
+                    let flat = space.flat_point(point);
+                    let local = Point::new(flat.x - space.origin.x, flat.y - space.origin.y);
                     element_tree
                         .find_element_mut(*id)
                         .and_then(|element| element.render_object())
@@ -515,13 +555,16 @@ impl EventDispatcher {
                             })
                     })
                 });
-                let press_bounds = path.last().zip(origins.last()).and_then(|(id, origin)| {
+                let press_bounds = path.last().zip(spaces.last()).and_then(|(id, space)| {
                     let element = element_tree.find_element_mut(*id)?;
                     element
                         .render_object()?
                         .keeps_touch_press_within_bounds()
-                        .then(|| Rect::new(*origin, element.bounds().size))
+                        .then(|| space.to_window(Rect::new(space.origin, element.bounds().size)))
                 });
+                if drag_axis.is_none() && press_repeat.is_none() {
+                    self.arm_drag(element_tree, &path, None, point, Some(change));
+                }
                 self.touch_routes.push(TouchRoute {
                     id: change.id,
                     path,
@@ -787,11 +830,11 @@ impl EventDispatcher {
         path: &[ElementId],
         event: &Event,
     ) -> (bool, Option<ElementId>) {
-        let origins = Self::path_origins(element_tree, path);
+        let spaces = Self::path_spaces(element_tree, path);
         for index in 0..path.len().saturating_sub(1) {
             if let Some(element) = element_tree.element_mut_for_path(&path[..=index])
                 && element.handle_event(
-                    &Self::localize_touch_event(event, origins[index]),
+                    &Self::localize_touch_event(event, spaces[index]),
                     Phase::Capture,
                 )
             {
@@ -805,7 +848,7 @@ impl EventDispatcher {
         if let Some(id) = path.last()
             && let Some(element) = element_tree.element_mut_for_path(path)
             && element.handle_event(
-                &Self::localize_touch_event(event, *origins.last().unwrap_or(&Point::ZERO)),
+                &Self::localize_touch_event(event, *spaces.last().unwrap_or(&Space::WINDOW)),
                 Phase::Target,
             )
         {
@@ -818,7 +861,7 @@ impl EventDispatcher {
             let origin_index = path.len().saturating_sub(2).saturating_sub(index);
             if let Some(element) = element_tree.element_mut_for_path(&path[..=origin_index])
                 && element.handle_event(
-                    &Self::localize_touch_event(event, origins[origin_index]),
+                    &Self::localize_touch_event(event, spaces[origin_index]),
                     Phase::Bubble,
                 )
             {
@@ -831,23 +874,24 @@ impl EventDispatcher {
         (false, None)
     }
 
-    fn localize_touch_event(event: &Event, origin: Point) -> Event {
+    fn localize_touch_event(event: &Event, space: Space) -> Event {
+        let map = |x: i32, y: i32| Self::localize_point(x, y, space);
         match event {
             Event::Touch(change) => Event::Touch(TouchChange {
-                x: change.x - origin.x as i32,
-                y: change.y - origin.y as i32,
+                x: map(change.x, change.y).0,
+                y: map(change.x, change.y).1,
                 ..*change
             }),
             Event::TouchGesture(gesture) => Event::TouchGesture(match *gesture {
                 TouchGesture::Tap { id, x, y } => TouchGesture::Tap {
                     id,
-                    x: x - origin.x as i32,
-                    y: y - origin.y as i32,
+                    x: map(x, y).0,
+                    y: map(x, y).1,
                 },
                 TouchGesture::LongPress { id, x, y } => TouchGesture::LongPress {
                     id,
-                    x: x - origin.x as i32,
-                    y: y - origin.y as i32,
+                    x: map(x, y).0,
+                    y: map(x, y).1,
                 },
                 TouchGesture::Drag {
                     id,
@@ -859,8 +903,8 @@ impl EventDispatcher {
                 } => TouchGesture::Drag {
                     id,
                     phase,
-                    x: x - origin.x as i32,
-                    y: y - origin.y as i32,
+                    x: map(x, y).0,
+                    y: map(x, y).1,
                     delta_x,
                     delta_y,
                 },
@@ -875,8 +919,8 @@ impl EventDispatcher {
                     first_id,
                     second_id,
                     phase,
-                    center_x: center_x - origin.x as i32,
-                    center_y: center_y - origin.y as i32,
+                    center_x: map(center_x, center_y).0,
+                    center_y: map(center_x, center_y).1,
                     scale,
                 },
                 other => other,
@@ -1094,8 +1138,8 @@ impl EventDispatcher {
         }
 
         if let Some(path) = path {
-            let mut path_origins = core::mem::take(&mut self.path_origins_scratch);
-            Self::path_origins_into(element_tree, &path, &mut path_origins);
+            let mut path_spaces = core::mem::take(&mut self.path_spaces_scratch);
+            Self::path_spaces_into(element_tree, &path, &mut path_spaces);
             let target_id = *path.last().unwrap();
             if crate::debug::is_enabled() {
                 crate::logln!(
@@ -1158,12 +1202,21 @@ impl EventDispatcher {
             let mut handled = false;
             let mut handled_id = None;
             let mut handled_in_capture = false;
+            if matches!(event, crate::event::MouseEvent::ButtonPressed { .. }) {
+                // Those around the target can handle the press as well.
+                for depth in 1..path.len() {
+                    if let Some(element) = element_tree.element_mut_for_path(&path[..depth]) {
+                        element
+                            .handle_event(&Event::ModifiersChanged(self.modifiers), Phase::Capture);
+                    }
+                }
+            }
 
             // 2.1 Capture Phase: root → target (excluding target)
             for (index, id) in path.iter().take(path.len().saturating_sub(1)).enumerate() {
                 if let Some(element) = element_tree.element_mut_for_path(&path[..=index]) {
                     let localized =
-                        Event::Mouse(Self::localize_mouse_event(event, path_origins[index]));
+                        Event::Mouse(Self::localize_mouse_event(event, path_spaces[index]));
                     if element.handle_event(&localized, Phase::Capture) {
                         if let Some(window_event) = element.take_window_action() {
                             self.emitted_events.push(Event::Window(window_event));
@@ -1181,7 +1234,7 @@ impl EventDispatcher {
                 if let Some(target) = element_tree.element_mut_for_path(&path) {
                     let localized = Event::Mouse(Self::localize_mouse_event(
                         event,
-                        *path_origins.last().unwrap_or(&Point::ZERO),
+                        *path_spaces.last().unwrap_or(&Space::WINDOW),
                     ));
                     target.handle_event(&Event::ModifiersChanged(self.modifiers), Phase::Target);
                     handled = target.handle_event(&localized, Phase::Target);
@@ -1202,7 +1255,7 @@ impl EventDispatcher {
                     {
                         let localized = Event::Mouse(Self::localize_mouse_event(
                             event,
-                            path_origins[origin_index],
+                            path_spaces[origin_index],
                         ));
                         if element.handle_event(&localized, Phase::Bubble) {
                             if let Some(window_event) = element.take_window_action() {
@@ -1235,6 +1288,17 @@ impl EventDispatcher {
                 self.captured_point = Some(point);
             }
 
+            if matches!(
+                event,
+                crate::event::MouseEvent::ButtonPressed {
+                    button: crate::event::MouseButton::Left,
+                    ..
+                }
+            ) && !handled_in_capture
+            {
+                self.arm_drag(element_tree, &path, handled_id, point, None);
+            }
+
             // Lock the wheel gesture onto the element that actually handled
             // the event. Once locked, subsequent wheel events keep routing
             // here regardless of pointer position (see `wheel_target`), so a
@@ -1261,7 +1325,7 @@ impl EventDispatcher {
                     crate::logln!("[Wheel] release stale-unhandled target={:?}", target_id);
                 }
                 self.clear_wheel_target();
-                self.path_origins_scratch = path_origins;
+                self.path_spaces_scratch = path_spaces;
                 self.hit_path_scratch = path;
                 return self.dispatch_mouse(element_tree, event);
             }
@@ -1302,7 +1366,7 @@ impl EventDispatcher {
                 self.captured_point = None;
             }
             let result = handled || wheel_target_locked;
-            self.path_origins_scratch = path_origins;
+            self.path_spaces_scratch = path_spaces;
             if is_wheel && self.wheel_target.is_some() {
                 self.wheel_path = path;
             } else {
@@ -1400,6 +1464,9 @@ impl EventDispatcher {
         event: &crate::event::KeyEvent,
     ) -> bool {
         self.reconcile_keyboard_focus(element_tree);
+        if self.repeats_earlier_choice(event) {
+            return true;
+        }
         if let crate::event::KeyEvent::Pressed {
             keycode: crate::event::KeyCode::Tab,
             modifiers,
@@ -1428,6 +1495,7 @@ impl EventDispatcher {
         }
         let path = self
             .current_focus_path(element_tree)
+            .or_else(|| element_tree.active_modal_path())
             .or_else(|| element_tree.root().map(|root| alloc::vec![root.id()]));
 
         let Some(path) = path else {
@@ -1457,7 +1525,25 @@ impl EventDispatcher {
             }
         }
 
-        if !handled {
+        // A field uses Escape to give up focus. In a modal it means more,
+        // unless the field has a use of its own for it.
+        let leave_to_modal = matches!(
+            event,
+            crate::event::KeyEvent::Pressed {
+                keycode: crate::event::KeyCode::Escape,
+                ..
+            }
+        ) && !self.modals.is_empty()
+            && element_tree.find_element(target_id).is_some_and(|element| {
+                element
+                    .as_any()
+                    .downcast_ref::<crate::element::RenderElement<
+                        crate::views::TextField,
+                        crate::views::TextFieldRenderObject,
+                    >>()
+                    .is_some_and(|field| !field.view().has_cancel_callback())
+            });
+        if !handled && !leave_to_modal {
             if let Some(target) = element_tree.find_element_mut(target_id) {
                 handled = target.handle_event(&keyboard_event, Phase::Target);
             }
@@ -1478,6 +1564,75 @@ impl EventDispatcher {
             crate::logln!("[EventDispatcher] keyboard handled={}", handled);
         }
         handled
+    }
+
+    /// Whether this is the Enter or Escape that opened or closed a modal, still
+    /// held down. Its repeats must not answer the next question.
+    fn repeats_earlier_choice(&mut self, event: &crate::event::KeyEvent) -> bool {
+        use crate::event::{KeyCode, KeyEvent};
+        match event {
+            KeyEvent::Pressed {
+                keycode: keycode @ (KeyCode::Enter | KeyCode::Escape),
+                ..
+            } => {
+                self.held_choice = Some(*keycode);
+                self.ignored_choice == Some(*keycode)
+            }
+            KeyEvent::Released { keycode, .. } => {
+                for held in [&mut self.held_choice, &mut self.ignored_choice] {
+                    if *held == Some(*keycode) {
+                        *held = None;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Notice a different modal on top, and return where focus goes back to
+    /// when it is there because others were dismissed.
+    fn reconcile_modals(&mut self, element_tree: &mut ElementTree) -> Option<ElementId> {
+        let top = element_tree
+            .active_modal_path()
+            .and_then(|path| path.last().copied());
+        if top == self.modals.last().map(|(modal, _)| *modal) {
+            return None;
+        }
+        self.ignored_choice = self.held_choice;
+        self.clear_wheel_target();
+        self.cancel_animations(element_tree);
+        let keep = match top {
+            Some(top) => self.modals.iter().position(|(modal, _)| *modal == top),
+            None => None,
+        }
+        .map_or(0, |index| index + 1);
+        if top.is_none() || keep > 0 {
+            let restored = self.modals.get(keep).and_then(|(_, focus)| *focus);
+            self.modals.truncate(keep);
+            return restored;
+        }
+        // A new modal. One that it replaces hands its place over.
+        let live = self
+            .modals
+            .iter()
+            .position(|(modal, _)| {
+                element_tree.find_path_ids(*modal).is_none_or(|path| {
+                    path.iter().any(|id| {
+                        element_tree
+                            .find_element(*id)
+                            .is_some_and(|element| element.is_leaving())
+                    })
+                })
+            })
+            .unwrap_or(self.modals.len());
+        let before = self
+            .modals
+            .get(live)
+            .map_or(self.focused_id, |(_, focus)| *focus);
+        self.modals.truncate(live);
+        self.modals.extend(top.map(|top| (top, before)));
+        None
     }
 
     fn advance_keyboard_focus(&mut self, element_tree: &mut ElementTree, reverse: bool) -> bool {
@@ -1552,14 +1707,15 @@ impl EventDispatcher {
             let Some(state) = tree.focused_text_input_state() else {
                 break;
             };
-            let origins = Self::path_origins(tree, &path);
+            let spaces = Self::path_spaces(tree, &path);
             let mut clipped = visible;
-            for (ancestor, origin) in path[..=index].iter().zip(&origins) {
+            for (ancestor, space) in path[..=index].iter().zip(&spaces) {
                 if let Some((clip, _)) = tree
                     .find_element_mut(*ancestor)
                     .and_then(|e| e.render_object())
-                    .and_then(|r| r.clip_bounds(*origin))
+                    .and_then(|r| r.clip_bounds(space.origin))
                 {
+                    let clip = space.to_window(clip);
                     let left = clipped.left().max(clip.left());
                     let top = clipped.top().max(clip.top());
                     clipped = Rect::from_xywh(
@@ -1570,30 +1726,25 @@ impl EventDispatcher {
                     );
                 }
             }
-            let origin = origins[index];
+            let space = spaces[index];
             let Some(element) = tree.find_element_mut(*id) else {
                 continue;
             };
             // An inner viewport can itself be below the keyboard. Reveal into
             // its own viewport first; an outer scroll ancestor then moves it.
             if clipped.size.width <= 0.0 || clipped.size.height <= 0.0 {
-                let Some((clip, _)) = element.render_object().and_then(|r| r.clip_bounds(origin))
+                let Some((clip, _)) = element
+                    .render_object()
+                    .and_then(|r| r.clip_bounds(space.origin))
                 else {
                     continue;
                 };
-                clipped = clip;
+                clipped = space.to_window(clip);
             }
             if clipped.size.width <= 0.0 || clipped.size.height <= 0.0 {
                 continue;
             }
-            let local = |r: Rect| {
-                Rect::from_xywh(
-                    r.left() - origin.x,
-                    r.top() - origin.y,
-                    r.size.width,
-                    r.size.height,
-                )
-            };
+            let local = |r: Rect| space.local_rect(r);
             let moved = element.reveal_text_input(Some((local(state.cursor_rect), local(clipped))));
             changed |= moved;
             if moved || previous.contains(id) {
@@ -1688,10 +1839,7 @@ impl EventDispatcher {
             return None;
         }
 
-        let local_point = Point {
-            x: point.x - element.position().x,
-            y: point.y - element.position().y,
-        };
+        let local_point = point_for_children(element, point);
         // Check children first (reverse order for z-index)
         for child in element.children().iter().rev() {
             if let Some((found, mut path)) = self.hit_test_recursive(child.as_ref(), local_point) {
@@ -1754,10 +1902,7 @@ impl EventDispatcher {
         }
 
         path.push(element.id());
-        let local_point = Point {
-            x: point.x - element.position().x,
-            y: point.y - element.position().y,
-        };
+        let local_point = point_for_children(element, point);
         for child in element.children().iter().rev() {
             if self.hit_test_recursive_ids_into(child.as_ref(), local_point, path) {
                 return true;
@@ -1780,10 +1925,7 @@ impl EventDispatcher {
             return None;
         }
 
-        let local_point = Point {
-            x: point.x - element.position().x,
-            y: point.y - element.position().y,
-        };
+        let local_point = point_for_children(element, point);
         for child in element.children().iter().rev() {
             if let Some(mut path) = self.hit_test_recursive_ids(child.as_ref(), local_point) {
                 path.push(element.id());
@@ -1803,12 +1945,12 @@ impl EventDispatcher {
         element: &'a dyn Element,
         point: Point,
     ) -> Option<(&'a dyn Element, Vec<&'a dyn Element>)> {
-        let local_point = Point {
-            x: point.x - element.position().x,
-            y: point.y - element.position().y,
-        };
+        if element.is_leaving() {
+            return None;
+        }
+        let local_point = point_for_children(element, point);
 
-        for child in element.children().iter().rev() {
+        for child in element.children()[element.modal_start()..].iter().rev() {
             if let Some((found, mut path)) =
                 self.hit_test_select_overlay_recursive(child.as_ref(), local_point)
             {
@@ -1829,12 +1971,12 @@ impl EventDispatcher {
         element: &dyn Element,
         point: Point,
     ) -> Option<Vec<ElementId>> {
-        let local_point = Point {
-            x: point.x - element.position().x,
-            y: point.y - element.position().y,
-        };
+        if element.is_leaving() {
+            return None;
+        }
+        let local_point = point_for_children(element, point);
 
-        for child in element.children().iter().rev() {
+        for child in element.children()[element.modal_start()..].iter().rev() {
             if let Some(mut path) =
                 self.hit_test_select_overlay_recursive_ids(child.as_ref(), local_point)
             {
@@ -1851,9 +1993,15 @@ impl EventDispatcher {
     }
 
     fn point_inside_element_clip(element: &dyn Element, point: Point) -> bool {
+        if element.is_leaving() {
+            return false;
+        }
         let Some(render_object) = element.render_object() else {
             return true;
         };
+        if !render_object.allows_hit_testing() {
+            return false;
+        }
         let Some((clip_rect, _radius)) = render_object.clip_bounds(element.position()) else {
             return true;
         };
@@ -1869,9 +2017,9 @@ impl EventDispatcher {
             return None;
         }
 
-        let origins = Self::path_origins(element_tree, hit_path);
+        let spaces = Self::path_spaces(element_tree, hit_path);
         for index in (0..hit_path.len()).rev() {
-            let localized = Self::localize_mouse_event(event, origins[index]);
+            let localized = Self::localize_mouse_event(event, spaces[index]);
             let Some(element) = element_tree.find_element_mut(hit_path[index]) else {
                 continue;
             };
@@ -1933,16 +2081,15 @@ impl EventDispatcher {
     }
 
     fn update_captured_point_from_path(&mut self, element_tree: &mut ElementTree) {
-        let Some((target, origin)) =
-            element_tree.element_and_absolute_origin_for_path(&self.captured_path)
+        let Some(size) = element_tree
+            .element_and_absolute_origin_for_path(&self.captured_path)
+            .map(|(target, _)| target.bounds().size)
         else {
             return;
         };
-        let bounds = target.bounds().size;
-        self.captured_point = Some(Point::new(
-            origin.x + bounds.width / 2.0,
-            origin.y + bounds.height / 2.0,
-        ));
+        if let Some(space) = Self::path_spaces(element_tree, &self.captured_path).last() {
+            self.captured_point = Some(space.to_window(Rect::new(space.origin, size)).center());
+        }
     }
 
     fn clear_wheel_target(&mut self) {
@@ -2000,6 +2147,19 @@ impl EventDispatcher {
         }
     }
 
+    /// Focus the nearest focusable element at or above `id`, as a click would.
+    pub(crate) fn focus_nearest(&mut self, element_tree: &mut ElementTree, id: ElementId) -> bool {
+        let Some(path) = element_tree.find_path_ids(id) else {
+            return false;
+        };
+        let Some(target) = element_tree.nearest_focusable_in_path(&path) else {
+            return false;
+        };
+        let end = path.iter().position(|id| *id == target).unwrap_or(0);
+        self.set_focused_element(element_tree, target, &path[..=end]);
+        true
+    }
+
     fn clear_focused_element(&mut self, element_tree: &mut ElementTree) {
         for old_target_id in element_tree.keyboard_focus_claims() {
             if let Some(old_target) = element_tree.find_element_mut(old_target_id) {
@@ -2016,7 +2176,35 @@ impl EventDispatcher {
     /// several are mounted together, the last declared request wins; this also
     /// lets an autofocus child take precedence over its focusable wrapper.
     pub(crate) fn reconcile_keyboard_focus(&mut self, element_tree: &mut ElementTree) {
-        let claims = element_tree.keyboard_focus_claims();
+        let restored = self.reconcile_modals(element_tree);
+        let mut claims = element_tree.keyboard_focus_claims();
+        if let Some((modal, _)) = self.modals.last().copied() {
+            // Nothing outside the modal keeps or takes focus while it is up.
+            claims.retain(|id| {
+                let inside = element_tree
+                    .find_path_ids(*id)
+                    .is_some_and(|path| path.contains(&modal));
+                if !inside && let Some(element) = element_tree.find_element_mut(*id) {
+                    element
+                        .handle_event(&Event::Focus(crate::event::FocusEvent::Lost), Phase::Target);
+                }
+                inside
+            });
+            if !self.focused_path.contains(&modal) {
+                self.focused_id = None;
+                self.focused_path.clear();
+            }
+        }
+        if let Some(restored) = restored
+            && claims.is_empty()
+            && element_tree
+                .find_element(restored)
+                .is_some_and(|element| element.accepts_keyboard_focus())
+            && let Some(path) = element_tree.find_path_ids(restored)
+        {
+            self.set_focused_element(element_tree, restored, &path);
+            return;
+        }
         let requested = claims
             .iter()
             .rev()
@@ -2053,30 +2241,45 @@ impl EventDispatcher {
             .or_else(|| element_tree.find_keyboard_focus_path_ids())
     }
 
-    fn path_origins(element_tree: &mut ElementTree, path: &[ElementId]) -> Vec<Point> {
-        let mut origins = Vec::with_capacity(path.len());
-        Self::path_origins_into(element_tree, path, &mut origins);
-        origins
+    fn path_spaces(element_tree: &mut ElementTree, path: &[ElementId]) -> Vec<Space> {
+        let mut spaces = Vec::with_capacity(path.len());
+        Self::path_spaces_into(element_tree, path, &mut spaces);
+        spaces
     }
 
-    fn path_origins_into(
+    fn path_spaces_into(
         element_tree: &mut ElementTree,
         path: &[ElementId],
-        origins: &mut Vec<Point>,
+        spaces: &mut Vec<Space>,
     ) {
-        if element_tree.origins_for_path(path, origins) {
+        if element_tree.spaces_for_path(path, spaces) {
             return;
         }
-        origins.clear();
-        let mut acc = Point::ZERO;
+        spaces.clear();
+        let mut around = Space::WINDOW;
         for id in path {
-            if let Some(element) = element_tree.find_element_mut(*id) {
-                let pos = element.position();
-                acc.x += pos.x;
-                acc.y += pos.y;
+            if let Some(element) = element_tree.find_element(*id) {
+                let space = around.enter(element);
+                spaces.push(space);
+                around = space.children_of(element);
+            } else {
+                spaces.push(around);
             }
-            origins.push(acc);
         }
+    }
+
+    /// Window pixels in an element's own coordinates.
+    fn localize_point(x: i32, y: i32, space: Space) -> (i32, i32) {
+        let origin = space.origin;
+        if space.outer.is_none() {
+            return (x - origin.x as i32, y - origin.y as i32);
+        }
+        // Map the center of the pixel, then keep the pixel that contains it.
+        let flat = space.flat_point(Point::new(x as f32 + 0.5, y as f32 + 0.5));
+        (
+            libm::floorf(flat.x - origin.x) as i32,
+            libm::floorf(flat.y - origin.y) as i32,
+        )
     }
 
     fn update_hover_path(
@@ -2127,6 +2330,78 @@ impl EventDispatcher {
 
         self.hovered_path.extend_from_slice(new_path);
         self.hovered_id = new_path.last().copied();
+        self.update_tooltip(element_tree);
+    }
+
+    /// Follow the pointer to the innermost hovered view that explains itself.
+    fn update_tooltip(&mut self, element_tree: &ElementTree) {
+        let mut target = None;
+        let mut element = element_tree.root();
+        for (depth, id) in self.hovered_path.iter().enumerate() {
+            let Some(current) = element.filter(|element| element.id() == *id) else {
+                break;
+            };
+            if let Some(switch) = current
+                .render_object()
+                .and_then(|object| {
+                    object
+                        .as_any()
+                        .downcast_ref::<crate::views::modal::PresenterRenderObject>()
+                })
+                .and_then(|presenter| presenter.tooltip())
+            {
+                target = Some((*id, switch));
+            }
+            element = self.hovered_path.get(depth + 1).and_then(|next| {
+                current
+                    .children()
+                    .iter()
+                    .find(|child| child.id() == *next)
+                    .map(|child| child.as_ref())
+            });
+        }
+        if self.tooltip.as_ref().map(|tooltip| tooltip.view) == target.map(|(id, _)| id) {
+            return;
+        }
+        let was_shown = self.hide_tooltip(element_tree);
+        self.tooltip = target.map(|(view, switch)| {
+            let owner = element_tree.pipeline_id();
+            let shown = switch.clone();
+            // Going from one explained control to the next needs no new wait.
+            let delay = if was_shown {
+                Duration::ZERO
+            } else {
+                TOOLTIP_DELAY
+            };
+            let timer = crate::schedule::after(delay, {
+                let shown = shown.clone();
+                move || {
+                    shown.store(true, core::sync::atomic::Ordering::Relaxed);
+                    crate::pipeline::mark_presentations_changed(owner);
+                }
+            });
+            Tooltip {
+                view,
+                shown,
+                timer: Some(timer),
+            }
+        });
+    }
+
+    /// Take the tooltip away, or do not show it any more, until the pointer
+    /// comes to another view. Returns whether it was visible.
+    pub(crate) fn hide_tooltip(&mut self, element_tree: &ElementTree) -> bool {
+        let Some(tooltip) = &mut self.tooltip else {
+            return false;
+        };
+        tooltip.timer = None;
+        let shown = tooltip
+            .shown
+            .swap(false, core::sync::atomic::Ordering::Relaxed);
+        if shown {
+            crate::pipeline::mark_presentations_changed(element_tree.pipeline_id());
+        }
+        shown
     }
 
     fn dispatch_hover_path_suffix(
@@ -2135,7 +2410,7 @@ impl EventDispatcher {
         start: usize,
         event: &crate::event::MouseEvent,
     ) {
-        let origins = Self::path_origins(element_tree, path);
+        let spaces = Self::path_spaces(element_tree, path);
         for index in (start..path.len()).rev() {
             let Some(element) = element_tree.find_element_mut(path[index]) else {
                 continue;
@@ -2145,30 +2420,31 @@ impl EventDispatcher {
             } else {
                 Phase::Bubble
             };
-            let localized = Event::Mouse(Self::localize_mouse_event(event, origins[index]));
+            let localized = Event::Mouse(Self::localize_mouse_event(event, spaces[index]));
             let _ = element.handle_event(&localized, phase);
         }
     }
 
     fn localize_mouse_event(
         event: &crate::event::MouseEvent,
-        origin: Point,
+        space: Space,
     ) -> crate::event::MouseEvent {
+        let map = |x: i32, y: i32| Self::localize_point(x, y, space);
         match *event {
             crate::event::MouseEvent::RelativeMotion { dx, dy } => {
                 crate::event::MouseEvent::RelativeMotion { dx, dy }
             }
             crate::event::MouseEvent::Moved { x, y } => crate::event::MouseEvent::Moved {
-                x: x - origin.x as i32,
-                y: y - origin.y as i32,
+                x: map(x, y).0,
+                y: map(x, y).1,
             },
             crate::event::MouseEvent::Entered { x, y } => crate::event::MouseEvent::Entered {
-                x: x - origin.x as i32,
-                y: y - origin.y as i32,
+                x: map(x, y).0,
+                y: map(x, y).1,
             },
             crate::event::MouseEvent::Exited { x, y } => crate::event::MouseEvent::Exited {
-                x: x - origin.x as i32,
-                y: y - origin.y as i32,
+                x: map(x, y).0,
+                y: map(x, y).1,
             },
             crate::event::MouseEvent::ButtonPressed {
                 button,
@@ -2177,8 +2453,8 @@ impl EventDispatcher {
                 click_count,
             } => crate::event::MouseEvent::ButtonPressed {
                 button,
-                x: x - origin.x as i32,
-                y: y - origin.y as i32,
+                x: map(x, y).0,
+                y: map(x, y).1,
                 click_count,
             },
             crate::event::MouseEvent::ButtonReleased {
@@ -2188,15 +2464,15 @@ impl EventDispatcher {
                 click_count,
             } => crate::event::MouseEvent::ButtonReleased {
                 button,
-                x: x - origin.x as i32,
-                y: y - origin.y as i32,
+                x: map(x, y).0,
+                y: map(x, y).1,
                 click_count,
             },
             crate::event::MouseEvent::ButtonCancelled { button, x, y } => {
                 crate::event::MouseEvent::ButtonCancelled {
                     button,
-                    x: x - origin.x as i32,
-                    y: y - origin.y as i32,
+                    x: map(x, y).0,
+                    y: map(x, y).1,
                 }
             }
             crate::event::MouseEvent::Wheel {
@@ -2209,8 +2485,8 @@ impl EventDispatcher {
             } => crate::event::MouseEvent::Wheel {
                 delta_x,
                 delta_y,
-                x: x - origin.x as i32,
-                y: y - origin.y as i32,
+                x: map(x, y).0,
+                y: map(x, y).1,
                 phase,
                 source,
             },

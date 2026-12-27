@@ -5,9 +5,10 @@
 use crate::element::{
     Element, ElementRenderObject, RenderElement, TextInputElementState, UpdateResult,
 };
+use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{Event, FocusEvent, KeyEvent, MouseEvent, Phase};
 use crate::geometry::Size;
-use crate::state::{Listenable, State};
+use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use alloc::boxed::Box;
 use alloc::vec;
@@ -40,10 +41,10 @@ impl<V: View> Focusable<V> {
     /// # Returns
     ///
     /// A focusable wrapper for the view.
-    pub fn new(inner: V, focused: State<bool>) -> Self {
+    pub fn new(inner: V, focused: impl Into<Binding<bool>>) -> Self {
         Self {
             inner,
-            focused,
+            focused: focused.into().into_state(),
             tab_input: false,
             text_input: None,
         }
@@ -103,15 +104,28 @@ fn update_focusable_render_object<V: View>(
     render_object: &mut FocusableRenderObject,
     view: &Focusable<V>,
 ) -> UpdateResult {
+    // Focus draws nothing here, but moving it concerns the pipeline. So does
+    // an editor, which reports where its text is.
+    let focused = view.focused.get();
+    let same = core::mem::replace(&mut render_object.was_focused, focused) == focused
+        && render_object.tab_input == view.tab_input
+        && render_object.text_input.is_none()
+        && view.text_input.is_none();
     render_object.focused = view.focused.clone();
     render_object.text_input = view.text_input.clone();
     render_object.tab_input = view.tab_input;
-    UpdateResult::Updated
+    if same {
+        UpdateResult::NoChange
+    } else {
+        UpdateResult::Updated
+    }
 }
 
 /// Render object for [`Focusable`].
 pub struct FocusableRenderObject {
     focused: State<bool>,
+    /// At the last update.
+    was_focused: bool,
     tab_input: bool,
     text_input: Option<State<Option<TextInputElementState>>>,
     size: Size,
@@ -121,6 +135,7 @@ impl FocusableRenderObject {
     /// Create a new focusable render object.
     pub fn new(focused: State<bool>) -> Self {
         Self {
+            was_focused: focused.get(),
             focused,
             tab_input: false,
             text_input: None,
@@ -222,6 +237,7 @@ impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnClick<V, F> {
             |view| {
                 let mut render_object = OnClickRenderObject::new();
                 render_object.set_callback(Box::new(view.callback.clone()));
+                render_object.enabled = IsEnabled::current();
                 render_object
             },
             update_on_click_render_object::<V, F>,
@@ -247,6 +263,7 @@ where
     F: Fn() + Clone + 'static,
 {
     render_object.set_callback(Box::new(view.callback.clone()));
+    render_object.enabled = IsEnabled::current();
     // Updating a callback changes input behavior, not the child's pixels.
     UpdateResult::NoChange
 }
@@ -254,6 +271,7 @@ where
 /// Click RenderObject
 pub struct OnClickRenderObject {
     is_hovered: bool,
+    enabled: bool,
     callback: Option<Box<dyn Fn()>>,
     size: Size,
 }
@@ -262,6 +280,7 @@ impl OnClickRenderObject {
     pub fn new() -> Self {
         Self {
             is_hovered: false,
+            enabled: true,
             callback: None,
             size: Size::ZERO,
         }
@@ -271,14 +290,35 @@ impl OnClickRenderObject {
         self.callback = Some(callback);
     }
 
+    /// Whether no surrounding view is disabled.
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub fn invoke_on_click(&self) {
-        if let Some(ref cb) = self.callback {
+        if let Some(ref cb) = self.callback
+            && self.enabled
+        {
             cb();
         }
     }
 }
 
 impl ElementRenderObject for OnClickRenderObject {
+    // The collector makes a button of this and its content.
+    fn perform_accessibility_action(
+        &mut self,
+        _part: u32,
+        action: &crate::accessibility::AccessibilityAction,
+    ) -> bool {
+        let activate =
+            self.enabled && *action == crate::accessibility::AccessibilityAction::Activate;
+        if activate {
+            self.invoke_on_click();
+        }
+        activate
+    }
+
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         Size::ZERO
     }

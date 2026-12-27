@@ -1,12 +1,11 @@
 //! Layout computation for the multi-line text view.
 
-use alloc::borrow::Cow;
-use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use hashbrown::HashMap;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{BORDER_WIDTH, TextDocument, TextPosition, TextViewScroll, WrapMode};
@@ -52,7 +51,39 @@ pub struct TextViewLayout {
     font_stack: Option<Arc<graphics::FontStack>>,
     // Only lines in the current document are retained. Entries use line-relative
     // byte offsets, so inserting a line does not invalidate the following lines.
-    measured_lines: BTreeMap<String, Arc<Vec<VisualLine>>>,
+    measured_lines: MeasuredLines,
+}
+
+type MeasuredLines = HashMap<Arc<str>, Arc<Vec<VisualLine>>>;
+
+/// Where the measurements of one logical line, without its ending, come from.
+enum LineSource {
+    Measured(Arc<str>, Arc<Vec<VisualLine>>),
+    New(Arc<str>),
+}
+
+/// Pair every line's start byte with its previous measurement, if there is one,
+/// and return the text of the other lines for font fallback discovery.
+fn line_sources(
+    document: &TextDocument,
+    previous: Option<&TextViewLayout>,
+) -> (Vec<(usize, LineSource)>, String) {
+    let mut sources = Vec::with_capacity(document.line_count());
+    let mut unmeasured = String::new();
+    document.for_each_line(|range, line| {
+        let display = strip_line_ending(line);
+        let source = match previous.and_then(|old| old.measured_lines.get_key_value(display)) {
+            Some((display, measured)) => {
+                LineSource::Measured(Arc::clone(display), Arc::clone(measured))
+            }
+            None => {
+                unmeasured.push_str(display);
+                LineSource::New(Arc::from(display))
+            }
+        };
+        sources.push((range.start, source));
+    });
+    (sources, unmeasured)
 }
 
 /// A measured visual line fragment.
@@ -71,9 +102,10 @@ pub struct VisualLine {
     pub y: f32,
     /// Measured text width in logical pixels.
     pub width: f32,
-    text: String,
-    pub(super) document_to_display_offsets: Vec<usize>,
-    prefix_widths: Vec<f32>,
+    // Shared by every layout containing the same line, unlike the positions.
+    text: Arc<str>,
+    pub(super) document_to_display_offsets: Arc<[usize]>,
+    prefix_widths: Arc<[f32]>,
     pub(super) caret_stops: Vec<(usize, f32)>,
     pub(super) inlay_spans: Vec<(Range<usize>, Color)>,
 }
@@ -182,17 +214,12 @@ impl TextViewLayout {
         } else {
             0.0
         };
-        // Gutter measurement can discover fallback fonts too. Capture the
-        // complete stack after that work so glyph and cached caret widths agree.
-        let measure = match font_stack {
-            Some(stack) => graphics::TextMeasure::with_font_stack(font_size, stack),
-            None => graphics::TextMeasure::new(&document.as_str(), font_size),
-        };
         let text_origin_x = padding + gutter_width;
         let viewport_width = (size.width - padding * 2.0 - gutter_width).max(1.0);
         let viewport_height = (size.height - padding * 2.0).max(1.0);
-        let mut visual_lines = Vec::new();
-        let previous = previous.filter(|old| {
+        // Gutter measurement can discover fallback fonts too. Compare font
+        // revisions after that work so glyph and cached caret widths agree.
+        let mut previous = previous.filter(|old| {
             old.font_size == font_size
                 && old.wrap_mode == wrap_mode
                 && (wrap_mode == WrapMode::None || old.viewport_width == viewport_width)
@@ -200,9 +227,23 @@ impl TextViewLayout {
                 && old.font_revision
                     == font_stack.map_or_else(graphics::text_font_revision, |s| s.cache_id())
         });
-        let mut measured_lines: BTreeMap<String, Arc<Vec<VisualLine>>> = BTreeMap::new();
+        let (mut sources, unmeasured) = line_sources(document, previous);
+        let mut measure = match font_stack {
+            Some(stack) => graphics::TextMeasure::with_font_stack(font_size, stack),
+            // The current fonts already cover every line measured with them.
+            None => graphics::TextMeasure::new(&unmeasured, font_size),
+        };
+        if previous.is_some_and(|old| old.font_revision != measure.font_revision()) {
+            // New text needed another fallback. Measure everything with it.
+            previous = None;
+            let all;
+            (sources, all) = line_sources(document, previous);
+            measure = graphics::TextMeasure::new(&all, font_size);
+        }
+        let mut visual_lines = Vec::with_capacity(sources.len().max(1));
+        let mut measured_lines: MeasuredLines = HashMap::with_capacity(sources.len());
 
-        if document.line_count() == 0 {
+        if sources.is_empty() {
             visual_lines.push(VisualLine::new(
                 0,
                 0..0,
@@ -213,59 +254,54 @@ impl TextViewLayout {
                 alloc::vec![0],
                 &measure,
             ));
-        } else {
-            for logical_line in 0..document.line_count() {
-                let range = document.line_range(logical_line).unwrap_or(0..0);
-                let line_text = document
-                    .line_text(logical_line)
-                    .unwrap_or(Cow::Borrowed(""));
-                let display = strip_line_ending(&line_text);
-                let cached = measured_lines
-                    .get(display)
-                    .or_else(|| previous.and_then(|old| old.measured_lines.get(display)))
-                    .cloned();
-                let measured = cached.unwrap_or_else(|| {
-                    let mut fragments = Vec::new();
-                    match wrap_mode {
-                        WrapMode::None => push_visual_line(
-                            &mut fragments,
-                            0,
-                            0..display.len(),
-                            display.to_string(),
-                            0.0,
-                            padding,
-                            &measure,
-                        ),
-                        WrapMode::Soft | WrapMode::Code | WrapMode::CodeAnywhere => {
-                            push_wrapped_lines(
+        }
+        for (logical_line, (start, source)) in sources.into_iter().enumerate() {
+            let (display, measured) = match source {
+                LineSource::Measured(display, measured) => (display, measured),
+                LineSource::New(display) => {
+                    let measured = measured_lines.get(&display).cloned().unwrap_or_else(|| {
+                        let mut fragments = Vec::new();
+                        match wrap_mode {
+                            WrapMode::None => push_visual_line(
                                 &mut fragments,
                                 0,
-                                0,
-                                display,
+                                0..display.len(),
+                                display.to_string(),
                                 0.0,
                                 padding,
-                                viewport_width,
-                                matches!(wrap_mode, WrapMode::Code | WrapMode::CodeAnywhere),
-                                wrap_mode != WrapMode::CodeAnywhere,
                                 &measure,
-                            )
+                            ),
+                            WrapMode::Soft | WrapMode::Code | WrapMode::CodeAnywhere => {
+                                push_wrapped_lines(
+                                    &mut fragments,
+                                    0,
+                                    0,
+                                    &display,
+                                    0.0,
+                                    padding,
+                                    viewport_width,
+                                    matches!(wrap_mode, WrapMode::Code | WrapMode::CodeAnywhere),
+                                    wrap_mode != WrapMode::CodeAnywhere,
+                                    &measure,
+                                )
+                            }
                         }
-                    }
-                    Arc::new(fragments)
-                });
-                for fragment in measured.iter() {
-                    let mut line = fragment.clone();
-                    line.logical_line = logical_line;
-                    line.text_range =
-                        line.text_range.start + range.start..line.text_range.end + range.start;
-                    for (byte, _) in &mut line.caret_stops {
-                        *byte += range.start;
-                    }
-                    line.x += text_origin_x - scroll.x;
-                    visual_lines.push(line);
+                        Arc::new(fragments)
+                    });
+                    (display, measured)
                 }
-                measured_lines.insert(display.to_string(), measured);
+            };
+            for fragment in measured.iter() {
+                let mut line = fragment.clone();
+                line.logical_line = logical_line;
+                line.text_range = line.text_range.start + start..line.text_range.end + start;
+                for (byte, _) in &mut line.caret_stops {
+                    *byte += start;
+                }
+                line.x += text_origin_x - scroll.x;
+                visual_lines.push(line);
             }
+            measured_lines.insert(display, measured);
         }
 
         for (index, line) in visual_lines.iter_mut().enumerate() {
@@ -582,8 +618,8 @@ impl VisualLine {
             x,
             y,
             width,
-            text,
-            document_to_display_offsets,
+            text: text.into(),
+            document_to_display_offsets: document_to_display_offsets.into(),
             prefix_widths,
             caret_stops: Vec::new(),
             inlay_spans: Vec::new(),
@@ -924,6 +960,38 @@ mod reuse_tests {
                 assert_eq!(reused.visible_lines, fresh.visible_lines);
                 previous = reused;
             }
+        }
+    }
+
+    #[test]
+    fn an_edit_needing_another_fallback_font_matches_a_fresh_layout() {
+        let compute = |text: &str, previous: Option<&TextViewLayout>| {
+            TextViewLayout::compute_reusing(
+                &TextDocument::from_str(text),
+                14.0,
+                8.0,
+                WrapMode::Soft,
+                Size::new(230.0, 180.0),
+                TextViewScroll::default(),
+                true,
+                None,
+                previous,
+            )
+        };
+        // Only the new line is checked for missing glyphs. Whether or not that
+        // discovers a font, no line may keep the metrics of the older stack.
+        let mut text = String::from("plain\nsecond line\n");
+        let mut previous = compute(&text, None);
+        for added in ["日本語", "עברית", "ไทย", "हिन्दी", "👩‍💻"] {
+            text.push_str(added);
+            text.push('\n');
+            let reused = compute(&text, Some(&previous));
+            let fresh = compute(&text, None);
+            assert_eq!(
+                alloc::format!("{:?}", reused.visual_lines),
+                alloc::format!("{:?}", fresh.visual_lines)
+            );
+            previous = reused;
         }
     }
 

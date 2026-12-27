@@ -14,6 +14,11 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
+use super::modal::LayerKind;
+use crate::accessibility::{
+    AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityPart,
+    AccessibilityProperties, AccessibilityRole,
+};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{
@@ -107,7 +112,10 @@ impl WindowInfo {
         }
     }
 
-    pub const fn with_output(mut self, output: Option<u32>) -> Self { self.output_id = output; self }
+    pub const fn with_output(mut self, output: Option<u32>) -> Self {
+        self.output_id = output;
+        self
+    }
 
     /// Override who owns the visible frame around this window.
     pub const fn with_decoration(mut self, decoration: WindowDecoration) -> Self {
@@ -534,7 +542,10 @@ impl<V: View> Window<V> {
     }
 
     /// Set the initial placement hint passed to the window manager.
-    pub fn output(mut self, output: u32) -> Self { self.output_id = Some(output); self }
+    pub fn output(mut self, output: u32) -> Self {
+        self.output_id = Some(output);
+        self
+    }
 
     pub fn placement(mut self, placement: WindowPlacement) -> Self {
         self.placement = placement;
@@ -1183,7 +1194,9 @@ pub struct WindowRenderElement<C: View + Clone + WindowViewInfo> {
     // Presentation-only translation for fixed-layout content above an input panel.
     content_pan_y: f32,
     render_object: WindowRenderObject,
+    // The drawn title bar if there is one, the content, then the modal layers.
     children: Vec<Box<dyn Element>>,
+    modal_layers: usize,
     position: Point,
     pending_window_action: Option<crate::event::WindowEvent>,
     // Track which button is currently pressed (0=none, 1=close, 2=maximize, 3=minimize, 4=titlebar)
@@ -1215,6 +1228,7 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
             content_pan_y: 0.0,
             render_object,
             children,
+            modal_layers: 0,
             position: Point::ZERO,
             pending_window_action: None,
             pressed_button: 0,
@@ -1326,13 +1340,7 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
         if self.content_pan_y == pan {
             return false;
         }
-        if let Some(content) = self.children.last_mut() {
-            let position = content.position();
-            content.set_position(Point::new(
-                position.x,
-                position.y + self.content_pan_y - pan,
-            ));
-        }
+        self.move_content(self.content_pan_y - pan);
         self.content_pan_y = pan;
         if self.mounted {
             // Only the child's placement changed. Its immutable paint and
@@ -1340,6 +1348,28 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
             crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id);
         }
         true
+    }
+
+    /// Move everything that can hold a text field, but not the dimming.
+    fn move_content(&mut self, by: f32) {
+        let content = (self.children.len() - self.modal_layers).saturating_sub(1);
+        for (index, child) in self.children.iter_mut().enumerate().skip(content) {
+            if index == content || LayerKind::of(child.as_ref()) != Some(LayerKind::Scrim) {
+                let position = child.position();
+                child.set_position(Point::new(position.x, position.y + by));
+            }
+        }
+    }
+
+    fn update_modal_layers(&mut self, views: Vec<Box<dyn View>>) -> UpdateResult {
+        let mut layers = self
+            .children
+            .split_off(self.children.len() - self.modal_layers);
+        let mount_context = self.mounted.then(|| MountContext::new(self.pipeline_id));
+        let result = crate::element::update_children(&mut layers, views, mount_context, true);
+        self.modal_layers = layers.len();
+        self.children.append(&mut layers);
+        result
     }
 
     fn titlebar_child_index(&self) -> Option<usize> {
@@ -1606,8 +1636,13 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
         self.render_object.content_safe_area_edges = typed_view.content_safe_area_edges();
         let render_result = self.render_object.update_from_window_info(&window_info);
         let mount_context = self.mounted.then(|| MountContext::new(self.pipeline_id));
+        // Modals belong to presenters in the content, not to this description.
+        let mut layers = self
+            .children
+            .split_off(self.children.len() - self.modal_layers);
         let child_result =
-            crate::element::update_children(&mut self.children, child_views, mount_context);
+            crate::element::update_children(&mut self.children, child_views, mount_context, false);
+        self.children.append(&mut layers);
 
         if safe_area_changed
             || chrome_changed
@@ -1648,10 +1683,9 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
         let size = self
             .render_object
             .layout_with_children(constraints, &mut self.children);
-        if let Some(content) = self.children.last_mut() {
-            let position = content.position();
-            content.set_position(Point::new(position.x, position.y - self.content_pan_y));
-        }
+        self.render_object
+            .layout_modals(&mut self.children, self.modal_layers);
+        self.move_content(-self.content_pan_y);
         size
     }
 
@@ -1748,7 +1782,16 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
             if phase == crate::event::Phase::Capture {
                 return false;
             }
-            for child in self.children.iter_mut() {
+            // Unrouted keys must not reach what a modal covers.
+            let start = if matches!(
+                event,
+                crate::event::Event::Keyboard(_) | crate::event::Event::Gamepad(_)
+            ) {
+                self.modal_start()
+            } else {
+                0
+            };
+            for child in self.children[start..].iter_mut() {
                 if child.handle_event(event, phase) {
                     return true;
                 }
@@ -1879,6 +1922,62 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
         handled
     }
 
+    fn accessibility(&self) -> Option<AccessibilityInfo> {
+        if !self.render_object.decoration.title_bar.is_custom() {
+            return None;
+        }
+        // Where the title bar buttons are for the pointer.
+        let managed = self.render_object.safe_window_geometry_rect();
+        let width = managed.size.width as u32;
+        let buttons = [
+            (
+                3,
+                "Minimize",
+                self.render_object.minimize_button_rect(width),
+            ),
+            (
+                2,
+                if self.maximized {
+                    "Restore"
+                } else {
+                    "Maximize"
+                },
+                self.render_object.maximize_button_rect(width),
+            ),
+            (1, "Close", self.render_object.close_button_rect(width)),
+        ];
+        Some(
+            AccessibilityInfo::default().parts(
+                buttons
+                    .into_iter()
+                    .map(|(button, label, rect)| {
+                        let rect = Rect::from_xywh(
+                            managed.origin.x + rect.origin.x,
+                            managed.origin.y + rect.origin.y,
+                            rect.size.width,
+                            rect.size.height,
+                        );
+                        AccessibilityPart::new(
+                            button,
+                            rect,
+                            AccessibilityProperties::new(AccessibilityRole::Button)
+                                .label(label)
+                                .actions(AccessibilityActions::ACTIVATE),
+                        )
+                    })
+                    .collect(),
+            ),
+        )
+    }
+
+    fn perform_accessibility_action(&mut self, part: u32, action: &AccessibilityAction) -> bool {
+        if *action != AccessibilityAction::Activate || !(1..=3).contains(&part) {
+            return false;
+        }
+        self.activate_titlebar_button(part as u8);
+        true
+    }
+
     fn take_window_action(&mut self) -> Option<crate::event::WindowEvent> {
         core::mem::take(&mut self.pending_window_action)
     }
@@ -1889,6 +1988,43 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
 
     fn get_window_size_limits(&self) -> Option<WindowSizeLimits> {
         Some(self.view.window_size_limits())
+    }
+
+    fn set_modal_views(&mut self, views: &mut Vec<Box<dyn View>>) -> bool {
+        let result = self.update_modal_layers(core::mem::take(views));
+        if self.mounted && matches!(result, UpdateResult::Updated) {
+            crate::pipeline::mark_element_needs_layout(self.pipeline_id, self.id);
+        }
+        true
+    }
+
+    fn modal_layers_mut(&mut self) -> &mut [Box<dyn Element>] {
+        let first = self.children.len() - self.modal_layers;
+        &mut self.children[first..]
+    }
+
+    fn modal_start(&self) -> usize {
+        let first = self.children.len() - self.modal_layers;
+        self.children[first..]
+            .iter()
+            .rposition(|layer| {
+                LayerKind::of(layer.as_ref()).is_some_and(LayerKind::is_modal)
+                    && !layer.is_leaving()
+            })
+            .map_or(0, |index| first + index)
+    }
+
+    fn release_removed_children(&mut self) -> bool {
+        let mut layers = self
+            .children
+            .split_off(self.children.len() - self.modal_layers);
+        let released = crate::element::release_removed(&mut layers);
+        self.modal_layers = layers.len();
+        self.children.append(&mut layers);
+        if released && self.mounted {
+            crate::pipeline::mark_element_needs_layout(self.pipeline_id, self.id);
+        }
+        released
     }
 }
 
@@ -2161,6 +2297,30 @@ impl WindowRenderObject {
 
     fn safe_window_geometry_rect(&self) -> Rect {
         self.window_geometry_respecting_safe_area(self.safe_area_insets)
+    }
+
+    /// Lay the modal layers out below a drawn title bar, which stays usable.
+    fn layout_modals(&self, children: &mut [Box<dyn Element>], layers: usize) {
+        let first = children.len() - layers;
+        for layer in &mut children[first..] {
+            let safe = self.safe_window_geometry_rect();
+            // Dimming covers the reserved edges as well; panels avoid them.
+            let area = if LayerKind::of(layer.as_ref()) == Some(LayerKind::Scrim) {
+                self.window_geometry_rect(Point::ZERO)
+            } else {
+                safe
+            };
+            let top = if self.decoration.title_bar.is_custom() {
+                safe.top() + titlebar_height() as f32
+            } else {
+                area.top()
+            };
+            layer.layout(LayoutConstraints::tight(
+                area.size.width,
+                (area.bottom() - top).max(0.0),
+            ));
+            layer.set_position(Point::new(area.left(), top));
+        }
     }
 
     fn window_geometry_respecting_safe_area(&self, insets: EdgeInsets) -> Rect {

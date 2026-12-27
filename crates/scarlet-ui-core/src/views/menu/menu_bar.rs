@@ -159,7 +159,7 @@ impl Element for MenuBarElement {
             .map(|item| Box::new(item) as Box<dyn View>)
             .collect();
         let mount_context = self.mounted.then(|| MountContext::new(self.pipeline_id));
-        crate::element::update_children(&mut self.children, child_views, mount_context);
+        crate::element::update_children(&mut self.children, child_views, mount_context, false);
         crate::element::UpdateResult::Updated
     }
 
@@ -310,6 +310,11 @@ impl Element for MenuBarElement {
             origin: self.position,
             size: self.size,
         }
+    }
+
+    fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
+        use crate::accessibility::{AccessibilityProperties, AccessibilityRole};
+        Some(AccessibilityProperties::new(AccessibilityRole::MenuBar).into())
     }
 
     fn render(&mut self) {

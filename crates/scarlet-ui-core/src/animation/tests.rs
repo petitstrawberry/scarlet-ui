@@ -181,7 +181,7 @@ fn coalesced_writes_use_last_policy_and_shared_state_animates_each_window() {
     );
 }
 
-struct RetainedPixels(crate::renderer::CpuPaintRenderer);
+pub(super) struct RetainedPixels(pub crate::renderer::CpuPaintRenderer);
 impl crate::renderer::PaintBackend for RetainedPixels {
     fn resize(&mut self, size: Size, scale: u32) {
         self.0.resize(size, scale);

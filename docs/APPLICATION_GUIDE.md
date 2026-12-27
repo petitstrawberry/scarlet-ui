@@ -142,7 +142,7 @@ that delivers the result, and code that compared times into a timer.
 
 ## Common Views
 
-- `Text`
+- `Text`, [`RichText`](RICH_TEXT.md)
 - `Button`
 - `TextField`
 - `Toggle`

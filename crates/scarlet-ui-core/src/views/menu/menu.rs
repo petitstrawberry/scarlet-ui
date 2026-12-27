@@ -56,11 +56,7 @@ fn preferred_menu_width(items: &[MenuItemContent]) -> f32 {
             let shortcut_width = item.shortcut.as_ref().map_or(0.0, |shortcut| {
                 MENU_SHORTCUT_GAP + graphics::measure_text_sized(shortcut, MENU_FONT_SIZE).0 as f32
             });
-            MENU_TEXT_INSET * 2.0
-                + check_gutter
-                + label_width
-                + shortcut_width
-                + submenu_gutter
+            MENU_TEXT_INSET * 2.0 + check_gutter + label_width + shortcut_width + submenu_gutter
         })
         .fold(160.0, f32::max)
 }
@@ -384,6 +380,10 @@ impl MenuRenderObject {
     /// Return the measured shared-menu column width before host viewport clamping.
     pub fn preferred_width(&self) -> f32 {
         preferred_menu_width(&self.items)
+    }
+
+    pub(crate) fn items(&self) -> &[MenuItemContent] {
+        &self.items
     }
 
     /// Return a row's local bounds, using the same layout as hit testing.

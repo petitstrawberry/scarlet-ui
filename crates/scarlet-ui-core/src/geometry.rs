@@ -431,6 +431,179 @@ impl EdgeInsets {
     }
 }
 
+/// A 2D affine map: `x' = xx*x + xy*y + dx` and `y' = yx*x + yy*y + dy`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Affine {
+    pub xx: f32,
+    pub xy: f32,
+    pub yx: f32,
+    pub yy: f32,
+    pub dx: f32,
+    pub dy: f32,
+}
+
+impl Affine {
+    pub const IDENTITY: Self = Self {
+        xx: 1.0,
+        xy: 0.0,
+        yx: 0.0,
+        yy: 1.0,
+        dx: 0.0,
+        dy: 0.0,
+    };
+
+    /// Scale, then rotate clockwise by `degrees`, both around `anchor`.
+    pub fn scale_rotate(scale_x: f32, scale_y: f32, degrees: f32, anchor: Point) -> Self {
+        // Reduce first, so quarter turns and long spins stay exact.
+        let degrees = libm::fmodf(degrees, 360.0);
+        let (sin, cos) = match degrees {
+            0.0 => (0.0, 1.0),
+            90.0 | -270.0 => (1.0, 0.0),
+            180.0 | -180.0 => (0.0, -1.0),
+            270.0 | -90.0 => (-1.0, 0.0),
+            _ => {
+                let radians = degrees.to_radians();
+                (libm::sinf(radians), libm::cosf(radians))
+            }
+        };
+        Self {
+            xx: cos * scale_x,
+            xy: -sin * scale_y,
+            yx: sin * scale_x,
+            yy: cos * scale_y,
+            dx: 0.0,
+            dy: 0.0,
+        }
+        .around(anchor)
+    }
+
+    /// The same map with `origin` as the origin of both coordinate spaces.
+    pub fn around(self, origin: Point) -> Self {
+        let moved = self.apply(Point::new(-origin.x, -origin.y));
+        Self {
+            dx: moved.x + origin.x,
+            dy: moved.y + origin.y,
+            ..self
+        }
+    }
+
+    /// This map followed by a move of its result to `origin`.
+    pub fn placed_at(self, origin: Point) -> Self {
+        Self {
+            dx: self.dx + origin.x,
+            dy: self.dy + origin.y,
+            ..self
+        }
+    }
+
+    /// Apply `inner` first, then `self`.
+    pub fn then_inner(self, inner: Self) -> Self {
+        let origin = self.apply(Point::new(inner.dx, inner.dy));
+        Self {
+            xx: self.xx * inner.xx + self.xy * inner.yx,
+            xy: self.xx * inner.xy + self.xy * inner.yy,
+            yx: self.yx * inner.xx + self.yy * inner.yx,
+            yy: self.yx * inner.xy + self.yy * inner.yy,
+            dx: origin.x,
+            dy: origin.y,
+        }
+    }
+
+    pub fn apply(self, point: Point) -> Point {
+        Point::new(
+            self.xx * point.x + self.xy * point.y + self.dx,
+            self.yx * point.x + self.yy * point.y + self.dy,
+        )
+    }
+
+    /// The bounding box of a mapped rectangle.
+    pub fn map_rect(self, rect: Rect) -> Rect {
+        let corners = [
+            Point::new(rect.left(), rect.top()),
+            Point::new(rect.right(), rect.top()),
+            Point::new(rect.right(), rect.bottom()),
+            Point::new(rect.left(), rect.bottom()),
+        ]
+        .map(|corner| self.apply(corner));
+        let fold = |pick: fn(Point) -> f32, join: fn(f32, f32) -> f32| {
+            corners[1..]
+                .iter()
+                .fold(pick(corners[0]), |value, corner| join(value, pick(*corner)))
+        };
+        let (left, top) = (fold(|p| p.x, f32::min), fold(|p| p.y, f32::min));
+        Rect::from_xywh(
+            left,
+            top,
+            fold(|p| p.x, f32::max) - left,
+            fold(|p| p.y, f32::max) - top,
+        )
+    }
+
+    /// Bounds of mapped paint, including the pixels that filtering blends into.
+    pub(crate) fn map_paint(self, rect: Rect) -> Rect {
+        let mapped = self.map_rect(rect);
+        Rect::from_xywh(
+            mapped.left() - 2.0,
+            mapped.top() - 2.0,
+            mapped.size.width + 4.0,
+            mapped.size.height + 4.0,
+        )
+    }
+
+    pub(crate) fn unless_identity(self) -> Option<Self> {
+        let linear = |map: Self| [map.xx, map.xy, map.yx, map.yy];
+        (linear(self) != linear(Self::IDENTITY)).then_some(self)
+    }
+
+    fn determinant(self) -> f32 {
+        self.xx * self.yy - self.xy * self.yx
+    }
+
+    /// The reverse map, or `None` when the image has no area or is not finite.
+    pub fn inverse(self) -> Option<Self> {
+        let determinant = self.determinant();
+        let reciprocal = 1.0 / determinant;
+        if !reciprocal.is_finite() || !self.dx.is_finite() || !self.dy.is_finite() {
+            return None;
+        }
+        let mut inverse = Self {
+            xx: self.yy * reciprocal,
+            xy: -self.xy * reciprocal,
+            yx: -self.yx * reciprocal,
+            yy: self.xx * reciprocal,
+            dx: 0.0,
+            dy: 0.0,
+        };
+        let origin = inverse.apply(Point::new(self.dx, self.dy));
+        (inverse.dx, inverse.dy) = (-origin.x, -origin.y);
+        Some(inverse)
+    }
+
+    /// Whether upright rectangles stay upright, without mirroring.
+    pub fn is_upright(self) -> bool {
+        self.xy == 0.0 && self.yx == 0.0 && self.xx > 0.0 && self.yy > 0.0
+    }
+
+    /// Average linear enlargement.
+    pub fn mean_scale(self) -> f32 {
+        libm::sqrtf(self.determinant().abs())
+    }
+
+    /// Extra resolution at which to rasterize text and icons before mapping
+    /// them. It moves in powers of two, so an animated scale reuses glyphs
+    /// instead of rasterizing every intermediate size.
+    #[doc(hidden)]
+    pub fn raster_factor(self) -> u32 {
+        let scale = libm::hypotf(self.xx, self.yx).max(libm::hypotf(self.xy, self.yy));
+        match scale {
+            s if s <= 1.25 => 1,
+            s if s <= 2.0 => 2,
+            s if s <= 4.0 => 4,
+            _ => 8,
+        }
+    }
+}
+
 /// Alignment for positioning children in containers
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Alignment {
@@ -484,6 +657,12 @@ impl Alignment {
                 y: parent_size.height - child_size.height,
             },
         }
+    }
+
+    /// The aligned point of a unit square, from 0 at the leading and top edges
+    /// to 1 at the trailing and bottom edges.
+    pub(crate) fn unit_point(&self) -> Point {
+        self.apply(Size::new(1.0, 1.0), Size::ZERO)
     }
 
     /// Apply alignment for horizontal axis (for VStack cross-axis)

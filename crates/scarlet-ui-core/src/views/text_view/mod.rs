@@ -38,7 +38,7 @@ use crate::element::{
 use crate::geometry::{Point, Rect, Size};
 use crate::graphics::FontStack;
 use crate::renderer::PaintContext;
-use crate::state::{Listenable, State};
+use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::style;
 
@@ -144,8 +144,14 @@ impl TextView {
     /// # Returns
     ///
     /// A text view configured with default styling and behavior.
-    pub fn new(text: State<String>, selection: State<TextSelection>) -> Self {
-        Self::base(TextBinding::String(text), selection)
+    pub fn new(
+        text: impl Into<Binding<String>>,
+        selection: impl Into<Binding<TextSelection>>,
+    ) -> Self {
+        Self::base(
+            TextBinding::String(text.into().into_state()),
+            selection.into().into_state(),
+        )
     }
 
     /// Create a text view bound to a shared immutable document state.
@@ -158,8 +164,14 @@ impl TextView {
     /// # Returns
     ///
     /// A text view configured with default styling and behavior.
-    pub fn with_document(text: State<TextDocument>, selection: State<TextSelection>) -> Self {
-        Self::base(TextBinding::Document(text), selection)
+    pub fn with_document(
+        text: impl Into<Binding<TextDocument>>,
+        selection: impl Into<Binding<TextSelection>>,
+    ) -> Self {
+        Self::base(
+            TextBinding::Document(text.into().into_state()),
+            selection.into().into_state(),
+        )
     }
 
     fn base(text: TextBinding, selection: State<TextSelection>) -> Self {
@@ -238,8 +250,8 @@ impl TextView {
     /// # Returns
     ///
     /// The updated text view.
-    pub fn scroll_state(mut self, scroll: State<TextViewScroll>) -> Self {
-        self.scroll = Some(scroll);
+    pub fn scroll_state(mut self, scroll: impl Into<Binding<TextViewScroll>>) -> Self {
+        self.scroll = Some(scroll.into().into_state());
         self
     }
 
@@ -252,8 +264,8 @@ impl TextView {
     /// # Returns
     ///
     /// The updated text view.
-    pub fn wrap_mode_state(mut self, mode: State<WrapMode>) -> Self {
-        self.wrap_mode = Some(mode);
+    pub fn wrap_mode_state(mut self, mode: impl Into<Binding<WrapMode>>) -> Self {
+        self.wrap_mode = Some(mode.into().into_state());
         self
     }
 
@@ -534,8 +546,8 @@ impl TextView {
     /// Publish the caret rectangle in widget-local logical pixels after geometry
     /// changes. Writes only when different; this output is not a view listenable.
     /// Anchor overlays to this state without reserving editor layout space.
-    pub fn caret_rect_state(mut self, rect: State<Rect>) -> Self {
-        self.caret_rect = Some(rect);
+    pub fn caret_rect_state(mut self, rect: impl Into<Binding<Rect>>) -> Self {
+        self.caret_rect = Some(rect.into().into_state());
         self
     }
 
@@ -647,6 +659,11 @@ pub struct TextViewRenderObject {
 }
 
 impl TextViewRenderObject {
+    /// The document, its selection and the placeholder.
+    pub(crate) fn accessibility_text(&self) -> (&TextDocument, TextSelection, &str) {
+        (&self.text_document, self.selection, &self.placeholder)
+    }
+
     /// The measured visual lines used by painting and hit testing.
     /// Parent layout containers may inspect this after laying out the text view
     /// to synchronize an overview or ruler without measuring the document again.

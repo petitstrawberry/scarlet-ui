@@ -84,8 +84,10 @@ impl Animation {
     /// `t`. This window brings both displacement and velocity to zero at the
     /// deadline; it deliberately shapes the physical spring response. The
     /// exact target is assigned at completion, independent of frame spacing.
-    /// Retargeting starts a fresh curve from the displayed value and does not
-    /// preserve velocity.
+    /// Retargeting starts a fresh curve from the displayed value. A finite
+    /// spring also carries on the velocity the value was moving at, whichever
+    /// curve produced it, so an interrupted gesture or toggle bends toward the
+    /// new target instead of stopping first.
     ///
     /// # Panics
     ///
@@ -118,6 +120,27 @@ impl Animation {
         self
     }
 
+    /// The same timing curve without repetition, for motion that must end.
+    pub(crate) const fn once(mut self) -> Self {
+        self.repeat = Repeat::Never;
+        self
+    }
+
+    /// How far velocity 1 per second at the start of this animation has carried
+    /// the value by `elapsed`, before the spring pulls it back. Zero for curves
+    /// other than finite springs.
+    fn momentum(self, elapsed: Duration) -> f32 {
+        let Curve::Spring { damping_ratio } = self.curve else {
+            return 0.0;
+        };
+        if self.repeat != Repeat::Never || elapsed.is_zero() || elapsed >= self.duration {
+            return 0.0;
+        }
+        let duration = self.duration.as_secs_f64();
+        let t = elapsed.as_secs_f64() / duration;
+        (spring_momentum(t, damping_ratio) * duration) as f32
+    }
+
     fn progress(self, elapsed: Duration) -> f32 {
         if elapsed >= self.duration {
             return 1.0;
@@ -146,11 +169,14 @@ impl Default for Animation {
     }
 }
 
+/// Natural angular frequency in radians per animation duration.
+const SPRING_FREQUENCY: f64 = 12.0;
+
 fn spring_progress(t: f64, damping_ratio: f32) -> f64 {
     // f64 intermediates keep all finite f32 damping ratios safe to square and
     // improve accuracy on either side of critical damping.
     let damping = f64::from(damping_ratio);
-    let time = 12.0 * t;
+    let time = SPRING_FREQUENCY * t;
     let displacement = if damping < 1.0 {
         let frequency = libm::sqrt(1.0 - damping * damping);
         libm::exp(-damping * time)
@@ -168,6 +194,24 @@ fn spring_progress(t: f64, damping_ratio: f32) -> f64 {
     };
     let window = 1.0 - t * t;
     (1.0 - displacement * window * window).clamp(0.0, 2.0)
+}
+
+/// Response of the same windowed spring to unit initial velocity at its target.
+fn spring_momentum(t: f64, damping_ratio: f32) -> f64 {
+    let damping = f64::from(damping_ratio);
+    let time = SPRING_FREQUENCY * t;
+    let displacement = if damping < 1.0 {
+        let frequency = libm::sqrt(1.0 - damping * damping);
+        libm::exp(-damping * time) * libm::sin(frequency * time) / frequency
+    } else if damping == 1.0 {
+        libm::exp(-time) * time
+    } else {
+        let root = libm::sqrt(damping * damping - 1.0);
+        let fast = damping + root;
+        (libm::exp(-time / fast) - libm::exp(-fast * time)) / (2.0 * root)
+    };
+    let window = 1.0 - t * t;
+    displacement / SPRING_FREQUENCY * window * window
 }
 
 /// A value that can interpolate toward another value of the same type.
@@ -245,8 +289,8 @@ impl Animatable for Color {
 /// A displayed value and an optional transition toward its latest target.
 ///
 /// Callers supply elapsed time deltas and use [`Self::is_active`] to decide
-/// whether further frames are needed. Retargeting preserves position, but
-/// starts a fresh timing curve without carrying velocity forward.
+/// whether further frames are needed. Retargeting preserves position and starts
+/// a fresh timing curve; springs also carry the current velocity forward.
 /// Static values allocate no transition storage; active values reuse a single
 /// allocation across repeats and retargets.
 pub struct AnimatedValue<T: Animatable> {
@@ -260,6 +304,65 @@ struct Transition<T> {
     animation: Animation,
     elapsed: Duration,
     reversing: bool,
+    momentum: Option<Momentum<T>>,
+}
+
+/// Velocity at the moment of interruption, kept as two recent samples so any
+/// [`Animatable`] can provide it without a separate difference operation.
+#[derive(Clone)]
+struct Momentum<T> {
+    before: T,
+    now: T,
+    seconds: f32,
+}
+
+/// Spacing of the samples used to measure an interrupted animation's velocity.
+const VELOCITY_SAMPLE: Duration = Duration::from_millis(4);
+
+impl<T: Animatable> Transition<T> {
+    fn sample(&self, elapsed: Duration) -> T {
+        if elapsed.is_zero() {
+            return self.from.clone();
+        }
+        if elapsed == self.animation.duration {
+            return self.target.clone();
+        }
+        let value = self
+            .from
+            .interpolate(&self.target, self.animation.progress(elapsed));
+        let Some(momentum) = &self.momentum else {
+            return value;
+        };
+        // value + (carried - now), written with interpolation only.
+        let seconds = self.animation.momentum(elapsed);
+        let carried = momentum
+            .before
+            .interpolate(&momentum.now, 1.0 + seconds / momentum.seconds);
+        let middle = value.interpolate(&carried, 0.5);
+        momentum.now.interpolate(&middle, 2.0)
+    }
+
+    fn velocity(&self) -> Option<Momentum<T>> {
+        if self.elapsed.is_zero() {
+            // Retargeted again before a frame: the earlier motion still applies.
+            return self.momentum.clone();
+        }
+        let position = |elapsed| {
+            if self.reversing {
+                self.animation.duration - elapsed
+            } else {
+                elapsed
+            }
+        };
+        let step = VELOCITY_SAMPLE.min(self.elapsed);
+        let before = self.sample(position(self.elapsed - step));
+        let now = self.sample(position(self.elapsed));
+        (before != now).then(|| Momentum {
+            before,
+            now,
+            seconds: step.as_secs_f32(),
+        })
+    }
 }
 
 impl<T: Animatable> AnimatedValue<T> {
@@ -293,7 +396,8 @@ impl<T: Animatable> AnimatedValue<T> {
     /// Equal targets preserve in-flight motion across duplicate rebuilds.
     /// This also preserves the original animation, even if `animation` is
     /// `None` or has zero duration; use [`finish`](Self::finish) to stop it.
-    /// A new target starts at the displayed value. Static values allocate no
+    /// A new target starts at the displayed value; a finite spring continues at
+    /// the displayed value's current velocity. Static values allocate no
     /// transition storage; active retargets reuse their existing allocation.
     /// A new target snaps immediately when `animation` is `None` or has zero
     /// duration. Targeting the displayed value also stops an active transition.
@@ -303,12 +407,20 @@ impl<T: Animatable> AnimatedValue<T> {
         }
         match animation {
             Some(animation) if !animation.duration.is_zero() && self.value != target => {
+                let carries = matches!(animation.curve, Curve::Spring { .. })
+                    && animation.repeat == Repeat::Never;
+                let momentum = self
+                    .transition
+                    .as_ref()
+                    .filter(|_| carries)
+                    .and_then(|transition| transition.velocity());
                 let next = Transition {
                     from: self.value.clone(),
                     target,
                     animation,
                     elapsed: Duration::ZERO,
                     reversing: false,
+                    momentum,
                 };
                 if let Some(transition) = self.transition.as_mut() {
                     **transition = next;
@@ -374,15 +486,7 @@ impl<T: Animatable> AnimatedValue<T> {
         } else {
             transition.elapsed
         };
-        let value = if elapsed.is_zero() {
-            transition.from.clone()
-        } else if elapsed == transition.animation.duration {
-            transition.target.clone()
-        } else {
-            transition
-                .from
-                .interpolate(&transition.target, transition.animation.progress(elapsed))
-        };
+        let value = transition.sample(elapsed);
         let changed = self.value != value;
         self.value = value;
         changed
@@ -398,6 +502,21 @@ impl<T: Animatable> AnimatedValue<T> {
         };
         self.value = transition.target;
         true
+    }
+}
+
+impl AnimatedValue<Point> {
+    /// Move the displayed value and any motion in progress by the same offset.
+    pub(crate) fn translate(&mut self, offset: Point) {
+        let shift = |point: &mut Point| {
+            point.x += offset.x;
+            point.y += offset.y;
+        };
+        shift(&mut self.value);
+        if let Some(transition) = self.transition.as_mut() {
+            shift(&mut transition.from);
+            shift(&mut transition.target);
+        }
     }
 }
 
@@ -1103,6 +1222,37 @@ mod tests {
     #[should_panic(expected = "spring damping ratio must be finite and nonnegative")]
     fn negative_infinite_damping_is_rejected() {
         Animation::spring(SECOND, f32::NEG_INFINITY);
+    }
+
+    #[test]
+    fn interrupted_springs_continue_at_the_displayed_velocity() {
+        let step = Duration::from_millis(1);
+        for damping in [0.5, 1.0, 2.0] {
+            let mut value = AnimatedValue::new(0.0_f32);
+            value.retarget(100.0, Some(Animation::linear(SECOND)));
+            value.advance(Duration::from_millis(500));
+            value.retarget(0.0, Some(Animation::spring(SECOND, damping)));
+            assert_close(value.value(), 50.0);
+            // Moving at 100 per second, so it keeps rising before it returns.
+            value.advance(step);
+            assert!((value.value() - 50.1).abs() < 0.01, "{}", value.value());
+            // Retargeting twice between frames does not lose the motion.
+            let velocity = value.value();
+            value.retarget(10.0, Some(Animation::spring(SECOND, damping)));
+            value.retarget(20.0, Some(Animation::spring(SECOND, damping)));
+            value.advance(step);
+            assert!(value.value() > velocity);
+            value.advance(SECOND);
+            assert_eq!(value.value(), 20.0);
+            assert!(!value.is_active());
+        }
+        // Timed curves still start from rest.
+        let mut value = AnimatedValue::new(0.0_f32);
+        value.retarget(100.0, Some(Animation::linear(SECOND)));
+        value.advance(Duration::from_millis(500));
+        value.retarget(0.0, Some(Animation::linear(SECOND)));
+        value.advance(Duration::from_millis(100));
+        assert_close(value.value(), 45.0);
     }
 
     #[test]
