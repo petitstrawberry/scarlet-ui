@@ -1,6 +1,7 @@
 //! Single-canvas browser platform using SGFX's WebGPU execution backend.
 #![cfg(target_arch = "wasm32")]
 
+mod clicks;
 mod damage;
 mod frame_pacing;
 mod menu;
@@ -343,6 +344,7 @@ impl WebWindow {
             safe_area,
         };
         let pressed = Rc::new(Cell::new(None));
+        let clicks = Rc::new(Cell::new(clicks::Clicks::default()));
         let touches = Rc::new(RefCell::new(touch::TouchContacts::default()));
         let tap = Rc::new(Cell::new(None::<(i32, i32, i32)>));
         for kind in [
@@ -356,6 +358,7 @@ impl WebWindow {
             let canvas = window.canvas.clone();
             let events = window.events.clone();
             let pressed = pressed.clone();
+            let clicks = clicks.clone();
             let touches = touches.clone();
             let runner = runner.clone();
             let text_input = window.text_input.clone();
@@ -442,11 +445,14 @@ impl WebWindow {
                         }
                         pressed.set(Some(button));
                         let _ = canvas.set_pointer_capture(e.pointer_id());
+                        let mut counted = clicks.get();
+                        let click_count = counted.press(e.button(), x, y, e.time_stamp());
+                        clicks.set(counted);
                         MouseEvent::ButtonPressed {
                             button,
                             x,
                             y,
-                            click_count: 1,
+                            click_count,
                         }
                     }
                     "pointerup" => {
@@ -456,13 +462,16 @@ impl WebWindow {
                             button,
                             x,
                             y,
-                            click_count: 1,
+                            click_count: clicks.get().release(e.button()),
                         }
                     }
                     "pointercancel" | "lostpointercapture" => {
                         let Some(button) = pressed.take() else {
                             return;
                         };
+                        let mut counted = clicks.get();
+                        counted.cancel();
+                        clicks.set(counted);
                         MouseEvent::ButtonCancelled { button, x, y }
                     }
                     "pointerleave" => MouseEvent::Exited { x, y },
