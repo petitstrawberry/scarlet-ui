@@ -35,6 +35,8 @@ mod accessibility;
 mod context_menu;
 #[path = "input_panel.rs"]
 mod input_panel;
+#[path = "keyboard.rs"]
+mod keyboard;
 #[path = "text_editing.rs"]
 mod text_editing;
 const MAX_REPAINT_BOUNDARY_CACHE_PIXELS: u64 = 16_000_000;
@@ -109,6 +111,8 @@ pub struct RenderingPipeline {
     overlays: input_panel::OverlayState,
     context_menu: Option<context_menu::ContextMenuPopup>,
     context_menu_swallow_release: bool,
+    /// The key that is held down, which repeats.
+    held_key: Option<crate::event::KeyCode>,
     legacy_context_menu_was_visible: bool,
     paint_renderer: Option<CpuPaintRenderer>,
     paint_backend: Box<dyn PaintBackend>,
@@ -162,6 +166,7 @@ impl RenderingPipeline {
             overlays: Default::default(),
             context_menu: None,
             context_menu_swallow_release: false,
+            held_key: None,
             legacy_context_menu_was_visible: false,
             paint_renderer: None,
             paint_backend: Box::new(CpuPaintBackend::new(
@@ -3810,6 +3815,7 @@ impl RenderingPipeline {
     /// EventDispatcher to the target elements.
     pub fn handle_event(&mut self, _event: &crate::event::Event) -> bool {
         self.invalidate_text_clipboard_for_event(_event);
+        let key_repeats = self.track_held_key(_event);
         if self.context_menu_swallow_release
             && matches!(
                 _event,
@@ -3901,6 +3907,8 @@ impl RenderingPipeline {
         let handled = self
             .event_dispatcher
             .dispatch(&mut self.element_tree, _event);
+        self.reveal_tab_stop();
+        let handled = handled || (!key_repeats && self.use_shortcut(_event));
         self.sync_drag_preview();
         if let Some(started) = started {
             crate::logln!(

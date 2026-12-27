@@ -285,7 +285,7 @@ fn reverse_tab_without_focus_starts_at_the_last_target() {
 }
 
 #[test]
-fn traversal_skips_zero_sized_and_clipped_offscreen_controls() {
+fn traversal_reaches_scrolled_controls_and_skips_those_never_visible() {
     let scroll = ScrollView::new(VStack::new((
         TextField::new(state(String::from("visible"))).frame(180.0, 32.0),
         Spacer::new().frame_height(120.0),
@@ -299,11 +299,13 @@ fn traversal_skips_zero_sized_and_clipped_offscreen_controls() {
         Select::new(vec![], state(0)),
     )));
     let order = pipeline.element_tree().keyboard_focus_candidates();
-    assert_eq!(order.len(), 1);
-    assert!(tab(&mut pipeline, false));
-    assert_eq!(focused(&pipeline), Some(order[0]));
-    assert!(tab(&mut pipeline, false));
-    assert_eq!(focused(&pipeline), Some(order[0]));
+    assert_eq!(order.len(), 2);
+    for stop in [0, 1, 0] {
+        assert!(tab(&mut pipeline, false));
+        assert_eq!(focused(&pipeline), Some(order[stop]));
+        // It stays the same whatever is scrolled into view.
+        assert_eq!(pipeline.element_tree().keyboard_focus_candidates(), order);
+    }
 }
 
 #[test]
@@ -585,7 +587,7 @@ fn page_navigation_reveals_offscreen_form_actions_without_pointer_input() {
         .frame(200.0, 80.0),
     );
     pipeline.render_for_present().unwrap();
-    assert_eq!(pipeline.element_tree().keyboard_focus_candidates().len(), 1);
+    assert_eq!(pipeline.element_tree().keyboard_focus_candidates().len(), 2);
     assert!(tab(&mut pipeline, false));
     assert!(press(&mut pipeline, KeyCode::PageDown));
     assert_eq!(offsets(&pipeline)[0].y, -72.0);

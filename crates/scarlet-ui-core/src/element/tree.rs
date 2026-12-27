@@ -410,8 +410,9 @@ impl ElementTree {
         claims
     }
 
-    /// Return visible, enabled focus targets in declaration order. Only the
-    /// currently mounted branch participates; clipped virtual rows are skipped.
+    /// Return enabled focus targets in declaration order, those included that
+    /// come into view by scrolling. Only the currently mounted branch
+    /// participates, so of a virtual list only the rows near the visible ones.
     pub(crate) fn keyboard_focus_candidates(&self) -> Vec<ElementId> {
         let mut candidates = Vec::new();
         if let Some(root) = self.root.as_deref() {
@@ -463,7 +464,19 @@ impl ElementTree {
             if right <= left || bottom <= top {
                 return;
             }
-            Rect::from_xywh(left, top, right - left, bottom - top)
+            match element
+                .accessibility()
+                .and_then(|info| info.properties.scroll)
+            {
+                // Everything that can be scrolled to can be reached.
+                Some(scroll) => Rect::from_xywh(
+                    left - scroll.offset.x,
+                    top - scroll.offset.y,
+                    right - left + scroll.max.x,
+                    bottom - top + scroll.max.y,
+                ),
+                None => Rect::from_xywh(left, top, right - left, bottom - top),
+            }
         } else {
             viewport
         };

@@ -7,6 +7,7 @@
 use crate::element::{ComponentElement, Element};
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
+use crate::views::selection_keys::{Layout, SelectionKeys};
 use crate::views::{LazyVStack, ScrollView, ScrollbarVisibility};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -31,6 +32,8 @@ pub struct ListView<T: Clone + 'static> {
     item_key: Option<Rc<dyn Fn(&T) -> crate::view::ViewKey>>,
     reach_end: Option<super::list_end::ReachEnd>,
     footer: Option<super::list_end::Footer>,
+    keyboard_selection: bool,
+    activate: Option<Rc<dyn Fn(usize)>>,
 }
 
 impl<T: Clone + 'static> ListView<T> {
@@ -66,6 +69,8 @@ impl<T: Clone + 'static> ListView<T> {
             item_key: None,
             reach_end: None,
             footer: None,
+            keyboard_selection: false,
+            activate: None,
         }
     }
 
@@ -115,6 +120,24 @@ impl<T: Clone + 'static> ListView<T> {
     /// takes no room.
     pub fn footer(mut self, footer: impl View) -> Self {
         self.footer = Some(Rc::new(Box::new(footer)));
+        self
+    }
+
+    /// Let people move the selection with the keyboard: with the arrow keys,
+    /// Home, End, Page Up and Page Down. The list becomes one stop for Tab, takes
+    /// the focus on a click as well, and shows it with a ring.
+    ///
+    /// The selection stays in view, and the application sees it change as after
+    /// a click.
+    pub fn keyboard_selection(mut self, enabled: bool) -> Self {
+        self.keyboard_selection = enabled;
+        self
+    }
+
+    /// Call `activate` with the index of the selected item on Enter. This needs
+    /// [`Self::keyboard_selection`].
+    pub fn on_activate(mut self, activate: impl Fn(usize) + 'static) -> Self {
+        self.activate = Some(Rc::new(activate));
         self
     }
 
@@ -247,12 +270,24 @@ fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
         items: content,
         footer: view.footer.clone(),
     };
-    Box::new(
-        ScrollView::new(content)
-            .content_bottom_inset(view.content_bottom_inset)
-            .scroll_to_index_state(view.selected.clone(), row_height)
-            .scrollbar_visibility(ScrollbarVisibility::Automatic),
-    )
+    let scroll = ScrollView::new(content)
+        .content_bottom_inset(view.content_bottom_inset)
+        .scroll_to_index_state(view.selected.clone(), row_height)
+        .scrollbar_visibility(ScrollbarVisibility::Automatic);
+    if !view.keyboard_selection {
+        return Box::new(scroll);
+    }
+    let items = view.items.clone();
+    Box::new(SelectionKeys::new(
+        scroll,
+        view.selected.clone(),
+        view.activate.clone(),
+        move |viewport| Layout {
+            count: items.len(),
+            columns: 1,
+            page: (viewport.height / row_height) as usize,
+        },
+    ))
 }
 
 impl<T: Clone + 'static> View for ListView<T> {

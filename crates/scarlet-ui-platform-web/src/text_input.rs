@@ -4,7 +4,7 @@
 use crate::{FrameLoop, text_edit};
 use scarlet_ui_core::{
     element::TextInputElementState,
-    event::{Event, FocusEvent, KeyEvent, KeyModifiers},
+    event::{Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, shortcut_is_registered},
     geometry::{Point, Rect, Size},
 };
 use std::{
@@ -57,6 +57,8 @@ pub(crate) struct TextInput {
     state: RefCell<Option<TextInputElementState>>,
     value: RefCell<String>,
     composing: Cell<bool>,
+    /// A shortcut that was pressed while editing, until its release.
+    shortcut_down: Cell<Option<KeyCode>>,
     suspended: Cell<bool>,
     menu_height: Cell<f32>,
     last_visible_rect: Cell<Option<Rect>>,
@@ -99,6 +101,7 @@ impl TextInput {
             state: RefCell::new(None),
             value: RefCell::new(String::new()),
             composing: Cell::new(false),
+            shortcut_down: Cell::new(None),
             suspended: Cell::new(false),
             menu_height: Cell::new(0.0),
             last_visible_rect: Cell::new(None),
@@ -253,10 +256,13 @@ impl TextInput {
                 let mut released = false;
                 if kind == "keyup" {
                     if let Some(key) = event.dyn_ref::<KeyboardEvent>() {
-                        if matches!(key.key().as_str(), "Tab" | "Enter" | "Escape") {
+                        let shortcut = self.shortcut_down.take();
+                        if shortcut.is_some()
+                            || matches!(key.key().as_str(), "Tab" | "Enter" | "Escape")
+                        {
                             self.events.borrow_mut().push_back(Event::Keyboard(
                                 KeyEvent::Released {
-                                    keycode: crate::map_key(&key.key()),
+                                    keycode: shortcut.unwrap_or_else(|| crate::map_key(&key.key())),
                                     modifiers: KeyModifiers {
                                         shift: key.shift_key(),
                                         control: key.ctrl_key(),
@@ -318,20 +324,22 @@ impl TextInput {
                     return;
                 }
                 // DOM owns ordinary editing, navigation, deletion and clipboard.
-                // Core owns submit/newline, focus traversal and Escape.
-                if matches!(key.key().as_str(), "Tab" | "Enter" | "Escape") {
+                // Core owns submit/newline, focus traversal, Escape and the
+                // shortcuts of views.
+                let modifiers = KeyModifiers {
+                    shift: key.shift_key(),
+                    control: key.ctrl_key(),
+                    alt: key.alt_key(),
+                    super_key: key.meta_key(),
+                };
+                let keycode = crate::map_key(&key.key());
+                let own = matches!(key.key().as_str(), "Tab" | "Enter" | "Escape");
+                if own || shortcut_is_registered(keycode, modifiers, true) {
+                    self.shortcut_down.set((!own).then_some(keycode));
                     key.prevent_default();
                     self.events
                         .borrow_mut()
-                        .push_back(Event::Keyboard(KeyEvent::Pressed {
-                            keycode: crate::map_key(&key.key()),
-                            modifiers: KeyModifiers {
-                                shift: key.shift_key(),
-                                control: key.ctrl_key(),
-                                alt: key.alt_key(),
-                                super_key: key.meta_key(),
-                            },
-                        }));
+                        .push_back(Event::Keyboard(KeyEvent::Pressed { keycode, modifiers }));
                     self.flush();
                 }
             }

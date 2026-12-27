@@ -66,7 +66,10 @@ The [1.0 application and extension contract](1.0-contract.md) specifies
 public features, Scene/Window lifetime, launch/open/close behavior and platform
 extension responsibilities using the current implementation.
 
-Use `ViewExt::on_event_capture` on a container to handle shortcuts before a
+Give a button or another view a [keyboard shortcut](KEYBOARD.md) with
+`ViewExt::keyboard_shortcut`.
+
+Use `ViewExt::on_event_capture` on a container to handle keys before a
 focused descendant, such as a `TextField`, receives them. Its callback runs
 only during capture, from the root to the target's parent. Returning `true`
 stops target and bubble dispatch; returning `false` lets the control handle

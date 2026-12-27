@@ -140,7 +140,7 @@ pub use environment::{EnvironmentKey, EnvironmentView, IsEnabled};
 pub use error::{Error, RenderFailure, RenderFailureKind, Result};
 pub use event::{
     Event, EventDispatcher, FocusEvent, GamepadButton, GamepadEvent, InputEvent, KeyCode, KeyEvent,
-    LifecycleEvent, MouseButton, MouseEvent, ScrollSource, WheelPhase,
+    LifecycleEvent, MouseButton, MouseEvent, ScrollSource, Shortcut, WheelPhase,
 };
 pub use geometry::{
     Affine, Alignment, EdgeInsets, GeometryProxy, Offset, Point, Rect, SafeAreaEdges, Size,
@@ -230,7 +230,7 @@ pub mod prelude {
     pub use crate::error::{Error, Result};
     pub use crate::event::{
         Event, FocusEvent, GamepadButton, GamepadEvent, KeyEvent, LifecycleEvent, MouseButton,
-        MouseEvent, ScrollSource, WheelPhase,
+        MouseEvent, ScrollSource, Shortcut, WheelPhase,
     };
     pub use crate::geometry::*;
     pub use crate::glass::{GlassQuality, glass_quality, set_glass_quality};

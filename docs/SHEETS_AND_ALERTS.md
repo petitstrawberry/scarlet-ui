@@ -107,7 +107,9 @@ A modal takes the pointer, keyboard and gamepad input of its window. Tab stays
 inside it.
 Nothing in a new modal is focused; the first Tab goes to its first control. When
 it is dismissed, focus returns to where it was. Keys that no control inside uses
-are offered to `on_key` handlers in the modal, never to those behind it.
+are offered to `on_key` handlers in the modal, never to those behind it. The same
+holds for [shortcuts](KEYBOARD.md#shortcuts), which also give a sheet a button for
+Enter.
 
 Modals can present further ones. The most recently presented is on top and is the
 only one taking input. Dismissing one also dismisses those presented from inside it.
