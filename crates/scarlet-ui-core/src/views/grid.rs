@@ -40,6 +40,8 @@ pub struct GridView<T: Clone + 'static> {
     content_bottom_inset: f32,
     reveal_selection: bool,
     item_key: Option<Rc<dyn Fn(&T) -> crate::view::ViewKey>>,
+    reach_end: Option<super::list_end::ReachEnd>,
+    footer: Option<super::list_end::Footer>,
 }
 
 impl<T: Clone + 'static> GridView<T> {
@@ -80,6 +82,8 @@ impl<T: Clone + 'static> GridView<T> {
             content_bottom_inset: 0.0,
             reveal_selection: false,
             item_key: None,
+            reach_end: None,
+            footer: None,
         }
     }
 
@@ -108,6 +112,49 @@ impl<T: Clone + 'static> GridView<T> {
     /// Stable model identities for scroll anchoring through collection changes.
     pub fn item_key(mut self, key: impl Fn(&T) -> crate::view::ViewKey + 'static) -> Self {
         self.item_key = Some(Rc::new(key));
+        self
+    }
+
+    /// Call `load` when the end comes near, to add more items to the collection.
+    ///
+    /// Near means that less than one more viewport is left to scroll.
+    /// It is called once for the items that are there, and again when others
+    /// have been added and the end is still near, or when it comes near anew.
+    /// An empty collection counts as well, so this also loads the first items.
+    ///
+    /// `load` runs on the UI thread and must not block. It can be called while
+    /// it is still loading, so remember that:
+    ///
+    /// ```no_run
+    /// # use scarlet_ui_core::{State, GridView, run_on_ui_thread};
+    /// # fn fetch(from: usize) -> Vec<String> { Vec::new() }
+    /// # fn example(grid: GridView<String>, items: State<Vec<String>>, loading: State<bool>) {
+    /// grid.on_reach_end(move || {
+    ///     if loading.get() {
+    ///         return;
+    ///     }
+    ///     loading.set(true);
+    ///     let (items, loading) = (items.clone(), loading.clone());
+    ///     std::thread::spawn(move || {
+    ///         let more = fetch(items.get().len());
+    ///         run_on_ui_thread(move || {
+    ///             items.update(|items| items.extend(more));
+    ///             loading.set(false);
+    ///         });
+    ///     });
+    /// });
+    /// # }
+    /// ```
+    pub fn on_reach_end(mut self, load: impl Fn() + Send + Sync + 'static) -> Self {
+        self.reach_end = Some(alloc::sync::Arc::new(load));
+        self
+    }
+
+    /// Show a view below the last item, such as for loading more. It scrolls
+    /// with the items and is as wide as they are. An `Option` that is `None`
+    /// takes no room.
+    pub fn footer(mut self, footer: impl View) -> Self {
+        self.footer = Some(Rc::new(Box::new(footer)));
         self
     }
 
@@ -394,6 +441,7 @@ struct GridContentElement<T: Clone + 'static> {
     environment: crate::environment::Values,
     children_need_update: bool,
     children_needing_layout: Vec<usize>,
+    end: super::list_end::EndWatch,
 }
 
 impl<T: Clone + 'static> GridContentElement<T> {
@@ -415,6 +463,7 @@ impl<T: Clone + 'static> GridContentElement<T> {
             environment: crate::environment::current(),
             children_need_update: false,
             children_needing_layout: Vec::new(),
+            end: Default::default(),
         }
     }
 
@@ -488,6 +537,18 @@ impl<T: Clone + 'static> GridContentElement<T> {
         let start = (libm::floorf(start_y / row_stride) as usize).min(row_count);
         let end = (libm::ceilf(end_y / row_stride) as usize + 1).min(row_count);
         start..end.max(start)
+    }
+
+    fn check_end(&mut self) {
+        let (view, items) = (&self.view, &self.items);
+        let height = self.content_height(self.row_count(self.current_columns));
+        self.end.check(
+            view.reach_end.as_ref(),
+            self.viewport_hint,
+            height,
+            items.len(),
+            || Some(view.item_key.as_ref()?(items.last()?)),
+        );
     }
 
     fn materialize_visible_children(&mut self) -> bool {
@@ -664,6 +725,7 @@ impl<T: Clone + 'static> Element for GridContentElement<T> {
             child.unmount();
         }
         self.mount_context = None;
+        self.end.cancel();
     }
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
@@ -674,6 +736,7 @@ impl<T: Clone + 'static> Element for GridContentElement<T> {
         self.size = Size::new(width, self.content_height(row_count));
         self.materialize_visible_children();
         self.layout_visible_children(false);
+        self.check_end();
         self.size
     }
 
@@ -698,6 +761,10 @@ impl<T: Clone + 'static> Element for GridContentElement<T> {
             return false;
         }
         self.viewport_hint = Some(viewport);
+        // The number of columns follows from the first layout.
+        if self.last_constraints.is_some() {
+            self.check_end();
+        }
         let changed = self.materialize_visible_children();
         if changed {
             // Scrolling changes position, not the constraints of retained rows.
@@ -722,7 +789,11 @@ impl<T: Clone + 'static> Element for GridContentElement<T> {
 }
 
 fn build_grid_child<T: Clone + 'static>(view: &GridView<T>) -> Box<dyn View> {
-    let scroll = ScrollView::new(GridContentView { grid: view.clone() })
+    let content = super::list_end::WithFooter {
+        items: GridContentView { grid: view.clone() },
+        footer: view.footer.clone(),
+    };
+    let scroll = ScrollView::new(content)
         .content_bottom_inset(view.content_bottom_inset)
         .scrollbar_visibility(ScrollbarVisibility::Automatic);
     if view.reveal_selection {
@@ -796,6 +867,7 @@ mod tests {
     #[test]
     fn selection_reveals_adaptive_rows_and_preserves_manual_scroll_until_selection_changes() {
         use super::GridContentView;
+        use crate::views::list_end::WithFooter;
         use crate::views::scroll::ScrollViewRenderObject;
         fn offset(element: &dyn crate::element::Element) -> Option<f32> {
             element
@@ -803,7 +875,8 @@ mod tests {
                 .and_then(|render| {
                     render
                         .as_any()
-                        .downcast_ref::<ScrollViewRenderObject<GridContentView<usize>>>()
+                        .downcast_ref::<ScrollViewRenderObject<WithFooter<GridContentView<usize>>>>(
+                        )
                 })
                 .map(|render| render.offset().1)
                 .or_else(|| {
@@ -936,6 +1009,7 @@ mod tests {
     #[test]
     fn floating_clearance_exposes_the_last_grid_row_and_clamps_after_shrink() {
         use super::GridContentView;
+        use crate::views::list_end::WithFooter;
         use crate::views::scroll::ScrollViewRenderObject;
         fn offset(element: &dyn crate::element::Element) -> Option<f32> {
             element
@@ -943,7 +1017,8 @@ mod tests {
                 .and_then(|render| {
                     render
                         .as_any()
-                        .downcast_ref::<ScrollViewRenderObject<GridContentView<usize>>>()
+                        .downcast_ref::<ScrollViewRenderObject<WithFooter<GridContentView<usize>>>>(
+                        )
                 })
                 .map(|render| render.offset().1)
                 .or_else(|| {

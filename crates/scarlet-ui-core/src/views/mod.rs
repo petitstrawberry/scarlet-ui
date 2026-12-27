@@ -16,6 +16,7 @@ mod image;
 mod keyed;
 mod lazy_vstack;
 mod list;
+mod list_end;
 mod table;
 pub mod menu;
 pub(crate) mod drag_drop;
@@ -57,7 +58,7 @@ pub use grid::GridView;
 pub use header::{HeaderBar, HeaderBarRenderObject};
 pub use icon::IconView;
 pub use image::{
-    BitmapImage, Image, ImageError, ImageFit, ImageRenderObject, ImageSource, VectorImageData, VectorTriangle,
+    BitmapImage, Image, ImageError, ImageFit, ImagePhase, ImagePhases, ImageRenderObject, ImageSource, VectorImageData, VectorTriangle,
 };
 pub use keyed::Keyed;
 pub use lazy_vstack::LazyVStack;

@@ -29,6 +29,8 @@ pub struct ListView<T: Clone + 'static> {
     row_builder: RowBuilder<T>,
     content_bottom_inset: f32,
     item_key: Option<Rc<dyn Fn(&T) -> crate::view::ViewKey>>,
+    reach_end: Option<super::list_end::ReachEnd>,
+    footer: Option<super::list_end::Footer>,
 }
 
 impl<T: Clone + 'static> ListView<T> {
@@ -62,12 +64,57 @@ impl<T: Clone + 'static> ListView<T> {
             }),
             content_bottom_inset: 0.0,
             item_key: None,
+            reach_end: None,
+            footer: None,
         }
     }
 
     /// Preserve a visible model item through insertions/removals above it.
     pub fn item_key(mut self, key: impl Fn(&T) -> crate::view::ViewKey + 'static) -> Self {
         self.item_key = Some(Rc::new(key));
+        self
+    }
+
+    /// Call `load` when the end comes near, to add more items to the collection.
+    ///
+    /// Near means that less than one more viewport is left to scroll.
+    /// It is called once for the items that are there, and again when others
+    /// have been added and the end is still near, or when it comes near anew.
+    /// An empty collection counts as well, so this also loads the first items.
+    ///
+    /// `load` runs on the UI thread and must not block. It can be called while
+    /// it is still loading, so remember that:
+    ///
+    /// ```no_run
+    /// # use scarlet_ui_core::{State, ListView, run_on_ui_thread};
+    /// # fn fetch(from: usize) -> Vec<String> { Vec::new() }
+    /// # fn example(list: ListView<String>, items: State<Vec<String>>, loading: State<bool>) {
+    /// list.on_reach_end(move || {
+    ///     if loading.get() {
+    ///         return;
+    ///     }
+    ///     loading.set(true);
+    ///     let (items, loading) = (items.clone(), loading.clone());
+    ///     std::thread::spawn(move || {
+    ///         let more = fetch(items.get().len());
+    ///         run_on_ui_thread(move || {
+    ///             items.update(|items| items.extend(more));
+    ///             loading.set(false);
+    ///         });
+    ///     });
+    /// });
+    /// # }
+    /// ```
+    pub fn on_reach_end(mut self, load: impl Fn() + Send + Sync + 'static) -> Self {
+        self.reach_end = Some(alloc::sync::Arc::new(load));
+        self
+    }
+
+    /// Show a view below the last item, such as for loading more. It scrolls
+    /// with the items and is as wide as they are. An `Option` that is `None`
+    /// takes no room.
+    pub fn footer(mut self, footer: impl View) -> Self {
+        self.footer = Some(Rc::new(Box::new(footer)));
         self
     }
 
@@ -140,6 +187,7 @@ struct ListContentView<T: Clone + 'static> {
     row_height: f32,
     row_builder: RowBuilder<T>,
     item_key: Option<Rc<dyn Fn(&T) -> crate::view::ViewKey>>,
+    reach_end: Option<super::list_end::ReachEnd>,
 }
 
 fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn View> {
@@ -160,7 +208,8 @@ fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn 
             .expect("ListView row index must be within item count");
         AnyView::new((row_builder)(index, item, selected.get()))
     })
-    .selection(view.selected.clone());
+    .selection(view.selected.clone())
+    .reach_end(view.reach_end.clone());
     if let Some(key) = view.item_key.clone() {
         rows = rows.item_key(move |index| key(&key_items[index]));
     }
@@ -192,6 +241,11 @@ fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
         row_height,
         row_builder: view.row_builder.clone(),
         item_key: view.item_key.clone(),
+        reach_end: view.reach_end.clone(),
+    };
+    let content = super::list_end::WithFooter {
+        items: content,
+        footer: view.footer.clone(),
     };
     Box::new(
         ScrollView::new(content)
@@ -231,6 +285,7 @@ mod tests {
     use crate::pipeline::RenderingPipeline;
     use crate::state::{State, StateId};
     use crate::view::ViewExt;
+    use crate::views::list_end::WithFooter;
     use crate::views::{TabItem, TabView, Text, Window};
 
     fn scroll_geometry<T: Clone + 'static>(
@@ -244,7 +299,7 @@ mod tests {
             .render_object()
             .unwrap()
             .as_any()
-            .downcast_ref::<crate::views::ScrollViewRenderObject<ListContentView<T>>>()
+            .downcast_ref::<crate::views::ScrollViewRenderObject<WithFooter<ListContentView<T>>>>()
             .unwrap();
         (
             object.viewport_size(),

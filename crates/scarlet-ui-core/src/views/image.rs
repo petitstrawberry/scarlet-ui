@@ -2,6 +2,7 @@
 //!
 //! Image view renders pixel data from various sources.
 
+mod loading;
 mod pixels;
 #[cfg(feature = "svg")]
 #[path = "svg.rs"]
@@ -28,6 +29,8 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 use zune_png::PngDecoder;
+
+pub use loading::{ImagePhase, ImagePhases};
 
 /// Why an image could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,10 +156,7 @@ impl BitmapImage {
             return Arc::clone(&self.data);
         }
         let mut derived = self.derived.lock();
-        while derived.halves.len() < level {
-            let half = pixels::halved(derived.halves.last().unwrap_or(&self.data));
-            derived.halves.push(Arc::new(half));
-        }
+        self.halve(&mut derived, level);
         let buffer = match level {
             0 => &self.data,
             level => &derived.halves[level - 1],
@@ -177,6 +177,22 @@ impl BitmapImage {
         ));
         derived.tinted = Some((level, color, Arc::clone(&tinted)));
         tinted
+    }
+
+    fn halve(&self, derived: &mut Derived, levels: usize) {
+        while derived.halves.len() < levels {
+            let half = pixels::halved(derived.halves.last().unwrap_or(&self.data));
+            derived.halves.push(Arc::new(half));
+        }
+    }
+
+    /// Halve the bitmap now until its longer side has at most `side` pixels.
+    fn prepare(&self, side: u32) {
+        let mut levels = 0;
+        while self.width.max(self.height) >> levels > side {
+            levels += 1;
+        }
+        self.halve(&mut self.derived.lock(), levels);
     }
 
     /// Get the image width in pixels.
@@ -289,7 +305,8 @@ impl VectorImageData {
 ///
 /// SVG pictures need the feature `svg`. Clones share the picture and what was
 /// prepared for drawing it. Reading a file is not free, so read it once and
-/// keep the image in a static, a state or a field:
+/// keep the image in a static, a state or a field. [`Image::load`] reads a file in
+/// the background instead, and can be used in every build.
 ///
 /// ```
 /// use scarlet_ui_core::{Image, View, ViewExt};
@@ -307,6 +324,8 @@ pub struct Image {
     source: ImageSource,
     fit_mode: ImageFit,
     tint: Option<Color>,
+    /// Set for a picture that is read in the background, instead of `source`.
+    load: Option<Arc<loading::Load>>,
 }
 
 impl Image {
@@ -324,6 +343,7 @@ impl Image {
             source,
             fit_mode: ImageFit::Contain,
             tint: None,
+            load: None,
         }
     }
 
@@ -403,11 +423,7 @@ impl Image {
 
     /// Create a placeholder image view with specified dimensions.
     pub fn placeholder(width: u32, height: u32) -> Self {
-        Self {
-            source: ImageSource::Placeholder { width, height },
-            fit_mode: ImageFit::Contain,
-            tint: None,
-        }
+        Self::new(ImageSource::Placeholder { width, height })
     }
 
     /// Set how the image should fit within its frame
@@ -423,6 +439,8 @@ impl Image {
     }
 
     /// Return the configured image source.
+    ///
+    /// For an image that is read in the background, this is the placeholder.
     pub fn source(&self) -> &ImageSource {
         &self.source
     }
@@ -432,19 +450,12 @@ impl Image {
         self.fit_mode
     }
 
-    /// Get the intrinsic size of the image
-    fn intrinsic_size(&self) -> Size {
-        match &self.source {
-            ImageSource::Bitmap(image) => Size {
-                width: image.width() as f32,
-                height: image.height() as f32,
-            },
-            ImageSource::Vector(image) => Size::new(image.width(), image.height()),
-            ImageSource::Placeholder { width, height } => Size {
-                width: *width as f32,
-                height: *height as f32,
-            },
-        }
+    /// What can be shown now.
+    fn current_source(&self) -> ImageSource {
+        self.load
+            .as_ref()
+            .and_then(|load| load.source())
+            .unwrap_or_else(|| self.source.clone())
     }
 }
 
@@ -454,13 +465,13 @@ impl View for Image {
             self.clone(),
             ImageRenderObject {
                 tint: self.tint,
-                ..ImageRenderObject::new(self.source.clone(), self.fit_mode)
+                ..ImageRenderObject::new(self.current_source(), self.fit_mode)
             },
         ))
     }
 
     fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
-        alloc::vec::Vec::new()
+        self.load.iter().map(|load| load.listenable()).collect()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -741,13 +752,14 @@ impl ElementRenderObject for ImageRenderObject {
         let Some(image) = new_view.as_any().downcast_ref::<Image>() else {
             return crate::element::UpdateResult::Replaced;
         };
+        let source = image.current_source();
         if self.fit_mode == image.fit_mode
             && self.tint == image.tint
-            && self.source.same_source(&image.source)
+            && self.source.same_source(&source)
         {
             return crate::element::UpdateResult::NoChange;
         }
-        self.source = image.source.clone();
+        self.source = source;
         self.fit_mode = image.fit_mode;
         self.tint = image.tint;
         crate::element::UpdateResult::Updated

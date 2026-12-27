@@ -163,6 +163,9 @@ impl ElementRenderObject for VStackRenderObject {
         let mut fixed_total_height: f32 = 0.0;
         let mut max_width: f32 = 0.0;
         let flex_total: u32 = children.iter().map(|child| child.flex_factor()).sum();
+        // Without a limit this is what has to be filled, or zero.
+        let room = constraints.height_to_fill();
+        let room = if room.is_finite() { room } else { 0.0 };
         self.greedy_indices.clear();
         self.child_sizes.clear();
         self.child_sizes.resize(child_count, Size::ZERO);
@@ -174,11 +177,7 @@ impl ElementRenderObject for VStackRenderObject {
                 // Explicit fillers need only the final allocation. Measuring
                 // them at the whole stack extent first can clamp a nested
                 // scroller and destroy its position before the final layout.
-                if flex_total == 0
-                    && child.fill_height()
-                    && constraints.max_height.is_finite()
-                    && constraints.max_height > 0.0
-                {
+                if flex_total == 0 && child.fill_height() && room > 0.0 {
                     self.greedy_indices.push(index);
                     continue;
                 }
@@ -194,11 +193,7 @@ impl ElementRenderObject for VStackRenderObject {
                 // flexible. Re-measuring such nested stacks doubles work at
                 // every overflowing ancestor. Only fill-height children opt
                 // into sharing the remaining main-axis space.
-                if child.fill_height()
-                    && constraints.max_height.is_finite()
-                    && constraints.max_height > 0.0
-                    && child_size.height + 0.5 >= constraints.max_height
-                {
+                if child.fill_height() && room > 0.0 && child_size.height + 0.5 >= room {
                     self.greedy_indices.push(index);
                 } else {
                     fixed_total_height += child_size.height;
@@ -207,12 +202,8 @@ impl ElementRenderObject for VStackRenderObject {
             }
         }
 
-        if flex_total == 0
-            && !self.greedy_indices.is_empty()
-            && constraints.max_height.is_finite()
-            && constraints.max_height > 0.0
-        {
-            let share = (constraints.max_height - fixed_total_height - spacing_total).max(0.0)
+        if flex_total == 0 && !self.greedy_indices.is_empty() && room > 0.0 {
+            let share = (room - fixed_total_height - spacing_total).max(0.0)
                 / self.greedy_indices.len() as f32;
             for &index in self.greedy_indices.iter() {
                 let child = &mut children[index];
@@ -229,9 +220,9 @@ impl ElementRenderObject for VStackRenderObject {
             }
         }
 
-        let max_height_finite = constraints.max_height.is_finite() && constraints.max_height > 0.0;
+        let max_height_finite = room > 0.0;
         let remaining_height = if max_height_finite {
-            (constraints.max_height - fixed_total_height - spacing_total).max(0.0)
+            (room - fixed_total_height - spacing_total).max(0.0)
         } else {
             0.0
         };
@@ -284,7 +275,12 @@ impl ElementRenderObject for VStackRenderObject {
             }
             // Fill-width children are measured without a width limit (a text
             // view then asks for its default 400 px); never exceed the offer.
-            max_width.min(constraints.max_width)
+            let width = max_width.min(constraints.max_width);
+            if constraints.grows_width() {
+                width.max(constraints.min_width)
+            } else {
+                width
+            }
         };
 
         let final_height = if constraints.min_height == constraints.max_height
@@ -310,16 +306,20 @@ impl ElementRenderObject for VStackRenderObject {
                     "[VStackRenderObject::layout] loose height with inf max, using total_height"
                 );
             }
-            total_height
+            total_height.max(constraints.min_height)
         };
 
         for (index, child) in children.iter_mut().enumerate() {
-            if !child.fill_width() {
+            let fills = child.fill_width();
+            // Measured without a limit, a view that takes the offered width
+            // has not seen it yet.
+            let unseen = constraints.grows_width() && self.child_sizes[index].width < final_width;
+            if !fills && !unseen {
                 continue;
             }
             let height = self.child_sizes[index].height;
             let child_constraints = LayoutConstraints {
-                min_width: final_width,
+                min_width: if fills { final_width } else { 0.0 },
                 max_width: final_width,
                 min_height: height,
                 max_height: height,

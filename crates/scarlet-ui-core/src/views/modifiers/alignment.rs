@@ -116,7 +116,7 @@ impl ElementRenderObject for AlignmentRenderObject {
         if let Some(child) = children.first_mut() {
             let child_constraints =
                 LayoutConstraints::new(0.0, constraints.max_width, 0.0, constraints.max_height);
-            let child_size = child.layout(child_constraints);
+            let mut child_size = child.layout(child_constraints);
 
             let width = if constraints.max_width.is_finite() && constraints.max_width > 0.0 {
                 constraints.max_width.max(constraints.min_width)
@@ -128,6 +128,14 @@ impl ElementRenderObject for AlignmentRenderObject {
             } else {
                 child_size.height.max(constraints.min_height)
             };
+
+            // Measured without a limit, a view that takes the offered space has
+            // not seen it yet.
+            if (constraints.grows_width() && child_size.width < width)
+                || (constraints.grows_height() && child_size.height < height)
+            {
+                child_size = child.layout(LayoutConstraints::new(0.0, width, 0.0, height));
+            }
 
             self.size = Size { width, height };
             let origin = self.alignment.apply(self.size, child_size);

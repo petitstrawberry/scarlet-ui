@@ -230,8 +230,10 @@ impl<V: View> ScrollView<V> {
 
     /// Set an explicit content size.
     ///
-    /// The child is laid out with at least this size and at least the viewport
-    /// size. Use this for timeline-style surfaces whose logical content extends
+    /// Without it the content is as large as it needs to be along the scrolled
+    /// axes. With it, the child is laid out with this size, or the viewport
+    /// size where that is larger, and does not grow with what is in it. Use
+    /// this for timeline-style surfaces whose logical content extends
     /// beyond the current viewport.
     ///
     /// # Arguments
@@ -1322,15 +1324,33 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         let content_height = base_content.height.max(inner.height);
 
         if let Some(child) = children.first_mut() {
-            let child_constraints =
-                LayoutConstraints::tight(content_width.max(0.0), content_height.max(0.0));
+            let tight = LayoutConstraints::tight(content_width, content_height);
+            // Content without a given size is as large as it needs to be along
+            // the scrolled axes, and fills at least the viewport.
+            let natural = LayoutConstraints {
+                max_width: if self.configured_content_size.is_none() && self.axes.allows_x() {
+                    f32::INFINITY
+                } else {
+                    content_width
+                },
+                max_height: if self.configured_content_size.is_none() && self.axes.allows_y() {
+                    f32::INFINITY
+                } else {
+                    content_height
+                },
+                ..tight
+            };
             child.set_viewport_hint(Rect::from_xywh(
                 self.offset_x - self.safe_area_insets.left,
                 self.offset_y - self.safe_area_insets.top,
                 self.viewport_size.width,
                 self.viewport_size.height,
             ));
-            self.content_size = child.layout(child_constraints);
+            self.content_size = child.layout(natural);
+            if !(self.content_size.width.is_finite() && self.content_size.height.is_finite()) {
+                // A view that takes all it is offered has no size of its own.
+                self.content_size = child.layout(tight);
+            }
             self.content_size.height = self.content_size.height.max(
                 self.configured_content_size
                     .map(|size| size.height)
@@ -2673,3 +2693,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "scroll_content_tests.rs"]
+mod content_tests;

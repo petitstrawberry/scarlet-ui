@@ -204,7 +204,7 @@ pub use views::{
     HelpView, NavigationView, PresentationView,
 };
 pub use views::{DraggableView, DropDestinationView};
-pub use views::ImageError;
+pub use views::{ImageError, ImagePhase, ImagePhases};
 pub use views::{RichText, TextAlignment, TextSelectionEnabled, TextSpan};
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
 
@@ -263,7 +263,7 @@ pub mod prelude {
         Background, Border, Clip, Focusable, Frame, OnKey, OnMouseButton, OnMouseDelta,
         OnMouseMove, Padding,
     };
-    pub use crate::views::{Alert, AlertButton, RichText, TextAlignment, TextSpan};
+    pub use crate::views::{Alert, AlertButton, ImagePhase, RichText, TextAlignment, TextSpan};
     pub use crate::views::{
         BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
         HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView, ProgressView,

@@ -2,12 +2,8 @@
 use crate::{basics::Basics, code::CodeBrowser, layout::LayoutLab, play::Playground};
 use core::{any::Any, time::Duration};
 use scarlet_ui::{
-    NavigationLink, NavigationView, PlatformWindow, WindowContext,
-    element::{Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult},
-    platform::WindowPlacement,
-    prelude::*,
-    renderer::PaintContext,
-    views::containers::ViewTuple,
+    NavigationLink, NavigationView, PlatformWindow, WindowContext, element::Element,
+    platform::WindowPlacement, prelude::*, views::containers::ViewTuple,
 };
 use std::sync::{
     Arc,
@@ -57,7 +53,7 @@ impl AnimationLab {
         // card identity, but must not anchor scrolling when controls reflow or
         // cards move. Otherwise the initial width measurement scrolls Play by
         // the change in the first card's position (44 px at a 715 px viewport).
-        ScrollView::new(NaturalContent(page).key("animation-lab-page"))
+        ScrollView::new(page.key("animation-lab-page"))
             .vertical()
             // These pages scroll vertically. Browser pixel wheels have no
             // reliable gesture identity, so requiring a 4:1 axis ratio on
@@ -247,70 +243,6 @@ impl ViewTuple for Views {
         for view in &self.0 {
             into.extend(view.listenables());
         }
-    }
-}
-
-/// Measure page height from its rows, even though ScrollView supplies a finite viewport.
-#[derive(Clone)]
-struct NaturalContent<V: View + Clone>(V);
-impl<V: View + Clone> View for NaturalContent<V> {
-    fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
-            self.clone(),
-            |_| NaturalLayout(Size::ZERO),
-            |_, _| UpdateResult::Updated,
-            |view| vec![view.0.clone_view()],
-        ))
-    }
-    fn listenables(&self) -> Vec<&dyn scarlet_ui::state::Listenable> {
-        self.0.listenables()
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-struct NaturalLayout(Size);
-impl ElementRenderObject for NaturalLayout {
-    fn layout(&mut self, constraints: LayoutConstraints) -> Size {
-        self.0 = Size::new(constraints.max_width, 0.0);
-        self.0
-    }
-    fn layout_with_children(
-        &mut self,
-        constraints: LayoutConstraints,
-        children: &mut [Box<dyn Element>],
-    ) -> Size {
-        self.0 = children
-            .first_mut()
-            .map(|child| {
-                child.set_position(Point::ZERO);
-                child.layout(LayoutConstraints::new(
-                    constraints.max_width,
-                    constraints.max_width,
-                    0.0,
-                    f32::INFINITY,
-                ))
-            })
-            .unwrap_or(Size::ZERO);
-        self.0
-    }
-    fn update_needs_layout(&self) -> bool {
-        true
-    }
-    fn size(&self) -> Size {
-        self.0
-    }
-    fn render(&mut self) {}
-    fn paint(&self, _: &mut PaintContext<'_>, _: Point) -> bool {
-        // The viewport owns the surface, including the safe area. An opaque
-        // page-height fill here would cut the theme transition off at its edges.
-        true
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

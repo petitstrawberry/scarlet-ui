@@ -290,8 +290,25 @@ pub fn every(interval: Duration, callback: impl FnMut() + Send + 'static) -> Tim
 /// # }
 /// ```
 pub fn run_on_ui_thread(work: impl FnOnce() + Send + 'static) {
-    current().work.lock().push(Box::new(work));
-    crate::activity::wake_application();
+    UiThread::current().run(work);
+}
+
+/// Where work for the UI thread goes, found on a thread that belongs to it.
+///
+/// There is only one place, except that each unit test has its own.
+#[derive(Clone, Copy)]
+pub(crate) struct UiThread(&'static Schedule);
+
+impl UiThread {
+    pub(crate) fn current() -> Self {
+        Self(current())
+    }
+
+    /// See [`run_on_ui_thread`].
+    pub(crate) fn run(self, work: impl FnOnce() + Send + 'static) {
+        self.0.work.lock().push(Box::new(work));
+        crate::activity::wake_application();
+    }
 }
 
 #[cfg(test)]
