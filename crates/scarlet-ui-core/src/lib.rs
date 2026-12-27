@@ -204,6 +204,7 @@ pub use views::{
     HelpView, NavigationView, PresentationView,
 };
 pub use views::{DraggableView, DropDestinationView};
+pub use views::ImageError;
 pub use views::{RichText, TextAlignment, TextSelectionEnabled, TextSpan};
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
 

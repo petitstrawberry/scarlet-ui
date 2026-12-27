@@ -18,6 +18,7 @@ platform-winit = [
     "scarlet-ui-platform-winit/accessibility",
     "scarlet-ui-platform-winit/sgfx",
 ]
+svg = ["std", "scarlet-ui-core/svg"]
 preview = ["std", "scarlet-ui-core/preview"]
 
 [dependencies]

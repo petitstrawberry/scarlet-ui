@@ -57,7 +57,7 @@ pub use grid::GridView;
 pub use header::{HeaderBar, HeaderBarRenderObject};
 pub use icon::IconView;
 pub use image::{
-    BitmapImage, Image, ImageFit, ImageRenderObject, ImageSource, VectorImageData, VectorTriangle,
+    BitmapImage, Image, ImageError, ImageFit, ImageRenderObject, ImageSource, VectorImageData, VectorTriangle,
 };
 pub use keyed::Keyed;
 pub use lazy_vstack::LazyVStack;

@@ -2,16 +2,23 @@
 //!
 //! Image view renders pixel data from various sources.
 
+mod pixels;
+#[cfg(feature = "svg")]
+#[path = "svg.rs"]
+mod svg;
+
 use alloc::boxed::Box;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::fmt;
 
 use crate::buffer::Buffer;
 use crate::color::Color;
 use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
+use crate::os::Mutex;
 use crate::renderer::PaintContext;
 use crate::view::View;
 use std::fs::File;
@@ -20,6 +27,19 @@ use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
+use zune_png::PngDecoder;
+
+/// Why an image could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageError(String);
+
+impl fmt::Display for ImageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl core::error::Error for ImageError {}
 
 /// Image source
 #[derive(Clone)]
@@ -44,6 +64,7 @@ impl ImageSource {
                 a.width == b.width
                     && a.height == b.height
                     && Arc::ptr_eq(&a.triangles, &b.triangles)
+                    && a.same_svg(b)
             }
             (
                 Self::Placeholder {
@@ -66,6 +87,16 @@ pub struct BitmapImage {
     data: Arc<Buffer>,
     width: u32,
     height: u32,
+    derived: Arc<Mutex<Derived>>,
+}
+
+/// What clones of a bitmap share besides its own pixels.
+#[derive(Default)]
+struct Derived {
+    /// Each half as large as the one before, starting with half the bitmap.
+    halves: Vec<Arc<Buffer>>,
+    /// The level (0 is the bitmap itself) that was drawn last in one color.
+    tinted: Option<(usize, u32, Arc<Buffer>)>,
 }
 
 impl BitmapImage {
@@ -75,19 +106,77 @@ impl BitmapImage {
             data: Arc::new(Buffer::from_pixel_data(data, width, height)),
             width,
             height,
+            derived: Arc::new(Mutex::new(Derived::default())),
         }
     }
 
-    /// Decode an image file from a path.
-    ///
-    /// JPEG/JPG files are currently supported.
+    /// Decode a JPEG or PNG file from a path.
     pub fn from_path(path: &str) -> Option<Self> {
-        load_image_path(path)
+        Self::from_bytes(&read_file(path)?).ok()
+    }
+
+    /// Decode the bytes of a JPEG or PNG file.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, ImageError> {
+        match Format::of(bytes) {
+            Format::Jpeg => {
+                decode_jpeg(bytes).ok_or_else(|| ImageError("the JPEG file is broken".to_string()))
+            }
+            Format::Png => decode_png(bytes),
+            Format::Other => Err(ImageError("neither a JPEG nor a PNG file".to_string())),
+        }
     }
 
     /// Decode a JPEG image from memory.
     pub fn from_jpeg_bytes(bytes: &[u8]) -> Option<Self> {
         decode_jpeg(bytes)
+    }
+
+    /// Decode a PNG image from memory.
+    pub fn from_png_bytes(bytes: &[u8]) -> Option<Self> {
+        decode_png(bytes).ok()
+    }
+
+    /// The pixels for drawing the bitmap `shrink` times smaller.
+    ///
+    /// A sampler reads only the pixels next to a point, so leaving out more
+    /// than every other one would make edges jagged. Halving the bitmap first
+    /// averages them. This is done once for all sizes, and what is uploaded for
+    /// drawing a large photo as a thumbnail is small.
+    fn pixels_for(&self, shrink: f32, tint: Option<Color>) -> Arc<Buffer> {
+        let mut level = 0;
+        let mut rest = shrink;
+        while rest >= 2.0 && self.width.max(self.height) >> level > 1 {
+            rest *= 0.5;
+            level += 1;
+        }
+        if level == 0 && tint.is_none() {
+            return Arc::clone(&self.data);
+        }
+        let mut derived = self.derived.lock();
+        while derived.halves.len() < level {
+            let half = pixels::halved(derived.halves.last().unwrap_or(&self.data));
+            derived.halves.push(Arc::new(half));
+        }
+        let buffer = match level {
+            0 => &self.data,
+            level => &derived.halves[level - 1],
+        };
+        let Some(tint) = tint else {
+            return Arc::clone(buffer);
+        };
+        let color = tint.with_opacity(1.0).to_bgra();
+        if let Some((at, of, tinted)) = &derived.tinted
+            && (*at, *of) == (level, color)
+        {
+            return Arc::clone(tinted);
+        }
+        let tinted = Arc::new(Buffer::from_pixel_data(
+            pixels::recolored(buffer.as_slice(), tint),
+            buffer.width(),
+            buffer.height(),
+        ));
+        derived.tinted = Some((level, color, Arc::clone(&tinted)));
+        tinted
     }
 
     /// Get the image width in pixels.
@@ -125,6 +214,8 @@ pub struct VectorImageData {
     width: f32,
     height: f32,
     triangles: Arc<[VectorTriangle]>,
+    #[cfg(feature = "svg")]
+    svg: Option<Arc<svg::Picture>>,
 }
 
 impl VectorImageData {
@@ -144,7 +235,38 @@ impl VectorImageData {
             width: width.max(0.0),
             height: height.max(0.0),
             triangles: Arc::from(triangles.into_boxed_slice()),
+            #[cfg(feature = "svg")]
+            svg: None,
         }
+    }
+
+    /// Read the bytes of an `.svg` or `.svgz` file.
+    ///
+    /// Text and embedded bitmaps are left out, and files that the picture
+    /// refers to are not opened. The picture has no triangles; it is drawn at
+    /// the resolution of the screen. Clones share what is drawn.
+    #[cfg(feature = "svg")]
+    pub fn from_svg_bytes(bytes: &[u8]) -> Result<Self, ImageError> {
+        let picture = svg::Picture::from_bytes(bytes).map_err(ImageError)?;
+        let size = picture.size();
+        Ok(Self {
+            svg: Some(Arc::new(picture)),
+            ..Self::new(size.width, size.height, Vec::new())
+        })
+    }
+
+    #[cfg(feature = "svg")]
+    fn same_svg(&self, other: &Self) -> bool {
+        match (&self.svg, &other.svg) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    #[cfg(not(feature = "svg"))]
+    fn same_svg(&self, _: &Self) -> bool {
+        true
     }
 
     /// Return the source coordinate width.
@@ -163,11 +285,28 @@ impl VectorImageData {
     }
 }
 
-/// Generic image view for bitmaps, runtime-rendered vectors, and placeholders.
+/// Shows a JPEG, PNG or SVG picture, pixels, a triangle mesh, or a placeholder.
+///
+/// SVG pictures need the feature `svg`. Clones share the picture and what was
+/// prepared for drawing it. Reading a file is not free, so read it once and
+/// keep the image in a static, a state or a field:
+///
+/// ```
+/// use scarlet_ui_core::{Image, View, ViewExt};
+/// use std::sync::LazyLock;
+///
+/// # const FILE: &[u8] = b"";
+/// static LOGO: LazyLock<Image> = LazyLock::new(|| Image::from_bytes(FILE));
+///
+/// fn logo() -> impl View + Clone {
+///     LOGO.clone().frame(64.0, 64.0)
+/// }
+/// ```
 #[derive(Clone)]
 pub struct Image {
     source: ImageSource,
     fit_mode: ImageFit,
+    tint: Option<Color>,
 }
 
 impl Image {
@@ -184,31 +323,56 @@ impl Image {
         Self {
             source,
             fit_mode: ImageFit::Contain,
+            tint: None,
         }
     }
 
-    /// Create an image view by decoding an image file from a path.
+    /// Read the bytes of a JPEG, PNG or SVG file, whatever it is.
     ///
-    /// JPEG/JPG files are currently supported. Unsupported or unreadable files
-    /// render as a placeholder.
+    /// What cannot be read is shown as a placeholder.
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        Self::try_from_bytes(bytes).unwrap_or_else(|_| Self::placeholder(1, 1))
+    }
+
+    /// Read the bytes of a JPEG, PNG or SVG file, whatever it is.
+    pub fn try_from_bytes(bytes: &[u8]) -> Result<Self, ImageError> {
+        if Format::of(bytes) != Format::Other {
+            return BitmapImage::from_bytes(bytes).map(Self::from_bitmap);
+        }
+        #[cfg(feature = "svg")]
+        return VectorImageData::from_svg_bytes(bytes).map(Self::from_vector);
+        #[cfg(not(feature = "svg"))]
+        Err(ImageError(
+            "neither a JPEG nor a PNG file; SVG files need the feature \"svg\"".to_string(),
+        ))
+    }
+
+    /// Read a JPEG, PNG or SVG file.
+    pub fn try_from_path(path: &str) -> Result<Self, ImageError> {
+        let bytes =
+            read_file(path).ok_or_else(|| ImageError("the file cannot be read".to_string()))?;
+        Self::try_from_bytes(&bytes)
+    }
+
+    /// Create an image view from a JPEG, PNG or SVG file.
+    ///
+    /// Unsupported or unreadable files render as a placeholder.
     pub fn from_path(path: impl Into<String>) -> Self {
         Self::from_path_with_placeholder_size(path, 1, 1)
     }
 
     /// Create a new Image from a path with a placeholder size for failed loads.
     ///
-    /// JPEG/JPG files are currently supported. Unsupported or unreadable files
-    /// render as a placeholder of the supplied size.
+    /// Unsupported or unreadable files render as a placeholder of the supplied
+    /// size.
     pub fn from_path_with_placeholder_size(
         path: impl Into<String>,
         placeholder_width: u32,
         placeholder_height: u32,
     ) -> Self {
         let path = path.into();
-        match BitmapImage::from_path(&path) {
-            Some(image) => Self::from_bitmap(image),
-            None => Self::placeholder(placeholder_width, placeholder_height),
-        }
+        Self::try_from_path(&path)
+            .unwrap_or_else(|_| Self::placeholder(placeholder_width, placeholder_height))
     }
 
     /// Create an image view from decoded bitmap data.
@@ -242,12 +406,19 @@ impl Image {
         Self {
             source: ImageSource::Placeholder { width, height },
             fit_mode: ImageFit::Contain,
+            tint: None,
         }
     }
 
     /// Set how the image should fit within its frame
     pub fn fit_mode(mut self, mode: ImageFit) -> Self {
         self.fit_mode = mode;
+        self
+    }
+
+    /// Draw everything in one color and keep only the shapes, as for icons.
+    pub fn tint(mut self, color: Color) -> Self {
+        self.tint = Some(color);
         self
     }
 
@@ -281,7 +452,10 @@ impl View for Image {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::new(
             self.clone(),
-            ImageRenderObject::new(self.source.clone(), self.fit_mode),
+            ImageRenderObject {
+                tint: self.tint,
+                ..ImageRenderObject::new(self.source.clone(), self.fit_mode)
+            },
         ))
     }
 
@@ -311,6 +485,7 @@ pub enum ImageFit {
 pub struct ImageRenderObject {
     source: ImageSource,
     fit_mode: ImageFit,
+    tint: Option<Color>,
     size: Size,
     buffer: Option<Buffer>,
 }
@@ -321,6 +496,7 @@ impl ImageRenderObject {
         Self {
             source,
             fit_mode,
+            tint: None,
             size: Size::ZERO,
             buffer: None,
         }
@@ -424,6 +600,11 @@ impl ImageRenderObject {
 impl ElementRenderObject for ImageRenderObject {
     fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         let intrinsic = self.intrinsic_size();
+        #[cfg(feature = "svg")]
+        if let ImageSource::Vector(VectorImageData { svg: Some(_), .. }) = &self.source {
+            self.size = svg::layout(intrinsic, self.fit_mode, constraints);
+            return self.size;
+        }
         self.size = self.calculate_size(intrinsic, constraints);
         if !matches!(self.source, ImageSource::Bitmap(_)) {
             self.buffer = None;
@@ -460,6 +641,13 @@ impl ElementRenderObject for ImageRenderObject {
         }
         if let Some(buffer) = self.buffer.as_mut() {
             match &self.source {
+                ImageSource::Bitmap(image) if self.tint.is_some() => render_raw_image(
+                    buffer,
+                    image.pixels_for(1.0, self.tint).as_slice(),
+                    image.width(),
+                    image.height(),
+                    self.fit_mode,
+                ),
                 ImageSource::Bitmap(image) => render_raw_image(
                     buffer,
                     image.pixels(),
@@ -485,8 +673,12 @@ impl ElementRenderObject for ImageRenderObject {
         let rect = Rect::new(origin, self.size);
         match &self.source {
             ImageSource::Placeholder { .. } => ctx.fill_rect(rect, Color::rgb(226u8, 229u8, 235u8)),
+            #[cfg(feature = "svg")]
+            ImageSource::Vector(VectorImageData { svg: Some(svg), .. }) => {
+                return svg.paint(ctx, origin, self.size, self.fit_mode, self.tint);
+            }
             ImageSource::Vector(image) => {
-                paint_vector_image(ctx, origin, self.size, image, self.fit_mode)
+                paint_vector_image(ctx, origin, self.size, image, self.fit_mode, self.tint)
             }
             ImageSource::Bitmap(image) => {
                 let width = image.data.width() as f32;
@@ -523,7 +715,23 @@ impl ElementRenderObject for ImageRenderObject {
                     }
                     ImageFit::Fill => {}
                 }
-                ctx.draw_buffer_rect_shared(dst, src, Arc::clone(&image.data), 1.0);
+                // How many pixels of the bitmap fall on one of the screen.
+                let scale = crate::graphics::current_scale_milli() as f32 / 1000.0;
+                let shrink =
+                    (src.size.width / dst.size.width).min(src.size.height / dst.size.height);
+                let buffer = image.pixels_for(shrink / scale, self.tint);
+                let (x, y) = (
+                    buffer.width() as f32 / width,
+                    buffer.height() as f32 / height,
+                );
+                let src = Rect::from_xywh(
+                    src.left() * x,
+                    src.top() * y,
+                    src.size.width * x,
+                    src.size.height * y,
+                );
+                let opacity = self.tint.map_or(1.0, |tint| tint.a);
+                ctx.draw_buffer_rect_shared(dst, src, buffer, opacity);
             }
         }
         true
@@ -533,11 +741,15 @@ impl ElementRenderObject for ImageRenderObject {
         let Some(image) = new_view.as_any().downcast_ref::<Image>() else {
             return crate::element::UpdateResult::Replaced;
         };
-        if self.fit_mode == image.fit_mode && self.source.same_source(&image.source) {
+        if self.fit_mode == image.fit_mode
+            && self.tint == image.tint
+            && self.source.same_source(&image.source)
+        {
             return crate::element::UpdateResult::NoChange;
         }
         self.source = image.source.clone();
         self.fit_mode = image.fit_mode;
+        self.tint = image.tint;
         crate::element::UpdateResult::Updated
     }
 
@@ -552,6 +764,7 @@ fn paint_vector_image(
     size: Size,
     image: &VectorImageData,
     fit_mode: ImageFit,
+    tint: Option<Color>,
 ) {
     if image.width() <= 0.0 || image.height() <= 0.0 {
         return;
@@ -592,7 +805,9 @@ fn paint_vector_image(
             transform(triangle.a),
             transform(triangle.b),
             transform(triangle.c),
-            triangle.color,
+            tint.map_or(triangle.color, |tint| {
+                tint.with_opacity(tint.a * triangle.color.a)
+            }),
         );
     }
 }
@@ -659,7 +874,26 @@ fn render_raw_image(
     }
 }
 
-fn load_image_path(path: &str) -> Option<BitmapImage> {
+#[derive(Clone, Copy, PartialEq)]
+enum Format {
+    Jpeg,
+    Png,
+    Other,
+}
+
+impl Format {
+    fn of(bytes: &[u8]) -> Self {
+        if bytes.starts_with(&[0xff, 0xd8]) {
+            Self::Jpeg
+        } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            Self::Png
+        } else {
+            Self::Other
+        }
+    }
+}
+
+fn read_file(path: &str) -> Option<Vec<u8>> {
     let mut file = File::open(path).ok()?;
     let mut bytes = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -670,7 +904,39 @@ fn load_image_path(path: &str) -> Option<BitmapImage> {
         }
         bytes.extend_from_slice(&chunk[..read]);
     }
-    decode_jpeg(&bytes)
+    Some(bytes)
+}
+
+fn decode_png(bytes: &[u8]) -> Result<BitmapImage, ImageError> {
+    let broken = |reason: &dyn fmt::Debug| ImageError(alloc::format!("{reason:?}"));
+    let options = DecoderOptions::default()
+        .png_set_strip_to_8bit(true)
+        .png_set_add_alpha_channel(true);
+    let mut decoder = PngDecoder::new_with_options(ZCursor::new(bytes), options);
+    let data = decoder.decode_raw().map_err(|error| broken(&error))?;
+    let (width, height) = decoder.dimensions().ok_or_else(|| broken(&"no size"))?;
+    let pixel = |red: u8, green, blue, alpha| u32::from_be_bytes([alpha, red, green, blue]);
+    let mut pixels: Vec<u32> = match decoder.colorspace() {
+        Some(ColorSpace::RGBA) => data
+            .chunks_exact(4)
+            .map(|p| pixel(p[0], p[1], p[2], p[3]))
+            .collect(),
+        Some(ColorSpace::RGB) => data
+            .chunks_exact(3)
+            .map(|p| pixel(p[0], p[1], p[2], 255))
+            .collect(),
+        Some(ColorSpace::LumaA) => data
+            .chunks_exact(2)
+            .map(|p| pixel(p[0], p[0], p[0], p[1]))
+            .collect(),
+        Some(ColorSpace::Luma) => data.iter().map(|p| pixel(*p, *p, *p, 255)).collect(),
+        other => return Err(broken(&other)),
+    };
+    if pixels.is_empty() || pixels.len() != width * height {
+        return Err(broken(&"too few pixels"));
+    }
+    pixels::color_edges(&mut pixels, width);
+    Ok(BitmapImage::from_bgra(pixels, width as u32, height as u32))
 }
 
 fn decode_jpeg(bytes: &[u8]) -> Option<BitmapImage> {
@@ -693,6 +959,10 @@ fn decode_jpeg(bytes: &[u8]) -> Option<BitmapImage> {
     }
     Some(BitmapImage::from_bgra(pixels, width as u32, height as u32))
 }
+
+#[cfg(test)]
+#[path = "image_tests.rs"]
+mod file_tests;
 
 #[cfg(test)]
 mod tests {
@@ -739,6 +1009,15 @@ mod tests {
             assert!(!render.requires_buffer_render_for_paint());
             assert!(render.buffer.is_none());
             let buffer = ctx.buffers()[0].as_buffer();
+            if side < 120.0 {
+                // Less than half as large is drawn from a half that is kept.
+                let mut again = PaintContext::new();
+                render.paint(&mut again, Point::ZERO);
+                let half = again.buffers()[0].as_buffer();
+                assert_eq!(half.identity(), buffer.identity());
+                assert_eq!((buffer.width(), buffer.height()), (160, 120));
+                continue;
+            }
             assert_eq!(buffer.identity(), identity);
             assert_eq!(buffer.revision(), revision);
             assert_eq!(buffer.width(), 320);
