@@ -86,6 +86,113 @@ pub fn dismiss_window(key: impl Into<SceneWindowKey>) {
     queue(ApplicationCommand::DismissWindow(key.into()));
 }
 
+/// Open a web or mail address in the user's default application.
+///
+/// Only `https:`, `http:` and `mailto:` addresses are opened, so that text from
+/// elsewhere cannot start programs or show local files.
+///
+/// # Returns
+///
+/// Whether the system was asked to open it. This does not wait for the
+/// application. Always `false` on platforms without such a service, among them
+/// Scarlet.
+pub fn open_url(address: &str) -> bool {
+    can_open(address) && open(address)
+}
+
+fn can_open(address: &str) -> bool {
+    let scheme = address.split_once(':').map_or("", |(scheme, _)| scheme);
+    ["https", "http", "mailto"]
+        .iter()
+        .any(|known| scheme.eq_ignore_ascii_case(known))
+        && !address
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace())
+}
+
+#[cfg(all(
+    not(test),
+    feature = "std",
+    any(target_os = "macos", windows, all(unix, not(target_os = "scarlet")))
+))]
+fn open(address: &str) -> bool {
+    use std::process::{Command, Stdio};
+    let mut command = if cfg!(target_os = "macos") {
+        Command::new("open")
+    } else if cfg!(windows) {
+        let mut command = Command::new("rundll32");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    } else {
+        Command::new("xdg-open")
+    };
+    let child = command
+        .arg(address)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    match child {
+        Ok(mut child) => {
+            // Collect its exit status, so that no zombie is left behind.
+            std::thread::spawn(move || child.wait());
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[cfg(all(not(test), feature = "std", target_arch = "wasm32"))]
+fn open(address: &str) -> bool {
+    #[wasm_bindgen::prelude::wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = window, js_name = open)]
+        fn open_window(address: &str, target: &str, features: &str);
+    }
+    open_window(address, "_blank", "noopener,noreferrer");
+    true
+}
+
+#[cfg(any(
+    test,
+    not(feature = "std"),
+    not(any(
+        target_arch = "wasm32",
+        target_os = "macos",
+        windows,
+        all(unix, not(target_os = "scarlet"))
+    ))
+))]
+fn open(_address: &str) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod open_url_tests {
+    #[test]
+    fn only_web_and_mail_addresses_are_opened() {
+        for address in [
+            "https://example.com/a?b=c#d",
+            "HTTP://example.com",
+            "mailto:a@example.com",
+        ] {
+            assert!(super::can_open(address), "{address}");
+        }
+        for address in [
+            "",
+            "example.com",
+            "/etc/passwd",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "-https://example.com",
+            "https://example.com/ --flag",
+            "https://example.com/\n",
+        ] {
+            assert!(!super::can_open(address), "{address}");
+        }
+    }
+}
+
 pub(crate) fn take_application_commands() -> Vec<ApplicationCommand> {
     core::mem::take(&mut *commands().lock())
 }

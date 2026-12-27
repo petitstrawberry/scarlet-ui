@@ -7,6 +7,7 @@ The repository files below are the documentation sources; the website imports th
 
 - [Application guide](APPLICATION_GUIDE.md): scenes, windows, layout, input, and common views.
 - [Bindings and the environment](STATE_AND_ENVIRONMENT.md): editing a part of a state, values for a whole subtree, and disabling it.
+- [Rich text](RICH_TEXT.md): pieces with their own look, inline Markdown, links, and fonts.
 - [Accessibility](ACCESSIBILITY.md): screen readers, describing custom views, and testing by role and name.
 - [Animations](ANIMATIONS.md): state-driven transitions, scoped animations, interruption, and immediate updates.
 - [Sheets, alerts, popovers and tooltips](SHEETS_AND_ALERTS.md): content above the window, dismissal, and focus.

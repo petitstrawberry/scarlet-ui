@@ -2501,6 +2501,7 @@ dependencies = [
  "unicode-linebreak",
  "unicode-script",
  "unicode-segmentation",
+ "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-time",
  "zune-jpeg",

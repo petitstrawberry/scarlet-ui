@@ -1609,6 +1609,11 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             .as_any()
             .downcast_ref::<crate::views::ButtonRenderObject>()
             .is_some_and(|button| button.is_focused())
+            || self
+                .render_object
+                .as_any()
+                .downcast_ref::<crate::views::LinkRenderObject>()
+                .is_some_and(|link| link.is_focused())
         {
             return true;
         }
@@ -1650,6 +1655,11 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         self.view.as_any().is::<crate::views::Button>()
             || self.view.as_any().is::<crate::views::Toggle>()
             || self.view.as_any().is::<crate::views::Slider>()
+            || self
+                .render_object
+                .as_any()
+                .downcast_ref::<crate::views::LinkRenderObject>()
+                .is_some_and(|link| link.is_enabled())
             || self
                 .view
                 .as_any()
@@ -2111,6 +2121,14 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 }
             }
             if _phase == Phase::Target
+                && let Some(link) = self
+                    .render_object
+                    .as_any()
+                    .downcast_ref::<crate::views::LinkRenderObject>()
+            {
+                return link.handle_keyboard(*key_event);
+            }
+            if _phase == Phase::Target
                 && let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>()
                 && let Some(object) = self
                     .render_object
@@ -2424,6 +2442,15 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                     return true;
                 }
+                if let Some(link) = self
+                    .render_object
+                    .as_any_mut()
+                    .downcast_mut::<crate::views::LinkRenderObject>()
+                {
+                    link.set_focused(focused);
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                    return true;
+                }
                 if let Some(object) = self
                     .render_object
                     .as_any_mut()
@@ -2552,6 +2579,14 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     return true;
                 }
                 if _phase == Phase::Target {
+                    if let Some(link) = self
+                        .render_object
+                        .as_any()
+                        .downcast_ref::<crate::views::LinkRenderObject>()
+                    {
+                        link.activate();
+                        return true;
+                    }
                     if let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>()
                     {
                         button.invoke_on_click();

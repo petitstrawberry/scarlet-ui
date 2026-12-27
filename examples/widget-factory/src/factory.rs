@@ -1526,6 +1526,30 @@ impl WidgetFactory {
         ))
     }
 
+    fn rich_text() -> impl View + Clone + use<> {
+        vstack![
+            RichText::markdown(
+                "Mix **bold**, *italic*, ***both***, ~~struck~~ and `code` in one \
+                 paragraph. It wraps between any two pieces, and 日本語の**太字**も使えます。",
+            ),
+            RichText::new("Any ")
+                .span(TextSpan::new("size").font_size(26.0).weight(FontWeight::Semibold))
+                .text(", ")
+                .span(TextSpan::new("color").color(Color::rgb(200, 40, 90)))
+                .text(" or ")
+                .span(TextSpan::new("highlight").background(Color::rgba(255, 200, 0, 110)))
+                .text(" on one baseline."),
+            RichText::markdown(
+                "Links such as [the project page](https://github.com/petitstrawberry/scarlet-ui) \
+                 open in the browser. Reach them with Tab, follow them with Enter.",
+            )
+            .text_style(TextStyle::Callout)
+            .tone(TextTone::Secondary),
+        ]
+        .spacing(10.0)
+        .alignment(Alignment::Leading)
+    }
+
     fn display_page(&self) -> impl View + Clone + use<> {
         let content = vstack! {
             self.row_top(
@@ -1540,6 +1564,7 @@ impl WidgetFactory {
                 .spacing(8.0)
                 .alignment(Alignment::Leading),
             ),
+            self.row_top("RichText", Self::rich_text()),
             self.row("Rectangle", self.rectangle()),
             self.row("Divider", self.divider()),
             self.row_top("Tabler Icons", self.icons()),

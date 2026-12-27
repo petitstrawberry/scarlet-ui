@@ -11,15 +11,21 @@ use std::path::PathBuf;
 #[cfg(target_os = "scarlet")]
 use fontique::Blob;
 use fontique::{
-    Collection, CollectionOptions, FallbackKey, FamilyId, GenericFamily, QueryStatus, Script,
-    SourceCache,
+    Attributes, Collection, CollectionOptions, FallbackKey, FamilyId, FontStyle, FontWeight,
+    FontWidth, GenericFamily, QueryStatus, Script, SourceCache,
 };
 use unicode_script::UnicodeScript;
+
+/// An installed font: its family and its place in it.
+pub(super) type FontSource = (FamilyId, usize);
 
 /// Owned font data selected for a character.
 pub(super) struct DiscoveredFont {
     pub(super) bytes: Vec<u8>,
     pub(super) index: u32,
+    pub(super) source: FontSource,
+    pub(super) is_bold: bool,
+    pub(super) is_italic: bool,
 }
 
 /// Font database used to add default-stack fallbacks only when they are needed.
@@ -68,10 +74,68 @@ impl FontDiscovery {
             selected = Some(DiscoveredFont {
                 bytes: font.blob.as_ref().to_vec(),
                 index: font.index,
+                source: font.family,
+                is_bold: false,
+                is_italic: false,
             });
             QueryStatus::Stop
         });
         selected
+    }
+
+    /// The face of a family closest to a weight and style, or of the system's
+    /// monospaced font. `None` if that is `source` itself.
+    pub(super) fn font_for_variant(
+        &mut self,
+        source: Option<FontSource>,
+        weight: u16,
+        italic: bool,
+    ) -> Option<DiscoveredFont> {
+        // Scarlet does not say which of its families are monospaced.
+        #[cfg(target_os = "scarlet")]
+        let monospaced = ["JetBrainsMono Nerd Font Mono", "JetBrainsMono NFM"]
+            .into_iter()
+            .find_map(|name| self.collection.family_id(name));
+        #[cfg(not(target_os = "scarlet"))]
+        let monospaced = None;
+        let mut query = self.collection.query(&mut self.source_cache);
+        match (source, monospaced) {
+            (Some((family, _)), _) | (None, Some(family)) => query.set_families([family]),
+            (None, None) => query.set_families([GenericFamily::Monospace]),
+        }
+        query.set_attributes(Attributes::new(
+            FontWidth::NORMAL,
+            if italic {
+                FontStyle::Italic
+            } else {
+                FontStyle::Normal
+            },
+            FontWeight::new(weight as f32),
+        ));
+        let mut selected = None;
+        query.matches_with(|font| {
+            if Some(font.family) == source {
+                return QueryStatus::Stop;
+            }
+            if source.is_none() && !has_drawable_glyph(font.blob.as_ref(), font.index, 'M') {
+                return QueryStatus::Continue;
+            }
+            selected = Some((font.family, font.blob.as_ref().to_vec(), font.index));
+            QueryStatus::Stop
+        });
+        drop(query);
+        let (source, bytes, index) = selected?;
+        // Outlines are drawn without variations, so what counts is the face
+        // as it is, not what its axes could make of it.
+        let family = self.collection.family(source.0)?;
+        let info = family.fonts().get(source.1)?;
+        Some(DiscoveredFont {
+            bytes,
+            index,
+            source,
+            is_bold: info.weight().value() >= 600.0,
+            is_italic: info.style() != FontStyle::Normal,
+        })
     }
 
     /// Select and own a font face that contains `ch`.
@@ -109,12 +173,18 @@ impl FontDiscovery {
             });
         }
 
-        let Some((face, bytes, index)) = selected else {
+        let Some((source, bytes, index)) = selected else {
             self.unresolved_chars.push(ch);
             return None;
         };
-        self.loaded_faces.push(face);
-        Some(DiscoveredFont { bytes, index })
+        self.loaded_faces.push(source);
+        Some(DiscoveredFont {
+            bytes,
+            index,
+            source,
+            is_bold: false,
+            is_italic: false,
+        })
     }
 }
 

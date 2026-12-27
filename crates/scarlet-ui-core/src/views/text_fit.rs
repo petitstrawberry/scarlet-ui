@@ -44,7 +44,7 @@ pub(crate) fn fit(
     let mut start = 0;
     for paragraph in text.split('\n') {
         let end = start + paragraph.len();
-        for line in wrap(paragraph, measure, max_width) {
+        for line in wrap(paragraph, &measure.prefix_widths(paragraph), max_width) {
             ranges.push(start + line.start..start + line.end);
         }
         start = end + 1;
@@ -66,11 +66,11 @@ pub(crate) fn fit(
 
 /// Ranges of `paragraph` (no line breaks) that fit `max_width` each, broken
 /// where Unicode allows and inside a word only when the word alone is wider.
-fn wrap(paragraph: &str, measure: &TextMeasure, max_width: f32) -> Vec<Range<usize>> {
+/// `widths` are the distances from its start to each byte.
+pub(crate) fn wrap(paragraph: &str, widths: &[f32], max_width: f32) -> Vec<Range<usize>> {
     if paragraph.is_empty() {
         return alloc::vec![0..0];
     }
-    let widths = measure.prefix_widths(paragraph);
     let mut opportunities = unicode_linebreak::linebreaks(paragraph).peekable();
     let graphemes: Vec<(usize, usize, bool)> = paragraph
         .grapheme_indices(true)

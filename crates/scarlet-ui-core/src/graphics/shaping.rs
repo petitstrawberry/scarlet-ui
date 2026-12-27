@@ -251,6 +251,7 @@ fn shape_run(
     };
     let shaped = rustybuzz::shape_with_plan(face, &plan, input);
     let factor = size / face.units_per_em() as f32;
+    let extra = font.synthesis.extra_width(size);
     let infos = shaped.glyph_infos();
     let positions = shaped.glyph_positions();
     let mut i = 0;
@@ -272,7 +273,9 @@ fn shape_run(
                 x: *x + position.x_offset as f32 * factor,
                 y: y - position.y_offset as f32 * factor,
             });
-            *x += position.x_advance as f32 * factor;
+            if position.x_advance != 0 {
+                *x += position.x_advance as f32 * factor + extra;
+            }
         }
         // Carets stay at grapheme boundaries. For a Latin ligature distribute
         // its advance over the source graphemes, never over UTF-8 bytes/marks.
@@ -327,10 +330,10 @@ mod tests {
         ];
         #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
         fonts.push(
-            discovered_font_ref(DiscoveredFont {
-                bytes: include_bytes!("../testing/fonts/shaping-collection.ttc").to_vec(),
-                index: 1,
-            })
+            FontFace::from_collection(
+                include_bytes!("../testing/fonts/shaping-collection.ttc").to_vec(),
+                1,
+            )
             .unwrap(),
         );
         for font in fonts {

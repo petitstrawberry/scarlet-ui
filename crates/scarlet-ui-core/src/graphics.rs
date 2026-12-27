@@ -12,6 +12,10 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 #[path = "graphics/shaping.rs"]
 mod shaping;
+#[path = "graphics/variants.rs"]
+mod variants;
+pub(crate) use variants::font_variant_stack;
+pub use variants::{FontVariant, FontWeight, set_default_font_variant};
 
 use ab_glyph::{Font, FontArc, Glyph, InvalidFont, PxScale, PxScaleFont, ScaleFont, point};
 
@@ -369,6 +373,8 @@ fn glyph_cache_get_or_rasterize(
     subpixel_x: u8,
     font_stack_id: usize,
     font_slot: u8,
+    synthesis: variants::Synthesis,
+    em: f32,
 ) -> Option<GlyphMask> {
     #[cfg(test)]
     text_run_tests::GLYPH_CACHE_LOOKUPS.with(|count| count.set(count.get() + 1));
@@ -389,7 +395,9 @@ fn glyph_cache_get_or_rasterize(
     let glyph: Glyph = glyph_id.with_scale_and_position(
         scaled.scale, point(subpixel_x as f32 / 4.0, 0.0),
     );
-    let outlined = scaled.font.outline_glyph(glyph)?;
+    let mut outline = scaled.font.outline(glyph_id)?;
+    synthesis.slant(&mut outline);
+    let outlined = ab_glyph::OutlinedGlyph::new(glyph, outline, scaled.scale_factor());
     let bounds = outlined.px_bounds();
 
     let min_x = floor_i32(bounds.min.x);
@@ -413,6 +421,8 @@ fn glyph_cache_get_or_rasterize(
             }
         }
     });
+
+    let (mask, width) = synthesis.embolden(mask, width, em);
 
     let entry = GlyphMask {
         key,
@@ -452,6 +462,10 @@ struct FontFace {
     index: u32,
     id: usize,
     shaping: Arc<once_cell::race::OnceBox<shaping::OwnedFace>>,
+    synthesis: variants::Synthesis,
+    /// The installed font this is, to find others of its family.
+    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    source: Option<font_discovery::FontSource>,
 }
 impl core::ops::Deref for FontFace {
     type Target = FontArc;
@@ -459,13 +473,25 @@ impl core::ops::Deref for FontFace {
 }
 impl FontFace {
     fn from_font(font: FontArc, index: u32) -> Self {
-        Self { font, index, id: next_font_stack_id(), shaping: Arc::new(once_cell::race::OnceBox::new()) }
+        Self {
+            font,
+            index,
+            id: next_font_stack_id(),
+            shaping: Arc::new(once_cell::race::OnceBox::new()),
+            synthesis: variants::Synthesis::default(),
+            #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+            source: None,
+        }
     }
     fn from_slice(bytes: &'static [u8]) -> Result<Self, InvalidFont> {
         Ok(Self::from_font(FontArc::try_from_slice(bytes)?, 0))
     }
     fn from_vec(bytes: Vec<u8>) -> Result<Self, InvalidFont> {
         Ok(Self::from_font(FontArc::try_from_vec(bytes)?, 0))
+    }
+    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    fn from_collection(bytes: Vec<u8>, index: u32) -> Result<Self, InvalidFont> {
+        Ok(Self::from_font(FontArc::new(FontVec::try_from_vec_and_index(bytes, index)?), index))
     }
 }
 
@@ -820,7 +846,9 @@ fn load_fonts_from_rootfs_once() {
 
 #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
 fn discovered_font_ref(font: DiscoveredFont) -> Result<FontFace, InvalidFont> {
-    Ok(FontFace::from_font(FontArc::new(FontVec::try_from_vec_and_index(font.bytes, font.index)?), font.index))
+    let mut face = FontFace::from_collection(font.bytes, font.index)?;
+    face.source = Some(font.source);
+    Ok(face)
 }
 
 #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
@@ -1043,7 +1071,7 @@ pub fn rasterize_text_with_font_stack(
         let phase = quarters.rem_euclid(4) as u8;
         if let Some(glyph) = glyph_cache_get_or_rasterize(
             &scaled, ab_glyph::GlyphId(positioned.id), phase,
-            font_stack.cache_id(), positioned.font_slot,
+            font_stack.cache_id(), positioned.font_slot, face.synthesis, physical_em,
         ) {
             glyphs.push(RasterizedGlyph {
                 key: glyph.key,
@@ -1076,6 +1104,8 @@ pub fn measure_text_sized(text: &str, font_size_px: f32) -> (u32, u32) {
 /// `measure_text_uncached` rather than summing independently rounded widths.
 pub(crate) struct TextMeasure {
     font_stack: Option<FontStack>,
+    /// Set instead of `font_stack` for a variant of the default font.
+    variant_stack: Option<Arc<FontStack>>,
     font_size: f32,
     font_revision: usize,
 }
@@ -1084,6 +1114,7 @@ impl TextMeasure {
     pub(crate) fn with_font_stack(font_size: f32, font_stack: &FontStack) -> Self {
         Self {
             font_stack: Some(font_stack.clone()),
+            variant_stack: None,
             font_size,
             font_revision: font_stack.cache_id(),
         }
@@ -1098,16 +1129,52 @@ impl TextMeasure {
             .unwrap_or(fallback_revision);
         Self {
             font_stack,
+            variant_stack: None,
             font_size,
             font_revision,
         }
     }
 
+    /// Measure `text` in a variant of the default font. The revision is the
+    /// one of the default font, which every variant follows.
+    pub(crate) fn variant(text: &str, font_size: f32, variant: FontVariant) -> Self {
+        if variant.is_regular() {
+            return Self::new(text, font_size);
+        }
+        let variant_stack = font_variant_stack(text, variant);
+        Self {
+            font_stack: None,
+            variant_stack,
+            font_size,
+            font_revision: text_font_revision(),
+        }
+    }
+
+    fn stack(&self) -> Option<&FontStack> {
+        self.font_stack.as_ref().or(self.variant_stack.as_deref())
+    }
+
+    /// What to draw a variant with. Regular text follows the default font.
+    pub(crate) fn variant_stack(&self) -> Option<&Arc<FontStack>> {
+        self.variant_stack.as_ref()
+    }
+
+    pub(crate) fn metrics(&self) -> FontMetrics {
+        match self.stack() {
+            Some(stack) => font_metrics_sized_with_font_stack(self.font_size, stack),
+            None => font_metrics_sized(self.font_size),
+        }
+    }
+
     pub(crate) fn size(&self, text: &str) -> (u32, u32) {
-        match &self.font_stack {
+        match self.stack() {
             Some(stack) => measure_text_sized_with_font_stack(text, self.font_size, stack),
             None => fallback_text_metrics(text, self.font_size),
         }
+    }
+
+    pub(crate) fn font_size(&self) -> f32 {
+        self.font_size
     }
 
     pub(crate) fn font_revision(&self) -> usize {
@@ -1118,7 +1185,7 @@ impl TextMeasure {
         if is_zero_width_format(ch) {
             return 0.0;
         }
-        if let Some(stack) = &self.font_stack {
+        if let Some(stack) = self.stack() {
             let (font, _, render_ch) = select_font_for_char(ch, stack);
             em_advance(&font, render_ch, self.font_size)
         } else {
@@ -1127,7 +1194,7 @@ impl TextMeasure {
     }
 
     pub(crate) fn prefix_widths(&self, text: &str) -> Vec<f32> {
-        if let Some(stack) = &self.font_stack {
+        if let Some(stack) = self.stack() {
             shaping::shape_text(text, self.font_size, stack).prefix_widths.clone()
         } else {
             let mut result = alloc::vec![0.0; text.len() + 1];
@@ -1147,7 +1214,7 @@ impl TextMeasure {
 
     /// Distance between the origins of two lines, as text drawing advances.
     pub(crate) fn line_height(&self) -> f32 {
-        match &self.font_stack {
+        match self.stack() {
             Some(stack) => line_height_sized_with_font_stack(self.font_size, stack) as f32,
             None => fallback_line_height(self.font_size) as f32,
         }

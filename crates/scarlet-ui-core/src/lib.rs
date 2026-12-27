@@ -130,7 +130,7 @@ pub use color::system::{
     YellowColors,
 };
 pub use color::{Color, ColorPalette, ColorScheme, SemanticColor, SystemColors};
-pub use command::{dismiss_window, open_new_window, open_window};
+pub use command::{dismiss_window, open_new_window, open_url, open_window};
 pub use compositor::Compositor;
 pub use element::{
     ComponentElement, DirtyFlags, Element, ElementId, ElementRenderObject, ElementTree,
@@ -146,10 +146,10 @@ pub use geometry::{
     Affine, Alignment, EdgeInsets, GeometryProxy, Offset, Point, Rect, SafeAreaEdges, Size,
 };
 pub use graphics::{
-    Canvas, FontStack, GlyphRasterKey, RasterizedGlyph, add_default_font_fallback,
+    Canvas, FontStack, FontVariant, FontWeight, GlyphRasterKey, RasterizedGlyph, add_default_font_fallback,
     clear_default_font_fallbacks, default_font_stack, measure_text_sized,
     measure_text_sized_with_font_stack, rasterize_text, rasterize_text_with_font_stack,
-    set_default_font, set_default_font_stack,
+    set_default_font, set_default_font_stack, set_default_font_variant,
 };
 pub use icon::{
     ALL_ICONS, Icon, IconFill, IconMaskKey, IconSize, IconStyle, IconWeight, RasterizedIcon,
@@ -203,6 +203,7 @@ pub use views::{
     NavigationHeader, NavigationLink, NavigationPresentation, NavigationSidebarStyle,
     HelpView, NavigationView, PresentationView,
 };
+pub use views::{RichText, TextAlignment, TextSpan};
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
 
 pub use scarlet_ui_macros::preview;
@@ -219,7 +220,7 @@ pub mod prelude {
     };
     pub use crate::application::{Application, ApplicationRunner};
     pub use crate::color::{Color, ColorPalette, ColorScheme, SemanticColor};
-    pub use crate::command::{dismiss_window, open_new_window, open_window};
+    pub use crate::command::{dismiss_window, open_new_window, open_url, open_window};
     pub use crate::element::{
         DirtyFlags, Element, ElementId, ElementRenderObject, LayoutConstraints,
     };
@@ -232,9 +233,10 @@ pub mod prelude {
     pub use crate::geometry::*;
     pub use crate::glass::{GlassQuality, glass_quality, set_glass_quality};
     pub use crate::graphics::{
-        FontStack, GlyphRasterKey, RasterizedGlyph, add_default_font_fallback,
+        FontStack, FontVariant, FontWeight, GlyphRasterKey, RasterizedGlyph, add_default_font_fallback,
         clear_default_font_fallbacks, default_font_stack, measure_text_sized_with_font_stack,
         rasterize_text, rasterize_text_with_font_stack, set_default_font_stack,
+        set_default_font_variant,
     };
     pub use crate::icon::{Icon, IconFill, IconSize, IconStyle, IconWeight};
     pub use crate::input_environment::{
@@ -259,7 +261,7 @@ pub mod prelude {
         Background, Border, Clip, Focusable, Frame, OnKey, OnMouseButton, OnMouseDelta,
         OnMouseMove, Padding,
     };
-    pub use crate::views::{Alert, AlertButton};
+    pub use crate::views::{Alert, AlertButton, RichText, TextAlignment, TextSpan};
     pub use crate::views::{
         BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
         HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView, ProgressView,

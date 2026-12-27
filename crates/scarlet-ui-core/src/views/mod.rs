@@ -25,6 +25,7 @@ mod optional;
 mod press;
 mod progress;
 mod rectangle;
+mod rich_text;
 mod scroll;
 mod select;
 mod slider;
@@ -66,6 +67,8 @@ pub use navigation::{
     NavigationView,
 };
 pub use progress::{ProgressView, ProgressViewRenderObject};
+pub(crate) use rich_text::LinkRenderObject;
+pub use rich_text::{RichText, TextAlignment, TextSpan};
 pub use rectangle::{Rectangle, RectangleRenderObject};
 pub use scroll::{
     ScrollAxis, ScrollView, ScrollViewRenderObject, ScrollWheelDirection, ScrollbarVisibility,

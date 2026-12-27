@@ -7,12 +7,13 @@ use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::LayoutConstraints;
 use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
-use crate::geometry::{Point, Rect, Size};
-use crate::graphics;
+use crate::geometry::{EdgeInsets, Point, Rect, Size};
+use crate::graphics::{self, FontStack, FontVariant, FontWeight};
 use crate::renderer::PaintContext;
 use crate::view::View;
 use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
@@ -45,6 +46,14 @@ impl TextStyle {
             Self::Body => 16.0,
             Self::Callout => 14.0,
             Self::Caption => 12.0,
+        }
+    }
+
+    pub(crate) const fn heading_level(self) -> Option<u8> {
+        match self {
+            Self::Title => Some(1),
+            Self::Headline => Some(2),
+            Self::Body | Self::Callout | Self::Caption => None,
         }
     }
 }
@@ -85,6 +94,7 @@ pub struct Text {
     content: String,
     content_state: Option<crate::state::State<String>>,
     font_size: f32,
+    variant: FontVariant,
     color: Color,
     truncation: Truncation,
     line_limit: Option<usize>,
@@ -100,6 +110,7 @@ impl Text {
             content: content_str,
             content_state: None,
             font_size: TextStyle::Body.font_size(),
+            variant: FontVariant::default(),
             color: palette.text_primary(),
             truncation: Truncation::Tail,
             line_limit: Some(1),
@@ -130,11 +141,7 @@ impl Text {
     /// Assistive technology announces titles and headlines as headings.
     pub fn text_style(mut self, style: TextStyle) -> Self {
         self.font_size = style.font_size();
-        self.heading_level = match style {
-            TextStyle::Title => Some(1),
-            TextStyle::Headline => Some(2),
-            TextStyle::Body | TextStyle::Callout | TextStyle::Caption => None,
-        };
+        self.heading_level = style.heading_level();
         self
     }
 
@@ -150,6 +157,29 @@ impl Text {
     /// Set the font size in points
     pub fn font_size(mut self, size: f32) -> Self {
         self.font_size = size;
+        self
+    }
+
+    /// Set how heavy the strokes are.
+    pub fn weight(mut self, weight: FontWeight) -> Self {
+        self.variant.weight = weight;
+        self
+    }
+
+    /// Use bold letters. For a part of the text see [`RichText`](super::RichText).
+    pub fn bold(self) -> Self {
+        self.weight(FontWeight::Bold)
+    }
+
+    /// Use slanted letters.
+    pub fn italic(mut self) -> Self {
+        self.variant.italic = true;
+        self
+    }
+
+    /// Use letters of equal width, as for code.
+    pub fn monospaced(mut self) -> Self {
+        self.variant.monospaced = true;
         self
     }
 
@@ -205,6 +235,7 @@ impl View for Text {
     fn create_element(&self) -> Box<dyn Element> {
         let mut render =
             TextRenderObject::new(self.content_for_render(), self.font_size, self.color);
+        render.variant = self.variant;
         render.truncation = self.truncation;
         render.line_limit = self.line_limit;
         Box::new(RenderElement::new(self.clone(), render))
@@ -226,6 +257,9 @@ impl View for Text {
 pub struct TextRenderObject {
     content: String,
     font_size: f32,
+    variant: FontVariant,
+    /// What the variant was measured with. Regular text follows the default.
+    font_stack: Option<Arc<FontStack>>,
     color: Color,
     truncation: Truncation,
     line_limit: Option<usize>,
@@ -251,6 +285,8 @@ impl TextRenderObject {
             lines: alloc::vec![content.clone()],
             content,
             font_size,
+            variant: FontVariant::default(),
+            font_stack: None,
             color,
             truncation: Truncation::Tail,
             line_limit: Some(1),
@@ -296,8 +332,10 @@ impl ElementRenderObject for TextRenderObject {
         let (measured_width, measured_height) = match self.intrinsic_measurement {
             Some((cached_revision, size)) if cached_revision == revision => size,
             _ => {
-                let measure = graphics::TextMeasure::new(&self.content, self.font_size);
+                let measure =
+                    graphics::TextMeasure::variant(&self.content, self.font_size, self.variant);
                 let size = measure.size(&self.content);
+                self.font_stack = measure.variant_stack().cloned();
                 // Capture the revision of the actual font stack used, including
                 // any fallback discovered while resolving this label.
                 self.intrinsic_measurement = Some((measure.font_revision(), size));
@@ -335,7 +373,8 @@ impl ElementRenderObject for TextRenderObject {
                     size
                 }
                 _ => {
-                    let measure = graphics::TextMeasure::new(&self.content, self.font_size);
+                    let measure =
+                        graphics::TextMeasure::variant(&self.content, self.font_size, self.variant);
                     self.lines = text_fit::fit(
                         &self.content,
                         &measure,
@@ -350,8 +389,17 @@ impl ElementRenderObject for TextRenderObject {
                         .map(|line| measure.size(line).0)
                         .max()
                         .unwrap_or(0) as f32;
-                    let extra = self.lines.len().saturating_sub(1) as f32 * self.line_height;
-                    let size = Size::new(widest.min(limit), height + extra);
+                    // The content has line breaks of its own, and so has a line
+                    // that was shortened instead of wrapped.
+                    let breaks = self.lines.len().saturating_sub(1)
+                        + self
+                            .lines
+                            .iter()
+                            .map(|line| line.matches('\n').count())
+                            .sum::<usize>();
+                    let single = measure.size("").1 as f32;
+                    let height = single + breaks as f32 * self.line_height;
+                    let size = Size::new(widest.min(limit), height);
                     self.fitted = Some((limit.to_bits(), revision, size));
                     size
                 }
@@ -436,7 +484,15 @@ impl ElementRenderObject for TextRenderObject {
             // Draw text
             for (index, line) in self.lines.iter().enumerate() {
                 let y = libm::roundf(index as f32 * self.line_height) as i32;
-                canvas.draw_text_sized(0, y, line, self.color, self.font_size);
+                let position = Point::new(0.0, y as f32);
+                canvas.draw_text_at(
+                    position,
+                    line,
+                    self.color,
+                    self.font_size,
+                    self.font_stack.as_deref(),
+                    None,
+                );
             }
         } else {
             if crate::debug::is_enabled() {
@@ -459,13 +515,35 @@ impl ElementRenderObject for TextRenderObject {
         }
         // Match the bounds of the CPU text buffer. Ancestor clips (including
         // edge-to-edge scroll viewports) can be wider than this text's layout.
-        ctx.push_clip(Rect::new(origin, self.size));
+        // Slanted letters lean out of their advance.
+        let lean = self.paint_outsets().right;
+        ctx.push_clip(Rect::new(
+            origin,
+            Size::new(self.size.width + lean, self.size.height),
+        ));
         for (index, line) in self.lines.iter().enumerate() {
             let point = Point::new(origin.x, origin.y + index as f32 * self.line_height);
-            ctx.draw_text(point, line.clone(), self.color, self.font_size);
+            match &self.font_stack {
+                None => ctx.draw_text(point, line.clone(), self.color, self.font_size),
+                Some(stack) => ctx.draw_text_with_font_stack(
+                    point,
+                    line.clone(),
+                    self.color,
+                    self.font_size,
+                    Arc::clone(stack),
+                ),
+            }
         }
         ctx.pop_clip();
         true
+    }
+
+    fn paint_outsets(&self) -> EdgeInsets {
+        if self.variant.italic {
+            EdgeInsets::new(0.0, 0.0, libm::ceilf(self.font_size * 0.2), 0.0)
+        } else {
+            EdgeInsets::ZERO
+        }
     }
 
     fn update(&mut self, new_view: &dyn View) -> UpdateResult {
@@ -475,13 +553,17 @@ impl ElementRenderObject for TextRenderObject {
         let content = text.content_for_render();
         if self.content == content
             && self.font_size == text.font_size
+            && self.variant == text.variant
             && self.color == text.color
             && self.truncation == text.truncation
             && self.line_limit == text.line_limit
         {
             return UpdateResult::NoChange;
         }
-        if self.content != content || self.font_size != text.font_size {
+        if self.content != content
+            || self.font_size != text.font_size
+            || self.variant != text.variant
+        {
             self.intrinsic_measurement = None;
         }
         // Fit again at the next layout.
@@ -491,6 +573,7 @@ impl ElementRenderObject for TextRenderObject {
         self.line_limit = text.line_limit;
         self.content = content;
         self.font_size = text.font_size;
+        self.variant = text.variant;
         self.color = text.color;
         UpdateResult::Updated
     }
