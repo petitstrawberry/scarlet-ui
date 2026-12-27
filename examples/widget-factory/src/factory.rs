@@ -663,12 +663,12 @@ impl EnvironmentKey for RowTone {
     }
 }
 
-static LANDSCAPE: LazyLock<SvgImage> = LazyLock::new(|| {
-    SvgImage::from_bytes(include_bytes!("../assets/landscape.svg")).expect("a valid picture")
-});
-static BOAT: LazyLock<SvgImage> = LazyLock::new(|| {
-    SvgImage::from_bytes(include_bytes!("../assets/boat.svg")).expect("a valid picture")
-});
+static LANDSCAPE: LazyLock<Image> =
+    LazyLock::new(|| Image::from_bytes(include_bytes!("../assets/landscape.svg")));
+static BOAT: LazyLock<Image> =
+    LazyLock::new(|| Image::from_bytes(include_bytes!("../assets/boat.svg")));
+static BALL: LazyLock<Image> =
+    LazyLock::new(|| Image::from_bytes(include_bytes!("../assets/ball.png")));
 
 /// A card on the board, and the column it is in.
 #[derive(Clone)]
@@ -1700,16 +1700,17 @@ impl WidgetFactory {
 
     fn pictures() -> impl View + Clone + use<> {
         hstack![
-            Svg::new(LANDSCAPE.clone()).frame(96.0, 64.0),
-            Svg::new(LANDSCAPE.clone())
+            LANDSCAPE.clone().frame(96.0, 64.0),
+            LANDSCAPE
+                .clone()
                 .fit_mode(ImageFit::Cover)
                 .frame(48.0, 48.0)
                 .clip_radius(24.0),
-            Svg::new(LANDSCAPE.clone()).frame(36.0, 24.0),
-            Svg::new(BOAT.clone()).frame(36.0, 36.0),
-            Svg::new(BOAT.clone())
+            BOAT.clone().frame(36.0, 36.0),
+            BOAT.clone()
                 .tint(ColorPalette::default().accent())
                 .frame(36.0, 36.0),
+            BALL.clone().frame(36.0, 36.0),
         ]
         .spacing(8.0)
         .alignment(Alignment::Center)
@@ -1731,7 +1732,7 @@ impl WidgetFactory {
             ),
             self.row_top("RichText", Self::rich_text()),
             vstack![
-                self.row("SVG", Self::pictures()),
+                self.row("Images", Self::pictures()),
                 self.row("Rectangle", self.rectangle()),
             ]
             .spacing(16.0)

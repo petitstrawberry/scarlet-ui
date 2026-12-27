@@ -149,7 +149,7 @@ that delivers the result, and code that compared times into a timer.
 - `Slider`
 - `Select`
 - `CanvasView`
-- `Image`
+- [`Image`](IMAGES.md)
 - `Rectangle`
 - `Spacer`
 - `Divider`

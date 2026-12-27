@@ -204,8 +204,7 @@ pub use views::{
     HelpView, NavigationView, PresentationView,
 };
 pub use views::{DraggableView, DropDestinationView};
-#[cfg(feature = "svg")]
-pub use views::{Svg, SvgError, SvgImage};
+pub use views::ImageError;
 pub use views::{RichText, TextAlignment, TextSelectionEnabled, TextSpan};
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
 
@@ -264,8 +263,6 @@ pub mod prelude {
         Background, Border, Clip, Focusable, Frame, OnKey, OnMouseButton, OnMouseDelta,
         OnMouseMove, Padding,
     };
-    #[cfg(feature = "svg")]
-    pub use crate::views::{Svg, SvgImage};
     pub use crate::views::{Alert, AlertButton, RichText, TextAlignment, TextSpan};
     pub use crate::views::{
         BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
