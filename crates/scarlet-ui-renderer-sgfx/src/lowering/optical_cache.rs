@@ -9,7 +9,7 @@ const MAX_ENTRIES: usize = 64;
 const CAPACITY: usize = MAX_FRAME_VERTICES;
 
 struct Entry {
-    key: [u32; 6],
+    key: [u32; 5],
     first: usize,
     count: usize,
     bytes: Vec<u8>,
@@ -71,9 +71,9 @@ impl SgfxPaintEncoder {
     ) -> Result<Option<Draw>> {
         // Preserve precise CPU clipping at rounded ancestor edges. Their
         // straight interior, like rectangular clips, can use a GPU scissor.
-        let Some(clip_material) = tessellator.rim_clip_mode(rect, radius) else {
+        if !tessellator.rim_is_uncut(rect, radius) {
             return Ok(None);
-        };
+        }
         let Some(scissor) = tessellator.effective_scissor() else {
             return Ok(None);
         };
@@ -83,7 +83,6 @@ impl SgfxPaintEncoder {
             radius.to_bits(),
             opacity.to_bits(),
             scale.to_bits(),
-            u32::from(clip_material),
         ];
         let index = if let Some(index) = self
             .optical_cache
@@ -93,7 +92,7 @@ impl SgfxPaintEncoder {
         {
             index
         } else {
-            let template = tessellator.rim_template(rect, radius, clip_material)?;
+            let template = tessellator.rim_template(rect, radius)?;
             if template.is_empty() {
                 return Ok(None);
             }
@@ -324,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn material_sized_clip_is_cached_without_dropping_its_precise_boundary() {
+    fn material_sized_clip_is_cached_as_drawn_live() {
         for scale in [1000, 1250, 1333, 2000, 3000] {
             let mut encoder = SgfxPaintEncoder::new(1200, 2400, false).unwrap();
             let mut clipped = tess(scale);
@@ -429,7 +428,7 @@ mod tests {
     fn current_frame_ranges_are_never_recycled_under_pressure() {
         let mut cache = OpticalCache::default();
         cache.entries.push(Entry {
-            key: [0; 6],
+            key: [0; 5],
             first: 0,
             count: CAPACITY,
             bytes: Vec::new(),

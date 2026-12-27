@@ -378,7 +378,8 @@ fn virtual_lists_name_positions_and_scroll_rows_into_view() {
             state((0..1000usize).collect::<vec::Vec<_>>()),
             selected,
             20.,
-            |_, item, _| Text::new(alloc::format!("Row {item}")),
+            // As high as the row whatever the font of the system.
+            |_, item, _| Text::new(alloc::format!("Row {item}")).frame(200., 20.),
         )
         .frame(200., 100.),
     );

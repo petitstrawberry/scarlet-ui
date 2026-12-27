@@ -41,6 +41,11 @@ test('inline code remains byte-identical while adjacent Markdown links change', 
   assert.ok(result.includes('`[keep](local.md)` and ``[also](other.md)``'));
   assert.ok(result.includes(`[change](${sourceBase}real.md)`));
 });
+test('links whose label contains inline code change too', () => {
+  const result = importMarkdown('# Docs\n- `Text`, [`Rich`](RICH.md)\n- [the `a` and `b` types](docs/ARCHITECTURE.md#x) `](keep.md)`\n', 'README.md');
+  assert.ok(result.includes(`- \`Text\`, [\`Rich\`](${sourceBase}RICH.md)`));
+  assert.ok(result.includes('[the `a` and `b` types](/reference/architecture/#x) `](keep.md)`'));
+});
 test('repository-escaping links fail explicitly', () => {
   assert.throws(() => rewriteDestination('../outside.md', 'README.md'), /escapes the repository/);
 });
