@@ -1593,11 +1593,11 @@ impl WidgetFactory {
     fn inputs_page(&self) -> impl View + Clone + use<> {
         let content = vstack! {
             self.row("TextField", self.text_field()),
-            self.row("Sheet, alert, popover", self.modals()),
-            self.row_top("Table", self.table()),
             self.row("Select", self.select()),
             self.row("Slider", self.slider()),
             self.row_top("TextView", self.text_view()),
+            self.row_top("Table", self.table()),
+            self.row("Sheet, alert, popover", self.modals()),
             self.row_top(
                 "Drag and drop",
                 Board {
