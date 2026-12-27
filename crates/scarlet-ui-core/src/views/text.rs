@@ -2,11 +2,13 @@
 //!
 //! Text view renders text with configurable font size, color, and other styling.
 
-use super::text_fit::{self, Truncation};
+use super::text_fit::{self, FittedLine, Truncation, Wrapping};
+use super::text_selection::{self, SelectableText, Selecting, SelectionLine, TextSelectionEnabled};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::LayoutConstraints;
 use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
+use crate::environment::EnvironmentKey;
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics::{self, FontStack, FontVariant, FontWeight};
 use crate::renderer::PaintContext;
@@ -16,6 +18,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::ops::Range;
 
 /// Semantic type sizes for titles, content and supporting labels.
 ///
@@ -238,6 +241,7 @@ impl View for Text {
         render.variant = self.variant;
         render.truncation = self.truncation;
         render.line_limit = self.line_limit;
+        render.set_selectable(TextSelectionEnabled::current());
         Box::new(RenderElement::new(self.clone(), render))
     }
 
@@ -265,11 +269,16 @@ pub struct TextRenderObject {
     line_limit: Option<usize>,
     /// The lines drawn, fitted to the last width; the content when it fits.
     lines: Vec<String>,
+    /// The part of the content each line stands for, once it was fitted.
+    ranges: Vec<Range<usize>>,
     line_height: f32,
     /// The width and font revision `lines` were fitted for, and the size
     /// they take.
     fitted: Option<(u32, usize, Size)>,
+    /// The text prepared for wrapping at any width, and its font revision.
+    wrapping: Option<(usize, Wrapping)>,
     size: Size,
+    selecting: Option<Box<Selecting>>,
     buffer: Option<Buffer>,
     // Intrinsic measurement is independent of parent constraints. Keep it with
     // the label rather than depending on a small shared cache during relayout.
@@ -290,9 +299,12 @@ impl TextRenderObject {
             color,
             truncation: Truncation::Tail,
             line_limit: Some(1),
+            ranges: Vec::new(),
             line_height: 0.0,
             fitted: None,
+            wrapping: None,
             size: Size::ZERO,
+            selecting: None,
             buffer: None,
             intrinsic_measurement: None,
             #[cfg(test)]
@@ -312,6 +324,67 @@ impl TextRenderObject {
     /// Get the buffer mutably
     pub fn buffer_mut(&mut self) -> Option<&mut Buffer> {
         self.buffer.as_mut()
+    }
+}
+
+impl TextRenderObject {
+    /// Whether this changed.
+    fn set_selectable(&mut self, selectable: bool) -> bool {
+        if selectable == self.selecting.is_some() {
+            return false;
+        }
+        self.selecting = selectable.then(|| Box::new(Selecting::new(&self.content)));
+        true
+    }
+
+    fn buffer_size(&self) -> (u32, u32) {
+        (
+            libm::ceilf(self.size.width) as u32,
+            libm::ceilf(self.size.height) as u32,
+        )
+    }
+
+    /// Make the lines for a width the content does not fit in.
+    fn fit(&mut self, limit: f32, revision: usize) -> Size {
+        let measure =
+            || graphics::TextMeasure::variant(&self.content, self.font_size, self.variant);
+        let (lines, single);
+        if self.line_limit == Some(1) {
+            let measure = measure();
+            let text = text_fit::shorten(&self.content, &measure, limit, self.truncation);
+            single = measure.size("").1 as f32;
+            self.line_height = measure.line_height();
+            lines = alloc::vec![FittedLine {
+                width: measure.size(&text).0 as f32,
+                text,
+                range: 0..self.content.len(),
+            }];
+        } else {
+            if self
+                .wrapping
+                .as_ref()
+                .is_none_or(|(made_for, _)| *made_for != revision)
+            {
+                self.wrapping = Some((revision, Wrapping::new(&self.content, measure())));
+            }
+            let (_, wrapping) = self.wrapping.as_ref().expect("prepared above");
+            single = wrapping.measure.size("").1 as f32;
+            self.line_height = wrapping.measure.line_height();
+            lines = wrapping.fit(&self.content, limit, self.line_limit);
+        }
+        let widest = lines.iter().map(|line| line.width).fold(0.0, f32::max);
+        // A line that was shortened instead of wrapped can have breaks.
+        let breaks = lines.len().saturating_sub(1)
+            + lines
+                .iter()
+                .map(|line| line.text.matches('\n').count())
+                .sum::<usize>();
+        (self.lines, self.ranges) = lines
+            .into_iter()
+            .map(|line| (line.text, line.range))
+            .unzip();
+        let height = single + breaks as f32 * self.line_height;
+        Size::new(widest.min(limit), height)
     }
 }
 
@@ -373,33 +446,7 @@ impl ElementRenderObject for TextRenderObject {
                     size
                 }
                 _ => {
-                    let measure =
-                        graphics::TextMeasure::variant(&self.content, self.font_size, self.variant);
-                    self.lines = text_fit::fit(
-                        &self.content,
-                        &measure,
-                        limit,
-                        self.line_limit,
-                        self.truncation,
-                    );
-                    self.line_height = measure.line_height();
-                    let widest = self
-                        .lines
-                        .iter()
-                        .map(|line| measure.size(line).0)
-                        .max()
-                        .unwrap_or(0) as f32;
-                    // The content has line breaks of its own, and so has a line
-                    // that was shortened instead of wrapped.
-                    let breaks = self.lines.len().saturating_sub(1)
-                        + self
-                            .lines
-                            .iter()
-                            .map(|line| line.matches('\n').count())
-                            .sum::<usize>();
-                    let single = measure.size("").1 as f32;
-                    let height = single + breaks as f32 * self.line_height;
-                    let size = Size::new(widest.min(limit), height);
+                    let size = self.fit(limit, revision);
                     self.fitted = Some((limit.to_bits(), revision, size));
                     size
                 }
@@ -408,6 +455,7 @@ impl ElementRenderObject for TextRenderObject {
             height = fitted.height;
         } else if self.fitted.take().is_some() {
             self.lines = alloc::vec![self.content.clone()];
+            self.ranges.clear();
         }
         if constraints.max_height.is_finite() {
             height = height.min(constraints.max_height.max(0.0));
@@ -419,24 +467,17 @@ impl ElementRenderObject for TextRenderObject {
 
         self.size = Size { width, height };
 
-        // Create/update buffer for this text
-        let w = libm::ceilf(width) as u32;
-        let h = libm::ceilf(height) as u32;
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[TextRenderObject] layout: final size={}x{}, buffer needed={} bytes",
-                w,
-                h,
-                w * h * 4
-            );
+        if let Some(selecting) = &mut self.selecting {
+            selecting.layout_changed();
         }
-
-        let needs_resize = self
+        // Only `render` needs pixels; painting does not.
+        let (w, h) = self.buffer_size();
+        if self
             .buffer
             .as_ref()
-            .map_or(true, |b| b.logical_width() != w || b.logical_height() != h);
-        if needs_resize {
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
+            .is_some_and(|b| b.logical_width() != w || b.logical_height() != h)
+        {
+            self.buffer = None;
         }
 
         self.size
@@ -464,6 +505,10 @@ impl ElementRenderObject for TextRenderObject {
 
     fn render(&mut self) {
         // Render text to buffer
+        if self.buffer.is_none() {
+            let (w, h) = self.buffer_size();
+            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
+        }
         if let Some(ref mut buffer) = self.buffer {
             let mut canvas = graphics::Canvas::for_buffer(buffer);
             let width = canvas.width();
@@ -521,6 +566,7 @@ impl ElementRenderObject for TextRenderObject {
             origin,
             Size::new(self.size.width + lean, self.size.height),
         ));
+        (self as &dyn SelectableText).paint_selection(ctx, origin);
         for (index, line) in self.lines.iter().enumerate() {
             let point = Point::new(origin.x, origin.y + index as f32 * self.line_height);
             match &self.font_stack {
@@ -551,12 +597,14 @@ impl ElementRenderObject for TextRenderObject {
             return UpdateResult::Replaced;
         };
         let content = text.content_for_render();
+        let selectable = self.set_selectable(TextSelectionEnabled::current());
         if self.content == content
             && self.font_size == text.font_size
             && self.variant == text.variant
             && self.color == text.color
             && self.truncation == text.truncation
             && self.line_limit == text.line_limit
+            && !selectable
         {
             return UpdateResult::NoChange;
         }
@@ -565,10 +613,15 @@ impl ElementRenderObject for TextRenderObject {
             || self.variant != text.variant
         {
             self.intrinsic_measurement = None;
+            self.wrapping = None;
         }
         // Fit again at the next layout.
         self.fitted = None;
+        self.ranges.clear();
         self.lines = alloc::vec![content.clone()];
+        if let Some(selecting) = &mut self.selecting {
+            selecting.set_content(&content);
+        }
         self.truncation = text.truncation;
         self.line_limit = text.line_limit;
         self.content = content;
@@ -580,6 +633,36 @@ impl ElementRenderObject for TextRenderObject {
 
     fn update_needs_layout(&self) -> bool {
         true
+    }
+}
+
+impl SelectableText for TextRenderObject {
+    fn selecting(&self) -> Option<&Selecting> {
+        self.selecting.as_deref()
+    }
+
+    fn selecting_mut(&mut self) -> Option<&mut Selecting> {
+        self.selecting.as_deref_mut()
+    }
+
+    fn selection_lines(&self) -> Vec<SelectionLine> {
+        let measure = graphics::TextMeasure::variant(&self.content, self.font_size, self.variant);
+        let line_height = measure.line_height();
+        let mut lines: Vec<SelectionLine> = Vec::new();
+        for (index, text) in self.lines.iter().enumerate() {
+            let range = self.ranges.get(index).cloned();
+            let range = range.unwrap_or(0..self.content.len());
+            let content = &self.content[range.clone()];
+            // Text that was not wrapped still has the line breaks it came with.
+            for stops in text_selection::line_stops(text, content, range.start, 0.0, &measure) {
+                lines.push(SelectionLine {
+                    top: lines.len() as f32 * line_height,
+                    height: line_height,
+                    stops,
+                });
+            }
+        }
+        lines
     }
 }
 

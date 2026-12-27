@@ -569,6 +569,12 @@ pub trait Element {
         None
     }
 
+    /// Whether the text of [`Self::text_edit_state`] can only be selected and
+    /// copied.
+    fn text_is_read_only(&self) -> bool {
+        false
+    }
+
     /// Apply an already authorized edit. `text` is present only after a platform
     /// clipboard operation succeeds; `None` permits a custom callback.
     fn apply_text_edit(

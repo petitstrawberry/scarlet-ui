@@ -3,7 +3,8 @@
 use super::{RichText, TextAlignment, links};
 use crate::geometry::{Rect, Size};
 use crate::graphics::{self, FontMetrics, FontStack, TextMeasure};
-use crate::views::text_fit::{ELLIPSIS, wrap};
+use crate::views::text_fit::{self, ELLIPSIS};
+use crate::views::text_selection::{self, SelectionLine};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -13,6 +14,8 @@ use unicode_segmentation::UnicodeSegmentation;
 /// The part of a piece that is on one line.
 pub(super) struct Fragment {
     pub span: usize,
+    /// The part of the content it stands for.
+    pub range: Range<usize>,
     pub text: String,
     /// `None` for regular text, which follows the default font.
     pub font_stack: Option<Arc<FontStack>>,
@@ -26,6 +29,8 @@ pub(super) struct Fragment {
 }
 
 pub(super) struct Line {
+    /// Where it starts in the content.
+    start: usize,
     pub fragments: Vec<Fragment>,
     pub left: f32,
     pub top: f32,
@@ -41,6 +46,8 @@ pub(super) struct Layout {
     largest_italic: f32,
     /// The width and the font revision this was made for.
     made_for: Option<(u32, usize)>,
+    /// What does not depend on the width, and its font revision.
+    prepared: Option<(usize, Vec<Piece>, Vec<Paragraph>)>,
 }
 
 struct Piece {
@@ -56,8 +63,7 @@ struct Piece {
 struct Paragraph {
     start: usize,
     text: String,
-    /// The distance from the start to each byte.
-    widths: Vec<f32>,
+    breaks: text_fit::Paragraph,
 }
 
 impl Layout {
@@ -75,31 +81,14 @@ impl Layout {
         if self.made_for == key(graphics::text_font_revision()) {
             return self.size;
         }
-        if text.line_limit.is_some() {
-            // It may need a fallback font, which changes the revision.
-            TextMeasure::new(ELLIPSIS, text.font_size);
+        if self
+            .prepared
+            .as_ref()
+            .is_none_or(|(revision, ..)| *revision != graphics::text_font_revision())
+        {
+            self.prepare(text);
         }
-        let mut start = 0;
-        let mut pieces = Vec::with_capacity(text.spans.len());
-        self.largest_italic = 0.0;
-        for span in text.spans.iter() {
-            let font_size = text.font_size_of(span);
-            let variant = text.variant_of(span);
-            if variant.italic {
-                self.largest_italic = self.largest_italic.max(font_size);
-            }
-            let measure = TextMeasure::variant(&span.text, font_size, variant);
-            let range = start..start + span.text.len();
-            start = range.end;
-            pieces.push(Piece {
-                range,
-                ascent: measure.metrics().ascent,
-                room: graphics::font_metrics_sized(font_size),
-                measure,
-            });
-        }
-        let content = text.content();
-        let paragraphs = paragraphs(&content, &pieces);
+        let (_, pieces, paragraphs) = self.prepared.as_ref().expect("prepared above");
 
         let limit = text.line_limit.unwrap_or(usize::MAX).max(1);
         let mut ranges = Vec::new();
@@ -107,10 +96,8 @@ impl Layout {
             if ranges.len() > limit {
                 break;
             }
-            for line in wrap(&paragraph.text, &paragraph.widths, max_width) {
-                let end = line.start + paragraph.text[line.clone()].trim_end().len();
-                ranges.push((index, line.start..end));
-            }
+            let lines = paragraph.breaks.wrap(&paragraph.text, max_width);
+            ranges.extend(lines.into_iter().map(|line| (index, line)));
         }
         let is_cut = ranges.len() > limit;
         ranges.truncate(limit);
@@ -122,9 +109,9 @@ impl Layout {
         for (index, (paragraph, range)) in ranges.into_iter().enumerate() {
             let paragraph = &paragraphs[paragraph];
             let mut line = if is_cut && index == last {
-                shortened(paragraph, range.start, &pieces, max_width)
+                shortened(paragraph, range.start, pieces, max_width)
             } else {
-                line(paragraph, range.clone(), &pieces)
+                line(paragraph, range.clone(), pieces)
             };
             let start = paragraph.start + range.start;
             let mut room = FontMetrics {
@@ -167,6 +154,78 @@ impl Layout {
         self.size = Size::new(width, height);
         self.made_for = key(graphics::text_font_revision());
         self.size
+    }
+
+    /// Shape the text and find where it may be broken.
+    fn prepare(&mut self, text: &RichText) {
+        if text.line_limit.is_some() {
+            // It may need a fallback font, which changes the revision.
+            TextMeasure::new(ELLIPSIS, text.font_size);
+        }
+        let mut start = 0;
+        let mut pieces = Vec::with_capacity(text.spans.len());
+        self.largest_italic = 0.0;
+        for span in text.spans.iter() {
+            let font_size = text.font_size_of(span);
+            let variant = text.variant_of(span);
+            if variant.italic {
+                self.largest_italic = self.largest_italic.max(font_size);
+            }
+            let measure = TextMeasure::variant(&span.text, font_size, variant);
+            let range = start..start + span.text.len();
+            start = range.end;
+            pieces.push(Piece {
+                range,
+                ascent: measure.metrics().ascent,
+                room: graphics::font_metrics_sized(font_size),
+                measure,
+            });
+        }
+        let paragraphs = paragraphs(&text.content(), &pieces);
+        self.prepared = Some((graphics::text_font_revision(), pieces, paragraphs));
+    }
+
+    /// The lines for selecting `content`.
+    pub fn selection_lines(&self, content: &str) -> Vec<SelectionLine> {
+        let Some((_, pieces, _)) = &self.prepared else {
+            return Vec::new();
+        };
+        let mut lines: Vec<SelectionLine> = self
+            .lines
+            .iter()
+            .map(|line| {
+                let mut stops = Vec::new();
+                for fragment in &line.fragments {
+                    stops.extend(
+                        text_selection::line_stops(
+                            &fragment.text,
+                            &content[fragment.range.clone()],
+                            fragment.range.start,
+                            line.left + fragment.x,
+                            &pieces[fragment.span].measure,
+                        )
+                        .into_iter()
+                        .flatten(),
+                    );
+                }
+                if stops.is_empty() {
+                    stops.push((line.start, line.left));
+                }
+                SelectionLine {
+                    top: line.top,
+                    height: 0.0,
+                    stops,
+                }
+            })
+            .collect();
+        // Without gaps between the lines.
+        for index in 0..lines.len() {
+            let end = lines
+                .get(index + 1)
+                .map_or(self.size.height, |next| next.top);
+            lines[index].height = (end - lines[index].top).max(0.0);
+        }
+        lines
     }
 
     /// The area of each link on each line.
@@ -239,7 +298,7 @@ fn paragraphs(content: &str, pieces: &[Piece]) -> Vec<Paragraph> {
             let paragraph = Paragraph {
                 start,
                 text: text.into(),
-                widths,
+                breaks: text_fit::Paragraph::new(text, widths),
             };
             start = end + 1;
             paragraph
@@ -249,7 +308,7 @@ fn paragraphs(content: &str, pieces: &[Piece]) -> Vec<Paragraph> {
 
 /// The line that shows `range` of a paragraph.
 fn line(paragraph: &Paragraph, range: Range<usize>, pieces: &[Piece]) -> Line {
-    let origin = paragraph.widths[range.start];
+    let origin = paragraph.breaks.widths[range.start];
     let start = paragraph.start + range.start;
     let end = paragraph.start + range.end;
     let first = pieces.partition_point(|piece| piece.range.end <= start);
@@ -261,18 +320,23 @@ fn line(paragraph: &Paragraph, range: Range<usize>, pieces: &[Piece]) -> Line {
             let from = piece.range.start.max(start) - paragraph.start;
             let to = piece.range.end.min(end) - paragraph.start;
             (from < to).then(|| Fragment {
-                x: paragraph.widths[from] - origin,
-                width: paragraph.widths[to] - paragraph.widths[from],
-                ..piece.fragment(first + index, &paragraph.text[from..to])
+                x: paragraph.breaks.widths[from] - origin,
+                width: paragraph.breaks.widths[to] - paragraph.breaks.widths[from],
+                ..piece.fragment(
+                    first + index,
+                    &paragraph.text[from..to],
+                    paragraph.start + from..paragraph.start + to,
+                )
             })
         })
         .collect();
     Line {
+        start,
         fragments,
         left: 0.0,
         top: 0.0,
         baseline: 0.0,
-        width: paragraph.widths[range.end] - origin,
+        width: paragraph.breaks.widths[range.end] - origin,
     }
 }
 
@@ -280,7 +344,7 @@ fn line(paragraph: &Paragraph, range: Range<usize>, pieces: &[Piece]) -> Line {
 /// the paragraphs that follow.
 fn shortened(paragraph: &Paragraph, start: usize, pieces: &[Piece], max_width: f32) -> Line {
     let rest = &paragraph.text[start..];
-    let origin = paragraph.widths[start];
+    let origin = paragraph.breaks.widths[start];
     let mut end = start;
     let mut ellipsis = None;
     let bounds = rest
@@ -288,7 +352,7 @@ fn shortened(paragraph: &Paragraph, start: usize, pieces: &[Piece], max_width: f
         .map(|(at, grapheme)| start + at + grapheme.len());
     for bound in core::iter::once(start).chain(bounds) {
         let text_end = start + paragraph.text[start..bound].trim_end().len();
-        let used = paragraph.widths[text_end] - origin;
+        let used = paragraph.breaks.widths[text_end] - origin;
         if used > max_width {
             break;
         }
@@ -310,22 +374,24 @@ fn shortened(paragraph: &Paragraph, start: usize, pieces: &[Piece], max_width: f
             ellipsis = Some((span, width, used));
         }
     }
+    let content_end = pieces.last().map_or(0, |piece| piece.range.end);
     let mut line = line(paragraph, start..end, pieces);
     if let Some((span, width, x)) = ellipsis {
         line.width = x + width;
         line.fragments.push(Fragment {
             x,
             width,
-            ..pieces[span].fragment(span, ELLIPSIS)
+            ..pieces[span].fragment(span, ELLIPSIS, paragraph.start + end..content_end)
         });
     }
     line
 }
 
 impl Piece {
-    fn fragment(&self, span: usize, text: &str) -> Fragment {
+    fn fragment(&self, span: usize, text: &str, range: Range<usize>) -> Fragment {
         Fragment {
             span,
+            range,
             text: text.into(),
             font_stack: self.measure.variant_stack().cloned(),
             font_size: self.measure.font_size(),

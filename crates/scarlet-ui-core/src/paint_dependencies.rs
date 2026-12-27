@@ -517,6 +517,12 @@ impl DisplayList {
                     PaintCommand::DrawDisplayList { origin, list } => {
                         list.cached_write_bounds(key).translated(*origin)
                     }
+                    // Measuring glyphs costs more than anything else here, also
+                    // for text that is never visible. A text view clips to its
+                    // own size, which says as much.
+                    PaintCommand::DrawText { .. } if !clips.is_empty() => {
+                        PaintRegion::Rect(clips[0])
+                    }
                     _ => command_dependencies(c, &self.context, scale).writes,
                 };
                 for clip in &clips {

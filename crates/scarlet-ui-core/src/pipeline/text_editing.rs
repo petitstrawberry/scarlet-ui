@@ -42,6 +42,23 @@ impl Default for TextEditing {
     }
 }
 
+/// A browser copies text that is only selectable without a clipboard service.
+/// Its own text input takes care of what can be edited.
+const BROWSER_COPIES: bool = cfg!(all(feature = "std", target_arch = "wasm32"));
+
+#[cfg(all(feature = "std", target_arch = "wasm32"))]
+fn copy_in_browser(text: &str) {
+    // Missing on pages without a secure connection. A refusal ends as a
+    // message in the console of the browser.
+    #[wasm_bindgen::prelude::wasm_bindgen(
+        inline_js = "export function copy(text) { navigator.clipboard?.writeText(text).catch((error) => console.warn(error)); }"
+    )]
+    extern "C" {
+        fn copy(text: &str);
+    }
+    copy(text);
+}
+
 impl RenderingPipeline {
     /// Connect this window's standard text editing to its real platform clipboard.
     /// ApplicationRunner installs this automatically. Custom runners should also
@@ -80,7 +97,8 @@ impl RenderingPipeline {
     }
 
     pub(super) fn handle_text_edit_shortcut(&mut self, event: &Event) -> bool {
-        if self.text_editing.clipboard.is_none() {
+        let has_clipboard = self.text_editing.clipboard.is_some();
+        if !has_clipboard && !BROWSER_COPIES {
             return false;
         }
         let Event::Keyboard(KeyEvent::Pressed {
@@ -101,10 +119,15 @@ impl RenderingPipeline {
         };
         self.event_dispatcher
             .reconcile_keyboard_focus(&mut self.element_tree);
-        let Some(input) = self.focused_text_input_state() else {
-            return false;
+        // Text that can only be selected has no text input.
+        let editor = match self.focused_text_input_state() {
+            Some(input) => input.editor_id,
+            None => self
+                .element_tree
+                .find_keyboard_focus_path_ids()
+                .and_then(|path| path.last().copied()),
         };
-        let Some(editor) = input.editor_id else {
+        let Some(editor) = editor else {
             return false;
         };
         let Some(snapshot) = self
@@ -114,6 +137,16 @@ impl RenderingPipeline {
         else {
             return false;
         };
+        let read_only = self
+            .element_tree
+            .find_element(editor)
+            .is_some_and(|element| element.text_is_read_only());
+        if !read_only && !has_clipboard {
+            return false;
+        }
+        if read_only && (action != TextEditAction::Copy || snapshot.selection.is_collapsed()) {
+            return false;
+        }
         // Preserve existing custom event/callback routing.
         if matches!(action, TextEditAction::Copy | TextEditAction::Cut) && snapshot.custom_copy
             || action == TextEditAction::Paste && snapshot.custom_paste
@@ -181,6 +214,13 @@ impl RenderingPipeline {
             return;
         }
         let Some(clipboard) = &self.text_editing.clipboard else {
+            #[cfg(all(feature = "std", target_arch = "wasm32"))]
+            if request.action == TextEditAction::Copy
+                && let Some(range) = request.snapshot.selection.normalized_range()
+                && let Some(text) = request.snapshot.document.as_str().get(range)
+            {
+                copy_in_browser(text);
+            }
             return;
         };
         let operation = match request.action {
@@ -246,15 +286,18 @@ impl RenderingPipeline {
 
     pub(super) fn text_edit_context_menu(&mut self, point: Point) -> Option<Menu> {
         // Browser textarea editing keeps the browser's native context menu.
-        self.text_editing.clipboard.as_ref()?;
         let hit = self
             .event_dispatcher
             .hit_test_with_path(&self.element_tree, point)?;
-        let (editor, snapshot) = hit.path.iter().rev().find_map(|element| {
+        let (editor, read_only, snapshot) = hit.path.iter().rev().find_map(|element| {
             element
                 .text_edit_state()
-                .map(|snapshot| (element.id(), snapshot))
+                .map(|snapshot| (element.id(), element.text_is_read_only(), snapshot))
         })?;
+        let has_clipboard = self.text_editing.clipboard.is_some();
+        if !has_clipboard && !(BROWSER_COPIES && read_only) {
+            return None;
+        }
         let path = self.element_tree.find_path_ids(editor)?;
         self.event_dispatcher
             .set_focused_element(&mut self.element_tree, editor, &path);
@@ -279,6 +322,22 @@ impl RenderingPipeline {
         } else {
             "Ctrl"
         };
+        if read_only {
+            return Some(Menu::new(alloc::vec![
+                row(
+                    "Copy",
+                    &alloc::format!("{primary}+C"),
+                    TextEditAction::Copy,
+                    selected
+                ),
+                row(
+                    "Select All",
+                    &alloc::format!("{primary}+A"),
+                    TextEditAction::SelectAll,
+                    !snapshot.document.is_empty()
+                ),
+            ]));
+        }
         Some(Menu::new(alloc::vec![
             row(
                 "Cut",
@@ -316,8 +375,9 @@ mod tests {
     use crate::element::LayoutConstraints;
     use crate::event::{FocusEvent, KeyModifiers, MouseButton};
     use crate::state::{State, generate_state_id};
-    use crate::view::View;
-    use crate::views::{TextField, TextSelection, TextView};
+    use crate::view::{View, ViewExt};
+    use crate::views::{RichText, Text, TextField, TextSelection, TextView};
+    use alloc::{borrow::ToOwned, boxed::Box};
     use std::sync::Barrier;
     use std::time::{Duration, Instant};
 
@@ -414,6 +474,90 @@ mod tests {
         finish(&mut pipeline);
         assert_eq!(text.get(), "helloworld\t!");
     }
+    fn mouse(kind: fn(i32, i32) -> MouseEvent, x: i32, y: i32) -> Event {
+        Event::Mouse(kind(x, y))
+    }
+    fn press(x: i32, y: i32) -> MouseEvent {
+        MouseEvent::ButtonPressed {
+            button: MouseButton::Left,
+            x,
+            y,
+            click_count: 1,
+        }
+    }
+    fn release(x: i32, y: i32) -> MouseEvent {
+        MouseEvent::ButtonReleased {
+            button: MouseButton::Left,
+            x,
+            y,
+            click_count: 1,
+        }
+    }
+    fn selectable(view: &dyn View) -> (RenderingPipeline, Arc<Mutex<Option<String>>>) {
+        let stored = Arc::new(Mutex::new(None));
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_root(view.create_element());
+        pipeline
+            .element_tree
+            .layout(LayoutConstraints::tight(300.0, 200.0));
+        pipeline.set_text_clipboard(Some(TextClipboard::new(Provider {
+            text: stored.clone(),
+            fail: false,
+            gate: None,
+        })));
+        (pipeline, stored)
+    }
+
+    #[test]
+    fn selected_text_is_copied_by_key_and_menu_but_never_edited() {
+        let text = "Read **only** 日本";
+        for rich in [false, true] {
+            let view: Box<dyn View> = if rich {
+                Box::new(RichText::markdown(text).text_selection(true))
+            } else {
+                Box::new(Text::new("Read only 日本").text_selection(true))
+            };
+            let (mut pipeline, stored) = selectable(view.as_ref());
+            // Nothing is selected: the application may use the key.
+            assert!(!pipeline.handle_text_edit_shortcut(&key(KeyCode::Char('c'), true)));
+            pipeline.handle_event(&mouse(press, 0, 5));
+            assert!(!pipeline.handle_text_edit_shortcut(&key(KeyCode::Char('c'), true)));
+            pipeline.handle_event(&mouse(|x, y| MouseEvent::Moved { x, y }, 290, 5));
+            pipeline.handle_event(&mouse(release, 290, 5));
+            for other in ['x', 'v'] {
+                assert!(!pipeline.handle_text_edit_shortcut(&key(KeyCode::Char(other), true)));
+            }
+            shortcut(&mut pipeline, 'c');
+            finish(&mut pipeline);
+            assert_eq!(stored.lock().take().as_deref(), Some("Read only 日本"));
+
+            // The menu keeps the selection, and has nothing for editing.
+            let menu = pipeline
+                .text_edit_context_menu(Point::new(5.0, 5.0))
+                .unwrap();
+            let labels: alloc::vec::Vec<_> = menu
+                .items()
+                .iter()
+                .map(|item| item.label().to_owned())
+                .collect();
+            assert_eq!(labels, ["Copy", "Select All"]);
+            menu.items()[0].get_callback().unwrap()();
+            finish(&mut pipeline);
+            assert_eq!(stored.lock().as_deref(), Some("Read only 日本"));
+        }
+    }
+
+    #[test]
+    fn text_is_not_selectable_unless_asked_for() {
+        let (mut pipeline, _) = selectable(&Text::new("Label"));
+        assert!(!pipeline.handle_event(&mouse(press, 1, 5)));
+        assert!(
+            pipeline
+                .text_edit_context_menu(Point::new(1.0, 5.0))
+                .is_none()
+        );
+    }
+
     #[test]
     fn failed_cut_and_paste_never_modify_text_and_report_error() {
         for action in ['x', 'v'] {

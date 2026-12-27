@@ -425,6 +425,11 @@ impl ElementTree {
         candidates
     }
 
+    /// Text that is only selectable takes focus from a click, not from Tab.
+    fn is_tab_stop(element: &dyn Element) -> bool {
+        element.accepts_keyboard_focus() && !element.text_is_read_only()
+    }
+
     fn collect_keyboard_focus_candidates(
         element: &dyn Element,
         parent_origin: Point,
@@ -462,7 +467,7 @@ impl ElementTree {
         } else {
             viewport
         };
-        if element.accepts_keyboard_focus() && bounds.overlaps(&viewport) {
+        if Self::is_tab_stop(element) && bounds.overlaps(&viewport) {
             candidates.push(element.id());
         }
         for child in &element.children()[element.modal_start()..] {

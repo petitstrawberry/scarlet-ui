@@ -6,7 +6,7 @@ use crate::graphics::TextMeasure;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::ops::Range;
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 /// Where [`Text`](super::Text) shortens a line that does not fit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -26,98 +26,183 @@ fn width(measure: &TextMeasure, text: &str) -> f32 {
     measure.size(text).0 as f32
 }
 
-/// Lines of `text` that fit in `max_width`: wrapped at break opportunities up
-/// to `line_limit` lines (`None` for no limit), the last one shortened at its
-/// end if text remains. A single line is shortened as `truncation` says.
-pub(crate) fn fit(
-    text: &str,
-    measure: &TextMeasure,
-    max_width: f32,
-    line_limit: Option<usize>,
-    truncation: Truncation,
-) -> Vec<String> {
-    let limit = line_limit.unwrap_or(usize::MAX).max(1);
-    if limit == 1 {
-        return alloc::vec![shorten(text, measure, max_width, truncation)];
-    }
-    let mut ranges = Vec::new();
-    let mut start = 0;
-    for paragraph in text.split('\n') {
-        let end = start + paragraph.len();
-        for line in wrap(paragraph, &measure.prefix_widths(paragraph), max_width) {
-            ranges.push(start + line.start..start + line.end);
-        }
-        start = end + 1;
-    }
-    if ranges.len() <= limit {
-        return ranges
-            .into_iter()
-            .map(|range| text[range].trim_end().into())
-            .collect();
-    }
-    let mut lines: Vec<String> = ranges[..limit - 1]
-        .iter()
-        .map(|range| text[range.clone()].trim_end().into())
-        .collect();
-    let rest = text[ranges[limit - 1].start..].replace('\n', " ");
-    lines.push(shorten(&rest, measure, max_width, Truncation::Tail));
-    lines
+/// A text prepared for wrapping: shaped once, then broken for any width without
+/// shaping it again.
+pub(crate) struct Wrapping {
+    pub measure: TextMeasure,
+    paragraphs: Vec<(usize, Paragraph)>,
 }
 
-/// Ranges of `paragraph` (no line breaks) that fit `max_width` each, broken
-/// where Unicode allows and inside a word only when the word alone is wider.
-/// `widths` are the distances from its start to each byte.
-pub(crate) fn wrap(paragraph: &str, widths: &[f32], max_width: f32) -> Vec<Range<usize>> {
-    if paragraph.is_empty() {
-        return alloc::vec![0..0];
+/// One of the lines of a text.
+pub(crate) struct FittedLine {
+    pub text: String,
+    /// The part of the text it stands for. The part between two lines, such as
+    /// a space, is not drawn.
+    pub range: Range<usize>,
+    pub width: f32,
+}
+
+impl Wrapping {
+    pub fn new(text: &str, measure: TextMeasure) -> Self {
+        let mut start = 0;
+        let paragraphs = text
+            .split('\n')
+            .map(|paragraph| {
+                let at = start;
+                start += paragraph.len() + 1;
+                let widths = measure.prefix_widths(paragraph);
+                (at, Paragraph::new(paragraph, widths))
+            })
+            .collect();
+        Self {
+            measure,
+            paragraphs,
+        }
     }
-    let mut opportunities = unicode_linebreak::linebreaks(paragraph).peekable();
-    let graphemes: Vec<(usize, usize, bool)> = paragraph
-        .grapheme_indices(true)
-        .map(|(start, grapheme)| {
-            let end = start + grapheme.len();
-            while opportunities.peek().is_some_and(|(byte, _)| *byte < end) {
-                opportunities.next();
-            }
-            let may_break = opportunities.peek().is_some_and(|(byte, _)| *byte == end);
-            (start, end, may_break)
-        })
-        .collect();
-    let mut lines = Vec::new();
-    let mut first = 0;
-    while first < graphemes.len() {
-        // Spaces where a line was broken do not start the next one.
-        while first < graphemes.len()
-            && first > 0
-            && paragraph[graphemes[first].0..graphemes[first].1]
-                .trim()
-                .is_empty()
-        {
-            first += 1;
-        }
-        if first == graphemes.len() {
-            break;
-        }
-        let origin = widths[graphemes[first].0];
-        let mut end = first;
-        let mut last_break = None;
-        while end < graphemes.len() {
-            // Trailing spaces may hang past the edge, as they are not drawn.
-            let line = paragraph[graphemes[first].0..graphemes[end].1].trim_end();
-            let right = widths[graphemes[first].0 + line.len()] - origin;
-            if TextMeasure::rounded_width(right) > max_width && end > first {
-                end = last_break.unwrap_or(end);
+
+    /// Lines of `text` that fit in `max_width`: wrapped at break opportunities
+    /// up to `line_limit` lines (`None` for no limit), the last one shortened
+    /// at its end if text remains.
+    pub fn fit(&self, text: &str, max_width: f32, line_limit: Option<usize>) -> Vec<FittedLine> {
+        let limit = line_limit.unwrap_or(usize::MAX).max(1);
+        let mut lines = Vec::new();
+        for (start, paragraph) in &self.paragraphs {
+            if lines.len() > limit {
                 break;
             }
-            if graphemes[end].2 {
-                last_break = Some(end + 1);
+            let content = &text[*start..*start + paragraph.widths.len() - 1];
+            for range in paragraph.wrap(content, max_width) {
+                let line = &content[range.clone()];
+                let width = if is_plain_cut(content, &range) {
+                    paragraph.widths[range.end] - paragraph.widths[range.start]
+                } else {
+                    // The letters at the cut may take other shapes.
+                    width(&self.measure, line)
+                };
+                lines.push(FittedLine {
+                    text: line.into(),
+                    range: start + range.start..start + range.end,
+                    width: TextMeasure::rounded_width(width),
+                });
             }
-            end += 1;
         }
-        lines.push(graphemes[first].0..graphemes[end - 1].1);
-        first = end;
+        if lines.len() > limit {
+            let start = lines[limit - 1].range.start;
+            lines.truncate(limit - 1);
+            let rest = text[start..].replace('\n', " ");
+            let line = shorten(&rest, &self.measure, max_width, Truncation::Tail);
+            lines.push(FittedLine {
+                width: width(&self.measure, &line),
+                text: line,
+                range: start..text.len(),
+            });
+        }
+        lines
     }
-    lines
+}
+
+/// Whether the text around `range` cannot change how it is shaped: there are
+/// spaces, or letters that stand alone as in Chinese and Japanese.
+fn is_plain_cut(text: &str, range: &Range<usize>) -> bool {
+    let stands_alone =
+        |c: char| c.is_whitespace() || matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{20000}'..);
+    let is_plain = |at: usize| {
+        let (before, after) = text.split_at(at);
+        before.chars().next_back().is_none_or(stands_alone)
+            || after.chars().next().is_none_or(stands_alone)
+    };
+    is_plain(range.start) && is_plain(range.end)
+}
+
+/// Where a text without line breaks may be broken, and its shaped widths.
+pub(crate) struct Paragraph {
+    /// The distance from the start to each byte.
+    pub widths: Vec<f32>,
+    /// Up to each opportunity: its byte, and the one after the last letter
+    /// before it. Spaces may hang past the edge, as they are not drawn.
+    breaks: Vec<(usize, usize)>,
+}
+
+impl Paragraph {
+    pub fn new(text: &str, widths: Vec<f32>) -> Self {
+        let mut breaks: Vec<(usize, usize)> = Vec::new();
+        let mut cursor = GraphemeCursor::new(0, text.len(), true);
+        let is_ascii = text.is_ascii();
+        for (byte, _) in unicode_linebreak::linebreaks(text) {
+            if !is_ascii {
+                cursor.set_cursor(byte);
+                if !cursor.is_boundary(text, 0).unwrap_or(true) {
+                    continue;
+                }
+            }
+            let (start, letters) = breaks.last().copied().unwrap_or_default();
+            let word = text[start..byte].trim_end();
+            let letters = if word.is_empty() {
+                letters
+            } else {
+                start + word.len()
+            };
+            breaks.push((byte, letters));
+        }
+        Self { widths, breaks }
+    }
+
+    /// Ranges of `text`, which this was made for, that fit `max_width` each,
+    /// without the spaces after them. They end where Unicode allows, and
+    /// inside a word only when the word alone is wider.
+    pub fn wrap(&self, text: &str, max_width: f32) -> Vec<Range<usize>> {
+        if text.is_empty() {
+            return alloc::vec![0..0];
+        }
+        let fits = |start: usize, end: usize| {
+            let end = end.max(start);
+            TextMeasure::rounded_width(self.widths[end] - self.widths[start]) <= max_width
+        };
+        let mut lines = Vec::new();
+        let mut start = 0;
+        let mut next = 0;
+        while start < text.len() {
+            // Spaces where a line was broken do not start the next one.
+            if start > 0 {
+                start = text.len() - text[start..].trim_start().len();
+                if start == text.len() {
+                    break;
+                }
+                while self
+                    .breaks
+                    .get(next)
+                    .is_some_and(|(byte, _)| *byte <= start)
+                {
+                    next += 1;
+                }
+            }
+            let first = next;
+            while self
+                .breaks
+                .get(next)
+                .is_some_and(|(_, letters)| fits(start, *letters))
+            {
+                next += 1;
+            }
+            let (end, letters) = if next > first {
+                self.breaks[next - 1]
+            } else {
+                let mut end = start;
+                for (at, grapheme) in text[start..].grapheme_indices(true) {
+                    let after = start + at + grapheme.len();
+                    // Spaces may hang here as well.
+                    if at > 0 && !grapheme.trim().is_empty() && !fits(start, after) {
+                        break;
+                    }
+                    end = after;
+                }
+                (end, start + text[start..end].trim_end().len())
+            };
+            lines.push(start..letters.max(start));
+            start = end;
+        }
+        lines
+    }
 }
 
 /// `text` shortened with an ellipsis so it fits `max_width`, or unchanged if
@@ -202,6 +287,124 @@ pub(crate) fn shorten(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Tries every letter: slow, and easy to get right.
+    fn wrap_by_letter(paragraph: &str, widths: &[f32], max_width: f32) -> Vec<Range<usize>> {
+        if paragraph.is_empty() {
+            return alloc::vec![0..0];
+        }
+        let mut opportunities = unicode_linebreak::linebreaks(paragraph).peekable();
+        let graphemes: Vec<(usize, usize, bool)> = paragraph
+            .grapheme_indices(true)
+            .map(|(start, grapheme)| {
+                let end = start + grapheme.len();
+                while opportunities.peek().is_some_and(|(byte, _)| *byte < end) {
+                    opportunities.next();
+                }
+                let may_break = opportunities.peek().is_some_and(|(byte, _)| *byte == end);
+                (start, end, may_break)
+            })
+            .collect();
+        let mut lines = Vec::new();
+        let mut first = 0;
+        while first < graphemes.len() {
+            // Spaces where a line was broken do not start the next one.
+            while first < graphemes.len()
+                && first > 0
+                && paragraph[graphemes[first].0..graphemes[first].1]
+                    .trim()
+                    .is_empty()
+            {
+                first += 1;
+            }
+            if first == graphemes.len() {
+                break;
+            }
+            let origin = widths[graphemes[first].0];
+            let mut end = first;
+            let mut last_break = None;
+            while end < graphemes.len() {
+                // Trailing spaces may hang past the edge, as they are not drawn.
+                let line = paragraph[graphemes[first].0..graphemes[end].1].trim_end();
+                let right = widths[graphemes[first].0 + line.len()] - origin;
+                if TextMeasure::rounded_width(right) > max_width && end > first {
+                    end = last_break.unwrap_or(end);
+                    break;
+                }
+                if graphemes[end].2 {
+                    last_break = Some(end + 1);
+                }
+                end += 1;
+            }
+            lines.push(graphemes[first].0..graphemes[end - 1].1);
+            first = end;
+        }
+        lines
+    }
+
+    fn fit(
+        text: &str,
+        measure: &TextMeasure,
+        max_width: f32,
+        line_limit: Option<usize>,
+        _: Truncation,
+    ) -> Vec<String> {
+        let measure = TextMeasure::new("abc", measure.font_size());
+        Wrapping::new(text, measure)
+            .fit(text, max_width, line_limit)
+            .into_iter()
+            .map(|line| line.text)
+            .collect()
+    }
+
+    #[test]
+    fn prepared_text_wraps_like_every_letter_was_tried() {
+        let words = [
+            "a",
+            "the ",
+            "quick  ",
+            "extraordinarily",
+            "-",
+            "foo-bar ",
+            "日本語",
+            "の、",
+            "。",
+            "e\u{301}",
+            "👩‍👩‍👧",
+            "\u{a0}",
+            "   ",
+            "(x) ",
+            "\u{3000}",
+            "🇯🇵🇫🇷",
+            "1,000.5 ",
+            "\t",
+        ];
+        let m = TextMeasure::new(&words.concat(), 13.0);
+        let mut seed = 7u32;
+        let mut random = |n: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % n
+        };
+        for _ in 0..1500 {
+            let text: String = (0..random(14))
+                .map(|_| words[random(words.len())])
+                .collect();
+            let widths = m.prefix_widths(&text);
+            let paragraph = Paragraph::new(&text, widths.clone());
+            for _ in 0..6 {
+                let max_width = random(220) as f32;
+                let expected: Vec<_> = wrap_by_letter(&text, &widths, max_width)
+                    .into_iter()
+                    .map(|range| range.start..range.start + text[range].trim_end().len())
+                    .collect();
+                assert_eq!(
+                    paragraph.wrap(&text, max_width),
+                    expected,
+                    "{text:?} at {max_width}"
+                );
+            }
+        }
+    }
 
     fn measure() -> TextMeasure {
         TextMeasure::new("abc", 13.0)

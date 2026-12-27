@@ -60,7 +60,27 @@ let text = RichText::markdown("Open the [settings](settings:sound).")
 - `.disabled(true)` around the text turns its links off.
 - Scarlet has no service for opening addresses yet. Use `on_link` there.
 
-## Fonts
+## Selecting and copying
+
+```rust
+article.text_selection(true)
+```
+
+This lets the user select every `Text` and `RichText` in a view, as
+`textSelection(.enabled)` does in SwiftUI. It is off by default, and
+`.text_selection(false)` turns it off again for a part.
+
+- Drag to select, double-click for a word, triple-click for a paragraph. Shift
+  with a click or the arrow keys extends the selection, and Ctrl or Cmd with A
+  selects all.
+- Ctrl or Cmd with C copies, and so does the context menu. The copy is plain
+  text. It includes what an ellipsis hides.
+- A finger selects a word by resting on it.
+- A selection stays within one text, and ends when something else gets the focus.
+- Text that selects takes the press of the pointer. Do not turn this on for the
+  labels of rows and other clickable things.
+- In a browser, copying needs a page with a secure connection, or `localhost`.
+
 
 Bold, italic and monospaced letters come from the installed faces of the default
 font's family, and from the system's monospaced font. If a face is missing, the
@@ -81,6 +101,7 @@ letters. The axes of variable fonts are not used.
 
 ## Not yet
 
-- Selecting and copying the text.
+- A selection across several texts, scrolling while selecting, and handles or a
+  copy button for fingers.
 - Pictures or other views between the words.
 - Text from right to left, as in the rest of the library.

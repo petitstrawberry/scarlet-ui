@@ -772,6 +772,32 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         true
     }
 
+    /// A text the user may select, although it cannot be edited.
+    fn selectable_text(&self) -> Option<&dyn crate::views::SelectableText> {
+        let object = self.render_object.as_any();
+        let text: &dyn crate::views::SelectableText =
+            if let Some(text) = object.downcast_ref::<crate::views::TextRenderObject>() {
+                text
+            } else {
+                object.downcast_ref::<crate::views::RichTextRenderObject>()?
+            };
+        text.selecting().is_some().then_some(text)
+    }
+
+    fn selectable_text_mut(&mut self) -> Option<&mut dyn crate::views::SelectableText> {
+        self.selectable_text()?;
+        let object = self.render_object.as_any_mut();
+        if object.is::<crate::views::TextRenderObject>() {
+            object
+                .downcast_mut::<crate::views::TextRenderObject>()
+                .map(|text| text as _)
+        } else {
+            object
+                .downcast_mut::<crate::views::RichTextRenderObject>()
+                .map(|text| text as _)
+        }
+    }
+
     fn control_is_disabled(&self) -> bool {
         self.view
             .as_any()
@@ -1614,6 +1640,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .as_any()
                 .downcast_ref::<crate::views::LinkRenderObject>()
                 .is_some_and(|link| link.is_focused())
+            || self
+                .selectable_text()
+                .is_some_and(|text| text.is_focused())
         {
             return true;
         }
@@ -1660,6 +1689,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .as_any()
                 .downcast_ref::<crate::views::LinkRenderObject>()
                 .is_some_and(|link| link.is_enabled())
+            || self.selectable_text().is_some()
             || self
                 .view
                 .as_any()
@@ -1939,7 +1969,14 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         true
     }
 
+    fn text_is_read_only(&self) -> bool {
+        self.selectable_text().is_some()
+    }
+
     fn text_edit_state(&self) -> Option<crate::clipboard::TextEditState> {
+        if let Some(text) = self.selectable_text() {
+            return text.edit_state();
+        }
         if self.control_is_disabled() {
             return None;
         }
@@ -2000,7 +2037,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             return false;
         }
         let handled =
-            if let Some(view) = self.view.as_any().downcast_ref::<crate::views::TextField>() {
+            if let Some(text) = self.selectable_text_mut() {
+                text.apply(action)
+            } else if let Some(view) = self.view.as_any().downcast_ref::<crate::views::TextField>() {
                 self.render_object
                     .as_any_mut()
                     .downcast_mut::<crate::views::TextFieldRenderObject>()
@@ -2069,6 +2108,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             {
                 object.pointer_modifiers = *modifiers;
             }
+            if let Some(text) = self.selectable_text_mut() {
+                text.set_pointer_modifiers(*modifiers);
+            }
             self.render_object.set_pointer_modifiers(*modifiers);
             return false;
         }
@@ -2119,6 +2161,15 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                         return true;
                     }
                 }
+            }
+            if _phase == Phase::Target
+                && let Some(text) = self.selectable_text_mut()
+            {
+                let handled = text.handle_keyboard(*key_event);
+                if handled {
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                }
+                return handled;
             }
             if _phase == Phase::Target
                 && let Some(link) = self
@@ -2433,6 +2484,11 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 if !focused {
                     self.activation_key = None;
                 }
+                if let Some(text) = self.selectable_text_mut() {
+                    text.handle_focus(*focus_event);
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                    return true;
+                }
                 if let Some(object) = self
                     .render_object
                     .as_any_mut()
@@ -2656,6 +2712,13 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     .hit_test(Point::new(*x as f32, *y as f32))
             {
                 let select_word = matches!(gesture, crate::event::TouchGesture::LongPress { .. });
+                let point = Point::new(*x as f32, *y as f32);
+                if let Some(text) = self.selectable_text_mut()
+                    && text.handle_touch(point, select_word)
+                {
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                    return true;
+                }
                 if self
                     .view
                     .as_any()
@@ -2869,6 +2932,14 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
 
         let is_target_phase = _phase == Phase::Target;
         let is_bubble_phase = _phase == Phase::Bubble;
+
+        if is_target_phase && let Some(text) = self.selectable_text_mut() {
+            let handled = text.handle_mouse(mouse_event);
+            if handled {
+                crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+            }
+            return handled;
+        }
 
         if is_target_phase
             && let Some(text_field) = self.view.as_any().downcast_ref::<crate::views::TextField>()

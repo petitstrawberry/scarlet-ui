@@ -1541,13 +1541,14 @@ impl WidgetFactory {
                 .text(" on one baseline."),
             RichText::markdown(
                 "Links such as [the project page](https://github.com/petitstrawberry/scarlet-ui) \
-                 open in the browser. Reach them with Tab, follow them with Enter.",
+                 open in the browser. Reach them with Tab, follow them with Enter. All of this can be selected and copied.",
             )
             .text_style(TextStyle::Callout)
             .tone(TextTone::Secondary),
         ]
         .spacing(10.0)
         .alignment(Alignment::Leading)
+        .text_selection(true)
     }
 
     fn display_page(&self) -> impl View + Clone + use<> {

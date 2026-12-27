@@ -203,7 +203,7 @@ pub use views::{
     NavigationHeader, NavigationLink, NavigationPresentation, NavigationSidebarStyle,
     HelpView, NavigationView, PresentationView,
 };
-pub use views::{RichText, TextAlignment, TextSpan};
+pub use views::{RichText, TextAlignment, TextSelectionEnabled, TextSpan};
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
 
 pub use scarlet_ui_macros::preview;

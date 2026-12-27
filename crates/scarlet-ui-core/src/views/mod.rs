@@ -38,6 +38,7 @@ mod tab_pane;
 mod text;
 pub(crate) mod text_field;
 mod text_fit;
+mod text_selection;
 mod text_grid;
 pub(crate) mod text_grid_boxdraw;
 pub mod text_view;
@@ -67,7 +68,7 @@ pub use navigation::{
     NavigationView,
 };
 pub use progress::{ProgressView, ProgressViewRenderObject};
-pub(crate) use rich_text::LinkRenderObject;
+pub(crate) use rich_text::{LinkRenderObject, RichTextRenderObject};
 pub use rich_text::{RichText, TextAlignment, TextSpan};
 pub use rectangle::{Rectangle, RectangleRenderObject};
 pub use scroll::{
@@ -81,6 +82,8 @@ pub use surface::{ChromeStyle, ElevationRole, GlassMaterial, Surface, SurfaceRol
 pub use tab::{TabBarPlacement, TabBarPosition, TabItem, TabStyle, TabView, TabViewRenderObject};
 pub use tab_pane::TabPane;
 pub use text::{Text, TextRenderObject, TextStyle, TextTone};
+pub(crate) use text_selection::SelectableText;
+pub use text_selection::TextSelectionEnabled;
 pub use text_field::{TextField, TextFieldRenderObject};
 pub use text_fit::Truncation;
 pub use text_grid::{

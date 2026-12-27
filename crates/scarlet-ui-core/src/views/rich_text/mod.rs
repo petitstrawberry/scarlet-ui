@@ -18,6 +18,9 @@ use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics::{FontVariant, FontWeight};
 use crate::renderer::PaintContext;
 use crate::view::View;
+use crate::views::text_selection::{
+    SelectableText, Selecting, SelectionLine, TextSelectionEnabled,
+};
 use crate::views::{TextStyle, TextTone};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -355,6 +358,8 @@ impl View for RichText {
                 enabled: IsEnabled::current(),
                 layout: Layout::default(),
                 size: Size::ZERO,
+                selecting: TextSelectionEnabled::current()
+                    .then(|| Box::new(Selecting::new(&view.content()))),
             },
             RichTextRenderObject::follow,
             Self::links,
@@ -371,6 +376,21 @@ pub(crate) struct RichTextRenderObject {
     enabled: bool,
     layout: Layout,
     size: Size,
+    selecting: Option<Box<Selecting>>,
+}
+
+impl SelectableText for RichTextRenderObject {
+    fn selecting(&self) -> Option<&Selecting> {
+        self.selecting.as_deref()
+    }
+
+    fn selecting_mut(&mut self) -> Option<&mut Selecting> {
+        self.selecting.as_deref_mut()
+    }
+
+    fn selection_lines(&self) -> Vec<SelectionLine> {
+        self.layout.selection_lines(&self.text.content())
+    }
 }
 
 impl RichTextRenderObject {
@@ -387,7 +407,8 @@ impl RichTextRenderObject {
             && self.enabled == enabled
             && old.color == view.color
             && old.heading_level == view.heading_level;
-        if same {
+        let selectable = TextSelectionEnabled::current();
+        if same && selectable == self.selecting.is_some() {
             return UpdateResult::NoChange;
         }
         if !same_layout {
@@ -395,6 +416,15 @@ impl RichTextRenderObject {
         }
         self.text = view.clone();
         self.enabled = enabled;
+        if !selectable {
+            self.selecting = None;
+        } else if let Some(selecting) = &mut self.selecting {
+            if !same_spans {
+                selecting.set_content(&view.content());
+            }
+        } else {
+            self.selecting = Some(Box::new(Selecting::new(&view.content())));
+        }
         UpdateResult::Updated
     }
 
@@ -412,6 +442,9 @@ impl RichTextRenderObject {
 impl ElementRenderObject for RichTextRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let size = self.layout.fit(&self.text, constraints.max_width.max(0.0));
+        if let Some(selecting) = &mut self.selecting {
+            selecting.layout_changed();
+        }
         self.size = Size::new(size.width, size.height.min(constraints.max_height.max(0.0)));
         self.size
     }
@@ -501,6 +534,10 @@ impl ElementRenderObject for RichTextRenderObject {
                     color,
                 );
             }
+        }
+        (self as &dyn SelectableText).paint_selection(ctx, origin);
+        for line in self.layout.lines() {
+            let top = origin.y + line.top;
             for fragment in &line.fragments {
                 let span = &spans[fragment.span];
                 let color = self.color(span, &palette);

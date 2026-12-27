@@ -809,6 +809,19 @@ pub trait ViewExt: View {
         crate::environment::EnvironmentView::new::<K>(self, value)
     }
 
+    /// Let the user select and copy the [`Text`](crate::views::Text) and
+    /// [`RichText`](crate::views::RichText) in this view.
+    ///
+    /// A selection stays within one text. The text does not react to clicks
+    /// for a view around it while the pointer selects, so do not use this for
+    /// the labels of clickable things.
+    fn text_selection(self, enabled: bool) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        self.environment::<crate::views::TextSelectionEnabled>(enabled)
+    }
+
     /// Disable the buttons, toggles, sliders, text fields, selects and
     /// `on_click` actions in this view.
     ///
