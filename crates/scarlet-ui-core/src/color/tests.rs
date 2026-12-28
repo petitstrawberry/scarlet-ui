@@ -488,10 +488,15 @@ fn what_opens_from_a_view_looks_like_the_view() {
             host.screen
         };
         let [light, dark] = SCHEMES.map(open);
-        let surface = |scheme| ColorPalette::of(scheme).surface().to_bgra();
-        let count = |screen: &[u32], color| screen.iter().filter(|pixel| **pixel == color).count();
-        assert!(count(&light, surface(ColorScheme::Light)) > 1500, "{name}");
-        assert!(count(&dark, surface(ColorScheme::Dark)) > 1500, "{name}");
+        // Panels let a little of the light window behind them through.
+        let count = |screen: &[u32], like: fn(f32) -> bool| {
+            screen
+                .iter()
+                .filter(|pixel| like(brightness(**pixel)))
+                .count()
+        };
+        assert!(count(&light, |panel| panel > 0.9) > 1500, "{name}");
+        assert!(count(&dark, |panel| panel < 0.35) > 1500, "{name}");
 
         // And one that is open follows.
         let scheme = state(ColorScheme::Light);

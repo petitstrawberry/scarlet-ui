@@ -986,6 +986,31 @@ pub trait ViewExt: View {
         crate::environment::EnvironmentView::changing(self, move |outer| outer.with_tint(color))
     }
 
+    /// Change the look of what appears above the window from inside this view:
+    /// alerts, sheets, popovers, tooltips, menus and the options of a select.
+    ///
+    /// They are glass by default. Shape and shadow stay those of each kind, so
+    /// the elevation of `style` does not count.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let help = Text::new("Total")
+    ///     .help("With taxes")
+    ///     .panel_style(SurfaceStyle::solid(SystemColor::Surface));
+    /// ```
+    fn panel_style(
+        self,
+        style: crate::views::SurfaceStyle,
+    ) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::environment::EnvironmentView::changing(self, move |outer| {
+            outer.with_panel_style(style)
+        })
+    }
+
     /// Let the user drag this view onto a
     /// [`drop_destination`](Self::drop_destination) for values of type `T` in
     /// the same window, which gets a clone of `payload`.

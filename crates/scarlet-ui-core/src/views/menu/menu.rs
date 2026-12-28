@@ -509,7 +509,7 @@ impl crate::element::ElementRenderObject for MenuRenderObject {
         }
 
         let palette = ColorPalette::current();
-        let bg_color = style::GlassMaterial::menu().tint.with_opacity(1.0);
+        let bg_color = style::opaque_menu_fill();
         let text_color = palette.text_primary();
         let hover_color = palette.menu_hover();
         let separator_color = palette.divider();
@@ -1058,5 +1058,30 @@ mod tests {
             PaintCommand::DrawText { text, color, .. }
                 if text == "Unavailable" && *color == palette.text_tertiary()
         )));
+    }
+
+    #[test]
+    fn a_menu_takes_the_look_that_was_chosen_around_it() {
+        use crate::color::Color;
+        let gray = Color::rgb(90u8, 90u8, 90u8);
+        let around = crate::environment::Values::default()
+            .with_panel_style(crate::views::SurfaceStyle::solid(gray));
+        let _scope = around.enter();
+        let mut menu =
+            MenuRenderObject::new_adaptive(alloc::vec![MenuItemContent::new("Open")], 120.0);
+        menu.layout(LayoutConstraints::unconstrained());
+        let mut paint = PaintContext::new();
+        menu.paint(&mut paint, Point::ZERO);
+        assert!(paint.commands().iter().any(|command| matches!(
+            command,
+            PaintCommand::FillRoundedRect { color, .. } if *color == gray
+        )));
+        assert!(
+            !paint
+                .commands()
+                .iter()
+                .any(|command| matches!(command, PaintCommand::BackdropFilterRoundedRect { .. }))
+        );
+        assert_eq!(style::opaque_menu_fill(), gray);
     }
 }

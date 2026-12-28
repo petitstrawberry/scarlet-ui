@@ -5,6 +5,7 @@ use once_cell::race::OnceBox;
 use crate::color::{AdaptiveColor, ColorPalette, ColorScheme, SystemColor};
 use crate::element::{ComponentElement, Element};
 use crate::view::View;
+use crate::views::surface::{PanelStyle, SurfaceStyle};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use core::any::{Any, TypeId};
@@ -160,7 +161,11 @@ impl Values {
     }
 
     /// Whether views look the same in both.
-    pub(crate) fn has_colors_of(&self, other: &Self) -> bool {
+    pub(crate) fn has_look_of(&self, other: &Self) -> bool {
+        self.panel_style() == other.panel_style() && self.has_colors_of(other)
+    }
+
+    fn has_colors_of(&self, other: &Self) -> bool {
         match (self.colors(), other.colors()) {
             (None, None) => true,
             (Some(a), Some(b)) => Rc::ptr_eq(a, b) || a.shown == b.shown,
@@ -197,6 +202,17 @@ impl Values {
 
     pub(crate) fn with_tint(self, tint: AdaptiveColor) -> Self {
         self.with_colors(|colors| colors.tint = Some(tint))
+    }
+
+    /// Choose the look of what appears above the window from here.
+    pub(crate) fn with_panel_style(self, style: SurfaceStyle) -> Self {
+        self.with_comparable::<PanelStyle>(Some(style))
+    }
+
+    fn panel_style(&self) -> Option<&SurfaceStyle> {
+        self.find(TypeId::of::<PanelStyle>())?
+            .downcast_ref::<Option<SurfaceStyle>>()?
+            .as_ref()
     }
 
     fn find(&self, key: TypeId) -> Option<&dyn Any> {

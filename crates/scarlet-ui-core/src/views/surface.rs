@@ -12,6 +12,7 @@ use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{
     ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
+use crate::environment::EnvironmentKey;
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
@@ -27,22 +28,49 @@ pub use super::style::{ChromeStyle, ElevationRole, GlassMaterial, SurfaceRole};
 /// a separate elevation adds a cast shadow when needed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfaceStyle {
-    material: Glass,
+    pub(super) face: Face,
     elevation: ElevationRole,
+}
+
+/// What a surface is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Face {
+    Glass(Glass),
+    Solid(AdaptiveColor),
+}
+
+/// The look of what appears above a window, where a view around it chose one.
+pub(crate) struct PanelStyle;
+
+impl EnvironmentKey for PanelStyle {
+    type Value = Option<SurfaceStyle>;
+
+    fn default_value() -> Self::Value {
+        None
+    }
 }
 
 impl SurfaceStyle {
     /// Bubble Glass appearance without imposing rounded corners or a shadow.
     pub fn bubble_glass() -> Self {
         Self {
-            material: Glass::Regular,
+            face: Face::Glass(Glass::Regular),
+            elevation: ElevationRole::Flat,
+        }
+    }
+
+    /// One color without a rim or a shadow, such as
+    /// [`SystemColor::Surface`](crate::SystemColor::Surface).
+    pub fn solid(color: impl Into<AdaptiveColor>) -> Self {
+        Self {
+            face: Face::Solid(color.into()),
             elevation: ElevationRole::Flat,
         }
     }
 
     /// Customize the material independently from the cast shadow.
     pub fn material(mut self, material: GlassMaterial) -> Self {
-        self.material = material.into();
+        self.face = Face::Glass(material.into());
         self
     }
 
@@ -69,13 +97,31 @@ pub struct Surface<V: View> {
     bordered: bool,
     clip_content: bool,
     material: Option<Glass>,
+    /// Blur what is behind enough to read text above it.
+    diffuse: bool,
 }
 
 impl<V: View> Surface<V> {
     /// Apply a reusable appearance while preserving this surface's shape.
     pub fn surface_style(mut self, style: SurfaceStyle) -> Self {
         self.elevation = style.elevation;
-        self.glass(style.material)
+        self.face(style.face)
+    }
+
+    fn face(self, face: Face) -> Self {
+        match face {
+            Face::Glass(glass) => self.glass(glass),
+            Face::Solid(color) => self.fill(color),
+        }
+    }
+
+    /// The panel of an alert, a sheet, a popover or a tooltip, in the look that
+    /// the views around it ask for. Only call this where they are known.
+    pub(crate) fn panel(inner: V, role: SurfaceRole, elevation: ElevationRole) -> Self {
+        let face = PanelStyle::current().map_or(Face::Glass(Glass::Panel), |style| style.face);
+        let mut panel = Self::new(inner, role).elevation(elevation).face(face);
+        panel.diffuse = true;
+        panel
     }
 
     /// Create a flat semantic surface around `inner`.
@@ -93,6 +139,7 @@ impl<V: View> Surface<V> {
                 SurfaceRole::Section | SurfaceRole::Floating | SurfaceRole::Overlay
             ),
             material: None,
+            diffuse: false,
         }
     }
 
@@ -216,6 +263,7 @@ impl<V: View + Clone> View for Surface<V> {
                     && self.bordered == previous.bordered
                     && self.clip_content == previous.clip_content
                     && self.material == previous.material
+                    && self.diffuse == previous.diffuse
                     && self.inner.is_unchanged_from(&previous.inner)
             })
     }
@@ -234,6 +282,7 @@ struct SurfaceRenderObject<V: View> {
     bordered: bool,
     clip_content: bool,
     material: Option<GlassMaterial>,
+    diffuse: bool,
     size: Size,
     repaint_subtree: bool,
     marker: PhantomData<fn() -> V>,
@@ -250,6 +299,7 @@ impl<V: View> SurfaceRenderObject<V> {
             bordered: view.bordered,
             clip_content: view.clip_content,
             material: view.material.map(Glass::current),
+            diffuse: view.diffuse,
             size: Size::ZERO,
             repaint_subtree: true,
             marker: PhantomData,
@@ -333,7 +383,11 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
         let fill = self.resolved_fill(&palette);
         style::elevation_shadow(ctx, rect, radius, palette.shadow(), self.elevation);
         if let Some(material) = self.material {
-            style::paint_glass_material(ctx, rect, radius, material);
+            if self.diffuse {
+                style::paint_reading_material(ctx, rect, radius, material);
+            } else {
+                style::paint_glass_material(ctx, rect, radius, material);
+            }
         } else if self.elevation == ElevationRole::Raised {
             style::fill_raised_surface(ctx, rect, radius, fill, false);
         } else {
@@ -399,7 +453,8 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
             || self.corner_radius != surface.corner_radius
             || self.bordered != surface.bordered
             || self.clip_content != surface.clip_content
-            || self.material != material;
+            || self.material != material
+            || self.diffuse != surface.diffuse;
         let changed =
             self.repaint_subtree || self.fill != fill || self.border_color != border_color;
         self.role = surface.role;
@@ -410,6 +465,7 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
         self.bordered = surface.bordered;
         self.clip_content = surface.clip_content;
         self.material = material;
+        self.diffuse = surface.diffuse;
         if changed {
             UpdateResult::Updated
         } else {

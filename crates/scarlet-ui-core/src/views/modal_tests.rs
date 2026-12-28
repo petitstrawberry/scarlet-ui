@@ -1,11 +1,14 @@
 use super::*;
 use crate::accessibility::{AccessibilityNode, AccessibilityTree};
 use crate::animation::without_animation;
+use crate::color::SystemColor;
 use crate::event::{FocusEvent, KeyModifiers, WindowEvent};
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
 use crate::state::generate_state_id;
-use crate::views::{ScrollView, Select, Spacer, TextField, Window};
+use crate::views::{
+    GlassMaterial, Rectangle, ScrollView, Select, Spacer, SurfaceStyle, TextField, Window,
+};
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
 
@@ -1055,4 +1058,121 @@ fn the_innermost_help_answers_and_goes_away_with_its_view() {
     assert!(host.elements() < resting);
     wait(&mut host);
     assert!(host.elements() < resting);
+}
+
+/// Black and white stripes behind a sheet, 20 pixels wide.
+fn over_stripes() -> Host {
+    let stripes = (0..WIDTH / 20).map(|index| -> Box<dyn View> {
+        let color = [Color::BLACK, Color::WHITE][index % 2];
+        Box::new(Rectangle::new().fill(color).frame_width(20.0))
+    });
+    let content = HStack::new(stripes.collect::<Vec<_>>())
+        .spacing(0.0)
+        .sheet(state(true), || Spacer::new().frame(200.0, 160.0));
+    let mut host = Host::new(content);
+    host.settle();
+    host
+}
+
+/// The darkest and the lightest gray in the middle of the window.
+fn shades(host: &Host) -> (u32, u32) {
+    let row = &host.screen[HEIGHT / 2 * WIDTH..][WIDTH / 2 - 60..WIDTH / 2 + 60];
+    let grays = row.iter().map(|pixel| pixel >> 8 & 255);
+    (grays.clone().min().unwrap(), grays.max().unwrap())
+}
+
+#[test]
+fn panels_are_glass_that_blurs_what_is_behind() {
+    let host = over_stripes();
+    let (dark, light) = shades(&host);
+    assert!(light < 250, "something shines through: {light}");
+    // The dimmed stripes themselves are 0 and 194.
+    assert!(light - dark < 40, "but hardly the stripes: {dark}..{light}");
+    assert!(dark > 200, "it stays light: {dark}");
+}
+
+#[test]
+fn panels_can_be_solid_and_change_while_they_are_shown() {
+    let style = state(0_usize);
+    let choice = style.clone();
+    let shown = state(true);
+    #[derive(Clone)]
+    struct Chooser(State<usize>, State<bool>);
+    impl View for Chooser {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(crate::element::ComponentElement::new_with_builder(
+                self.clone(),
+                |view| {
+                    let styles = [
+                        SurfaceStyle::solid(Color::rgb(90u8, 90u8, 90u8)),
+                        SurfaceStyle::solid(SystemColor::Surface),
+                        SurfaceStyle::bubble_glass()
+                            .material(GlassMaterial::panel().tint(Color::BLACK)),
+                    ];
+                    Box::new(
+                        Text::new("Behind")
+                            .sheet(view.1.clone(), || Spacer::new().frame(200.0, 160.0))
+                            .panel_style(styles[view.0.get()]),
+                    )
+                },
+            ))
+        }
+        fn listenables(&self) -> Vec<&dyn Listenable> {
+            vec![&self.0]
+        }
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+    let mut host = Host::new(Chooser(style, shown));
+    host.settle();
+    assert_eq!(shades(&host), (90, 90));
+    for (index, gray) in [(1, 255), (2, 0), (0, 90)] {
+        choice.set(index);
+        host.settle();
+        assert_eq!(shades(&host), (gray, gray), "style {index}");
+    }
+}
+
+/// WCAG relative luminance.
+fn luminance(color: Color) -> f32 {
+    let linear = |channel: f32| {
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+}
+
+#[test]
+fn text_on_glass_is_legible_whatever_is_behind() {
+    use crate::color::ColorScheme;
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let environment = Values::default().with_color_scheme(scheme);
+        let _scope = environment.enter();
+        let palette = ColorPalette::current();
+        let tint = GlassMaterial::panel().tint;
+        let over = |top: Color, below: Color| {
+            let mix = |a: f32, b: f32| a * top.a + b * (1.0 - top.a);
+            Color::rgb(
+                mix(top.r, below.r),
+                mix(top.g, below.g),
+                mix(top.b, below.b),
+            )
+        };
+        let contrast = |text: Color, behind: Color| {
+            let (a, b) = (luminance(text), luminance(over(tint, behind)));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        for behind in [Color::BLACK, Color::WHITE] {
+            let text = contrast(palette.text_primary(), behind);
+            assert!(text >= 7.0, "{scheme:?} over {behind:?}: {text}");
+            // Sheets and alerts dim what they cover.
+            let dimmed = over(palette.overlay(), behind);
+            let text = contrast(palette.text_secondary(), dimmed);
+            assert!(text >= 4.5, "{scheme:?} over dimmed {behind:?}: {text}");
+        }
+    }
 }

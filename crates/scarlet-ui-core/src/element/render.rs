@@ -1668,7 +1668,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         self.known.take();
         self.view = typed_view.clone();
         let outer = core::mem::replace(&mut self.environment, crate::environment::current());
-        let recolored = !self.environment.has_colors_of(&outer);
+        let recolored = !self.environment.has_look_of(&outer);
         self.follow_environment();
         if self.control_is_disabled() {
             self.activation_key = None;
