@@ -216,6 +216,14 @@ pub trait RenderObject: Any {
     fn takes_layout_of_child(&self) -> bool {
         false
     }
+    /// See [`Element::hugs_content`].
+    #[doc(hidden)]
+    fn hugs_content(&self, children: &[Box<dyn Element>]) -> (bool, bool) {
+        match children {
+            [child] if self.takes_layout_of_child() => child.hugs_content(),
+            _ => (false, false),
+        }
+    }
     /// Other constraints were offered that lead to the same layout.
     #[doc(hidden)]
     fn keep_layout(&mut self, _constraints: LayoutConstraints) {}
@@ -2028,6 +2036,10 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             self.layout_state.finish();
         }
         size
+    }
+
+    fn hugs_content(&self) -> (bool, bool) {
+        self.render_object.hugs_content(&self.children)
     }
 
     fn begin_layout(&mut self) {

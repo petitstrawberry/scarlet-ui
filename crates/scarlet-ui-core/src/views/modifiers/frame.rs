@@ -82,7 +82,20 @@ impl<V: View> Frame<V> {
     ///
     /// Defaults to center. Unlike the general `ViewExt::alignment` wrapper,
     /// this does not request extra space on an unspecified axis. Controls that
-    /// accept the entire proposed frame (such as a Button) still fill it.
+    /// accept the entire proposed frame (such as a Button) still fill it, and
+    /// so do stacks with a spacer or another view that fills the space.
+    ///
+    /// A stack without one keeps the size of its content in a fixed width or
+    /// height. To have such a column start at the leading edge, ask for it:
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::{Alignment, Text, VStack, ViewExt};
+    ///
+    /// let column = VStack::new((Text::new("Name"), Text::new("Details")))
+    ///     .alignment(Alignment::Leading)
+    ///     .frame_width(240.0)
+    ///     .content_alignment(Alignment::Leading);
+    /// ```
     pub fn content_alignment(mut self, alignment: Alignment) -> Self {
         self.content_alignment = alignment;
         self
@@ -468,6 +481,19 @@ impl FrameRenderObject {
         self.values.height
     }
 
+    /// Whether the width or the height is a given number.
+    pub(crate) fn is_fixed(&self) -> bool {
+        self.decides_size() != (false, false)
+    }
+
+    /// Whether this takes the size of content that hugs its own.
+    pub(super) fn hugs(&self, content: (bool, bool)) -> (bool, bool) {
+        (
+            content.0 && self.width_value().is_none(),
+            content.1 && self.height_value().is_none(),
+        )
+    }
+
     pub(super) fn arrange(
         &mut self,
         constraints: LayoutConstraints,
@@ -487,6 +513,15 @@ impl FrameRenderObject {
             }
             _ => (constraints.min_height, constraints.max_height),
         };
+        // A stack without anything to fill the space is placed in it.
+        let fixed = self.decides_size();
+        let hugs = if self.is_fixed() {
+            content.hugs()
+        } else {
+            (false, false)
+        };
+        let min_width = if hugs.0 && fixed.0 { 0.0 } else { min_width };
+        let min_height = if hugs.1 && fixed.1 { 0.0 } else { min_height };
         let content_size = content.layout(LayoutConstraints {
             min_width,
             max_width,
@@ -547,6 +582,13 @@ impl FrameRenderObject {
 impl ElementRenderObject for FrameRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
+    }
+
+    fn hugs_content(&self, children: &[Box<dyn Element>]) -> (bool, bool) {
+        match children {
+            [child] => self.hugs(child.hugs_content()),
+            _ => (false, false),
+        }
     }
 
     fn decides_size(&self) -> (bool, bool) {

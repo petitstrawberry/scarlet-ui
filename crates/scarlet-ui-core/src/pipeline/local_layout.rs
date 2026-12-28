@@ -31,7 +31,7 @@ pub(super) fn settle(
             contained: done.contained,
         });
     }
-    match settle_below(tree.root_mut()?.as_mut(), &path[1..], true) {
+    match settle_below(tree.root_mut()?.as_mut(), &path[1..], true, false) {
         Reach::Settled(settled) => Some(settled),
         Reach::Open(_) | Reach::Everything => None,
     }
@@ -46,8 +46,14 @@ enum Reach {
     Everything,
 }
 
-/// `steady` tells whether every ancestor was offered one space only.
-fn settle_below(element: &mut dyn Element, path: &[ElementId], steady: bool) -> Reach {
+/// `steady` tells whether every ancestor was offered one space only, `framed`
+/// whether what this offers can depend on whether it hugs its content.
+fn settle_below(
+    element: &mut dyn Element,
+    path: &[ElementId],
+    steady: bool,
+    framed: bool,
+) -> Reach {
     element.set_layout_reuse(true);
     let steady = steady && !element.was_offered_repeatedly();
     let Some((next, rest)) = path.split_first() else {
@@ -58,7 +64,9 @@ fn settle_below(element: &mut dyn Element, path: &[ElementId], steady: bool) -> 
     let Some(index) = children.iter().position(|c| c.id() == *next) else {
         return Reach::Everything;
     };
-    let budget = match settle_below(element.children_mut()[index].as_mut(), rest, steady) {
+    let framed_below = has_fixed_frame(element) || (framed && hugs_content(element));
+    let child = element.children_mut()[index].as_mut();
+    let budget = match settle_below(child, rest, steady, framed_below) {
         Reach::Open(budget) => budget,
         reached => return reached,
     };
@@ -77,7 +85,8 @@ fn settle_below(element: &mut dyn Element, path: &[ElementId], steady: bool) -> 
     // concerns the scroll owner. A stack that measures repeatedly can end with
     // a tight offer of the size that its child chose before.
     let given = Size::new(constraints.max_width, constraints.max_height);
-    if steady && constraints.is_tight() && element.bounds().size == given {
+    let asked_to_fill = !framed || !hugs_content(element);
+    if steady && constraints.is_tight() && element.bounds().size == given && asked_to_fill {
         return if element.layout(constraints) == given {
             Reach::Settled(Settled {
                 root: element.id(),
@@ -107,6 +116,21 @@ fn settle_below(element: &mut dyn Element, path: &[ElementId], steady: bool) -> 
                 })
         });
     Reach::Open(budget)
+}
+
+/// Whether a frame would let this choose its width or height.
+fn hugs_content(element: &dyn Element) -> bool {
+    element.hugs_content() != (false, false)
+}
+
+fn has_fixed_frame(element: &dyn Element) -> bool {
+    use crate::views::modifiers::{ChainRenderObject, FrameRenderObject};
+
+    element.render_object().is_some_and(|object| {
+        let object = object.as_any();
+        (object.downcast_ref()).is_some_and(FrameRenderObject::is_fixed)
+            || (object.downcast_ref()).is_some_and(ChainRenderObject::has_fixed_frame)
+    })
 }
 
 /// Whether this element does not depend on where it is in the window, or on

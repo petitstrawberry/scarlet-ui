@@ -1,12 +1,18 @@
 //! Exercise composed layout, including the local origins inside modifiers.
 use crate::{
+    color::Color,
     element::{Element, ElementRenderObject, LayoutConstraints},
     geometry::{Alignment, Point, Rect, Size},
     state::{State, generate_state_id},
     view::{View, ViewExt},
-    views::{Button, HStack, Slider, SliderRenderObject, Text, TextRenderObject},
+    views::{
+        BackgroundRenderObject, Button, Frame, HStack, Rectangle, RectangleRenderObject, Slider,
+        SliderRenderObject, Spacer, Surface, SurfaceRole, Text, TextRenderObject, VStack,
+        containers::{HStackRenderObject, VStackRenderObject},
+    },
 };
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec, vec::Vec};
+use core::any::Any;
 
 fn bounds<R: ElementRenderObject + 'static>(root: &dyn Element) -> Vec<Rect> {
     fn walk<R: ElementRenderObject + 'static>(
@@ -159,5 +165,157 @@ fn frame_content_alignment_updates_without_expanding_the_unspecified_axis() {
         let text = bounds::<TextRenderObject>(root.as_ref())[0];
         assert_eq!(size.height, text.size.height);
         assert_eq!(text.origin, alignment.apply(size, text.size));
+    }
+}
+
+/// The place of the first stack inside a frame, and that of each square in it.
+fn placed(view: impl View, stack: fn(&dyn Any) -> bool) -> (Rect, Vec<Rect>) {
+    fn find(
+        element: &dyn Element,
+        parent: Point,
+        found: &mut Vec<Rect>,
+        wanted: &dyn Fn(&dyn Any) -> bool,
+    ) {
+        let position = element.position();
+        let origin = Point::new(parent.x + position.x, parent.y + position.y);
+        if (element.render_object()).is_some_and(|object| wanted(object.as_any())) {
+            found.push(Rect::new(origin, element.bounds().size));
+        }
+        for child in element.children() {
+            find(child.as_ref(), origin, found, wanted);
+        }
+    }
+    let mut root = view.create_element();
+    root.layout(LayoutConstraints::loose(600.0, 400.0));
+    let (mut stacks, mut squares) = (Vec::new(), Vec::new());
+    find(root.as_ref(), Point::ZERO, &mut stacks, &stack);
+    find(root.as_ref(), Point::ZERO, &mut squares, &|object| {
+        object.is::<RectangleRenderObject>()
+    });
+    (stacks[0], squares)
+}
+
+fn row(view: impl View) -> (Rect, Vec<Rect>) {
+    placed(view, |object| object.is::<HStackRenderObject>())
+}
+
+fn column(view: impl View) -> (Rect, Vec<Rect>) {
+    placed(view, |object| object.is::<VStackRenderObject>())
+}
+
+fn square(side: f32) -> Frame<Rectangle> {
+    Rectangle::new().frame(side, side)
+}
+
+#[test]
+fn a_fixed_frame_centers_stacks_that_have_nothing_to_fill_it_with() {
+    let (stack, squares) = row(HStack::new((square(10.0),)).frame(34.0, 34.0));
+    assert_eq!(stack, Rect::from_xywh(12.0, 12.0, 10.0, 10.0));
+    assert_eq!(squares, [stack]);
+    let (stack, squares) = column(VStack::new((square(10.0),)).frame(34.0, 34.0));
+    assert_eq!(stack, Rect::from_xywh(12.0, 12.0, 10.0, 10.0));
+    assert_eq!(squares, [stack]);
+
+    // Across its direction a stack is as large as its largest child, which the
+    // others are aligned to.
+    let children = (square(10.0), square(20.0));
+    let view = HStack::new(children.clone())
+        .alignment(Alignment::Top)
+        .frame(50.0, 40.0);
+    let (stack, squares) = row(view);
+    assert_eq!(stack, Rect::from_xywh(10.0, 10.0, 30.0, 20.0));
+    assert_eq!(squares[0].origin, Point::new(10.0, 10.0));
+    let view = VStack::new(children)
+        .alignment(Alignment::Leading)
+        .frame(40.0, 50.0);
+    let (stack, squares) = column(view);
+    assert_eq!(stack, Rect::from_xywh(10.0, 10.0, 20.0, 30.0));
+    assert_eq!(squares[0].origin, Point::new(10.0, 10.0));
+}
+
+#[test]
+fn a_fixed_frame_places_stacks_as_it_is_told() {
+    let view = HStack::new((square(10.0),)).frame(34.0, 34.0);
+    let (stack, _) = row(view.clone().content_alignment(Alignment::Leading));
+    assert_eq!(stack.origin, Point::new(0.0, 12.0));
+    let (stack, _) = row(view.content_alignment(Alignment::BottomTrailing));
+    assert_eq!(stack.origin, Point::new(24.0, 24.0));
+    let view = VStack::new((square(10.0),)).frame(34.0, 34.0);
+    let (stack, _) = column(view.content_alignment(Alignment::Top));
+    assert_eq!(stack.origin, Point::new(12.0, 0.0));
+}
+
+#[test]
+fn stacks_with_something_to_fill_a_fixed_frame_fill_it() {
+    let (stack, squares) =
+        row(HStack::new((square(10.0), Spacer::new(), square(10.0))).frame(60.0, 34.0));
+    assert_eq!(stack, Rect::from_xywh(0.0, 12.0, 60.0, 10.0));
+    assert_eq!(squares[1].origin.x, 50.0);
+    let (stack, squares) =
+        column(VStack::new((square(10.0), Spacer::new(), square(10.0))).frame(34.0, 60.0));
+    assert_eq!(stack, Rect::from_xywh(12.0, 0.0, 10.0, 60.0));
+    assert_eq!(squares[1].origin.y, 50.0);
+
+    // Also across the direction.
+    let bar = Rectangle::new().frame(10.0, f32::INFINITY);
+    let (stack, squares) = row(HStack::new((bar,)).frame(60.0, 34.0));
+    assert_eq!(stack, Rect::from_xywh(25.0, 0.0, 10.0, 34.0));
+    assert_eq!(squares[0], stack);
+    let bar = Rectangle::new().frame(f32::INFINITY, 10.0);
+    let (stack, squares) = column(VStack::new((bar,)).frame(60.0, 34.0));
+    assert_eq!(stack, Rect::from_xywh(0.0, 12.0, 60.0, 10.0));
+    assert_eq!(squares[0], stack);
+    // A row inside fills the column with its spacer.
+    let inner = HStack::new((square(10.0), Spacer::new()));
+    let (stack, _) = column(VStack::new((inner, square(10.0))).frame(60.0, 34.0));
+    assert_eq!(stack, Rect::from_xywh(0.0, 7.0, 60.0, 20.0));
+}
+
+#[test]
+fn modifiers_stay_around_a_stack_that_a_frame_centers() {
+    let view = HStack::new((square(10.0),))
+        .padding(2.0)
+        .background(Color::RED)
+        .border(Color::BLACK, 1.0)
+        .frame(34.0, 34.0);
+    let mut root = view.create_element();
+    root.layout(LayoutConstraints::unconstrained());
+    let background = bounds::<BackgroundRenderObject>(root.as_ref())[0];
+    assert_eq!(background.size, Size::new(14.0, 14.0));
+    assert_eq!(row(view).1[0], Rect::from_xywh(12.0, 12.0, 10.0, 10.0));
+    // Of nested frames each centers what it has.
+    let view = HStack::new((square(10.0),))
+        .frame_width(20.0)
+        .frame(40.0, 34.0);
+    assert_eq!(row(view).0, Rect::from_xywh(15.0, 12.0, 10.0, 10.0));
+}
+
+#[test]
+fn panels_and_flexible_frames_offer_stacks_all_of_their_space() {
+    let panel = Surface::new(HStack::new((square(10.0),)), SurfaceRole::Structural);
+    let (stack, _) = row(panel.frame(34.0, 34.0));
+    assert_eq!(stack, Rect::from_xywh(0.0, 0.0, 34.0, 34.0));
+    let view = HStack::new((square(10.0),)).frame_width(f32::INFINITY);
+    let (stack, _) = row(view);
+    assert_eq!(stack.size.width, 600.0);
+}
+
+#[test]
+fn a_stack_moves_when_it_starts_or_stops_to_fill_its_frame() {
+    let view = |fills: bool| {
+        let end: Box<dyn View> = if fills {
+            Box::new(Spacer::new())
+        } else {
+            Box::new(square(10.0))
+        };
+        let children: Vec<Box<dyn View>> = vec![Box::new(square(10.0)), end];
+        HStack::new(children).frame(60.0, 34.0)
+    };
+    let mut root = view(false).create_element();
+    for (fills, x) in [(false, 20.0), (true, 0.0), (false, 20.0)] {
+        root.update(&view(fills));
+        root.layout(LayoutConstraints::loose(600.0, 400.0));
+        let stack = bounds::<HStackRenderObject>(root.as_ref())[0];
+        assert_eq!(stack.origin.x, x);
     }
 }

@@ -172,6 +172,7 @@ fn stack(rows: Vec<Box<dyn View>>) -> Box<dyn View> {
         VStack::new(rows)
             .spacing(10.0)
             .frame(120.0, 120.0)
+            .content_alignment(Alignment::Top)
             .alignment(Alignment::Top),
     )
 }
