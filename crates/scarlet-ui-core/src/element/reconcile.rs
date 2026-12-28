@@ -1,6 +1,7 @@
 //! Child reconciliation shared by component and render elements.
 
 use alloc::boxed::Box;
+use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
 use crate::event::{Event, FocusEvent, Phase};
@@ -148,23 +149,19 @@ pub(crate) fn release_removed(children: &mut Vec<Box<dyn Element>>) -> bool {
 
 /// Reuse a child that is still leaving for a view that has come back.
 fn revive_child(
-    leaving: &mut Vec<Box<dyn Element>>,
+    leaving: &mut [Box<dyn Element>],
     view: &dyn View,
     mount_context: Option<MountContext>,
-) -> Option<Box<dyn Element>> {
-    for index in (0..leaving.len()).rev() {
-        if keys_match(leaving[index].as_ref(), view)
+) -> Option<usize> {
+    let index = (0..leaving.len()).rev().find(|&index| {
+        keys_match(leaving[index].as_ref(), view)
             && !matches!(
                 update_retained_child(&mut leaving[index], view, mount_context),
                 UpdateResult::Replaced
             )
-        {
-            let mut child = leaving.remove(index);
-            child.cancel_removal();
-            return Some(child);
-        }
-    }
-    None
+    })?;
+    leaving[index].cancel_removal();
+    Some(index)
 }
 
 /// The child of a component, plus earlier children that are still animating
@@ -274,7 +271,9 @@ impl ChildSlot {
             _ => {}
         }
         let (old, mut leaving) = self.take();
-        let revived = view.and_then(|view| revive_child(&mut leaving, view, mount_context));
+        let revived = view
+            .and_then(|view| revive_child(&mut leaving, view, mount_context))
+            .map(|index| leaving.remove(index));
         let leaving: Vec<_> = leaving
             .into_iter()
             .chain(old)
@@ -340,7 +339,7 @@ pub(crate) fn update_child(
 }
 
 fn matching_old_child(
-    old_children: &[Box<dyn Element>],
+    old_children: &VecDeque<Box<dyn Element>>,
     new_key: Option<&ViewKey>,
 ) -> Option<usize> {
     old_children
@@ -372,7 +371,7 @@ fn restore_leaving(
 /// the list, outside layout, until it ends.
 pub(crate) fn update_children(
     children: &mut Vec<Box<dyn Element>>,
-    new_views: Vec<Box<dyn View>>,
+    new_views: &[impl core::ops::Deref<Target = dyn View>],
     mount_context: Option<MountContext>,
     keep_leaving: bool,
 ) -> UpdateResult {
@@ -382,13 +381,13 @@ pub(crate) fn update_children(
     if children.len() == new_views.len()
         && children
             .iter()
-            .zip(&new_views)
-            .all(|(child, view)| keys_match(child.as_ref(), view.as_ref()) && !child.is_leaving())
+            .zip(new_views)
+            .all(|(child, view)| keys_match(child.as_ref(), &**view) && !child.is_leaving())
     {
         let mut result = UpdateResult::NoChange;
         let mut leaving = Vec::new();
-        for (index, view) in new_views.into_iter().enumerate() {
-            match update_retained_child(&mut children[index], view.as_ref(), mount_context) {
+        for (index, view) in new_views.iter().enumerate() {
+            match update_retained_child(&mut children[index], &**view, mount_context) {
                 UpdateResult::NoChange => {}
                 UpdateResult::Updated => {
                     if let Some(context) = mount_context {
@@ -405,7 +404,7 @@ pub(crate) fn update_children(
                     if let Some(old) = remove_child(old, mount_context, keep_leaving) {
                         leaving.push((index, old));
                     }
-                    let child = insert_child(view.as_ref(), mount_context, focus.as_deref());
+                    let child = insert_child(&**view, mount_context, focus.as_deref());
                     children.insert(index, child);
                     structure_changed(mount_context);
                     result = UpdateResult::Updated;
@@ -419,7 +418,8 @@ pub(crate) fn update_children(
         return result;
     }
 
-    let mut old_children = core::mem::take(children);
+    // Matches are mostly taken from the front.
+    let mut old_children = VecDeque::from(core::mem::take(children));
     let old_order: Vec<ElementId> = old_children.iter().map(|child| child.id()).collect();
     let mut new_children = Vec::with_capacity(new_views.len());
     let mut leaving: Vec<Box<dyn Element>> = Vec::new();
@@ -429,10 +429,10 @@ pub(crate) fn update_children(
     for view in new_views {
         let old_index = matching_old_child(&old_children, view.key());
         structure |= old_index != Some(0);
-        let child = old_index.map(|index| old_children.remove(index));
+        let child = old_index.and_then(|index| old_children.remove(index));
         let mut focus = None;
         let retained = child.and_then(|mut child| {
-            match update_retained_child(&mut child, view.as_ref(), mount_context) {
+            match update_retained_child(&mut child, &**view, mount_context) {
                 UpdateResult::NoChange => Some(child),
                 UpdateResult::Updated => {
                     if let Some(context) = mount_context {
@@ -455,11 +455,11 @@ pub(crate) fn update_children(
         // Only an explicit key says that a leaving sibling is the same item.
         let retained = retained.or_else(|| {
             view.key()
-                .and_then(|_| revive_child(&mut old_children, view.as_ref(), mount_context))
+                .and_then(|_| revive_child(old_children.make_contiguous(), &**view, mount_context))
+                .and_then(|index| old_children.remove(index))
         });
         new_children.push(
-            retained
-                .unwrap_or_else(|| insert_child(view.as_ref(), mount_context, focus.as_deref())),
+            retained.unwrap_or_else(|| insert_child(&**view, mount_context, focus.as_deref())),
         );
     }
 
@@ -535,7 +535,7 @@ mod tests {
             })
             .collect();
         assert!(matches!(
-            update_children(&mut children, views, None, false),
+            update_children(&mut children, &views, None, false),
             UpdateResult::Updated
         ));
         for (i, child) in children.iter().enumerate() {
@@ -557,8 +557,8 @@ mod tests {
 
         let result = update_children(
             &mut children,
-            alloc::vec![
-                Box::new(Text::new("two updated").key(2usize)),
+            &[
+                Box::new(Text::new("two updated").key(2usize)) as Box<dyn View>,
                 Box::new(Text::new("one updated").key(1usize)),
             ],
             None,

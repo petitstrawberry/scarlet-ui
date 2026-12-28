@@ -5,7 +5,7 @@ use crate::element::{
 use crate::geometry::Size;
 use crate::view::View;
 use crate::views::Menu;
-use alloc::{boxed::Box, vec};
+use alloc::boxed::Box;
 use core::any::Any;
 
 /// Wrap a view in a right-click menu. Prefer [`crate::ViewExt::context_menu`].
@@ -21,7 +21,7 @@ impl<V: View> ContextMenu<V> {
 }
 impl<V: View + Clone> View for ContextMenu<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| ContextMenuRenderObject {
                 menu: view.menu.clone(),
@@ -31,7 +31,7 @@ impl<V: View + Clone> View for ContextMenu<V> {
                 object.menu = view.menu.clone();
                 UpdateResult::Updated
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
     fn as_any(&self) -> &dyn Any {

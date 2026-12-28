@@ -2,13 +2,13 @@
 //!
 //! Adds padding around a child view.
 
+use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
 use crate::geometry::EdgeInsets;
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
-use alloc::vec;
 use core::any::Any;
 
 /// Padding view modifier - adds space around a child view
@@ -45,17 +45,14 @@ impl<V: View> Padding<V> {
 
 impl<V: View + Clone> View for Padding<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        if let Some(element) = chain::create_element(self) {
+            return element;
+        }
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| PaddingRenderObject::new(view.insets),
-            |render, view| {
-                if render.insets == view.insets {
-                    return crate::element::UpdateResult::NoChange;
-                }
-                render.insets = view.insets;
-                crate::element::UpdateResult::Updated
-            },
-            |view| vec![view.inner.clone_view()],
+            |render, view| render.update_insets(view.insets),
+            |view| &view.inner,
         ))
     }
 
@@ -65,6 +62,27 @@ impl<V: View + Clone> View for Padding<V> {
 
     fn as_any(&self) -> &dyn Any {
         self
+    }
+
+    fn layout_modifier(&self) -> Option<&dyn LayoutModifier> {
+        Some(self)
+    }
+}
+
+impl<V: View + Clone> LayoutModifier for Padding<V> {
+    fn content(&self) -> &dyn View {
+        &self.inner
+    }
+
+    fn create_step(&self) -> LayoutStep {
+        LayoutStep::Padding(PaddingRenderObject::new(self.insets))
+    }
+
+    fn update_step(&self, step: &mut LayoutStep) -> UpdateResult {
+        match step {
+            LayoutStep::Padding(render) => render.update_insets(self.insets),
+            _ => UpdateResult::Replaced,
+        }
     }
 }
 
@@ -84,6 +102,36 @@ impl PaddingRenderObject {
             insets,
             size: Size::ZERO,
         }
+    }
+
+    fn update_insets(&mut self, insets: EdgeInsets) -> UpdateResult {
+        if self.insets == insets {
+            return UpdateResult::NoChange;
+        }
+        self.insets = insets;
+        UpdateResult::Updated
+    }
+
+    pub(super) fn arrange(
+        &mut self,
+        constraints: LayoutConstraints,
+        content: &mut dyn Content,
+    ) -> Size {
+        let insets = self.insets;
+        let horizontal = insets.left + insets.right;
+        let vertical = insets.top + insets.bottom;
+        let size = content.layout(LayoutConstraints {
+            min_width: (constraints.min_width - horizontal).max(0.0),
+            max_width: (constraints.max_width - horizontal).max(0.0),
+            min_height: (constraints.min_height - vertical).max(0.0),
+            max_height: (constraints.max_height - vertical).max(0.0),
+        });
+        content.place(&|_| Point::new(insets.left, insets.top));
+        self.size = constraints.constrain(Size {
+            width: size.width + horizontal,
+            height: size.height + vertical,
+        });
+        self.size
     }
 }
 
@@ -108,37 +156,9 @@ impl ElementRenderObject for PaddingRenderObject {
     fn layout_with_children(
         &mut self,
         constraints: LayoutConstraints,
-        children: &mut [Box<dyn Element>],
+        mut children: &mut [Box<dyn Element>],
     ) -> Size {
-        let horizontal_padding = self.insets.left + self.insets.right;
-        let vertical_padding = self.insets.top + self.insets.bottom;
-
-        let child_min_width = (constraints.min_width - horizontal_padding).max(0.0);
-        let child_max_width = (constraints.max_width - horizontal_padding).max(0.0);
-        let child_min_height = (constraints.min_height - vertical_padding).max(0.0);
-        let child_max_height = (constraints.max_height - vertical_padding).max(0.0);
-
-        let child_constraints = LayoutConstraints {
-            min_width: child_min_width,
-            max_width: child_max_width,
-            min_height: child_min_height,
-            max_height: child_max_height,
-        };
-
-        let mut child_max = Size::ZERO;
-        for child in children {
-            let child_size = child.layout(child_constraints);
-            child_max.width = child_max.width.max(child_size.width);
-            child_max.height = child_max.height.max(child_size.height);
-            child.set_position(Point::new(self.insets.left, self.insets.top));
-        }
-
-        let desired = Size {
-            width: child_max.width + horizontal_padding,
-            height: child_max.height + vertical_padding,
-        };
-        self.size = constraints.constrain(desired);
-        self.size
+        self.arrange(constraints, &mut children)
     }
 
     fn size(&self) -> Size {

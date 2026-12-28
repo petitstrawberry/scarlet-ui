@@ -1,7 +1,6 @@
 //! Observation of values derived from a view's laid-out geometry.
 
 use alloc::boxed::Box;
-use alloc::vec;
 use core::any::Any;
 use core::marker::PhantomData;
 
@@ -40,7 +39,7 @@ where
     A: Fn(T) + Clone + 'static,
 {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| OnGeometryChangeRenderObject::new(view.project.clone(), view.action.clone()),
             |render, view| {
@@ -48,7 +47,7 @@ where
                 render.action = view.action.clone();
                 UpdateResult::NoChange
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 

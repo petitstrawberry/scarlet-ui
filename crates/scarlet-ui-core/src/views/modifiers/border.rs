@@ -11,7 +11,6 @@ use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
 use alloc::boxed::Box;
-use alloc::vec;
 use core::any::Any;
 
 /// Border view modifier - draws an outline over a child view.
@@ -67,7 +66,7 @@ impl<V: View> Border<V> {
 
 impl<V: View + Clone> View for Border<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| BorderRenderObject::new(view.color, view.width, view.corner_radius),
             |render, view| {
@@ -82,7 +81,7 @@ impl<V: View + Clone> View for Border<V> {
                 render.corner_radius = view.corner_radius;
                 crate::element::UpdateResult::Updated
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 

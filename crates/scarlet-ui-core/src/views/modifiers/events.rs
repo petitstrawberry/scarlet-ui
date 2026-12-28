@@ -11,7 +11,6 @@ use crate::geometry::Size;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use alloc::boxed::Box;
-use alloc::vec;
 use core::any::Any;
 
 /// Click event modifier - adds click handler to any view
@@ -71,7 +70,7 @@ impl<V: View> Focusable<V> {
 
 impl<V: View + Clone> View for Focusable<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| {
                 let mut object = FocusableRenderObject::new(view.focused.clone());
@@ -80,7 +79,7 @@ impl<V: View + Clone> View for Focusable<V> {
                 object
             },
             update_focusable_render_object::<V>,
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 
@@ -232,7 +231,7 @@ impl<V: View, F: Fn() + Clone + 'static> OnClick<V, F> {
 
 impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnClick<V, F> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| {
                 let mut render_object = OnClickRenderObject::new();
@@ -241,7 +240,7 @@ impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnClick<V, F> {
                 render_object
             },
             update_on_click_render_object::<V, F>,
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 
@@ -404,7 +403,7 @@ impl<V: View, F: Fn() + Clone + 'static> OnHover<V, F> {
 
 impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnHover<V, F> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| {
                 let mut render_object = OnHoverRenderObject::new();
@@ -412,7 +411,7 @@ impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnHover<V, F> {
                 render_object
             },
             update_on_hover_render_object::<V, F>,
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 
@@ -545,7 +544,7 @@ impl<V: View, F: Fn() + Clone + 'static> OnExit<V, F> {
 
 impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnExit<V, F> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| {
                 let mut render_object = OnExitRenderObject::new();
@@ -553,7 +552,7 @@ impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnExit<V, F> {
                 render_object
             },
             update_on_exit_render_object::<V, F>,
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 
@@ -602,7 +601,7 @@ impl<V: View, F: Fn(i32, i32) + Clone + 'static> OnMouseDelta<V, F> {
 
 impl<V: View + Clone, F: Fn(i32, i32) + Clone + 'static> View for OnMouseDelta<V, F> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| OnMouseDeltaRenderObject {
                 callback: Box::new(view.callback.clone()),
@@ -612,7 +611,7 @@ impl<V: View + Clone, F: Fn(i32, i32) + Clone + 'static> View for OnMouseDelta<V
                 render_object.callback = Box::new(view.callback.clone());
                 UpdateResult::Updated
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 
@@ -707,7 +706,7 @@ where
     F: Fn(crate::event::MouseButton, bool) -> bool + Clone + 'static,
 {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| OnMouseButtonRenderObject {
                 callback: Box::new(view.callback.clone()),
@@ -717,7 +716,7 @@ where
                 render_object.callback = Box::new(view.callback.clone());
                 UpdateResult::Updated
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 
@@ -795,7 +794,7 @@ impl<V: View, F: Fn(i32, i32) + Clone + 'static> OnMouseMove<V, F> {
 
 impl<V: View + Clone, F: Fn(i32, i32) + Clone + 'static> View for OnMouseMove<V, F> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| {
                 let mut render_object = OnMouseMoveRenderObject::new();
@@ -803,7 +802,7 @@ impl<V: View + Clone, F: Fn(i32, i32) + Clone + 'static> View for OnMouseMove<V,
                 render_object
             },
             update_on_mouse_move_render_object::<V, F>,
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 
@@ -1035,7 +1034,7 @@ impl<V: View, F: Fn(&Event) -> bool + Clone + 'static> OnEvent<V, F> {
 
 impl<V: View + Clone, F: Fn(&Event) -> bool + Clone + 'static> View for OnEvent<V, F> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| OnEventRenderObject {
                 callback: Box::new(view.callback.clone()),
@@ -1043,7 +1042,7 @@ impl<V: View + Clone, F: Fn(&Event) -> bool + Clone + 'static> View for OnEvent<
                 size: Size::ZERO,
             },
             update_on_event_render_object::<V, F>,
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 
@@ -1147,7 +1146,7 @@ impl<V: View, F: Fn(KeyEvent) -> bool + Clone + 'static> OnKey<V, F> {
 
 impl<V: View + Clone, F: Fn(KeyEvent) -> bool + Clone + 'static> View for OnKey<V, F> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| {
                 let mut render_object = OnKeyRenderObject::new();
@@ -1155,7 +1154,7 @@ impl<V: View + Clone, F: Fn(KeyEvent) -> bool + Clone + 'static> View for OnKey<
                 render_object
             },
             update_on_key_render_object::<V, F>,
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 

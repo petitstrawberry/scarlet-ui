@@ -5,7 +5,7 @@ use crate::{
     geometry::{EdgeInsets, SafeAreaEdges, Size},
     view::View,
 };
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::{boxed::Box, vec::Vec};
 use core::any::Any;
 
 /// Pad content by the unconsumed platform safe area, removing handled edges
@@ -32,7 +32,7 @@ impl<V: View> SafeArea<V> {
 }
 impl<V: View + Clone> View for SafeArea<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| SafeAreaRenderObject {
                 edges: view.edges,
@@ -45,7 +45,7 @@ impl<V: View + Clone> View for SafeArea<V> {
                 render.edges = view.edges;
                 UpdateResult::Updated
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
     fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {

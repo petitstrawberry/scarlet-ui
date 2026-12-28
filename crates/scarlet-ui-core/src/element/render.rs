@@ -11,6 +11,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
+use super::update_children;
 use crate::element::{Element, ElementId, LayoutConstraints, Offers, UpdateResult};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive};
@@ -18,6 +19,7 @@ use crate::pipeline::{MountContext, PipelineId};
 use crate::renderer::PaintContext;
 use crate::state::{InvalidationKind, SubscriptionId};
 use crate::view::View;
+use crate::views::containers::ViewRef;
 
 fn update_slider_value(
     render_object: &mut crate::views::SliderRenderObject,
@@ -720,6 +722,24 @@ struct Move {
     position: crate::animation::Animated<Point>,
 }
 
+/// Where an element takes the views of its children from.
+pub(crate) enum ChildViews<V> {
+    /// They are made from the view.
+    Built(fn(&V) -> Vec<Box<dyn View>>),
+    /// The view holds the only one.
+    Content(fn(&V) -> &dyn View),
+    /// The view holds them.
+    List(fn(&V) -> Vec<ViewRef<'_>>),
+}
+
+impl<V> Clone for ChildViews<V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<V> Copy for ChildViews<V> {}
+
 pub struct RenderElement<V: View + Clone, R: RenderObject> {
     id: ElementId,
     view: V,
@@ -739,7 +759,7 @@ pub struct RenderElement<V: View + Clone, R: RenderObject> {
     activation_key: Option<crate::event::KeyCode>,
     render_object_builder: Option<fn(&V) -> R>,
     render_object_updater: Option<fn(&mut R, &V) -> UpdateResult>,
-    child_views_builder: Option<fn(&V) -> Vec<Box<dyn View>>>,
+    child_views: Option<ChildViews<V>>,
     /// What surrounds the view, for when it rebuilds on its own.
     environment: crate::environment::Values,
 }
@@ -858,7 +878,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             activation_key: None,
             render_object_builder: None,
             render_object_updater: None,
-            child_views_builder: None,
+            child_views: None,
             environment: crate::environment::current(),
         };
         if element.follow_environment() {
@@ -892,7 +912,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             activation_key: None,
             render_object_builder: Some(render_object_builder),
             render_object_updater: None,
-            child_views_builder: None,
+            child_views: None,
             environment: crate::environment::current(),
         }
     }
@@ -917,7 +937,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             activation_key: None,
             render_object_builder: None,
             render_object_updater: None,
-            child_views_builder: None,
+            child_views: None,
             environment: crate::environment::current(),
         }
     }
@@ -931,32 +951,12 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         render_object_builder: fn(&V) -> R,
         child_views_builder: fn(&V) -> Vec<Box<dyn View>>,
     ) -> Self {
-        let render_object = render_object_builder(&view);
-        let children = child_views_builder(&view)
-            .into_iter()
-            .map(|child| child.create_element())
-            .collect();
-        Self {
-            id: ElementId::generate(),
+        Self::with_child_views(
             view,
-            render_object,
-            children,
-            scroll_dependencies: core::cell::Cell::new(None),
-            position: Point::ZERO,
-            last_constraints: None,
-            offers: Offers::None,
-            safe_area_insets: EdgeInsets::ZERO,
-            pipeline_id: PipelineId::default(),
-            subscriptions: Vec::new(),
-            mounted: false,
-            animation_registered: false,
-            moves: BTreeMap::new(),
-            activation_key: None,
-            render_object_builder: Some(render_object_builder),
-            render_object_updater: None,
-            child_views_builder: Some(child_views_builder),
-            environment: crate::environment::current(),
-        }
+            render_object_builder,
+            None,
+            ChildViews::Built(child_views_builder),
+        )
     }
 
     /// Create a RenderElement with explicit builders and an in-place updater.
@@ -981,11 +981,48 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         render_object_updater: fn(&mut R, &V) -> UpdateResult,
         child_views_builder: fn(&V) -> Vec<Box<dyn View>>,
     ) -> Self {
+        Self::with_child_views(
+            view,
+            render_object_builder,
+            Some(render_object_updater),
+            ChildViews::Built(child_views_builder),
+        )
+    }
+
+    /// Like [`Self::with_view_children_and_updater`] around a view that the
+    /// view itself holds.
+    pub(crate) fn with_view_content(
+        view: V,
+        render_object_builder: fn(&V) -> R,
+        render_object_updater: fn(&mut R, &V) -> UpdateResult,
+        content: fn(&V) -> &dyn View,
+    ) -> Self {
+        Self::with_child_views(
+            view,
+            render_object_builder,
+            Some(render_object_updater),
+            ChildViews::Content(content),
+        )
+    }
+
+    pub(crate) fn with_child_views(
+        view: V,
+        render_object_builder: fn(&V) -> R,
+        render_object_updater: Option<fn(&mut R, &V) -> UpdateResult>,
+        child_views: ChildViews<V>,
+    ) -> Self {
         let render_object = render_object_builder(&view);
-        let children = child_views_builder(&view)
-            .into_iter()
-            .map(|child| child.create_element())
-            .collect();
+        let children = match child_views {
+            ChildViews::Built(build) => build(&view)
+                .iter()
+                .map(|child| child.create_element())
+                .collect(),
+            ChildViews::Content(content) => alloc::vec![content(&view).create_element()],
+            ChildViews::List(list) => list(&view)
+                .iter()
+                .map(|child| child.create_element())
+                .collect(),
+        };
         Self {
             id: ElementId::generate(),
             view,
@@ -1003,8 +1040,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             moves: BTreeMap::new(),
             activation_key: None,
             render_object_builder: Some(render_object_builder),
-            render_object_updater: Some(render_object_updater),
-            child_views_builder: Some(child_views_builder),
+            render_object_updater,
+            child_views: Some(child_views),
             environment: crate::environment::current(),
         }
     }
@@ -1265,22 +1302,36 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
     }
 
     fn update_children_from_view(&mut self) -> UpdateResult {
-        let Some(builder) = self.child_views_builder else {
+        let Some(child_views) = self.child_views else {
             return UpdateResult::NoChange;
         };
-        let child_views = builder(&self.view);
         let mount_context = self.mount_context();
+        let keep_leaving = self.render_object.keeps_leaving_children();
         let transaction = self
             .render_object
             .child_update_transaction(crate::animation::current_transaction());
-        crate::animation::with_transaction(transaction, || {
-            crate::element::update_children(
-                &mut self.children,
-                child_views,
-                mount_context,
-                self.render_object.keeps_leaving_children(),
-            )
-        })
+        let (view, children) = (&self.view, &mut self.children);
+        match child_views {
+            // What builds the views is not part of the transaction.
+            ChildViews::Built(build) => {
+                let views = build(view);
+                crate::animation::with_transaction(transaction, || {
+                    update_children(children, &views, mount_context, keep_leaving)
+                })
+            }
+            ChildViews::Content(content) => {
+                let views = [ViewRef::Borrowed(content(view))];
+                crate::animation::with_transaction(transaction, || {
+                    update_children(children, &views, mount_context, keep_leaving)
+                })
+            }
+            ChildViews::List(list) => {
+                let views = list(view);
+                crate::animation::with_transaction(transaction, || {
+                    update_children(children, &views, mount_context, keep_leaving)
+                })
+            }
+        }
     }
 }
 
@@ -1585,6 +1636,14 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 return !width.is_finite();
             }
         }
+        if let Some(fills) = self
+            .render_object
+            .as_any()
+            .downcast_ref::<crate::views::modifiers::ChainRenderObject>()
+            .and_then(|chain| chain.explicit_fill_width())
+        {
+            return fills;
+        }
 
         if self.render_object.fill_width() {
             return true;
@@ -1612,6 +1671,14 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             if let Some(height) = frame.height_value() {
                 return !height.is_finite();
             }
+        }
+        if let Some(fills) = self
+            .render_object
+            .as_any()
+            .downcast_ref::<crate::views::modifiers::ChainRenderObject>()
+            .and_then(|chain| chain.explicit_fill_height())
+        {
+            return fills;
         }
 
         if self.render_object.fill_height() {
@@ -1658,9 +1725,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .as_any()
                 .downcast_ref::<crate::views::LinkRenderObject>()
                 .is_some_and(|link| link.is_focused())
-            || self
-                .selectable_text()
-                .is_some_and(|text| text.is_focused())
+            || self.selectable_text().is_some_and(|text| text.is_focused())
         {
             return true;
         }
@@ -2094,26 +2159,25 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         if self.control_is_disabled() {
             return false;
         }
-        let handled =
-            if let Some(text) = self.selectable_text_mut() {
-                text.apply(action)
-            } else if let Some(view) = self.view.as_any().downcast_ref::<crate::views::TextField>() {
-                self.render_object
-                    .as_any_mut()
-                    .downcast_mut::<crate::views::TextFieldRenderObject>()
-                    .is_some_and(|object| {
-                        crate::views::text_field::apply_text_edit(view, object, action, text)
-                    })
-            } else if let Some(view) = self.view.as_any().downcast_ref::<crate::views::TextView>() {
-                self.render_object
-                    .as_any_mut()
-                    .downcast_mut::<crate::views::TextViewRenderObject>()
-                    .is_some_and(|object| {
-                        crate::views::text_view::apply_text_edit(view, object, action, text)
-                    })
-            } else {
-                false
-            };
+        let handled = if let Some(text) = self.selectable_text_mut() {
+            text.apply(action)
+        } else if let Some(view) = self.view.as_any().downcast_ref::<crate::views::TextField>() {
+            self.render_object
+                .as_any_mut()
+                .downcast_mut::<crate::views::TextFieldRenderObject>()
+                .is_some_and(|object| {
+                    crate::views::text_field::apply_text_edit(view, object, action, text)
+                })
+        } else if let Some(view) = self.view.as_any().downcast_ref::<crate::views::TextView>() {
+            self.render_object
+                .as_any_mut()
+                .downcast_mut::<crate::views::TextViewRenderObject>()
+                .is_some_and(|object| {
+                    crate::views::text_view::apply_text_edit(view, object, action, text)
+                })
+        } else {
+            false
+        };
         if handled {
             crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
         }

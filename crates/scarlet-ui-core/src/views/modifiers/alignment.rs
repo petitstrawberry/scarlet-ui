@@ -2,13 +2,13 @@
 //!
 //! Controls the alignment of a child view within its available space.
 
+use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
 use crate::geometry::Alignment;
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
-use alloc::vec;
 use core::any::Any;
 
 /// Alignment view modifier - controls child alignment
@@ -37,17 +37,14 @@ impl<V: View> AlignmentFrame<V> {
 
 impl<V: View + Clone> View for AlignmentFrame<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        if let Some(element) = chain::create_element(self) {
+            return element;
+        }
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| AlignmentRenderObject::new(view.alignment),
-            |render, view| {
-                if render.alignment == view.alignment {
-                    return crate::element::UpdateResult::NoChange;
-                }
-                render.alignment = view.alignment;
-                crate::element::UpdateResult::Updated
-            },
-            |view| vec![view.inner.clone_view()],
+            |render, view| render.update_alignment(view.alignment),
+            |view| &view.inner,
         ))
     }
 
@@ -57,6 +54,27 @@ impl<V: View + Clone> View for AlignmentFrame<V> {
 
     fn as_any(&self) -> &dyn Any {
         self
+    }
+
+    fn layout_modifier(&self) -> Option<&dyn LayoutModifier> {
+        Some(self)
+    }
+}
+
+impl<V: View + Clone> LayoutModifier for AlignmentFrame<V> {
+    fn content(&self) -> &dyn View {
+        &self.inner
+    }
+
+    fn create_step(&self) -> LayoutStep {
+        LayoutStep::Alignment(AlignmentRenderObject::new(self.alignment))
+    }
+
+    fn update_step(&self, step: &mut LayoutStep) -> UpdateResult {
+        match step {
+            LayoutStep::Alignment(render) => render.update_alignment(self.alignment),
+            _ => UpdateResult::Replaced,
+        }
     }
 }
 
@@ -78,6 +96,53 @@ impl AlignmentRenderObject {
     /// Get the alignment
     pub fn get_alignment(&self) -> Alignment {
         self.alignment
+    }
+
+    fn update_alignment(&mut self, alignment: Alignment) -> UpdateResult {
+        if self.alignment == alignment {
+            return UpdateResult::NoChange;
+        }
+        self.alignment = alignment;
+        UpdateResult::Updated
+    }
+
+    pub(super) fn arrange(
+        &mut self,
+        constraints: LayoutConstraints,
+        content: &mut dyn Content,
+    ) -> Size {
+        if content.is_empty() {
+            return self.layout(constraints);
+        }
+        let child_size = content.layout(LayoutConstraints::new(
+            0.0,
+            constraints.max_width,
+            0.0,
+            constraints.max_height,
+        ));
+
+        let width = if constraints.max_width.is_finite() && constraints.max_width > 0.0 {
+            constraints.max_width.max(constraints.min_width)
+        } else {
+            child_size.width.max(constraints.min_width)
+        };
+        let height = if constraints.max_height.is_finite() && constraints.max_height > 0.0 {
+            constraints.max_height.max(constraints.min_height)
+        } else {
+            child_size.height.max(constraints.min_height)
+        };
+
+        // Measured without a limit, a view that takes the offered space has
+        // not seen it yet.
+        if (constraints.grows_width() && child_size.width < width)
+            || (constraints.grows_height() && child_size.height < height)
+        {
+            content.layout(LayoutConstraints::new(0.0, width, 0.0, height));
+        }
+
+        self.size = Size { width, height };
+        content.place(&|size| self.alignment.apply(self.size, size));
+        self.size
     }
 }
 
@@ -113,37 +178,8 @@ impl ElementRenderObject for AlignmentRenderObject {
         constraints: LayoutConstraints,
         children: &mut [Box<dyn Element>],
     ) -> Size {
-        if let Some(child) = children.first_mut() {
-            let child_constraints =
-                LayoutConstraints::new(0.0, constraints.max_width, 0.0, constraints.max_height);
-            let mut child_size = child.layout(child_constraints);
-
-            let width = if constraints.max_width.is_finite() && constraints.max_width > 0.0 {
-                constraints.max_width.max(constraints.min_width)
-            } else {
-                child_size.width.max(constraints.min_width)
-            };
-            let height = if constraints.max_height.is_finite() && constraints.max_height > 0.0 {
-                constraints.max_height.max(constraints.min_height)
-            } else {
-                child_size.height.max(constraints.min_height)
-            };
-
-            // Measured without a limit, a view that takes the offered space has
-            // not seen it yet.
-            if (constraints.grows_width() && child_size.width < width)
-                || (constraints.grows_height() && child_size.height < height)
-            {
-                child_size = child.layout(LayoutConstraints::new(0.0, width, 0.0, height));
-            }
-
-            self.size = Size { width, height };
-            let origin = self.alignment.apply(self.size, child_size);
-            child.set_position(origin);
-            self.size
-        } else {
-            self.layout(constraints)
-        }
+        let first = children.len().min(1);
+        self.arrange(constraints, &mut &mut children[..first])
     }
 
     fn size(&self) -> Size {

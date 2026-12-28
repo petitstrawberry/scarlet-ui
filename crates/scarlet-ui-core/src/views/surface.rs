@@ -5,13 +5,12 @@
 //! modal content can use the stronger floating and overlay shadow stacks.
 
 use alloc::boxed::Box;
-use alloc::vec;
 use core::any::Any;
 use core::marker::PhantomData;
 
 use crate::color::{Color, ColorPalette};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -187,10 +186,11 @@ impl<V: View> Surface<V> {
 
 impl<V: View + Clone> View for Surface<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children(
+        Box::new(RenderElement::with_child_views(
             self.clone(),
             SurfaceRenderObject::<V>::from_view,
-            |view| vec![view.inner.clone_view()],
+            None,
+            ChildViews::Content(|view| &view.inner),
         ))
     }
 
@@ -284,7 +284,8 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
     fn render(&mut self) {}
 
     fn reads_backdrop(&self) -> bool {
-        self.material.is_some_and(|material| material.blur_radius > 0.)
+        self.material
+            .is_some_and(|material| material.blur_radius > 0.)
     }
 
     fn paint(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {

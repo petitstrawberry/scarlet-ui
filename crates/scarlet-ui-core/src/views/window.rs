@@ -1366,7 +1366,7 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
             .children
             .split_off(self.children.len() - self.modal_layers);
         let mount_context = self.mounted.then(|| MountContext::new(self.pipeline_id));
-        let result = crate::element::update_children(&mut layers, views, mount_context, true);
+        let result = crate::element::update_children(&mut layers, &views, mount_context, true);
         self.modal_layers = layers.len();
         self.children.append(&mut layers);
         result
@@ -1641,7 +1641,7 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
             .children
             .split_off(self.children.len() - self.modal_layers);
         let child_result =
-            crate::element::update_children(&mut self.children, child_views, mount_context, false);
+            crate::element::update_children(&mut self.children, &child_views, mount_context, false);
         self.children.append(&mut layers);
 
         if safe_area_changed

@@ -9,6 +9,7 @@ use crate::event::Event;
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::{MountContext, PipelineId};
 use crate::view::View;
+use crate::views::containers::ViewRef;
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -152,14 +153,13 @@ impl Element for MenuBarElement {
         self.hovered_index = self
             .hovered_index
             .filter(|index| *index < menu_bar.items.len());
-        let child_views = menu_bar
+        let child_views: Vec<_> = menu_bar
             .items
             .iter()
-            .cloned()
-            .map(|item| Box::new(item) as Box<dyn View>)
+            .map(|item| ViewRef::Borrowed(item))
             .collect();
         let mount_context = self.mounted.then(|| MountContext::new(self.pipeline_id));
-        crate::element::update_children(&mut self.children, child_views, mount_context, false);
+        crate::element::update_children(&mut self.children, &child_views, mount_context, false);
         crate::element::UpdateResult::Updated
     }
 

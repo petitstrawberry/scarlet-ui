@@ -3,7 +3,7 @@
 //! Arranges children in a vertical column with spacing.
 
 use super::ViewTuple;
-use crate::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use crate::element::{ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -75,18 +75,18 @@ impl<C: ViewTuple + Clone> Clone for VStack<C> {
 
 impl<C: ViewTuple + Clone + 'static> View for VStack<C> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_child_views(
             self.clone(),
             |view| VStackRenderObject::new(view.spacing, view.alignment),
-            |render, view| {
+            Some(|render: &mut VStackRenderObject, view: &Self| {
                 if render.spacing == view.spacing && render.alignment == view.alignment {
                     return crate::element::UpdateResult::NoChange;
                 }
                 render.spacing = view.spacing;
                 render.alignment = view.alignment;
                 crate::element::UpdateResult::Updated
-            },
-            |view| view.content.clone_views(),
+            }),
+            ChildViews::List(|view| view.content.view_refs()),
         ))
     }
 

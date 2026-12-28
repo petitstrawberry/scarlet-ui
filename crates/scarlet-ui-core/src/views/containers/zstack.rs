@@ -4,7 +4,7 @@
 
 use super::ViewTuple;
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{ChildViews, Element, ElementRenderObject, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -60,17 +60,17 @@ impl<C: ViewTuple + Clone> Clone for ZStack<C> {
 
 impl<C: ViewTuple + Clone + 'static> View for ZStack<C> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_child_views(
             self.clone(),
-            |view| ZStackRenderObject::new(view.alignment, view.content.clone_views().len()),
-            |render, view| {
+            |view| ZStackRenderObject::new(view.alignment, view.content.view_refs().len()),
+            Some(|render: &mut ZStackRenderObject, view: &Self| {
                 if render.alignment == view.alignment {
                     return crate::element::UpdateResult::NoChange;
                 }
                 render.alignment = view.alignment;
                 crate::element::UpdateResult::Updated
-            },
-            |view| view.content.clone_views(),
+            }),
+            ChildViews::List(|view| view.content.view_refs()),
         ))
     }
 

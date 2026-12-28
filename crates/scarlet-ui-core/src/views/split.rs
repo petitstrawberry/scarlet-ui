@@ -4,7 +4,7 @@
 //! a normal child View subtree.
 
 use crate::color::{Color, ColorPalette};
-use crate::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use crate::element::{ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement};
 use crate::event::{
     Event, GesturePhase, MouseButton, MouseEvent, Phase, TouchDragAxis, TouchGesture, TouchPhase,
 };
@@ -12,6 +12,7 @@ use crate::geometry::{Point, Rect, Size};
 use crate::input_environment::InteractionMode;
 use crate::renderer::PaintContext;
 use crate::view::View;
+use crate::views::containers::ViewRef;
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -363,10 +364,16 @@ impl<A: View, B: View> SplitView<A, B> {
 
 impl<A: View + Clone + 'static, B: View + Clone + 'static> View for SplitView<A, B> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children(
+        Box::new(RenderElement::with_child_views(
             self.clone(),
             SplitViewRenderObject::<A, B>::from_view,
-            |view| vec![view.first.clone_view(), view.second.clone_view()],
+            None,
+            ChildViews::List(|view| {
+                vec![
+                    ViewRef::Borrowed(&view.first),
+                    ViewRef::Borrowed(&view.second),
+                ]
+            }),
         ))
     }
 

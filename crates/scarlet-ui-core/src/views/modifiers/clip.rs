@@ -7,7 +7,6 @@ use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::view::View;
 use alloc::boxed::Box;
-use alloc::vec;
 use core::any::Any;
 
 /// Clip view modifier - clips child content to a rounded rect.
@@ -29,7 +28,7 @@ impl<V: View> Clip<V> {
 
 impl<V: View + Clone> View for Clip<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| ClipRenderObject::new(view.radius),
             |render, view| {
@@ -39,7 +38,7 @@ impl<V: View + Clone> View for Clip<V> {
                 render.radius = view.radius;
                 crate::element::UpdateResult::Updated
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 

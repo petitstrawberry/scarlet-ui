@@ -7,7 +7,7 @@ use crate::element::{
 };
 use crate::geometry::{Affine, Alignment, Point, Size};
 use crate::view::View;
-use alloc::{boxed::Box, vec};
+use alloc::boxed::Box;
 use core::{any::Any, time::Duration};
 
 fn finite_offset(dx: f32, dy: f32) -> Point {
@@ -65,13 +65,13 @@ impl<V: View> OffsetView<V> {
 
 impl<V: View + Clone> View for OffsetView<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| OffsetRenderObject::new(view.offset.x, view.offset.y),
             |render, view| {
                 render.update_offset(view.offset, current_transaction().effective_animation())
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 
@@ -226,13 +226,13 @@ impl<V: View> Opacity<V> {
 
 impl<V: View + Clone> View for Opacity<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| OpacityRenderObject::new(view.opacity),
             |render, view| {
                 render.update_opacity(view.opacity, current_transaction().effective_animation())
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 
@@ -391,7 +391,7 @@ impl<V: View> TransformView<V> {
 
 impl<V: View + Clone> View for TransformView<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| TransformRenderObject {
                 transform: Animated::new(view.transform),
@@ -405,7 +405,7 @@ impl<V: View + Clone> View for TransformView<V> {
                     UpdateResult::NoChange
                 }
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 

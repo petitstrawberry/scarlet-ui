@@ -9,7 +9,6 @@ use crate::view::View;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
-use alloc::vec;
 use core::any::Any;
 
 /// How a view's descendants appear to assistive technology.
@@ -120,7 +119,7 @@ impl<V: View> AccessibilityView<V> {
 
 impl<V: View + Clone> View for AccessibilityView<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| AccessibilityRenderObject {
                 attributes: view.attributes.clone(),
@@ -131,7 +130,7 @@ impl<V: View + Clone> View for AccessibilityView<V> {
                 // Nothing here is visible.
                 UpdateResult::NoChange
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 

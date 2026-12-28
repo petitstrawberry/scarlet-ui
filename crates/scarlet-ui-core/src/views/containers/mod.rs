@@ -8,6 +8,7 @@ use crate::view::View;
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::ops::Deref;
 
 mod hstack;
 mod measured;
@@ -45,6 +46,30 @@ pub trait ViewTuple {
 
     /// Collect all Listenable dependencies from views in this tuple
     fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>);
+
+    /// The views in order, borrowed where that is possible.
+    #[doc(hidden)]
+    fn view_refs(&self) -> Vec<ViewRef<'_>> {
+        self.clone_views().into_iter().map(ViewRef::Owned).collect()
+    }
+}
+
+/// A view that is only looked at.
+#[doc(hidden)]
+pub enum ViewRef<'a> {
+    Borrowed(&'a dyn View),
+    Owned(Box<dyn View>),
+}
+
+impl Deref for ViewRef<'_> {
+    type Target = dyn View;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Borrowed(view) => *view,
+            Self::Owned(view) => view.as_ref(),
+        }
+    }
 }
 
 // Implement ViewTuple for unit type (empty tuple)
@@ -78,6 +103,10 @@ impl<V: View + Clone> ViewTuple for Vec<V> {
             collector.extend(view.listenables());
         }
     }
+
+    fn view_refs(&self) -> Vec<ViewRef<'_>> {
+        self.iter().map(|view| ViewRef::Borrowed(view)).collect()
+    }
 }
 
 /// A list of views of different types.
@@ -95,339 +124,43 @@ impl ViewTuple for Vec<Box<dyn View>> {
             collector.extend(view.listenables());
         }
     }
-}
 
-// Implement ViewTuple for 1-tuple
-impl<V1: View> ViewTuple for (V1,) {
-    fn create_elements(&self) -> Vec<Box<dyn Element>> {
-        vec![self.0.create_element()]
-    }
-
-    fn clone_views(&self) -> Vec<Box<dyn View>> {
-        vec![self.0.clone_view()]
-    }
-
-    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
-        collector.extend(self.0.listenables());
+    fn view_refs(&self) -> Vec<ViewRef<'_>> {
+        self.iter()
+            .map(|view| ViewRef::Borrowed(view.as_ref()))
+            .collect()
     }
 }
 
-// Implement ViewTuple for 2-tuple
-impl<V1: View, V2: View> ViewTuple for (V1, V2) {
-    fn create_elements(&self) -> Vec<Box<dyn Element>> {
-        vec![self.0.create_element(), self.1.create_element()]
-    }
+macro_rules! tuple_views {
+    ($($view:ident $index:tt),+) => {
+        impl<$($view: View),+> ViewTuple for ($($view,)+) {
+            fn create_elements(&self) -> Vec<Box<dyn Element>> {
+                vec![$(self.$index.create_element()),+]
+            }
 
-    fn clone_views(&self) -> Vec<Box<dyn View>> {
-        vec![self.0.clone_view(), self.1.clone_view()]
-    }
+            fn clone_views(&self) -> Vec<Box<dyn View>> {
+                vec![$(self.$index.clone_view()),+]
+            }
 
-    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
-        collector.extend(self.0.listenables());
-        collector.extend(self.1.listenables());
-    }
+            fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
+                $(collector.extend(self.$index.listenables());)+
+            }
+
+            fn view_refs(&self) -> Vec<ViewRef<'_>> {
+                vec![$(ViewRef::Borrowed(&self.$index)),+]
+            }
+        }
+    };
 }
 
-// Implement ViewTuple for 3-tuple
-impl<V1: View, V2: View, V3: View> ViewTuple for (V1, V2, V3) {
-    fn create_elements(&self) -> Vec<Box<dyn Element>> {
-        vec![
-            self.0.create_element(),
-            self.1.create_element(),
-            self.2.create_element(),
-        ]
-    }
-
-    fn clone_views(&self) -> Vec<Box<dyn View>> {
-        vec![
-            self.0.clone_view(),
-            self.1.clone_view(),
-            self.2.clone_view(),
-        ]
-    }
-
-    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
-        collector.extend(self.0.listenables());
-        collector.extend(self.1.listenables());
-        collector.extend(self.2.listenables());
-    }
-}
-
-// Implement ViewTuple for 4-tuple
-impl<V1: View, V2: View, V3: View, V4: View> ViewTuple for (V1, V2, V3, V4) {
-    fn create_elements(&self) -> Vec<Box<dyn Element>> {
-        vec![
-            self.0.create_element(),
-            self.1.create_element(),
-            self.2.create_element(),
-            self.3.create_element(),
-        ]
-    }
-
-    fn clone_views(&self) -> Vec<Box<dyn View>> {
-        vec![
-            self.0.clone_view(),
-            self.1.clone_view(),
-            self.2.clone_view(),
-            self.3.clone_view(),
-        ]
-    }
-
-    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
-        collector.extend(self.0.listenables());
-        collector.extend(self.1.listenables());
-        collector.extend(self.2.listenables());
-        collector.extend(self.3.listenables());
-    }
-}
-
-// Implement ViewTuple for 5-tuple
-impl<V1: View, V2: View, V3: View, V4: View, V5: View> ViewTuple for (V1, V2, V3, V4, V5) {
-    fn create_elements(&self) -> Vec<Box<dyn Element>> {
-        vec![
-            self.0.create_element(),
-            self.1.create_element(),
-            self.2.create_element(),
-            self.3.create_element(),
-            self.4.create_element(),
-        ]
-    }
-
-    fn clone_views(&self) -> Vec<Box<dyn View>> {
-        vec![
-            self.0.clone_view(),
-            self.1.clone_view(),
-            self.2.clone_view(),
-            self.3.clone_view(),
-            self.4.clone_view(),
-        ]
-    }
-
-    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
-        collector.extend(self.0.listenables());
-        collector.extend(self.1.listenables());
-        collector.extend(self.2.listenables());
-        collector.extend(self.3.listenables());
-        collector.extend(self.4.listenables());
-    }
-}
-
-// Implement ViewTuple for 6-tuple
-impl<V1: View, V2: View, V3: View, V4: View, V5: View, V6: View> ViewTuple
-    for (V1, V2, V3, V4, V5, V6)
-{
-    fn create_elements(&self) -> Vec<Box<dyn Element>> {
-        vec![
-            self.0.create_element(),
-            self.1.create_element(),
-            self.2.create_element(),
-            self.3.create_element(),
-            self.4.create_element(),
-            self.5.create_element(),
-        ]
-    }
-
-    fn clone_views(&self) -> Vec<Box<dyn View>> {
-        vec![
-            self.0.clone_view(),
-            self.1.clone_view(),
-            self.2.clone_view(),
-            self.3.clone_view(),
-            self.4.clone_view(),
-            self.5.clone_view(),
-        ]
-    }
-
-    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
-        collector.extend(self.0.listenables());
-        collector.extend(self.1.listenables());
-        collector.extend(self.2.listenables());
-        collector.extend(self.3.listenables());
-        collector.extend(self.4.listenables());
-        collector.extend(self.5.listenables());
-    }
-}
-
-// Implement ViewTuple for 7-tuple
-impl<V1: View, V2: View, V3: View, V4: View, V5: View, V6: View, V7: View> ViewTuple
-    for (V1, V2, V3, V4, V5, V6, V7)
-{
-    fn create_elements(&self) -> Vec<Box<dyn Element>> {
-        vec![
-            self.0.create_element(),
-            self.1.create_element(),
-            self.2.create_element(),
-            self.3.create_element(),
-            self.4.create_element(),
-            self.5.create_element(),
-            self.6.create_element(),
-        ]
-    }
-
-    fn clone_views(&self) -> Vec<Box<dyn View>> {
-        vec![
-            self.0.clone_view(),
-            self.1.clone_view(),
-            self.2.clone_view(),
-            self.3.clone_view(),
-            self.4.clone_view(),
-            self.5.clone_view(),
-            self.6.clone_view(),
-        ]
-    }
-
-    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
-        collector.extend(self.0.listenables());
-        collector.extend(self.1.listenables());
-        collector.extend(self.2.listenables());
-        collector.extend(self.3.listenables());
-        collector.extend(self.4.listenables());
-        collector.extend(self.5.listenables());
-        collector.extend(self.6.listenables());
-    }
-}
-
-// Implement ViewTuple for 8-tuple
-impl<V1: View, V2: View, V3: View, V4: View, V5: View, V6: View, V7: View, V8: View> ViewTuple
-    for (V1, V2, V3, V4, V5, V6, V7, V8)
-{
-    fn create_elements(&self) -> Vec<Box<dyn Element>> {
-        vec![
-            self.0.create_element(),
-            self.1.create_element(),
-            self.2.create_element(),
-            self.3.create_element(),
-            self.4.create_element(),
-            self.5.create_element(),
-            self.6.create_element(),
-            self.7.create_element(),
-        ]
-    }
-
-    fn clone_views(&self) -> Vec<Box<dyn View>> {
-        vec![
-            self.0.clone_view(),
-            self.1.clone_view(),
-            self.2.clone_view(),
-            self.3.clone_view(),
-            self.4.clone_view(),
-            self.5.clone_view(),
-            self.6.clone_view(),
-            self.7.clone_view(),
-        ]
-    }
-
-    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
-        collector.extend(self.0.listenables());
-        collector.extend(self.1.listenables());
-        collector.extend(self.2.listenables());
-        collector.extend(self.3.listenables());
-        collector.extend(self.4.listenables());
-        collector.extend(self.5.listenables());
-        collector.extend(self.6.listenables());
-        collector.extend(self.7.listenables());
-    }
-}
-
-// Implement ViewTuple for 9-tuple
-impl<V1: View, V2: View, V3: View, V4: View, V5: View, V6: View, V7: View, V8: View, V9: View>
-    ViewTuple for (V1, V2, V3, V4, V5, V6, V7, V8, V9)
-{
-    fn create_elements(&self) -> Vec<Box<dyn Element>> {
-        vec![
-            self.0.create_element(),
-            self.1.create_element(),
-            self.2.create_element(),
-            self.3.create_element(),
-            self.4.create_element(),
-            self.5.create_element(),
-            self.6.create_element(),
-            self.7.create_element(),
-            self.8.create_element(),
-        ]
-    }
-
-    fn clone_views(&self) -> Vec<Box<dyn View>> {
-        vec![
-            self.0.clone_view(),
-            self.1.clone_view(),
-            self.2.clone_view(),
-            self.3.clone_view(),
-            self.4.clone_view(),
-            self.5.clone_view(),
-            self.6.clone_view(),
-            self.7.clone_view(),
-            self.8.clone_view(),
-        ]
-    }
-
-    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
-        collector.extend(self.0.listenables());
-        collector.extend(self.1.listenables());
-        collector.extend(self.2.listenables());
-        collector.extend(self.3.listenables());
-        collector.extend(self.4.listenables());
-        collector.extend(self.5.listenables());
-        collector.extend(self.6.listenables());
-        collector.extend(self.7.listenables());
-        collector.extend(self.8.listenables());
-    }
-}
-
-// Implement ViewTuple for 10-tuple
-impl<
-    V1: View,
-    V2: View,
-    V3: View,
-    V4: View,
-    V5: View,
-    V6: View,
-    V7: View,
-    V8: View,
-    V9: View,
-    V10: View,
-> ViewTuple for (V1, V2, V3, V4, V5, V6, V7, V8, V9, V10)
-{
-    fn create_elements(&self) -> Vec<Box<dyn Element>> {
-        vec![
-            self.0.create_element(),
-            self.1.create_element(),
-            self.2.create_element(),
-            self.3.create_element(),
-            self.4.create_element(),
-            self.5.create_element(),
-            self.6.create_element(),
-            self.7.create_element(),
-            self.8.create_element(),
-            self.9.create_element(),
-        ]
-    }
-
-    fn clone_views(&self) -> Vec<Box<dyn View>> {
-        vec![
-            self.0.clone_view(),
-            self.1.clone_view(),
-            self.2.clone_view(),
-            self.3.clone_view(),
-            self.4.clone_view(),
-            self.5.clone_view(),
-            self.6.clone_view(),
-            self.7.clone_view(),
-            self.8.clone_view(),
-            self.9.clone_view(),
-        ]
-    }
-
-    fn collect_listenables<'a>(&'a self, collector: &mut Vec<&'a dyn Listenable>) {
-        collector.extend(self.0.listenables());
-        collector.extend(self.1.listenables());
-        collector.extend(self.2.listenables());
-        collector.extend(self.3.listenables());
-        collector.extend(self.4.listenables());
-        collector.extend(self.5.listenables());
-        collector.extend(self.6.listenables());
-        collector.extend(self.7.listenables());
-        collector.extend(self.8.listenables());
-        collector.extend(self.9.listenables());
-    }
-}
+tuple_views!(V1 0);
+tuple_views!(V1 0, V2 1);
+tuple_views!(V1 0, V2 1, V3 2);
+tuple_views!(V1 0, V2 1, V3 2, V4 3);
+tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4);
+tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4, V6 5);
+tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4, V6 5, V7 6);
+tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4, V6 5, V7 6, V8 7);
+tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4, V6 5, V7 6, V8 7, V9 8);
+tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4, V6 5, V7 6, V8 7, V9 8, V10 9);

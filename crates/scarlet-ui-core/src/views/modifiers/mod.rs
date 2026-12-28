@@ -7,6 +7,7 @@ mod alignment;
 mod animation_scope;
 mod background;
 mod border;
+mod chain;
 mod clip;
 mod events;
 mod frame;
@@ -25,6 +26,9 @@ pub use alignment::{AlignmentFrame, AlignmentRenderObject};
 pub use animation_scope::AnimationScope;
 pub use background::{Background, BackgroundRenderObject};
 pub use border::{Border, BorderRenderObject};
+pub(crate) use chain::ChainRenderObject;
+#[doc(hidden)]
+pub use chain::{LayoutModifier, LayoutStep};
 pub use clip::{Clip, ClipRenderObject};
 pub use events::{
     Focusable, FocusableRenderObject, OnClick, OnClickRenderObject, OnEvent, OnEventRenderObject,
