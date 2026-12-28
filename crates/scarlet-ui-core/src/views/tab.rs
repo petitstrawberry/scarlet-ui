@@ -19,6 +19,7 @@ use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::style;
+use crate::views::style::Glass;
 use crate::views::{HorizontalSizeClass, WindowSizeClass};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -145,6 +146,10 @@ impl TabItem {
 /// Defaults use inset rounded selections without separator or indicator lines.
 /// Override these values to match an application's surfaces without replacing
 /// the tab bar's interaction behavior.
+///
+/// These are plain colors: `TabStyle::default()` has those of the view that is
+/// being described, see [`ColorPalette::current`]. Tabs without a style of
+/// their own follow the palette around them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TabStyle {
     /// Background of the full tab bar.
@@ -170,7 +175,7 @@ pub struct TabStyle {
 
 impl Default for TabStyle {
     fn default() -> Self {
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         Self {
             background_color: style::surface_color(&palette, style::SurfaceRole::Structural),
             selected_color: palette.surface(),
@@ -193,8 +198,9 @@ pub struct TabView {
     tab_bar_placement: TabBarPlacement,
     tab_padding: f32,
     font_size: f32,
-    style: TabStyle,
-    material: Option<style::GlassMaterial>,
+    /// `None` for the standard look, which depends on the palette.
+    style: Option<TabStyle>,
+    material: Option<Glass>,
 }
 
 impl TabView {
@@ -232,22 +238,40 @@ impl TabView {
             tab_bar_placement: TabBarPlacement::Automatic,
             tab_padding: 16.0,
             font_size: 14.0,
-            style: TabStyle::default(),
-            material: None,
+            style: None,
+            material: Some(Glass::Regular),
         }
-        .material(style::GlassMaterial::regular())
+    }
+
+    fn current_style(&self) -> TabStyle {
+        if let Some(style) = self.style {
+            return style;
+        }
+        let standard = TabStyle::default();
+        if self.material.is_none() {
+            return standard;
+        }
+        let palette = ColorPalette::current();
+        TabStyle {
+            background_color: Color::TRANSPARENT,
+            selected_color: palette.primary().with_opacity(0.075),
+            hover_color: palette.text().with_opacity(0.045),
+            border_color: Color::TRANSPARENT,
+            indicator_height: 0.0,
+            ..standard
+        }
     }
 
     /// Select shared Bubble Glass (default) or the original solid tab strip.
     /// Resets appearance colors; placement, dimensions and selection are retained.
     /// Apply `.style(...)` afterward to customize the chosen appearance.
     pub fn chrome_style(mut self, appearance: style::ChromeStyle) -> Self {
-        self.style = TabStyle::default();
-        self.material = None;
-        match appearance {
-            style::ChromeStyle::BubbleGlass => self.material(style::GlassMaterial::regular()),
-            style::ChromeStyle::Simple => self,
-        }
+        self.style = None;
+        self.material = match appearance {
+            style::ChromeStyle::BubbleGlass => Some(Glass::Regular),
+            style::ChromeStyle::Simple => None,
+        };
+        self
     }
 
     /// Set the colors and selected indicator of the tab bar.
@@ -260,7 +284,7 @@ impl TabView {
     ///
     /// Updated tab view.
     pub fn style(mut self, style: TabStyle) -> Self {
-        self.style = style;
+        self.style = Some(style);
         self
     }
 
@@ -269,13 +293,17 @@ impl TabView {
     /// A later `style` call can customize colors or opt into an indicator.
     /// Content layout and selection behavior are unchanged.
     pub fn material(mut self, material: style::GlassMaterial) -> Self {
-        let palette = ColorPalette::default();
-        self.material = Some(material);
-        self.style.background_color = Color::TRANSPARENT;
-        self.style.selected_color = palette.primary().with_opacity(0.075);
-        self.style.hover_color = palette.text().with_opacity(0.045);
-        self.style.border_color = Color::TRANSPARENT;
-        self.style.indicator_height = 0.0;
+        // An own label or indicator color stays, as it always did.
+        if let Some(own) = self.style.take() {
+            self.material = Some(material.into());
+            self.style = Some(TabStyle {
+                text_color: own.text_color,
+                selected_text_color: own.selected_text_color,
+                indicator_color: own.indicator_color,
+                ..self.current_style()
+            });
+        }
+        self.material = Some(material.into());
         self
     }
 
@@ -435,6 +463,7 @@ impl View for TabViewContent {
 }
 
 fn tab_render_object(view: &TabViewContent) -> TabViewRenderObject {
+    let style = view.tabs.current_style();
     let mut render_object = TabViewRenderObject::with_placement(
         view.tabs.labels(),
         view.tabs.selected_index_state().clone(),
@@ -442,16 +471,16 @@ fn tab_render_object(view: &TabViewContent) -> TabViewRenderObject {
         view.tabs.tab_bar_placement,
         view.tabs.tab_padding,
         view.tabs.font_size,
-        view.tabs.style.background_color,
-        view.tabs.style.selected_color,
-        view.tabs.style.hover_color,
-        view.tabs.style.border_color,
-        view.tabs.style.text_color,
-        view.tabs.style.selected_text_color,
+        style.background_color,
+        style.selected_color,
+        style.hover_color,
+        style.border_color,
+        style.text_color,
+        style.selected_text_color,
     );
-    render_object.material = view.tabs.material;
-    render_object.indicator_color = view.tabs.style.indicator_color;
-    render_object.indicator_height = view.tabs.style.indicator_height;
+    render_object.material = view.tabs.material.map(Glass::current);
+    render_object.indicator_color = style.indicator_color;
+    render_object.indicator_height = style.indicator_height;
     render_object
 }
 
@@ -585,7 +614,7 @@ impl TabViewRenderObject {
             border_color,
             text_color,
             selected_text_color,
-            indicator_color: ColorPalette::default().primary(),
+            indicator_color: ColorPalette::current().primary(),
             indicator_height: style::metrics().tab_indicator_height,
             material: None,
             size: Size::ZERO,
@@ -903,7 +932,7 @@ impl ElementRenderObject for TabViewRenderObject {
         if let Some(mut material) = self.material {
             // A restrained structural tint keeps the strip legible even on a
             // white canvas. It is a uniform material tint, not a bevel.
-            material.tint = ColorPalette::default()
+            material.tint = ColorPalette::current()
                 .text()
                 .with_opacity(0.018)
                 .blend_over(material.tint);
@@ -1050,15 +1079,16 @@ impl ElementRenderObject for TabViewRenderObject {
         self.tab_bar_placement = content.tabs.tab_bar_placement;
         self.tab_padding = content.tabs.tab_padding;
         self.font_size = content.tabs.font_size;
-        self.background_color = content.tabs.style.background_color;
-        self.selected_color = content.tabs.style.selected_color;
-        self.hover_color = content.tabs.style.hover_color;
-        self.border_color = content.tabs.style.border_color;
-        self.text_color = content.tabs.style.text_color;
-        self.selected_text_color = content.tabs.style.selected_text_color;
-        self.indicator_color = content.tabs.style.indicator_color;
-        self.indicator_height = content.tabs.style.indicator_height;
-        self.material = content.tabs.material;
+        let style = content.tabs.current_style();
+        self.background_color = style.background_color;
+        self.selected_color = style.selected_color;
+        self.hover_color = style.hover_color;
+        self.border_color = style.border_color;
+        self.text_color = style.text_color;
+        self.selected_text_color = style.selected_text_color;
+        self.indicator_color = style.indicator_color;
+        self.indicator_height = style.indicator_height;
+        self.material = content.tabs.material.map(Glass::current);
         self.hovered_index = self
             .hovered_index
             .filter(|index| *index < self.labels.len());
@@ -1666,9 +1696,9 @@ mod tests {
                 selected.clone(),
             ),
         ] {
-            assert_eq!(tabs.material, Some(style::GlassMaterial::regular()));
-            assert_eq!(tabs.style.background_color, Color::CLEAR);
-            assert_eq!(tabs.style.indicator_height, 0.0);
+            assert_eq!(tabs.material, Some(Glass::Regular));
+            assert_eq!(tabs.current_style().background_color, Color::CLEAR);
+            assert_eq!(tabs.current_style().indicator_height, 0.0);
             let mut render = tab_render_object(&TabViewContent { tabs: tabs.clone() });
             render.layout(LayoutConstraints::tight(300., 180.));
             assert!(render.reads_backdrop());
@@ -1691,17 +1721,20 @@ mod tests {
         let palette = ColorPalette::default();
         let tabs = TabView::new(vec![]).chrome_style(style::ChromeStyle::Simple);
         assert_eq!(
-            tabs.style.background_color,
+            tabs.current_style().background_color,
             style::surface_color(&palette, style::SurfaceRole::Structural)
         );
-        assert_eq!(tabs.style.selected_color, palette.surface());
-        assert_eq!(tabs.style.hover_color, palette.header_button_hover());
-        assert_eq!(tabs.style.border_color, Color::TRANSPARENT);
-        assert_eq!(tabs.style.text_color, palette.text_secondary());
-        assert_eq!(tabs.style.selected_text_color, palette.primary());
-        assert_eq!(tabs.style.indicator_color, palette.primary());
+        assert_eq!(tabs.current_style().selected_color, palette.surface());
         assert_eq!(
-            tabs.style.indicator_height,
+            tabs.current_style().hover_color,
+            palette.header_button_hover()
+        );
+        assert_eq!(tabs.current_style().border_color, Color::TRANSPARENT);
+        assert_eq!(tabs.current_style().text_color, palette.text_secondary());
+        assert_eq!(tabs.current_style().selected_text_color, palette.primary());
+        assert_eq!(tabs.current_style().indicator_color, palette.primary());
+        assert_eq!(
+            tabs.current_style().indicator_height,
             style::metrics().tab_indicator_height
         );
     }

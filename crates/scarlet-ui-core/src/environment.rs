@@ -1,5 +1,8 @@
 //! Values that a view hands to everything inside it.
 
+use once_cell::race::OnceBox;
+
+use crate::color::{AdaptiveColor, ColorPalette, ColorScheme, SystemColor};
 use crate::element::{ComponentElement, Element};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -94,13 +97,23 @@ impl EnvironmentKey for IsEnabled {
 
 /// What surrounds a view. Without any value it costs a null pointer, and an
 /// element that remembers it shares the rest with its neighbors.
+#[doc(hidden)]
 #[derive(Clone, Default)]
-pub(crate) struct Values(Option<Rc<Entry>>);
+pub struct Values(Option<Rc<Entry>>);
 
 struct Entry {
     key: TypeId,
     value: Box<dyn Any>,
+    /// Whether another value of this key is the same, if that can be told.
+    same: fn(&dyn Any, &dyn Any) -> bool,
     outer: Values,
+}
+
+fn same<T: PartialEq + 'static>(a: &dyn Any, b: &dyn Any) -> bool {
+    match (a.downcast_ref::<T>(), b.downcast_ref::<T>()) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
 }
 
 impl Values {
@@ -114,8 +127,76 @@ impl Values {
         Self(Some(Rc::new(Entry {
             key: TypeId::of::<K>(),
             value: Box::new(value),
+            same: |_, _| false,
             outer: self,
         })))
+    }
+
+    fn with_comparable<K: EnvironmentKey<Value: PartialEq>>(self, value: K::Value) -> Self {
+        Self(Some(Rc::new(Entry {
+            key: TypeId::of::<K>(),
+            value: Box::new(value),
+            same: same::<K::Value>,
+            outer: self,
+        })))
+    }
+
+    /// Whether nobody can tell these apart. `false` where that is not known.
+    pub(crate) fn is_same_as(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (None, None) => true,
+            (Some(a), Some(b)) => {
+                Rc::ptr_eq(a, b)
+                    || (a.key == b.key
+                        && (a.same)(a.value.as_ref(), b.value.as_ref())
+                        && a.outer.is_same_as(&b.outer))
+            }
+            _ => false,
+        }
+    }
+
+    fn colors(&self) -> Option<&Rc<Colors>> {
+        self.find(TypeId::of::<Colors>())?.downcast_ref()
+    }
+
+    /// Whether views look the same in both.
+    pub(crate) fn has_colors_of(&self, other: &Self) -> bool {
+        match (self.colors(), other.colors()) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b) || a.shown == b.shown,
+            (Some(colors), None) | (None, Some(colors)) => colors.shown == ColorPalette::light(),
+        }
+    }
+
+    fn with_colors(self, change: impl FnOnce(&mut Colors)) -> Self {
+        let mut colors = self
+            .colors()
+            .map_or_else(Colors::default, |colors| (**colors).clone());
+        change(&mut colors);
+        colors.shown = colors.resolve();
+        self.with_comparable::<Colors>(Rc::new(colors))
+    }
+
+    /// Choose the colors for light or dark surroundings.
+    pub(crate) fn with_color_scheme(self, scheme: ColorScheme) -> Self {
+        self.with_colors(|colors| colors.scheme = scheme)
+    }
+
+    /// Use other colors for the scheme of the palette, and that scheme.
+    pub(crate) fn with_palette(self, palette: ColorPalette) -> Self {
+        self.with_colors(|colors| {
+            colors.scheme = palette.scheme();
+            *colors.of_scheme() = palette;
+        })
+    }
+
+    /// Use other colors for both schemes.
+    pub(crate) fn with_palettes(self, light: ColorPalette, dark: ColorPalette) -> Self {
+        self.with_colors(|colors| (colors.light, colors.dark) = (light, dark))
+    }
+
+    pub(crate) fn with_tint(self, tint: AdaptiveColor) -> Self {
+        self.with_colors(|colors| colors.tint = Some(tint))
     }
 
     fn find(&self, key: TypeId) -> Option<&dyn Any> {
@@ -136,7 +217,7 @@ impl Values {
         if IsEnabled::current() {
             self
         } else {
-            self.with::<IsEnabled>(true)
+            self.with_comparable::<IsEnabled>(true)
         }
     }
 
@@ -158,9 +239,72 @@ impl Values {
     }
 }
 
+/// The colors around a view. This is the key as well as the value.
+#[derive(Clone, PartialEq)]
+struct Colors {
+    scheme: ColorScheme,
+    light: ColorPalette,
+    dark: ColorPalette,
+    tint: Option<AdaptiveColor>,
+    /// What the rest comes to.
+    shown: ColorPalette,
+}
+
+impl Default for Colors {
+    fn default() -> Self {
+        Self {
+            scheme: ColorScheme::Light,
+            light: ColorPalette::light(),
+            dark: ColorPalette::dark(),
+            tint: None,
+            shown: ColorPalette::light(),
+        }
+    }
+}
+
+impl EnvironmentKey for Colors {
+    type Value = Rc<Colors>;
+
+    fn default_value() -> Rc<Colors> {
+        Rc::default()
+    }
+}
+
+impl Colors {
+    fn of_scheme(&mut self) -> &mut ColorPalette {
+        match self.scheme {
+            ColorScheme::Light => &mut self.light,
+            ColorScheme::Dark => &mut self.dark,
+        }
+    }
+
+    fn resolve(&mut self) -> ColorPalette {
+        let palette = self.of_scheme().clone();
+        let Some(tint) = self.tint else {
+            return palette;
+        };
+        let tint = tint.resolve(&palette);
+        palette
+            .with(SystemColor::Primary, tint)
+            .with(SystemColor::PrimaryLight, tint.lighten(0.3))
+            .with(SystemColor::PrimaryDark, tint.darken(0.3))
+    }
+}
+
+/// Read the palette around the view that is being described or drawn.
+pub(crate) fn with_palette<T>(read: impl FnOnce(&ColorPalette) -> T) -> T {
+    // Most windows set none, and every color of every view asks.
+    static STANDARD: OnceBox<ColorPalette> = OnceBox::new();
+    match current().colors() {
+        Some(colors) => read(&colors.shown),
+        None => read(STANDARD.get_or_init(|| Box::new(ColorPalette::light()))),
+    }
+}
+
 /// Brings the previous environment back, also when unwinding.
+#[doc(hidden)]
 #[must_use]
-pub(crate) struct Scope(Option<Values>);
+pub struct Scope(Option<Values>);
 
 impl Drop for Scope {
     fn drop(&mut self) {
@@ -239,13 +383,20 @@ impl<V: View> EnvironmentView<V> {
         }
     }
 
+    pub(crate) fn changing(inner: V, change: impl Fn(Values) -> Values + 'static) -> Self {
+        Self {
+            inner,
+            change: Rc::new(change),
+        }
+    }
+
     pub(crate) fn disabled(inner: V, disabled: bool) -> Self {
         Self {
             inner,
             // Nothing inside a disabled view can be enabled again.
             change: Rc::new(move |outer| {
                 if disabled {
-                    outer.with::<IsEnabled>(false)
+                    outer.with_comparable::<IsEnabled>(false)
                 } else {
                     outer
                 }

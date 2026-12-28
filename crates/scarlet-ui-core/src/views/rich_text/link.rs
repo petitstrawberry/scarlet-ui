@@ -146,7 +146,7 @@ impl ElementRenderObject for LinkRenderObject {
         if !self.enabled || !(self.hovered || self.pressed || self.focused) {
             return true;
         }
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         for line in &self.lines {
             let rect = Rect::from_xywh(
                 origin.x + line.origin.x - OUTSET,

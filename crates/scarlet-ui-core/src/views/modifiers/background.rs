@@ -3,7 +3,7 @@
 //! Adds a background color behind a child view.
 
 use crate::animation::{Animated, Animation, current_transaction};
-use crate::color::Color;
+use crate::color::{AdaptiveColor, Color};
 use crate::element::LayoutConstraints;
 use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
 use crate::event::{Event, MouseEvent, Phase};
@@ -18,16 +18,16 @@ use core::time::Duration;
 #[derive(Clone)]
 pub struct Background<V: View> {
     inner: V,
-    color: Color,
-    hover_color: Option<Color>,
+    color: AdaptiveColor,
+    hover_color: Option<AdaptiveColor>,
 }
 
 impl<V: View> Background<V> {
     /// Create a new Background modifier
-    pub fn new(inner: V, color: Color) -> Self {
+    pub fn new(inner: V, color: impl Into<AdaptiveColor>) -> Self {
         Self {
             inner,
-            color,
+            color: color.into(),
             hover_color: None,
         }
     }
@@ -36,8 +36,8 @@ impl<V: View> Background<V> {
     ///
     /// Hover stays in the render object, so changing it repaints this view
     /// without rebuilding application state or laying out its children.
-    pub fn hover_color(mut self, color: Color) -> Self {
-        self.hover_color = Some(color);
+    pub fn hover_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.hover_color = Some(color.into());
         self
     }
 
@@ -48,7 +48,7 @@ impl<V: View> Background<V> {
 
     /// Get the background color
     pub fn background_color(&self) -> Color {
-        self.color
+        self.color.current()
     }
 }
 
@@ -57,14 +57,14 @@ impl<V: View + Clone> View for Background<V> {
         Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| {
-                let mut render = BackgroundRenderObject::new(view.color);
-                render.hover_color = view.hover_color;
+                let mut render = BackgroundRenderObject::new(view.color.current());
+                render.hover_color = view.hover_color.map(AdaptiveColor::current);
                 render
             },
             |render, view| {
                 render.update_colors(
-                    view.color,
-                    view.hover_color,
+                    view.color.current(),
+                    view.hover_color.map(AdaptiveColor::current),
                     current_transaction().effective_animation(),
                 )
             },

@@ -1047,7 +1047,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TableR
     }
 
     fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let header = Rect::from_xywh(origin.x, origin.y, self.size.width, HEADER_HEIGHT);
         let style = TextStyle::Caption;
         let font_size = style.font_size();
@@ -1133,7 +1133,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TableR
     fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
         let focused = self.shared.focused.0.get();
         if focused {
-            style::control_focus(ctx, Rect::new(origin, self.size), &ColorPalette::default());
+            style::control_focus(ctx, Rect::new(origin, self.size), &ColorPalette::current());
         }
         focused
     }
@@ -1514,7 +1514,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for RowRen
         let selected = self.selected.load(Ordering::Relaxed);
         self.painted.set(selected);
         if selected {
-            let palette = ColorPalette::default();
+            let palette = ColorPalette::current();
             let rect = Rect::from_xywh(
                 origin.x + 3.0,
                 origin.y + 1.0,

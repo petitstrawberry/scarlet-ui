@@ -800,7 +800,7 @@ impl ElementRenderObject for SelectRenderObject {
         let trigger_h = self.effective_row_height();
         let selected_index = self.clamped_selected_index();
         let selected_label = self.options.get(selected_index);
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let text = if self.enabled {
             palette.text_primary()
         } else {

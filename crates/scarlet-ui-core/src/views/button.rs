@@ -3,7 +3,7 @@
 //! Button displays a label and triggers an action when clicked.
 
 use crate::buffer::Buffer;
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics;
@@ -11,6 +11,7 @@ use crate::icon::{Icon, IconFill, IconSize, IconStyle, IconWeight};
 use crate::renderer::PaintContext;
 use crate::view::View;
 use crate::views::style;
+use crate::views::style::Glass;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -27,18 +28,18 @@ pub struct Button {
     icon: Option<Icon>,
     icon_size: Option<IconSize>,
     icon_style: IconStyle,
-    icon_color: Option<Color>,
+    icon_color: Option<AdaptiveColor>,
     on_click: Option<Arc<dyn Fn() + 'static>>,
-    background_color: Color,
-    hover_background_color: Option<Color>,
-    pressed_background_color: Option<Color>,
-    border_color: Color,
-    text_color: Color,
+    background_color: AdaptiveColor,
+    hover_background_color: Option<AdaptiveColor>,
+    pressed_background_color: Option<AdaptiveColor>,
+    border_color: AdaptiveColor,
+    text_color: AdaptiveColor,
     font_size: f32,
     padding: Option<f32>,
     press_repeat: Option<(Duration, Duration)>,
     appearance: ButtonAppearance,
-    material: Option<style::GlassMaterial>,
+    material: Option<Glass>,
     enabled: bool,
 }
 
@@ -52,7 +53,6 @@ impl Button {
     /// Create a new Button with the given label
     pub fn new(label: impl Into<String>) -> Self {
         let label_str = label.into();
-        let palette = ColorPalette::default();
         Self {
             label: label_str,
             icon: None,
@@ -60,16 +60,16 @@ impl Button {
             icon_style: IconStyle::default(),
             icon_color: None,
             on_click: None,
-            background_color: palette.button_background(),
+            background_color: SystemColor::ButtonBackground.into(),
             hover_background_color: None,
             pressed_background_color: None,
-            border_color: palette.border(),
-            text_color: palette.text_primary(),
+            border_color: SystemColor::Border.into(),
+            text_color: SystemColor::Text.into(),
             font_size: style::CONTROL_FONT_SIZE,
             padding: None,
             press_repeat: None,
             appearance: ButtonAppearance::Raised,
-            material: Some(style::GlassMaterial::button()),
+            material: Some(Glass::Button),
             enabled: true,
         }
     }
@@ -77,7 +77,7 @@ impl Button {
     /// Use the shared backdrop material on a raised button, without changing geometry or input.
     /// Header-style buttons retain their compact, transparent treatment.
     pub fn material(mut self, material: style::GlassMaterial) -> Self {
-        self.material = Some(material);
+        self.material = Some(material.into());
         self
     }
 
@@ -105,7 +105,6 @@ impl Button {
     ///
     /// A button sized for application toolbars and header bars.
     pub fn icon_only(icon: Icon) -> Self {
-        let palette = ColorPalette::default();
         Self {
             label: String::new(),
             icon: Some(icon),
@@ -113,16 +112,16 @@ impl Button {
             icon_style: IconStyle::default(),
             icon_color: None,
             on_click: None,
-            background_color: palette.button_background(),
+            background_color: SystemColor::ButtonBackground.into(),
             hover_background_color: None,
             pressed_background_color: None,
-            border_color: palette.border(),
-            text_color: palette.text_primary(),
+            border_color: SystemColor::Border.into(),
+            text_color: SystemColor::Text.into(),
             font_size: style::CONTROL_FONT_SIZE,
             padding: None,
             press_repeat: None,
             appearance: ButtonAppearance::Raised,
-            material: Some(style::GlassMaterial::button()),
+            material: Some(Glass::Button),
             enabled: true,
         }
     }
@@ -230,8 +229,8 @@ impl Button {
     /// # Returns
     ///
     /// The updated button.
-    pub fn icon_color(mut self, color: Color) -> Self {
-        self.icon_color = Some(color);
+    pub fn icon_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.icon_color = Some(color.into());
         self
     }
 
@@ -242,12 +241,11 @@ impl Button {
     /// The updated button with transparent rest-state chrome, semantic rounded
     /// hover and pressed fills, and compact padding.
     pub fn header_style(mut self) -> Self {
-        let palette = ColorPalette::default();
-        self.background_color = Color::CLEAR;
-        self.hover_background_color = Some(palette.header_button_hover());
-        self.pressed_background_color = Some(palette.header_button_pressed());
-        self.border_color = Color::CLEAR;
-        self.text_color = palette.text();
+        self.background_color = Color::CLEAR.into();
+        self.hover_background_color = Some(SystemColor::HeaderButtonHover.into());
+        self.pressed_background_color = Some(SystemColor::HeaderButtonPressed.into());
+        self.border_color = Color::CLEAR.into();
+        self.text_color = SystemColor::Text.into();
         self.padding = Some(6.0);
         self.appearance = ButtonAppearance::Header;
         self
@@ -261,22 +259,22 @@ impl Button {
 
     /// Set a custom background color, opting out of the default glass material.
     /// Call `material` afterward to restore a backdrop material.
-    pub fn background_color(mut self, color: Color) -> Self {
-        self.background_color = color;
+    pub fn background_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.background_color = color.into();
         self.material = None;
         self
     }
 
     /// Set the text color
-    pub fn text_color(mut self, color: Color) -> Self {
-        self.text_color = color;
+    pub fn text_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.text_color = color.into();
         self
     }
 
     /// Set a custom border color, opting out of the default glass material.
     /// Call `material` afterward to restore a backdrop material.
-    pub fn border_color(mut self, color: Color) -> Self {
-        self.border_color = color;
+    pub fn border_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.border_color = color.into();
         self.material = None;
         self
     }
@@ -312,17 +310,17 @@ impl Button {
 
     /// Get the background color
     pub fn get_background_color(&self) -> Color {
-        self.background_color
+        self.background_color.current()
     }
 
     /// Get the text color
     pub fn get_text_color(&self) -> Color {
-        self.text_color
+        self.text_color.current()
     }
 
     /// Get the border color
     pub fn get_border_color(&self) -> Color {
-        self.border_color
+        self.border_color.current()
     }
 
     /// Get the font size
@@ -372,19 +370,21 @@ impl Button {
             self.label.clone(),
             self.icon,
             self.icon_style,
-            self.icon_color,
-            self.background_color,
-            self.border_color,
-            self.text_color,
+            self.icon_color.map(AdaptiveColor::current),
+            self.background_color.current(),
+            self.border_color.current(),
+            self.text_color.current(),
             self.font_size,
             self.get_padding(),
         );
         render_object.padding = self.padding;
         render_object.icon_size = self.icon_size;
-        render_object.hover_background_color = self.hover_background_color;
-        render_object.pressed_background_color = self.pressed_background_color;
+        render_object.hover_background_color =
+            self.hover_background_color.map(AdaptiveColor::current);
+        render_object.pressed_background_color =
+            self.pressed_background_color.map(AdaptiveColor::current);
         render_object.appearance = self.appearance;
-        render_object.material = self.material;
+        render_object.material = self.material.map(Glass::current);
         render_object.enabled = self.enabled;
         render_object.repeats_on_press = self.press_repeat.is_some();
         render_object
@@ -824,7 +824,7 @@ impl ElementRenderObject for ButtonRenderObject {
                 // Glass controls share the thin editing surface. Feedback comes
                 // from the material tint, not a raised face or contact shadow.
                 if self.enabled && self.material.is_none() {
-                    let shadow = ColorPalette::default().shadow();
+                    let shadow = ColorPalette::current().shadow();
                     style::elevation_shadow(
                         ctx,
                         rect,
@@ -925,16 +925,18 @@ impl ElementRenderObject for ButtonRenderObject {
             && self.icon == button.icon
             && self.icon_size == button.icon_size
             && self.icon_style == button.icon_style
-            && self.icon_color == button.icon_color
-            && self.background_color == button.background_color
-            && self.hover_background_color == button.hover_background_color
-            && self.pressed_background_color == button.pressed_background_color
-            && self.border_color == button.border_color
-            && self.text_color == button.text_color
+            && self.icon_color == button.icon_color.map(AdaptiveColor::current)
+            && self.background_color == button.background_color.current()
+            && self.hover_background_color
+                == button.hover_background_color.map(AdaptiveColor::current)
+            && self.pressed_background_color
+                == button.pressed_background_color.map(AdaptiveColor::current)
+            && self.border_color == button.border_color.current()
+            && self.text_color == button.text_color.current()
             && self.font_size == button.font_size
             && self.padding == button.padding
             && self.appearance == button.appearance
-            && self.material == button.material
+            && self.material == button.material.map(Glass::current)
             && self.enabled == button.enabled
         {
             return crate::element::UpdateResult::NoChange;
@@ -943,16 +945,16 @@ impl ElementRenderObject for ButtonRenderObject {
         self.icon = button.icon;
         self.icon_size = button.icon_size;
         self.icon_style = button.icon_style;
-        self.icon_color = button.icon_color;
-        self.background_color = button.background_color;
-        self.hover_background_color = button.hover_background_color;
-        self.pressed_background_color = button.pressed_background_color;
-        self.border_color = button.border_color;
-        self.text_color = button.text_color;
+        self.icon_color = button.icon_color.map(AdaptiveColor::current);
+        self.background_color = button.background_color.current();
+        self.hover_background_color = button.hover_background_color.map(AdaptiveColor::current);
+        self.pressed_background_color = button.pressed_background_color.map(AdaptiveColor::current);
+        self.border_color = button.border_color.current();
+        self.text_color = button.text_color.current();
         self.font_size = button.font_size;
         self.padding = button.padding;
         self.appearance = button.appearance;
-        self.material = button.material;
+        self.material = button.material.map(Glass::current);
         self.enabled = button.enabled;
         if !self.enabled {
             self.hovered = false;
@@ -1013,15 +1015,23 @@ mod tests {
 
     #[test]
     fn header_buffer_and_paint_keep_the_same_fractional_label_origin() {
-        let mut button = Button::new("Visible").header_style()
-            .font_size(17.25).background_color(Color::CLEAR).text_color(Color::WHITE)
+        let mut button = Button::new("Visible")
+            .header_style()
+            .font_size(17.25)
+            .background_color(Color::CLEAR)
+            .text_color(Color::WHITE)
             .build_render_object();
         button.layout(LayoutConstraints::tight(90.5, 29.5));
         button.render();
         let mut ctx = PaintContext::new();
         button.paint(&mut ctx, Point::ZERO);
         let mut expected = Buffer::from_logical_dimensions(91, 30);
-        crate::renderer::CpuPaintRenderer::execute_into_buffer(&mut expected, Color::CLEAR, &ctx, None);
+        crate::renderer::CpuPaintRenderer::execute_into_buffer(
+            &mut expected,
+            Color::CLEAR,
+            &ctx,
+            None,
+        );
         assert_eq!(button.get_buffer().unwrap().as_slice(), expected.as_slice());
     }
 
@@ -1218,7 +1228,7 @@ mod tests {
     #[test]
     fn header_style_uses_transparent_rest_and_distinct_semantic_state_fills() {
         let mut render_object = laid_out(Button::new("").header_style());
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
 
         assert_eq!(render_object.current_background(), Color::CLEAR);
         render_object.render();
@@ -1256,7 +1266,7 @@ mod tests {
     #[test]
     fn standard_button_has_distinct_flat_interaction_colors() {
         let mut render_object = laid_out(Button::new(""));
-        let base = ColorPalette::default().button_background();
+        let base = ColorPalette::current().button_background();
 
         assert_eq!(render_object.current_background(), base);
         render_object.set_hovered(true);
@@ -1392,12 +1402,12 @@ mod tests {
         render_object.set_hovered(true);
         assert_eq!(
             render_object.current_background(),
-            ColorPalette::default().header_button_hover()
+            ColorPalette::current().header_button_hover()
         );
         render_object.set_pressed(true);
         assert_eq!(
             render_object.current_background(),
-            ColorPalette::default().header_button_pressed()
+            ColorPalette::current().header_button_pressed()
         );
     }
 }

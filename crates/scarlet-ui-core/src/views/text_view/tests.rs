@@ -320,7 +320,7 @@ fn text_view_default_selection_color_uses_palette_primary() {
     let view = TextView::new(text, selection);
 
     assert_eq!(
-        view.selection_color,
+        view.current_selection_color(),
         crate::views::style::text_selection_highlight(
             ColorPalette::default().primary(),
             crate::views::style::surface_color(

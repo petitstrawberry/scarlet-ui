@@ -9,7 +9,7 @@ mod tests;
 pub(crate) use link::LinkRenderObject;
 
 use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, AccessibilityRole};
-use crate::color::{Color, ColorPalette, ColorScheme};
+use crate::color::{AdaptiveColor, Color, ColorPalette, ColorScheme, SystemColor};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
@@ -55,8 +55,8 @@ pub struct TextSpan {
     strikethrough: bool,
     code: bool,
     font_size: Option<f32>,
-    color: Option<Color>,
-    background: Option<Color>,
+    color: Option<AdaptiveColor>,
+    background: Option<AdaptiveColor>,
     link: Option<String>,
 }
 
@@ -123,14 +123,14 @@ impl TextSpan {
     }
 
     /// Set the text color.
-    pub fn color(mut self, color: Color) -> Self {
-        self.color = Some(color);
+    pub fn color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.color = Some(color.into());
         self
     }
 
     /// Set a color behind the text, for example to mark a search result.
-    pub fn background(mut self, color: Color) -> Self {
-        self.background = Some(color);
+    pub fn background(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.background = Some(color.into());
         self
     }
 
@@ -201,7 +201,7 @@ pub struct RichText {
     spans: Arc<Vec<TextSpan>>,
     font_size: f32,
     weight: FontWeight,
-    color: Color,
+    color: AdaptiveColor,
     line_limit: Option<usize>,
     alignment: TextAlignment,
     heading_level: Option<u8>,
@@ -220,7 +220,7 @@ impl RichText {
             spans: Arc::new(spans.into_iter().map(Into::into).collect()),
             font_size: TextStyle::Body.font_size(),
             weight: FontWeight::Regular,
-            color: ColorPalette::default().text_primary(),
+            color: SystemColor::Text.into(),
             line_limit: None,
             alignment: TextAlignment::Leading,
             heading_level: None,
@@ -270,14 +270,14 @@ impl RichText {
     }
 
     /// Set the text color where a piece does not say it.
-    pub fn color(mut self, color: Color) -> Self {
-        self.color = color;
+    pub fn color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.color = color.into();
         self
     }
 
-    /// Apply a semantic foreground tone from the current default palette.
+    /// Apply a semantic foreground tone of the palette around the text.
     pub fn tone(self, tone: TextTone) -> Self {
-        self.color(tone.color(&ColorPalette::default()))
+        self.color(tone)
     }
 
     /// How many lines the text may take: `None` (the default) for as many as
@@ -433,9 +433,11 @@ impl RichTextRenderObject {
             if !self.enabled {
                 return palette.text_tertiary();
             }
-            return span.color.unwrap_or_else(|| link_color(palette));
+            return span
+                .color
+                .map_or_else(|| link_color(palette), AdaptiveColor::current);
         }
-        span.color.unwrap_or(self.text.color)
+        span.color.unwrap_or(self.text.color).current()
     }
 }
 
@@ -505,7 +507,7 @@ impl ElementRenderObject for RichTextRenderObject {
             self.size.width + outsets.left + outsets.right,
             self.size.height,
         ));
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let spans = &self.text.spans;
         for line in self.layout.lines() {
             let top = origin.y + line.top;
@@ -515,7 +517,7 @@ impl ElementRenderObject for RichTextRenderObject {
                 let background = |index: usize| {
                     let span: &TextSpan = &spans[index];
                     let code = palette.text_primary().with_opacity(0.08);
-                    span.background.or(span.code.then_some(code))
+                    (span.background.map(AdaptiveColor::current)).or(span.code.then_some(code))
                 };
                 let Some(color) = background(first.span) else {
                     continue;

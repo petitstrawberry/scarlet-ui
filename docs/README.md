@@ -6,6 +6,7 @@ The repository files below are the documentation sources; the website imports th
 ## Application and platform guides
 
 - [Application guide](APPLICATION_GUIDE.md): scenes, windows, layout, input, and common views.
+- [Colors](COLORS.md): light and dark, own palettes, and colors that adapt.
 - [Bindings and the environment](STATE_AND_ENVIRONMENT.md): editing a part of a state, values for a whole subtree, and disabling it.
 - [Rich text](RICH_TEXT.md): pieces with their own look, inline Markdown, links, selecting and copying, and fonts.
 - [Accessibility](ACCESSIBILITY.md): screen readers, describing custom views, and testing by role and name.

@@ -16,7 +16,7 @@ use core::any::Any;
 use core::fmt;
 
 use crate::buffer::Buffer;
-use crate::color::Color;
+use crate::color::{AdaptiveColor, Color};
 use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::os::Mutex;
@@ -323,7 +323,7 @@ impl VectorImageData {
 pub struct Image {
     source: ImageSource,
     fit_mode: ImageFit,
-    tint: Option<Color>,
+    tint: Option<AdaptiveColor>,
     /// Set for a picture that is read in the background, instead of `source`.
     load: Option<Arc<loading::Load>>,
 }
@@ -433,8 +433,8 @@ impl Image {
     }
 
     /// Draw everything in one color and keep only the shapes, as for icons.
-    pub fn tint(mut self, color: Color) -> Self {
-        self.tint = Some(color);
+    pub fn tint(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.tint = Some(color.into());
         self
     }
 
@@ -464,7 +464,7 @@ impl View for Image {
         Box::new(RenderElement::new(
             self.clone(),
             ImageRenderObject {
-                tint: self.tint,
+                tint: self.tint.map(AdaptiveColor::current),
                 ..ImageRenderObject::new(self.current_source(), self.fit_mode)
             },
         ))
@@ -758,14 +758,14 @@ impl ElementRenderObject for ImageRenderObject {
         };
         let source = image.current_source();
         if self.fit_mode == image.fit_mode
-            && self.tint == image.tint
+            && self.tint == image.tint.map(AdaptiveColor::current)
             && self.source.same_source(&source)
         {
             return crate::element::UpdateResult::NoChange;
         }
         self.source = source;
         self.fit_mode = image.fit_mode;
-        self.tint = image.tint;
+        self.tint = image.tint.map(AdaptiveColor::current);
         crate::element::UpdateResult::Updated
     }
 

@@ -8,7 +8,7 @@ use crate::accessibility::{
     AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityProperties,
     AccessibilityRole, AccessibilityScroll,
 };
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
 };
@@ -142,7 +142,7 @@ pub struct ScrollView<V: View> {
     exclusive_axis_lock_ratio: f32,
     exclusive_axis_lock_min_delta: f32,
     scrollbar_visibility: ScrollbarVisibility,
-    scrollbar_color: Option<Color>,
+    scrollbar_color: Option<AdaptiveColor>,
     selection_index_state: Option<State<Option<usize>>>,
     selection_range_state: Option<State<Option<(f32, f32)>>>,
     selection_item_extent: Option<f32>,
@@ -402,8 +402,8 @@ impl<V: View> ScrollView<V> {
     /// # Returns
     ///
     /// Updated scroll view.
-    pub fn scrollbar_color(mut self, color: Color) -> Self {
-        self.scrollbar_color = Some(color);
+    pub fn scrollbar_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.scrollbar_color = Some(color.into());
         self
     }
 
@@ -655,7 +655,7 @@ impl<V: View> ScrollView<V> {
     ///
     /// Explicit scrollbar thumb color, if configured.
     pub fn scrollbar_color_value(&self) -> Option<Color> {
-        self.scrollbar_color
+        self.scrollbar_color.map(AdaptiveColor::current)
     }
 }
 
@@ -1011,7 +1011,7 @@ impl<V: View> ScrollViewRenderObject<V> {
 
     fn scrollbar_color(&self) -> Color {
         self.scrollbar_color.unwrap_or_else(|| {
-            ColorPalette::default()
+            ColorPalette::current()
                 .secondary()
                 .with_opacity(default_scrollbar_opacity())
         })

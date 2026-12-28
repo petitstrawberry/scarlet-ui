@@ -5,14 +5,15 @@
 //! the resulting view to this wrapper. `NavigationView::header` uses the same
 //! pattern for a header above its selected page.
 
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, SystemColor};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
-use crate::views::style::{self, ChromeStyle, GlassMaterial, SurfaceRole};
+use crate::views::style::Glass;
+use crate::views::style::{self, ChromeStyle, GlassMaterial};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::any::Any;
@@ -26,9 +27,9 @@ use core::any::Any;
 pub struct HeaderBar<C: View + Clone> {
     content: C,
     height: f32,
-    background: Color,
-    border: Color,
-    material: Option<GlassMaterial>,
+    background: AdaptiveColor,
+    border: AdaptiveColor,
+    material: Option<Glass>,
     corner_radius: f32,
 }
 
@@ -43,13 +44,12 @@ impl<C: View + Clone> HeaderBar<C> {
     ///
     /// A Bubble Glass header. Appearance adds no padding or safe-area insets.
     pub fn new(content: C) -> Self {
-        let palette = ColorPalette::default();
         Self {
             content,
             height: 48.0,
-            background: style::surface_color(&palette, SurfaceRole::Structural),
-            border: Color::CLEAR,
-            material: Some(GlassMaterial::regular()),
+            background: SystemColor::BackgroundSecondary.into(),
+            border: Color::CLEAR.into(),
+            material: Some(Glass::Regular),
             corner_radius: 16.0,
         }
     }
@@ -57,24 +57,23 @@ impl<C: View + Clone> HeaderBar<C> {
     /// Select Bubble Glass (default) or the original solid header and divider.
     /// This resets appearance colors, but preserves the configured shape/height.
     pub fn chrome_style(mut self, appearance: ChromeStyle) -> Self {
-        let palette = ColorPalette::default();
-        self.background = style::surface_color(&palette, SurfaceRole::Structural);
+        self.background = SystemColor::BackgroundSecondary.into();
         self.material = match appearance {
-            ChromeStyle::BubbleGlass => Some(GlassMaterial::regular()),
+            ChromeStyle::BubbleGlass => Some(Glass::Regular),
             ChromeStyle::Simple => None,
         };
         self.border = if self.material.is_some() {
-            Color::CLEAR
+            Color::CLEAR.into()
         } else {
-            palette.divider()
+            SystemColor::Divider.into()
         };
         self
     }
 
     /// Customize the glass material independently from the header's shape.
     pub fn material(mut self, material: GlassMaterial) -> Self {
-        self.material = Some(material);
-        self.border = Color::CLEAR;
+        self.material = Some(material.into());
+        self.border = Color::CLEAR.into();
         self
     }
 
@@ -111,8 +110,8 @@ impl<C: View + Clone> HeaderBar<C> {
     /// # Returns
     ///
     /// The updated header bar.
-    pub fn surface(mut self, color: Color) -> Self {
-        self.background = color;
+    pub fn surface(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.background = color.into();
         // Explicit fills, including CLEAR for externally styled headers, must
         // not retain a hidden second backdrop layer.
         self.material = None;
@@ -128,8 +127,8 @@ impl<C: View + Clone> HeaderBar<C> {
     /// # Returns
     ///
     /// The updated header bar.
-    pub fn separator(mut self, color: Color) -> Self {
-        self.border = color;
+    pub fn separator(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.border = color.into();
         self
     }
 
@@ -144,25 +143,28 @@ impl<C: View + Clone + 'static> View for HeaderBar<C> {
         Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| {
-                let mut render =
-                    HeaderBarRenderObject::new(view.height, view.background, view.border);
-                render.material = view.material;
+                let mut render = HeaderBarRenderObject::new(
+                    view.height,
+                    view.background.current(),
+                    view.border.current(),
+                );
+                render.material = view.material.map(Glass::current);
                 render.corner_radius = view.corner_radius;
                 render
             },
             |render, view| {
                 if render.height == view.height
-                    && render.background == view.background
-                    && render.border == view.border
-                    && render.material == view.material
+                    && render.background == view.background.current()
+                    && render.border == view.border.current()
+                    && render.material == view.material.map(Glass::current)
                     && render.corner_radius == view.corner_radius
                 {
                     return UpdateResult::NoChange;
                 }
                 render.height = view.height;
-                render.background = view.background;
-                render.border = view.border;
-                render.material = view.material;
+                render.background = view.background.current();
+                render.border = view.border.current();
+                render.material = view.material.map(Glass::current);
                 render.corner_radius = view.corner_radius;
                 UpdateResult::Updated
             },
@@ -347,6 +349,6 @@ mod tests {
                 .reads_backdrop()
         );
         let material = GlassMaterial::regular().opacity(0.3).blur_radius(4.);
-        assert_eq!(explicit.material(material).material, Some(material));
+        assert_eq!(explicit.material(material).material, Some(material.into()));
     }
 }

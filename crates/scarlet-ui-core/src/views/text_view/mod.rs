@@ -31,7 +31,7 @@ pub use layout::{TextViewLayout, VisualLine};
 pub use selection::{TabMode, TextSelection, TextViewScroll, WrapMode};
 
 use crate::buffer::Buffer;
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, TextInputElementState,
 };
@@ -41,6 +41,7 @@ use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::style;
+use crate::views::style::Glass;
 
 const BORDER_WIDTH: f32 = 1.0;
 
@@ -77,16 +78,16 @@ pub struct TextView {
     tab_mode: TabMode,
     line_numbers: bool,
     current_line_highlight: bool,
-    background_color: Color,
-    material: Option<style::GlassMaterial>,
-    text_color: Color,
+    background_color: AdaptiveColor,
+    material: Option<Glass>,
+    text_color: AdaptiveColor,
     decorations: TextDecorations,
     inlay_hints: Vec<TextInlayHint>,
-    placeholder_color: Color,
-    selection_color: Color,
-    current_line_color: Color,
-    border_color: Color,
-    focused_border_color: Color,
+    placeholder_color: AdaptiveColor,
+    selection_color: Option<AdaptiveColor>,
+    current_line_color: AdaptiveColor,
+    border_color: AdaptiveColor,
+    focused_border_color: AdaptiveColor,
     borderless: bool,
     on_edit_action: Option<Arc<dyn Fn(crate::clipboard::TextEditAction) + 'static>>,
     on_copy: Option<Arc<dyn for<'a> Fn(Cow<'a, str>) + 'static>>,
@@ -174,8 +175,20 @@ impl TextView {
         )
     }
 
+    fn current_selection_color(&self) -> Color {
+        self.selection_color.map_or_else(
+            || {
+                let palette = ColorPalette::current();
+                style::text_selection_highlight(
+                    palette.primary(),
+                    style::surface_color(&palette, style::SurfaceRole::Canvas),
+                )
+            },
+            AdaptiveColor::current,
+        )
+    }
+
     fn base(text: TextBinding, selection: State<TextSelection>) -> Self {
-        let palette = ColorPalette::default();
         Self {
             text,
             selection,
@@ -192,19 +205,16 @@ impl TextView {
             tab_mode: TabMode::Tab,
             line_numbers: false,
             current_line_highlight: false,
-            background_color: style::surface_color(&palette, style::SurfaceRole::Canvas),
-            material: Some(style::GlassMaterial::editing()),
-            text_color: palette.text(),
+            background_color: SystemColor::Background.into(),
+            material: Some(Glass::Editing),
+            text_color: SystemColor::Text.into(),
             decorations: TextDecorations::default(),
             inlay_hints: Vec::new(),
-            placeholder_color: palette.text_secondary(),
-            selection_color: style::text_selection_highlight(
-                palette.primary(),
-                style::surface_color(&palette, style::SurfaceRole::Canvas),
-            ),
-            current_line_color: palette.background_secondary(),
-            border_color: palette.divider(),
-            focused_border_color: style::focus_highlight(&palette),
+            placeholder_color: SystemColor::TextSecondary.into(),
+            selection_color: None,
+            current_line_color: SystemColor::BackgroundSecondary.into(),
+            border_color: SystemColor::Divider.into(),
+            focused_border_color: SystemColor::Primary.into(),
             borderless: false,
             on_edit_action: None,
             on_copy: None,
@@ -381,7 +391,7 @@ impl TextView {
 
     /// Override the editing backdrop material without changing editing or layout.
     pub fn material(mut self, material: style::GlassMaterial) -> Self {
-        self.material = Some(material);
+        self.material = Some(material.into());
         self
     }
 
@@ -394,8 +404,8 @@ impl TextView {
     /// # Returns
     ///
     /// The updated text view.
-    pub fn background(mut self, color: Color) -> Self {
-        self.background_color = color;
+    pub fn background(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.background_color = color.into();
         self.material = None;
         self
     }
@@ -409,8 +419,8 @@ impl TextView {
     /// # Returns
     ///
     /// The updated text view.
-    pub fn text_color(mut self, color: Color) -> Self {
-        self.text_color = color;
+    pub fn text_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.text_color = color.into();
         self
     }
 
@@ -423,8 +433,8 @@ impl TextView {
     /// # Returns
     ///
     /// The updated text view.
-    pub fn border_color(mut self, color: Color) -> Self {
-        self.border_color = color;
+    pub fn border_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.border_color = color.into();
         self.material = None;
         self
     }
@@ -438,8 +448,8 @@ impl TextView {
     /// # Returns
     ///
     /// The updated text view.
-    pub fn focused_border_color(mut self, color: Color) -> Self {
-        self.focused_border_color = color;
+    pub fn focused_border_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.focused_border_color = color.into();
         self.material = None;
         self
     }
@@ -453,8 +463,8 @@ impl TextView {
     /// # Returns
     ///
     /// The updated text view.
-    pub fn selection_color(mut self, color: Color) -> Self {
-        self.selection_color = color;
+    pub fn selection_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.selection_color = Some(color.into());
         self
     }
 
@@ -467,8 +477,8 @@ impl TextView {
     /// # Returns
     ///
     /// The updated text view.
-    pub fn placeholder_color(mut self, color: Color) -> Self {
-        self.placeholder_color = color;
+    pub fn placeholder_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.placeholder_color = color.into();
         self
     }
 
@@ -481,8 +491,8 @@ impl TextView {
     /// # Returns
     ///
     /// The updated text view.
-    pub fn current_line_color(mut self, color: Color) -> Self {
-        self.current_line_color = color;
+    pub fn current_line_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.current_line_color = color.into();
         self
     }
 
@@ -743,16 +753,16 @@ impl TextViewRenderObject {
             tab_mode: view.tab_mode,
             line_numbers: view.line_numbers,
             current_line_highlight: view.current_line_highlight,
-            background_color: view.background_color,
-            material: view.material,
-            text_color: view.text_color,
+            background_color: view.background_color.current(),
+            material: view.material.map(Glass::current),
+            text_color: view.text_color.current(),
             decorations: view.decorations.clone(),
             inlay_hints: view.inlay_hints.clone(),
-            placeholder_color: view.placeholder_color,
-            selection_color: view.selection_color,
-            current_line_color: view.current_line_color,
-            border_color: view.border_color,
-            focused_border_color: view.focused_border_color,
+            placeholder_color: view.placeholder_color.current(),
+            selection_color: view.current_selection_color(),
+            current_line_color: view.current_line_color.current(),
+            border_color: view.border_color.current(),
+            focused_border_color: view.focused_border_color.current(),
             borderless: view.borderless,
         }
     }
@@ -1206,15 +1216,15 @@ impl ElementRenderObject for TextViewRenderObject {
             || self.tab_mode != view.tab_mode
             || self.line_numbers != view.line_numbers
             || self.current_line_highlight != view.current_line_highlight
-            || self.background_color != view.background_color
-            || self.material != view.material
-            || self.text_color != view.text_color
+            || self.background_color != view.background_color.current()
+            || self.material != view.material.map(Glass::current)
+            || self.text_color != view.text_color.current()
             || self.decorations != view.decorations
-            || self.placeholder_color != view.placeholder_color
-            || self.selection_color != view.selection_color
-            || self.current_line_color != view.current_line_color
-            || self.border_color != view.border_color
-            || self.focused_border_color != view.focused_border_color
+            || self.placeholder_color != view.placeholder_color.current()
+            || self.selection_color != view.current_selection_color()
+            || self.current_line_color != view.current_line_color.current()
+            || self.border_color != view.border_color.current()
+            || self.focused_border_color != view.focused_border_color.current()
             || self.borderless != view.borderless;
         self.wrap_mode = wrap_mode;
         self.caret_rect = view.caret_rect.clone();
@@ -1226,16 +1236,16 @@ impl ElementRenderObject for TextViewRenderObject {
         self.tab_mode = view.tab_mode;
         self.line_numbers = view.line_numbers;
         self.current_line_highlight = view.current_line_highlight;
-        self.background_color = view.background_color;
-        self.material = view.material;
-        self.text_color = view.text_color;
+        self.background_color = view.background_color.current();
+        self.material = view.material.map(Glass::current);
+        self.text_color = view.text_color.current();
         self.decorations = view.decorations.clone();
         self.inlay_hints = view.inlay_hints.clone();
-        self.placeholder_color = view.placeholder_color;
-        self.selection_color = view.selection_color;
-        self.current_line_color = view.current_line_color;
-        self.border_color = view.border_color;
-        self.focused_border_color = view.focused_border_color;
+        self.placeholder_color = view.placeholder_color.current();
+        self.selection_color = view.current_selection_color();
+        self.current_line_color = view.current_line_color.current();
+        self.border_color = view.border_color.current();
+        self.focused_border_color = view.focused_border_color.current();
         self.borderless = view.borderless;
         // Binding identities and callbacks may change without changing pixels.
         // Refresh those above and publish to a newly bound caret output, but

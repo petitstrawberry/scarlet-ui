@@ -46,6 +46,9 @@ pub struct ComponentElement<V: View + Clone> {
     environment: Values,
     /// What it surrounds its child with, if that is something else.
     provides: Option<fn(&V, Values) -> Values>,
+    /// What it last surrounded its child with. Kept as long as it is the same,
+    /// so that the views inside can tell that nothing changed.
+    provided: Values,
     /// Whether the current child has been given a position by a layout.
     placed: bool,
     size: Size,
@@ -103,7 +106,10 @@ impl<V: View + Clone> ComponentElement<V> {
     ) -> Self {
         let id = ElementId::generate();
         let environment = environment::current();
-        let scope = provides.map(|provides| provides(&view, environment.clone()).enter());
+        let provided = provides.map_or_else(Values::default, |provides| {
+            provides(&view, environment.clone())
+        });
+        let scope = provides.map(|_| provided.enter());
         let child = build_child.build(&view).map(|child| child.create_element());
         drop(scope);
         Self {
@@ -113,6 +119,7 @@ impl<V: View + Clone> ComponentElement<V> {
             child: ChildSlot::Single(child),
             environment,
             provides,
+            provided,
             placed: false,
             size: Size::ZERO,
             position: Point::ZERO,
@@ -164,11 +171,15 @@ impl<V: View + Clone> ComponentElement<V> {
         self.subscriptions.clear();
     }
 
-    fn child_environment(&self) -> Scope {
-        match self.provides {
-            Some(provides) => provides(&self.view, self.environment.clone()).enter(),
-            None => self.environment.enter(),
+    fn child_environment(&mut self) -> Scope {
+        let Some(provides) = self.provides else {
+            return self.environment.enter();
+        };
+        let provided = provides(&self.view, self.environment.clone());
+        if !provided.is_same_as(&self.provided) {
+            self.provided = provided;
         }
+        self.provided.enter()
     }
 
     fn reconcile_built_child(&mut self) -> UpdateResult {

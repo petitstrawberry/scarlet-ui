@@ -1,4 +1,5 @@
 use super::*;
+use crate::color::AdaptiveColor;
 use crate::element::{ElementRenderObject, UpdateResult};
 use crate::renderer::PaintCommand;
 use crate::views::image::{Image, ImageRenderObject, ImageSource, VectorImageData};
@@ -14,7 +15,7 @@ fn halves() -> Image {
 
 fn object(view: Image, constraints: LayoutConstraints) -> ImageRenderObject {
     let mut object = ImageRenderObject {
-        tint: view.tint,
+        tint: view.tint.map(AdaptiveColor::current),
         ..ImageRenderObject::new(view.source, view.fit_mode)
     };
     object.layout(constraints);

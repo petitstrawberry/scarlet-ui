@@ -5,7 +5,7 @@
 //! separate concerns: combine `.clip_radius(r)` with `.border_rounded(_, _, r)`
 //! (same radius) for a rounded view with a matching border.
 
-use crate::color::Color;
+use crate::color::{AdaptiveColor, Color};
 use crate::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -17,27 +17,32 @@ use core::any::Any;
 #[derive(Clone)]
 pub struct Border<V: View> {
     inner: V,
-    color: Color,
+    color: AdaptiveColor,
     width: f32,
     corner_radius: f32,
 }
 
 impl<V: View> Border<V> {
     /// Create a new sharp-cornered border.
-    pub fn new(inner: V, color: Color, width: f32) -> Self {
+    pub fn new(inner: V, color: impl Into<AdaptiveColor>, width: f32) -> Self {
         Self {
             inner,
-            color,
+            color: color.into(),
             width,
             corner_radius: 0.0,
         }
     }
 
     /// Create a new border with rounded corners.
-    pub fn with_corner_radius(inner: V, color: Color, width: f32, corner_radius: f32) -> Self {
+    pub fn with_corner_radius(
+        inner: V,
+        color: impl Into<AdaptiveColor>,
+        width: f32,
+        corner_radius: f32,
+    ) -> Self {
         Self {
             inner,
-            color,
+            color: color.into(),
             width,
             corner_radius,
         }
@@ -50,7 +55,7 @@ impl<V: View> Border<V> {
 
     /// Get the border color.
     pub fn color(&self) -> Color {
-        self.color
+        self.color.current()
     }
 
     /// Get the border width.
@@ -68,15 +73,15 @@ impl<V: View + Clone> View for Border<V> {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::with_view_content(
             self.clone(),
-            |view| BorderRenderObject::new(view.color, view.width, view.corner_radius),
+            |view| BorderRenderObject::new(view.color.current(), view.width, view.corner_radius),
             |render, view| {
-                if render.color == view.color
+                if render.color == view.color.current()
                     && render.width == view.width
                     && render.corner_radius == view.corner_radius
                 {
                     return crate::element::UpdateResult::NoChange;
                 }
-                render.color = view.color;
+                render.color = view.color.current();
                 render.width = view.width;
                 render.corner_radius = view.corner_radius;
                 crate::element::UpdateResult::Updated

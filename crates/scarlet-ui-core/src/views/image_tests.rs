@@ -121,7 +121,7 @@ fn halves_weigh_colors_by_their_alpha() {
 
 fn painted(image: &Image, side: f32) -> (Rect, Rect, Arc<Buffer>, f32) {
     let mut object = ImageRenderObject {
-        tint: image.tint,
+        tint: image.tint.map(AdaptiveColor::current),
         ..ImageRenderObject::new(image.source.clone(), image.fit_mode)
     };
     object.layout(LayoutConstraints::tight(side, side));

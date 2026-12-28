@@ -1,16 +1,31 @@
 //! Color palette API
 
-use super::{ColorScheme, SemanticColor, SystemColors};
+use super::{Color, ColorScheme, SemanticColor, SystemColor, SystemColors};
 
-/// Color palette for the application
+/// The colors that views use, by purpose.
 ///
-/// Provides access to semantic and system colors based on the current color scheme.
-/// This is the main API for accessing colors in ScarletUI.
+/// There is one for light and one for dark surroundings. An application can
+/// change any of their colors and give the result to
+/// [`ViewExt::palette`](crate::ViewExt::palette) or
+/// [`Window::palette`](crate::Window::palette):
+///
+/// ```rust
+/// use scarlet_ui_core::prelude::*;
+///
+/// let midnight = ColorPalette::dark()
+///     .with(SystemColor::WindowBackground, Color::rgb(12, 16, 32))
+///     .with(SystemColor::Surface, Color::rgb(24, 30, 54))
+///     .with(SystemColor::Primary, Color::rgb(130, 170, 255));
+///
+/// let content = Text::new("Good evening").palette(midnight);
+/// ```
 #[derive(Clone, PartialEq, Debug)]
 pub struct ColorPalette {
     scheme: ColorScheme,
     semantic: SemanticColor,
     system: SystemColors,
+    menu_hover: Color,
+    menu_active: Color,
 }
 
 impl ColorPalette {
@@ -20,6 +35,8 @@ impl ColorPalette {
             scheme: ColorScheme::Light,
             semantic: SemanticColor::light(),
             system: SystemColors::light(),
+            menu_hover: Color::rgb(0.824, 0.824, 0.839),
+            menu_active: Color::rgb(0.706, 0.706, 0.745),
         }
     }
 
@@ -29,6 +46,130 @@ impl ColorPalette {
             scheme: ColorScheme::Dark,
             semantic: SemanticColor::dark(),
             system: SystemColors::dark(),
+            menu_hover: Color::rgb(62u8, 65u8, 74u8),
+            menu_active: Color::rgb(78u8, 82u8, 93u8),
+        }
+    }
+
+    /// The standard palette for a scheme.
+    pub fn of(scheme: ColorScheme) -> Self {
+        match scheme {
+            ColorScheme::Light => Self::light(),
+            ColorScheme::Dark => Self::dark(),
+        }
+    }
+
+    /// The palette around the view that is being described or drawn.
+    ///
+    /// Call this in the `body` of a component, in the row builder of a list, or
+    /// in `RenderObject::paint`. Event callbacks run outside of any view and
+    /// get the light palette, so read the colors before.
+    pub fn current() -> Self {
+        crate::environment::with_palette(Clone::clone)
+    }
+
+    /// Change one color.
+    pub fn with(mut self, role: SystemColor, color: Color) -> Self {
+        *self.color_mut(role) = color;
+        self
+    }
+
+    /// The color for a purpose.
+    pub fn color(&self, role: SystemColor) -> Color {
+        match role {
+            SystemColor::Background => self.semantic.background,
+            SystemColor::BackgroundSecondary => self.semantic.background_secondary,
+            SystemColor::BackgroundTertiary => self.semantic.background_tertiary,
+            SystemColor::Text => self.semantic.text,
+            SystemColor::TextSecondary => self.semantic.text_secondary,
+            SystemColor::TextTertiary => self.semantic.text_tertiary,
+            SystemColor::TextInverse => self.semantic.text_inverse,
+            SystemColor::Primary => self.semantic.primary,
+            SystemColor::PrimaryLight => self.semantic.primary_light,
+            SystemColor::PrimaryDark => self.semantic.primary_dark,
+            SystemColor::Secondary => self.semantic.secondary,
+            SystemColor::Accent => self.semantic.accent,
+            SystemColor::AccentHighlight => self.semantic.accent_highlight,
+            SystemColor::Success => self.semantic.success,
+            SystemColor::Error => self.semantic.error,
+            SystemColor::Warning => self.semantic.warning,
+            SystemColor::Info => self.semantic.info,
+            SystemColor::Border => self.semantic.border,
+            SystemColor::Divider => self.semantic.divider,
+            SystemColor::Surface => self.semantic.surface,
+            SystemColor::SurfaceVariant => self.semantic.surface_variant,
+            SystemColor::ButtonBackground => self.semantic.button_background,
+            SystemColor::HeaderButtonHover => self.semantic.header_button_hover,
+            SystemColor::HeaderButtonPressed => self.semantic.header_button_pressed,
+            SystemColor::MenuHover => self.menu_hover,
+            SystemColor::MenuActive => self.menu_active,
+            SystemColor::Overlay => self.semantic.overlay,
+            SystemColor::Shadow => self.semantic.shadow,
+            SystemColor::WindowBackground => self.semantic.window_background,
+            SystemColor::WindowBorder => self.semantic.window_border,
+            SystemColor::WindowTitlebarBackground => self.semantic.window_titlebar_background,
+            SystemColor::WindowTitlebarTextActive => self.semantic.window_titlebar_text_active,
+            SystemColor::WindowTitlebarTextInactive => self.semantic.window_titlebar_text_inactive,
+            SystemColor::WindowTitlebarBorder => self.semantic.window_titlebar_border,
+            SystemColor::WindowShadow => self.semantic.window_shadow,
+            SystemColor::Gray => self.system.gray.base,
+            SystemColor::Blue => self.system.blue.base,
+            SystemColor::Green => self.system.green.base,
+            SystemColor::Orange => self.system.orange.base,
+            SystemColor::Pink => self.system.pink.base,
+            SystemColor::Purple => self.system.purple.base,
+            SystemColor::Red => self.system.red.base,
+            SystemColor::Yellow => self.system.yellow.base,
+        }
+    }
+
+    fn color_mut(&mut self, role: SystemColor) -> &mut Color {
+        match role {
+            SystemColor::Background => &mut self.semantic.background,
+            SystemColor::BackgroundSecondary => &mut self.semantic.background_secondary,
+            SystemColor::BackgroundTertiary => &mut self.semantic.background_tertiary,
+            SystemColor::Text => &mut self.semantic.text,
+            SystemColor::TextSecondary => &mut self.semantic.text_secondary,
+            SystemColor::TextTertiary => &mut self.semantic.text_tertiary,
+            SystemColor::TextInverse => &mut self.semantic.text_inverse,
+            SystemColor::Primary => &mut self.semantic.primary,
+            SystemColor::PrimaryLight => &mut self.semantic.primary_light,
+            SystemColor::PrimaryDark => &mut self.semantic.primary_dark,
+            SystemColor::Secondary => &mut self.semantic.secondary,
+            SystemColor::Accent => &mut self.semantic.accent,
+            SystemColor::AccentHighlight => &mut self.semantic.accent_highlight,
+            SystemColor::Success => &mut self.semantic.success,
+            SystemColor::Error => &mut self.semantic.error,
+            SystemColor::Warning => &mut self.semantic.warning,
+            SystemColor::Info => &mut self.semantic.info,
+            SystemColor::Border => &mut self.semantic.border,
+            SystemColor::Divider => &mut self.semantic.divider,
+            SystemColor::Surface => &mut self.semantic.surface,
+            SystemColor::SurfaceVariant => &mut self.semantic.surface_variant,
+            SystemColor::ButtonBackground => &mut self.semantic.button_background,
+            SystemColor::HeaderButtonHover => &mut self.semantic.header_button_hover,
+            SystemColor::HeaderButtonPressed => &mut self.semantic.header_button_pressed,
+            SystemColor::MenuHover => &mut self.menu_hover,
+            SystemColor::MenuActive => &mut self.menu_active,
+            SystemColor::Overlay => &mut self.semantic.overlay,
+            SystemColor::Shadow => &mut self.semantic.shadow,
+            SystemColor::WindowBackground => &mut self.semantic.window_background,
+            SystemColor::WindowBorder => &mut self.semantic.window_border,
+            SystemColor::WindowTitlebarBackground => &mut self.semantic.window_titlebar_background,
+            SystemColor::WindowTitlebarTextActive => &mut self.semantic.window_titlebar_text_active,
+            SystemColor::WindowTitlebarTextInactive => {
+                &mut self.semantic.window_titlebar_text_inactive
+            }
+            SystemColor::WindowTitlebarBorder => &mut self.semantic.window_titlebar_border,
+            SystemColor::WindowShadow => &mut self.semantic.window_shadow,
+            SystemColor::Gray => &mut self.system.gray.base,
+            SystemColor::Blue => &mut self.system.blue.base,
+            SystemColor::Green => &mut self.system.green.base,
+            SystemColor::Orange => &mut self.system.orange.base,
+            SystemColor::Pink => &mut self.system.pink.base,
+            SystemColor::Purple => &mut self.system.purple.base,
+            SystemColor::Red => &mut self.system.red.base,
+            SystemColor::Yellow => &mut self.system.yellow.base,
         }
     }
 
@@ -265,12 +406,12 @@ impl ColorPalette {
 
     /// Menu hover color
     pub fn menu_hover(&self) -> crate::Color {
-        crate::Color::rgb(0.824, 0.824, 0.839)
+        self.menu_hover
     }
 
     /// Menu active color (pressed)
     pub fn menu_active(&self) -> crate::Color {
-        crate::Color::rgb(0.706, 0.706, 0.745)
+        self.menu_active
     }
 }
 
