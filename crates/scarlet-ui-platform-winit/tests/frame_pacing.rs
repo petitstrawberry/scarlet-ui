@@ -84,6 +84,13 @@ fn main() {
         gaps.get(gaps.len() / 2),
         gaps.last()
     );
+    // Whether the display only starts late or stops in between.
+    for pair in app.times.windows(2) {
+        let gap = pair[1] - pair[0];
+        if gap > Duration::from_millis(50) {
+            println!("{gap:?} without a frame after {:?}", pair[0] - app.times[0]);
+        }
+    }
     // Two in a second is what a window gets that cannot be seen, and a machine
     // without a screen may show none.
     assert!(app.times.len() >= 4);
