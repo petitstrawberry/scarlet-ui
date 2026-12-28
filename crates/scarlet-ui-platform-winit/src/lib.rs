@@ -58,7 +58,11 @@ use ::winit::window::{
 mod accessibility;
 mod clipboard;
 #[cfg(target_os = "macos")]
+mod display_link;
+#[cfg(target_os = "macos")]
 mod file_dialog;
+#[cfg(any(target_os = "macos", test))]
+mod frame_pacing;
 #[cfg(target_os = "macos")]
 mod native_menu;
 #[cfg(target_os = "macos")]
@@ -835,6 +839,8 @@ struct WinitWindowEntry {
     clipboard_access: std::sync::Arc<clipboard::Access>,
     state: Rc<RefCell<WinitEventState>>,
     window: Rc<WinitWindow>,
+    #[cfg(target_os = "macos")]
+    pacing: Rc<frame_pacing::FramePacing>,
 }
 
 struct WinitSharedState {
@@ -892,6 +898,17 @@ impl WinitSharedState {
         if let Some(entry) = self.windows.borrow_mut().remove(&window_id) {
             entry.clipboard_access.close();
         }
+    }
+
+    /// How long the event loop can wait at most for a display that a window
+    /// has asked for a frame.
+    #[cfg(target_os = "macos")]
+    fn frame_patience(&self) -> Option<Duration> {
+        let now = Instant::now();
+        let windows = self.windows.borrow();
+        (windows.values())
+            .filter_map(|entry| entry.pacing.patience(now))
+            .min()
     }
 
     fn claim_pointer_lock(
@@ -978,6 +995,10 @@ impl WinitNativeHandler<'_> {
         };
         match (self.tick)(&mut backend) {
             Ok(Some(delay)) => {
+                let delay = match self.pump.shared.frame_patience() {
+                    Some(patience) => delay.min(patience),
+                    None => delay,
+                };
                 event_loop.set_control_flow(if delay.is_zero() {
                     ::winit::event_loop::ControlFlow::Poll
                 } else {
@@ -1424,6 +1445,8 @@ pub struct WinitPlatformWindow {
     ime_allowed: bool,
     surface_id: u32,
     event_batch_open: bool,
+    #[cfg(target_os = "macos")]
+    display_link: Option<display_link::DisplayLink>,
 }
 
 fn validate_window_decoration(decoration: WindowDecoration) -> Result<()> {
@@ -1616,6 +1639,8 @@ impl WinitPlatformWindow {
         let clipboard_access = std::sync::Arc::new(clipboard::Access::default());
         clipboard_access.focus(window.has_focus());
         let clipboard = clipboard::service(clipboard_access.clone());
+        #[cfg(target_os = "macos")]
+        let pacing = Rc::new(frame_pacing::FramePacing::new());
         shared.windows.borrow_mut().insert(
             window.id(),
             WinitWindowEntry {
@@ -1624,6 +1649,8 @@ impl WinitPlatformWindow {
                 clipboard_access,
                 state: state.clone(),
                 window: window.clone(),
+                #[cfg(target_os = "macos")]
+                pacing: pacing.clone(),
             },
         );
         Ok(Self {
@@ -1635,7 +1662,6 @@ impl WinitPlatformWindow {
             using_sgfx: sgfx_backend.is_some(),
             #[cfg(feature = "sgfx")]
             sgfx_backend,
-            window,
             surface,
             state,
             current_size: physical_to_logical_size(
@@ -1646,6 +1672,9 @@ impl WinitPlatformWindow {
             ime_allowed: false,
             surface_id,
             event_batch_open: false,
+            #[cfg(target_os = "macos")]
+            display_link: display_link::DisplayLink::new(&window, pacing),
+            window,
         })
     }
 
@@ -1730,7 +1759,36 @@ impl PlatformWindow for WinitPlatformWindow {
         )
     }
 
+    /// Draw once for each refresh of the display. Without this, frames queue up
+    /// until the main thread has to wait for a free one, and with it the input
+    /// and everything that asks the application for something.
+    #[cfg(target_os = "macos")]
+    fn frame_callbacks_supported(&self) -> bool {
+        self.display_link.is_some()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn request_frame(&mut self) -> Result<()> {
+        let link = self.display_link.as_ref().ok_or(Error::RenderError)?;
+        link.request_frame();
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn has_pending_work(&self) -> bool {
+        let link = self.display_link.as_ref();
+        link.is_some_and(|link| link.pacing().is_granted())
+    }
+
     fn poll_event(&mut self) -> Option<Event> {
+        #[cfg(target_os = "macos")]
+        if let Some(link) = &self.display_link
+            && link.pacing().take(Instant::now())
+        {
+            return Some(Event::FrameReady {
+                presentation_time_ns: 0,
+            });
+        }
         self.state.borrow_mut().flush_pending_empty_preedit();
         let mut event = self.state.borrow_mut().pop();
         if event.is_none() {
