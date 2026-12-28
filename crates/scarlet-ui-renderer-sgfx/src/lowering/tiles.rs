@@ -701,9 +701,11 @@ impl SgfxPaintEncoder {
                         self.backdrop_pixels,
                         self.backdrop_filters,
                         self.backdrop_fallbacks,
+                        self.optical_vertices,
                     );
                     self.backdrop_pixels = 0;
                     self.backdrop_filters = 0;
+                    self.optical_vertices = 0;
                     self.backdrop_fallbacks = 0;
                     let rendered = (|| {
                         let mut areas: Vec<_> = regions
@@ -736,7 +738,7 @@ impl SgfxPaintEncoder {
                             let Some(area) = super::bounding_area(areas) else {
                                 continue;
                             };
-                            let frame = if nested {
+                            let mut frame = if nested {
                                 // Keep the reconstruction scissor around child composites too.
                                 let mut clipped = PaintContext::new();
                                 clipped.push_clip(Rect::from_xywh(
@@ -753,6 +755,7 @@ impl SgfxPaintEncoder {
                             } else {
                                 super::retained::owned_frame(self.lower_once(&flat, scale, area)?)
                             };
+                            stages::arrange(self, &mut frame);
                             self.submit(executor, texture, UiColor::TRANSPARENT, areas, &frame)?;
                         }
                         Ok::<_, FrameError<E::Error>>(())
@@ -762,6 +765,7 @@ impl SgfxPaintEncoder {
                         self.backdrop_pixels,
                         self.backdrop_filters,
                         self.backdrop_fallbacks,
+                        self.optical_vertices,
                     ) = budget;
                     self.tile_depth = depth;
                     self.tile_translation = old_translation;
@@ -1738,6 +1742,7 @@ mod tests {
             renderer.backdrop_pixels,
             renderer.backdrop_filters,
             renderer.backdrop_fallbacks,
+            renderer.optical_vertices,
         );
         assert_eq!(
             budget.1, 1,
@@ -1773,7 +1778,8 @@ mod tests {
             (
                 renderer.backdrop_pixels,
                 renderer.backdrop_filters,
-                renderer.backdrop_fallbacks
+                renderer.backdrop_fallbacks,
+                renderer.optical_vertices,
             ),
             budget
         );

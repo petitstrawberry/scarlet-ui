@@ -68,10 +68,11 @@ reused across frames and translations (LRU: 64 shapes / 65,536 vertices, at most
 clipping; ancestor clips still apply. Glass no longer bypasses the retained
 GPU mesh and shadow-coverage caches for the rest of the scene.
 Backdrop copies, blur passes and foreground draws share an ordered command stream
-(split only at IR capacity), avoiding a queue submission per material. Fully
+(split only at IR capacity), avoiding a queue submission per material. Materials
+that do not see each other also share their blur passes and are drawn in one pass
+with the foreground, so a list of controls costs about as many passes as one. Fully
 clipped materials are rejected before optical tessellation and scratch allocation.
-On the fixed-pipeline path, after 16 backdrop filters or near the frame vertex
-limit, optics degrade to ordinary blur. Existing blur budgets still apply (64 filters,
+On the fixed-pipeline path, near the frame vertex limit, optics degrade to ordinary blur. Existing blur budgets still apply (64 filters,
 8 Mpixels copied per frame, bounded working textures); exhaustion falls back to
 opaque tint. These are resource limits, not a frame-rate guarantee.
 
@@ -80,7 +81,9 @@ slots / 64 MiB, reused with bounded eviction). Warm scrolling composites those
 tiles; newly exposed or changed recordings are rasterized on the GPU, without
 CPU image uploads. Immutable recordings also cache backdrop/extension metadata.
 Glass can share the cache when earlier opaque paint in the recording covers
-its entire sampling footprint. External backdrop reads, including filters at
+its entire sampling footprint. Scrolled content gets such a paint by itself where
+a single opaque color, as of the window or a card, fills everything behind the
+viewport. External backdrop reads, including filters at
 scrollport edges, remain live. Halo pixels protect tile boundaries. Fractional
 translations/DPI use the normal precise path to preserve existing text snapping.
 Rejected/discarded frames invalidate uncommitted tiles. Cache retention is an

@@ -12,6 +12,7 @@ struct Entry {
     key: [u32; 5],
     first: usize,
     count: usize,
+    bounds: FloatRect,
     bytes: Vec<u8>,
     used: u64,
     uploaded: bool,
@@ -125,6 +126,7 @@ impl SgfxPaintEncoder {
                 key,
                 first,
                 count: vertices.len(),
+                bounds: retained::vertex_bounds(&bytes),
                 bytes,
                 used: self.frame_serial,
                 uploaded: false,
@@ -145,7 +147,19 @@ impl SgfxPaintEncoder {
             snap_phase: [0.; 2],
             map: None,
             opacity: 1.0,
+            stage: 0,
         }))
+    }
+
+    /// Where the vertices of a draw from this cache are.
+    pub(super) fn rim_bounds(&self, draw: &Draw) -> Option<FloatRect> {
+        if draw.vertex_buffer.is_none() || draw.vertex_buffer != self.optical_cache.buffer {
+            return None;
+        }
+        let first = draw.geometry.first_vertex as usize;
+        let entries = &self.optical_cache.entries;
+        let entry = entries.iter().find(|entry| entry.first == first)?;
+        Some(entry.bounds)
     }
 
     pub(super) fn submit_optical_uploads<E: CommandExecutor>(
@@ -431,6 +445,7 @@ mod tests {
             key: [0; 5],
             first: 0,
             count: CAPACITY,
+            bounds: FloatRect::new(0., 0., 0., 0.),
             bytes: Vec::new(),
             used: 9,
             uploaded: true,
