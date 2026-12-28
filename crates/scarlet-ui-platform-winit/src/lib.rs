@@ -61,6 +61,8 @@ mod clipboard;
 mod file_dialog;
 #[cfg(target_os = "macos")]
 mod native_menu;
+#[cfg(target_os = "macos")]
+mod native_move;
 #[cfg(feature = "sgfx")]
 mod sgfx_renderer;
 mod tablet_mode;
@@ -284,6 +286,11 @@ struct WinitEventState {
     manual_move_origin_outer_y: i32,
     manual_move_origin_global_x: f64,
     manual_move_origin_global_y: f64,
+    // The system moves the window. The press that began it was cancelled, and
+    // its release can still arrive or not.
+    native_move_active: bool,
+    #[cfg(target_os = "macos")]
+    left_press: Option<native_move::PressEvent>,
     ime_preedit_active: bool,
     text_input_context_id: u32,
     text_input_serial: u32,
@@ -409,6 +416,9 @@ impl WinitEventState {
             manual_move_origin_outer_y: 0,
             manual_move_origin_global_x: 0.0,
             manual_move_origin_global_y: 0.0,
+            native_move_active: false,
+            #[cfg(target_os = "macos")]
+            left_press: None,
             ime_preedit_active: false,
             text_input_context_id: 1,
             text_input_serial: 1,
@@ -628,6 +638,21 @@ impl WinitEventState {
         self.flush_expired_trackpad_end();
         self.flush_pending_trackpad_moved(false);
         self.queue.pop_front()
+    }
+
+    /// Leave the pointer to the system, which moves the window with it.
+    #[cfg(any(target_os = "macos", test))]
+    fn begin_native_move(&mut self) {
+        self.reconcile_pointer_buttons(0);
+        self.native_move_active = true;
+    }
+
+    /// Whether a change of a button ends a move by the system, whose press the
+    /// content no longer knows of.
+    fn ends_native_move(&mut self, button: MouseButton, state: WinitElementState) -> bool {
+        button == MouseButton::Left
+            && core::mem::take(&mut self.native_move_active)
+            && state == WinitElementState::Released
     }
 
     fn reconcile_pointer_buttons(&mut self, pressed_buttons: usize) {
@@ -1165,6 +1190,15 @@ impl ApplicationHandler for WinitPumpHandler {
                 let Some(button) = map_mouse_button(button) else {
                     return;
                 };
+                #[cfg(target_os = "macos")]
+                if button == MouseButton::Left {
+                    state.left_press = (button_state == WinitElementState::Pressed)
+                        .then(native_move::PressEvent::current)
+                        .flatten();
+                }
+                if state.ends_native_move(button, button_state) {
+                    return;
+                }
                 let x = state.cursor_x;
                 let y = state.cursor_y;
                 if state.manual_move_active {
@@ -1891,6 +1925,22 @@ impl PlatformWindow for WinitPlatformWindow {
     }
 
     fn request_move(&mut self) -> Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            // AppKit can deliver events while it moves the window, so nothing
+            // may be borrowed meanwhile.
+            let press = self.state.borrow_mut().left_press.take();
+            if let Some(press) = press {
+                if !native_move::left_button_is_held() {
+                    // A click that is over already. Its release is queued.
+                    return Ok(());
+                }
+                if press.move_window() {
+                    self.state.borrow_mut().begin_native_move();
+                    return Ok(());
+                }
+            }
+        }
         let outer = self
             .window
             .outer_position()
@@ -2474,6 +2524,31 @@ mod tests {
             state.pop().is_none(),
             "cancel must not synthesize clicks or repeat"
         );
+    }
+
+    #[test]
+    fn a_move_by_the_system_cancels_the_press_and_takes_a_late_release() {
+        for released in [true, false] {
+            let mut state = WinitEventState::new_with_wheel_coalesce(1.0, false);
+            state.click_state.press_count(MouseButton::Left, 5, 6);
+            state.begin_native_move();
+            assert!(matches!(
+                state.pop(),
+                Some(Event::Mouse(MouseEvent::ButtonCancelled {
+                    button: MouseButton::Left,
+                    ..
+                }))
+            ));
+            assert!(state.pop().is_none());
+            assert!(!state.ends_native_move(MouseButton::Right, WinitElementState::Released));
+            if released {
+                assert!(state.ends_native_move(MouseButton::Left, WinitElementState::Released));
+            }
+            // The next click is an ordinary one, whether or not AppKit told of
+            // the release.
+            assert!(!state.ends_native_move(MouseButton::Left, WinitElementState::Pressed));
+            assert!(!state.ends_native_move(MouseButton::Left, WinitElementState::Released));
+        }
     }
 
     #[test]
