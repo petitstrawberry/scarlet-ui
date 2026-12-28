@@ -1,0 +1,136 @@
+//! Layout of what changed, up to the first ancestor that it does not affect.
+
+use crate::element::{Element, ElementId, ElementTree};
+use crate::geometry::Size;
+use alloc::vec::Vec;
+
+/// Largest branch that is laid out on the chance that it keeps its size.
+const MAX_BRANCH: usize = 512;
+
+/// A branch whose layout is done, with nothing outside it affected.
+pub(super) struct Settled {
+    pub root: ElementId,
+    /// Whether only its own elements have to be looked at again.
+    pub contained: bool,
+}
+
+/// Lay out the part of the tree that a change of `target` affects. Return
+/// `None` if that is the whole tree.
+pub(super) fn settle(
+    tree: &mut ElementTree,
+    target: ElementId,
+    settled: &[Settled],
+) -> Option<Settled> {
+    let path = tree.find_path_ids(target)?;
+    if let Some(done) = settled
+        .iter()
+        .find(|done| done.root != target && path.contains(&done.root))
+    {
+        return Some(Settled {
+            root: done.root,
+            contained: done.contained,
+        });
+    }
+    match settle_below(tree.root_mut()?.as_mut(), &path[1..], true) {
+        Reach::Settled(settled) => Some(settled),
+        Reach::Open(_) | Reach::Everything => None,
+    }
+}
+
+enum Reach {
+    Settled(Settled),
+    /// The size of this element may have changed. Holds how many elements may
+    /// be added to its branch, or `None` if it has to be laid out from above.
+    Open(Option<usize>),
+    /// An ancestor does not know how it was laid out.
+    Everything,
+}
+
+/// `steady` tells whether every ancestor was offered one space only.
+fn settle_below(element: &mut dyn Element, path: &[ElementId], steady: bool) -> Reach {
+    let steady = steady && !element.was_offered_repeatedly();
+    let Some((next, rest)) = path.split_first() else {
+        return Reach::Open(plain_branch(element, MAX_BRANCH));
+    };
+    let children = element.children();
+    let has_siblings = children.len() > 1;
+    let Some(index) = children.iter().position(|c| c.id() == *next) else {
+        return Reach::Everything;
+    };
+    let budget = match settle_below(element.children_mut()[index].as_mut(), rest, steady) {
+        Reach::Open(budget) => budget,
+        reached => return reached,
+    };
+    let Some(constraints) = element.last_layout_constraints() else {
+        return Reach::Everything;
+    };
+    // An element that was itself measured repeatedly only knows the last time.
+    if steady && budget.is_some() && element.relayout_child(index) == Some(true) {
+        let child = element.children()[index].as_ref();
+        return Reach::Settled(Settled {
+            root: child.id(),
+            contained: plain_branch(child, usize::MAX).is_some(),
+        });
+    }
+    // Virtual content can exceed tight viewport constraints; its extent then
+    // concerns the scroll owner. A stack that measures repeatedly can end with
+    // a tight offer of the size that its child chose before.
+    let given = Size::new(constraints.max_width, constraints.max_height);
+    if steady && constraints.is_tight() && element.bounds().size == given {
+        return if element.layout(constraints) == given {
+            Reach::Settled(Settled {
+                root: element.id(),
+                contained: (budget.is_some() && !has_siblings && is_plain(element))
+                    || plain_branch(element, usize::MAX).is_some(),
+            })
+        } else {
+            // Content that previously fit has grown.
+            Reach::Everything
+        };
+    }
+    // Its branch is the one below with this element and its other children.
+    let budget = budget
+        .filter(|_| is_plain(element))
+        .and_then(|budget| budget.checked_sub(1))
+        .and_then(|budget| {
+            if !has_siblings {
+                return Some(budget);
+            }
+            element
+                .children()
+                .iter()
+                .enumerate()
+                .filter(|(other, _)| *other != index)
+                .try_fold(budget, |budget, (_, child)| {
+                    plain_branch(child.as_ref(), budget)
+                })
+        });
+    Reach::Open(budget)
+}
+
+/// Whether this element does not depend on where it is in the window, or on
+/// what is visible of it.
+fn is_plain(element: &dyn Element) -> bool {
+    element.render_object().is_none_or(|object| {
+        !object.depends_on_viewport()
+            && !object.owns_child_viewport()
+            && !object.as_any().is::<crate::views::SelectRenderObject>()
+    })
+}
+
+/// What is left of the budget after counting this branch, if it is plain.
+fn plain_branch(element: &dyn Element, budget: usize) -> Option<usize> {
+    let budget = budget.checked_sub(1).filter(|_| is_plain(element))?;
+    element
+        .children()
+        .iter()
+        .try_fold(budget, |budget, child| plain_branch(child.as_ref(), budget))
+}
+
+/// The settled branches, each once.
+pub(super) fn roots(settled: &[Settled]) -> Vec<ElementId> {
+    let mut roots: Vec<_> = settled.iter().map(|settled| settled.root).collect();
+    roots.sort_unstable();
+    roots.dedup();
+    roots
+}

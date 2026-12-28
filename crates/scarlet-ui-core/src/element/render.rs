@@ -11,7 +11,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
-use crate::element::{Element, ElementId, LayoutConstraints, UpdateResult};
+use crate::element::{Element, ElementId, LayoutConstraints, Offers, UpdateResult};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive};
 use crate::pipeline::{MountContext, PipelineId};
@@ -624,6 +624,18 @@ pub trait RenderObject: Any {
         size
     }
 
+    /// Lay out one child as the last layout did, for a change within it.
+    /// Return whether nothing else has to move, or `None` if unknown. The
+    /// child itself can move.
+    #[doc(hidden)]
+    fn relayout_child(
+        &mut self,
+        _index: usize,
+        _children: &mut [Box<dyn Element>],
+    ) -> Option<bool> {
+        None
+    }
+
     /// Opt-in caret reveal. Rectangles are local to this render object.
     /// `None` removes temporary platform occlusion allowances.
     fn reveal_text_input(&mut self, _request: Option<(Rect, Rect)>) -> bool {
@@ -716,6 +728,7 @@ pub struct RenderElement<V: View + Clone, R: RenderObject> {
     scroll_dependencies: core::cell::Cell<Option<(usize, bool)>>,
     position: Point,
     last_constraints: Option<LayoutConstraints>,
+    offers: Offers,
     safe_area_insets: EdgeInsets,
     pipeline_id: PipelineId,
     subscriptions: Vec<SubscriptionId>,
@@ -835,6 +848,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             scroll_dependencies: core::cell::Cell::new(None),
             position: Point::ZERO,
             last_constraints: None,
+            offers: Offers::None,
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
@@ -868,6 +882,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             scroll_dependencies: core::cell::Cell::new(None),
             position: Point::ZERO,
             last_constraints: None,
+            offers: Offers::None,
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
@@ -892,6 +907,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             scroll_dependencies: core::cell::Cell::new(None),
             position: Point::ZERO,
             last_constraints: None,
+            offers: Offers::None,
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
@@ -928,6 +944,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             scroll_dependencies: core::cell::Cell::new(None),
             position: Point::ZERO,
             last_constraints: None,
+            offers: Offers::None,
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
@@ -977,6 +994,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             scroll_dependencies: core::cell::Cell::new(None),
             position: Point::ZERO,
             last_constraints: None,
+            offers: Offers::None,
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
@@ -1733,6 +1751,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         crate::element::invalidate_scroll_structure();
+        self.offers = self.offers.with(self.last_constraints, constraints);
         self.last_constraints = Some(constraints);
         self.render_object
             .set_safe_area_insets(self.safe_area_insets);
@@ -1741,6 +1760,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             .child_safe_area_insets(self.safe_area_insets);
         for child in &mut self.children {
             child.set_safe_area_insets(child_insets);
+            child.begin_layout();
         }
         // Delegate layout to the RenderObject (which may layout children)
         let type_name = core::any::type_name_of_val(&self.render_object);
@@ -1803,6 +1823,25 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         }
 
         size
+    }
+
+    fn begin_layout(&mut self) {
+        self.offers = Offers::None;
+    }
+
+    fn was_offered_repeatedly(&self) -> bool {
+        self.offers == Offers::Several
+    }
+
+    fn relayout_child(&mut self, index: usize) -> Option<bool> {
+        // A container only knows the children that take part in its layout, and
+        // not where they glide.
+        let settled = self.moves.is_empty()
+            && crate::animation::layout_animation(self.pipeline_id).is_none()
+            && self.children.iter().all(|child| child.occupies_layout());
+        settled
+            .then(|| self.render_object.relayout_child(index, &mut self.children))
+            .flatten()
     }
 
     fn last_layout_constraints(&self) -> Option<LayoutConstraints> {

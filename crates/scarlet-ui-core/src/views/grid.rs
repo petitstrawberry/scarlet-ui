@@ -660,6 +660,7 @@ impl<T: Clone + 'static> GridContentElement<T> {
                     .binary_search(&row_index)
                     .is_ok()
             {
+                child.begin_layout();
                 child.layout(LayoutConstraints::tight(
                     self.size.width,
                     self.view.row_height,

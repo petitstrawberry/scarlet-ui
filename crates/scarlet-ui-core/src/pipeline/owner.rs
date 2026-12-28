@@ -386,12 +386,13 @@ impl PipelineOwner {
         let built = elapsed();
         let layout_ids = self.dirty_layout.len();
 
-        let geometry = !self.dirty_layout.is_empty() || !self.dirty_children.is_empty();
-        if geometry && element_tree.safe_area_insets() != crate::geometry::EdgeInsets::ZERO {
+        let layout = !self.dirty_layout.is_empty() || !self.dirty_children.is_empty();
+        if layout && element_tree.safe_area_insets() != crate::geometry::EdgeInsets::ZERO {
             element_tree.apply_safe_area_insets();
         }
         // 2. Layout Phase: Recalculate layout
-        self.flush_layout(element_tree, window_size);
+        let geometry =
+            self.flush_layout(element_tree, window_size) || !self.dirty_children.is_empty();
         self.place_anchored(element_tree);
         crate::animation::clear_layout_animation(self.pipeline_id);
         if geometry {
@@ -728,93 +729,44 @@ impl PipelineOwner {
     }
 
     /// Flush the layout phase
-    fn flush_layout(&mut self, element_tree: &mut ElementTree, window_size: Size) {
+    ///
+    /// Return whether it can have moved more than the branches to paint.
+    fn flush_layout(&mut self, element_tree: &mut ElementTree, window_size: Size) -> bool {
         let dirty_layout = core::mem::take(&mut self.dirty_layout);
         if dirty_layout.is_empty() {
-            return;
+            return false;
         }
-
-        // Create constraints from window size
-        let constraints = LayoutConstraints::loose(window_size.width, window_size.height);
 
         // One conservative layout also coalesces overlapping dirty subtrees.
         // Finding an ancestor path separately for every node is quadratic for
         // dense updates, before any actual layout has even taken place.
-        if dirty_layout.len() > MAX_TARGETED_UPDATES {
-            element_tree.layout(constraints);
-            if let Some(root) = element_tree.root() {
-                self.dirty_paint.insert(root.id());
-            }
-            return;
-        }
-
-        let root_id = match element_tree.root() {
-            Some(root) => root.id(),
-            None => return,
-        };
-
-        let mut layout_roots = BTreeSet::new();
-        let mut full_layout = false;
-
-        for id in dirty_layout {
-            if id == root_id {
-                full_layout = true;
-                break;
-            }
-
-            let Some(chosen_id) = element_tree.find_layout_root(id) else {
-                full_layout = true;
-                break;
-            };
-
-            layout_roots.insert(chosen_id);
-        }
-
-        if full_layout || layout_roots.is_empty() {
-            element_tree.layout(constraints);
-            if let Some(root) = element_tree.root() {
-                self.dirty_paint.insert(root.id());
-            }
-            return;
-        }
-
-        let mut fallback_full = false;
-        for id in layout_roots.iter().copied() {
-            if let Some(element) = element_tree.find_element_mut(id) {
-                if let Some(local_constraints) = element.last_layout_constraints() {
-                    let before = element.bounds().size;
-                    let after = element.layout(local_constraints);
-                    if before != after
-                        && local_constraints.is_tight()
-                        && (after.width != local_constraints.max_width
-                            || after.height != local_constraints.max_height)
-                    {
-                        // Content that previously fit may have grown. A full
-                        // layout propagates this new extent to its scroll owner.
-                        fallback_full = true;
-                        break;
+        let mut settled = alloc::vec::Vec::new();
+        let local = dirty_layout.len() <= MAX_TARGETED_UPDATES
+            && dirty_layout.iter().all(|id| {
+                match super::local_layout::settle(element_tree, *id, &settled) {
+                    Some(done) => {
+                        settled.push(done);
+                        true
                     }
-                    self.dirty_paint.insert(id);
-                } else {
-                    fallback_full = true;
-                    break;
+                    None => false,
                 }
-            } else {
-                fallback_full = true;
-                break;
-            }
-        }
-
-        if fallback_full {
-            element_tree.layout(constraints);
+            });
+        if !local {
+            // Create constraints from window size
+            element_tree.layout(LayoutConstraints::loose(
+                window_size.width,
+                window_size.height,
+            ));
             if let Some(root) = element_tree.root() {
                 self.dirty_paint.insert(root.id());
             }
-        } else {
-            for id in layout_roots {
-                element_tree.flush_layout_notifications_for(id);
-            }
+            return true;
         }
+        for id in super::local_layout::roots(&settled) {
+            self.dirty_paint.insert(id);
+            element_tree.flush_layout_notifications_for(id);
+        }
+        !settled.iter().all(|settled| settled.contained)
     }
 
     /// Flush the paint phase

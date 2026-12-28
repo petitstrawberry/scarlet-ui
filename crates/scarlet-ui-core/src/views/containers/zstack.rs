@@ -91,6 +91,7 @@ pub struct ZStackRenderObject {
     child_count: usize,
     size: Size,
     child_sizes: alloc::vec::Vec<Size>,
+    measured: super::measured::Measured,
 }
 
 impl ZStackRenderObject {
@@ -101,6 +102,7 @@ impl ZStackRenderObject {
             child_count,
             size: Size::ZERO,
             child_sizes: alloc::vec::Vec::new(),
+            measured: Default::default(),
         }
     }
 }
@@ -137,6 +139,7 @@ impl ElementRenderObject for ZStackRenderObject {
         self.child_count = child_count;
         self.child_sizes.clear();
         self.child_sizes.resize(child_count, Size::ZERO);
+        self.measured.begin(children);
 
         let mut max_width: f32 = 0.0;
         let mut max_height: f32 = 0.0;
@@ -157,7 +160,9 @@ impl ElementRenderObject for ZStackRenderObject {
                     constraints.max_height
                 },
             );
-            let child_size = child.layout(child_constraints);
+            let child_size = self
+                .measured
+                .layout(index, child.as_mut(), child_constraints);
             self.child_sizes[index] = child_size;
             max_width = max_width.max(child_size.width);
             max_height = max_height.max(child_size.height);
@@ -194,20 +199,24 @@ impl ElementRenderObject for ZStackRenderObject {
             if (grows.0 && child_size.width < final_width)
                 || (grows.1 && child_size.height < final_height)
             {
-                child_size = child.layout(LayoutConstraints::new(
-                    0.0,
-                    if grows.0 {
-                        final_width
-                    } else {
-                        constraints.max_width
-                    },
-                    0.0,
-                    if grows.1 {
-                        final_height
-                    } else {
-                        constraints.max_height
-                    },
-                ));
+                child_size = self.measured.layout(
+                    index,
+                    child.as_mut(),
+                    LayoutConstraints::new(
+                        0.0,
+                        if grows.0 {
+                            final_width
+                        } else {
+                            constraints.max_width
+                        },
+                        0.0,
+                        if grows.1 {
+                            final_height
+                        } else {
+                            constraints.max_height
+                        },
+                    ),
+                );
                 self.child_sizes[index] = child_size;
             }
 
@@ -234,7 +243,9 @@ impl ElementRenderObject for ZStackRenderObject {
                         child_size.height
                     },
                 };
-                child_size = child.layout(child_constraints);
+                child_size = self
+                    .measured
+                    .layout(index, child.as_mut(), child_constraints);
                 self.child_sizes[index] = child_size;
             }
 
@@ -243,6 +254,14 @@ impl ElementRenderObject for ZStackRenderObject {
         }
 
         self.size
+    }
+
+    fn relayout_child(&mut self, index: usize, children: &mut [Box<dyn Element>]) -> Option<bool> {
+        if !self.measured.knows(children.len()) {
+            return None;
+        }
+        self.measured
+            .relayout(index, children.get_mut(index)?.as_mut())
     }
 
     fn size(&self) -> Size {

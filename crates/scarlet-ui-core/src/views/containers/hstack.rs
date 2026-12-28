@@ -108,6 +108,9 @@ pub struct HStackRenderObject {
     size: Size,
     child_sizes: Vec<Size>,
     greedy_indices: Vec<usize>,
+    measured: super::measured::Measured,
+    /// Whether the last layout divided remaining space among children.
+    shares_space: bool,
 }
 
 impl HStackRenderObject {
@@ -118,6 +121,8 @@ impl HStackRenderObject {
             size: Size::ZERO,
             child_sizes: Vec::new(),
             greedy_indices: Vec::new(),
+            measured: Default::default(),
+            shares_space: false,
         }
     }
 }
@@ -254,6 +259,7 @@ impl ElementRenderObject for HStackRenderObject {
         self.greedy_indices.clear();
         self.child_sizes.clear();
         self.child_sizes.resize(child_count, Size::ZERO);
+        self.measured.begin(children);
 
         for (index, child) in children.iter_mut().enumerate() {
             let flex = child.flex_factor();
@@ -272,7 +278,9 @@ impl ElementRenderObject for HStackRenderObject {
                 } else {
                     LayoutConstraints::new(0.0, constraints.max_width, 0.0, constraints.max_height)
                 };
-                let child_size = child.layout(child_constraints);
+                let child_size = self
+                    .measured
+                    .layout(index, child.as_mut(), child_constraints);
                 self.child_sizes[index] = child_size;
                 // Intrinsic content can hit the width cap without requesting
                 // expansion. Only explicit fill-width children share space.
@@ -288,6 +296,7 @@ impl ElementRenderObject for HStackRenderObject {
         if constraints.max_width.is_finite()
             && fixed_total_width + spacing_total > constraints.max_width + 0.5
         {
+            self.measured.set_opaque();
             fixed_total_width = self.narrow_to_fit(
                 children,
                 constraints,
@@ -314,7 +323,9 @@ impl ElementRenderObject for HStackRenderObject {
                     min_height: 0.0,
                     max_height: constraints.max_height,
                 };
-                let child_size = child.layout(child_constraints);
+                let child_size = self
+                    .measured
+                    .layout(index, child.as_mut(), child_constraints);
                 self.child_sizes[index] = child_size;
                 fixed_total_width += child_size.width;
                 max_height = max_height.max(child_size.height);
@@ -342,7 +353,7 @@ impl ElementRenderObject for HStackRenderObject {
                     min_height: 0.0,
                     max_height: constraints.max_height,
                 };
-                let child_size = child.layout(child_constraints);
+                let child_size = self.measured.layout(i, child.as_mut(), child_constraints);
                 self.child_sizes[i] = child_size;
                 fixed_total_width += child_size.width;
                 max_height = max_height.max(child_size.height);
@@ -415,7 +426,9 @@ impl ElementRenderObject for HStackRenderObject {
                 min_height: if fills { final_height } else { 0.0 },
                 max_height: final_height,
             };
-            let child_size = child.layout(child_constraints);
+            let child_size = self
+                .measured
+                .layout(index, child.as_mut(), child_constraints);
             self.child_sizes[index] = child_size;
         }
 
@@ -430,6 +443,7 @@ impl ElementRenderObject for HStackRenderObject {
             }
         }
 
+        self.shares_space = flex_total > 0 || !self.greedy_indices.is_empty();
         self.size = Size {
             width: final_width,
             height: final_height,
@@ -442,6 +456,28 @@ impl ElementRenderObject for HStackRenderObject {
             );
         }
         self.size
+    }
+
+    fn relayout_child(&mut self, index: usize, children: &mut [Box<dyn Element>]) -> Option<bool> {
+        if !self.measured.knows(children.len()) {
+            return None;
+        }
+        let child = children.get_mut(index)?;
+        if self.shares_space {
+            return self.measured.relayout(index, child.as_mut());
+        }
+        let size = self.measured.relayout_across(
+            index,
+            child.as_mut(),
+            |size| (size.width, size.height),
+            self.size.height,
+        )?;
+        self.child_sizes[index] = size;
+        child.set_position(Point::new(
+            child.position().x,
+            self.alignment.align_y(self.size.height, size.height),
+        ));
+        Some(true)
     }
 
     fn size(&self) -> Size {

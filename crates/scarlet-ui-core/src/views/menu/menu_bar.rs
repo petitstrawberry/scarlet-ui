@@ -254,6 +254,7 @@ impl Element for MenuBarElement {
                 },
             };
 
+            child.begin_layout();
             let child_size = child.layout(child_constraints);
             total_width += child_size.width;
             max_height = max_height.max(child_size.height);

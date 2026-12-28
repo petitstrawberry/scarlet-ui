@@ -410,6 +410,26 @@ pub trait Element {
     /// parent_size is the available space from the parent.
     fn layout(&mut self, constraints: LayoutConstraints) -> Size;
 
+    /// Announce that the parent is about to lay out this element, once or by
+    /// offering it different spaces in turn.
+    #[doc(hidden)]
+    fn begin_layout(&mut self) {}
+
+    /// Whether the last layout offered different spaces in turn. The last of
+    /// them can then follow from the size chosen for an earlier one.
+    #[doc(hidden)]
+    fn was_offered_repeatedly(&self) -> bool {
+        false
+    }
+
+    /// Lay out the child at `index` again after a change below it. Return
+    /// whether this element and its other children stay as they are. Unless it
+    /// is certain that they do, this element needs a layout.
+    #[doc(hidden)]
+    fn relayout_child(&mut self, _index: usize) -> Option<bool> {
+        None
+    }
+
     /// Return the last layout constraints used for this element, if tracked.
     fn last_layout_constraints(&self) -> Option<LayoutConstraints> {
         None
