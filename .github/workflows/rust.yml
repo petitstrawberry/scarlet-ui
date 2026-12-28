@@ -10,12 +10,17 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its run. Each push to main keeps its own.
+concurrency:
+  group: rust-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   # Use system Git for pinned dependencies; libgit2 TLS is unreliable on runners.
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   # Match SGFX CI: adjacent Scarlet TLS-ownership fix, unchanged public ABI.
-  SCARLET_TOOLCHAIN: github:petitstrawberry/scarlet-rust-nix/4fc8f51c28700bcdf99d3e6a9df8efe7345ccef7#scarlet-rust-toolchain
+  SCARLET_TOOLCHAIN: github:petitstrawberry/scarlet-rust-nix/2e7661dd631ff2bad8226f58624d3c85b698569a#scarlet-rust-toolchain
 
 jobs:
   build:
