@@ -75,11 +75,15 @@ pub fn glass<V: View + Clone>(content: V, radius: f32) -> impl View + Clone {
         .corner_radius(radius)
 }
 
-/// What menus, alerts and controls look like in front of space.
+/// What the window, menus, alerts and controls look like in front of space.
 fn night() -> ColorPalette {
     ColorPalette::dark()
         .with(SystemColor::Surface, Color::rgb(20, 23, 38))
         .with(SystemColor::Text, INK)
+        .with(SystemColor::WindowTitlebarBackground, Color::rgb(9, 10, 18))
+        .with(SystemColor::WindowTitlebarTextActive, INK)
+        .with(SystemColor::WindowTitlebarBorder, Color::rgb(26, 29, 44))
+        .with(SystemColor::WindowBorder, Color::rgb(48, 52, 72))
 }
 
 fn plate<V: View + Clone>(content: V, color: Color, radius: f32) -> impl View + Clone {
@@ -248,7 +252,10 @@ struct InfoPanel {
     rows: State<usize>,
     hot: State<Option<&'static str>>,
     #[view(untracked)]
-    size: Size,
+    width: f32,
+    /// Without the facts, where there is little room.
+    #[view(untracked)]
+    compact: bool,
     /// Whether there is a flight plan to add to.
     #[view(untracked)]
     planned: bool,
@@ -261,10 +268,10 @@ impl InfoPanel {
             .get()
             .into_iter()
             .map(|body| {
-                let away = Transition::offset(-self.size.width * 0.35, 0.0)
+                let away = Transition::offset(-self.width * 0.35, 0.0)
                     .combined(Transition::opacity())
                     .combined(Transition::scale(0.90));
-                let from = Transition::offset(-self.size.width - 40.0, 0.0).combined(Transition::opacity());
+                let from = Transition::offset(-self.width - 40.0, 0.0).combined(Transition::opacity());
                 self.card(body)
                     .environment::<Accent>(BODIES[body].color())
                     .transition(Transition::asymmetric(from, away))
@@ -278,8 +285,8 @@ impl InfoPanel {
         let body = &BODIES[id];
         let rows = self.rows.get();
         let accent = body.color();
-        let inner = self.size.width - 44.0;
-        let compact = self.size.height < 400.0;
+        let inner = self.width - 44.0;
+        let compact = self.compact;
         let follow = self.model.clone();
         let mut parts: Vec<AnyView> = vec![
             any(rise(Tracked::caps(body.kind, accent), 0, rows)),
@@ -295,7 +302,7 @@ impl InfoPanel {
                 story(body.story, accent.lighten(0.25))
                     .font_size(13.5)
                     .color(dim(0.80))
-                    .line_limit(Some(if compact { 3 } else { 6 }))
+                    .line_limit(Some(6))
                     .on_link(move |address| follow.follow(address))
                     .frame_width(inner)
                     .content_alignment(Alignment::TopLeading),
@@ -374,13 +381,15 @@ impl InfoPanel {
             7,
             rows,
         )));
+        let model = self.model.clone();
         glass(
             VStack::new(parts)
                 .spacing(if compact { 10.0 } else { 17.0 })
                 .alignment(Alignment::Leading)
-                .padding_insets(EdgeInsets::new(22.0, 22.0, 22.0, 18.0))
-                .frame(self.size.width, self.size.height)
-                .content_alignment(Alignment::TopLeading),
+                .padding_insets(EdgeInsets::new(22.0, 22.0, 22.0, 22.0))
+                .frame_width(self.width)
+                .content_alignment(Alignment::TopLeading)
+                .on_geometry_change(|geometry| geometry.size().height, move |height| model.measured(compact, height)),
             28.0,
         )
     }
@@ -951,6 +960,8 @@ pub struct Orbit {
     pub model: Model,
     stage: Stage,
     size: State<Size>,
+    full_height: State<f32>,
+    compact_height: State<f32>,
     controls: State<bool>,
     blown: State<bool>,
     layers: State<crate::world::Layers>,
@@ -971,6 +982,8 @@ impl Orbit {
         let model = Model::new();
         Self {
             size: model.size.clone(),
+            full_height: model.full_height.clone(),
+            compact_height: model.compact_height.clone(),
             controls: model.controls.clone(),
             blown: model.blown.clone(),
             layers: model.layers.clone(),
@@ -1105,13 +1118,11 @@ impl Orbit {
         let wide = w >= 1080.0;
         // Beside the dock where there is room, above it otherwise.
         let beside = (w - dock_width) * 0.5 > INFO_WIDTH + MARGIN * 1.5;
-        let info = if narrow {
-            Size::new(w - 2.0 * MARGIN, 326.0)
-        } else {
-            let bottom = if beside { h - MARGIN } else { dock_y - 12.0 };
-            Size::new(INFO_WIDTH, (bottom - TOP).min(524.0))
-        };
-        let info_y = if narrow { dock_y - info.height - 10.0 } else { TOP };
+        let info_width = if narrow { w - 2.0 * MARGIN } else { INFO_WIDTH };
+        let bottom = if beside { h - MARGIN } else { dock_y - 12.0 };
+        // How high the panel is depends on the font and on the story.
+        let compact = narrow || self.full_height.get() > bottom - TOP;
+        let info_y = if narrow { dock_y - self.compact_height.get() - 10.0 } else { TOP };
 
         let mut layers: Vec<AnyView> = vec![
             any(SgfxCanvas::from_state(self.stage.canvas, w, h, self.stage.frame.clone()).placeholder(Color::BLACK).frame(w, h)),
@@ -1146,10 +1157,11 @@ impl Orbit {
             selected: model.selected.clone(),
             rows: model.rows.clone(),
             hot: hot.clone(),
-            size: info,
+            width: info_width,
+            compact,
             planned: wide,
         };
-        layers.push(part(any(panel), MARGIN, info_y, (-info.width - 60.0, 0.0)));
+        layers.push(part(any(panel), MARGIN, info_y, (-info_width - 60.0, 0.0)));
         if wide {
             let time_y = h - MARGIN - TIME_HEIGHT;
             let plan = FlightPlan {

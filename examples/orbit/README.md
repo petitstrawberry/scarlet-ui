@@ -61,6 +61,7 @@ ORBIT_FILM=/tmp/film.txt ORBIT_SHOTS=/tmp \
 ```
 
 `ORBIT_WIDTH`, `ORBIT_HEIGHT` and `ORBIT_SCALE` (1000 is 1×) set the window.
+`ORBIT_FONT` is the path of a font to use in place of that of the system.
 Pictures are BMP files. Without `ORBIT_FILM` the test does nothing.
 
 ## Web build
