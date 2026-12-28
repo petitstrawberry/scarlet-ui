@@ -2277,6 +2277,16 @@ impl WindowBackdrop {
         }
     }
 
+    /// Where the body is of one color.
+    pub(crate) fn ground(self, origin: Point) -> crate::pipeline::backing::Ground {
+        let rect = self.window_geometry_rect(origin);
+        crate::pipeline::backing::Ground {
+            rect,
+            corner_radius: self.effective_corner_radius(rect),
+            color: self.background_color,
+        }
+    }
+
     pub(crate) fn shadow_visible_regions(self) -> [Rect; 8] {
         let outer_body = self.window_geometry_rect(Point::ZERO);
         // The body's AA edge is not fully opaque. Keep a conservative logical
