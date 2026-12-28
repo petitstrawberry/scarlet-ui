@@ -5999,9 +5999,11 @@ mod tests {
         let mut polygon = Vec::new();
         for index in 0..600 {
             let angle = core::f32::consts::TAU * index as f32 / 600.0;
+            // Teeth, because points along a smooth curve can be left out.
+            let radius = if index % 2 == 0 { 60.0 } else { 50.0 };
             polygon.push(Point::new(
-                64.0 + libm::cosf(angle) * 60.0,
-                64.0 + libm::sinf(angle) * 60.0,
+                64.0 + libm::cosf(angle) * radius,
+                64.0 + libm::sinf(angle) * radius,
             ));
         }
         paint.fill_path(polygon, UiColor::WHITE);

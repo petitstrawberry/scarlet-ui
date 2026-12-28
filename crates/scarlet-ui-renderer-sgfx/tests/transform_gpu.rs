@@ -634,3 +634,158 @@ fn repairing_a_part_of_glass_matches_a_full_frame() {
         }
     }
 }
+
+/// Free shapes and lines, with translucent ones that bend and cross.
+fn drawing() -> Arc<DisplayList> {
+    let points = |list: &[(f32, f32)]| -> Vec<Point> {
+        list.iter().map(|&(x, y)| Point::new(x, y)).collect()
+    };
+    let mut paint = PaintContext::new();
+    paint.fill_circle(Point::new(20.3, 20.7), 14.2, Color::BLACK);
+    paint.fill_path(
+        points(&[(40., 5.), (70., 12.), (52., 18.), (60., 38.), (38., 30.)]),
+        Color::BLUE,
+    );
+    // Crosses itself, so that its middle is open.
+    paint.fill_path(
+        points(&[(84., 4.), (93., 36.), (70., 15.), (98., 14.), (74., 36.)]),
+        Color::RED,
+    );
+    paint.stroke_line(
+        points(&[(8., 60.), (25., 90.), (42., 46.), (45., 92.)]),
+        6.,
+        Color::BLACK.with_opacity(0.5),
+    );
+    paint.stroke_arc(
+        Point::new(72., 68.),
+        18.,
+        2.4,
+        4.6,
+        5.,
+        Color::rgb(0., 0.5, 0.2).with_opacity(0.6),
+    );
+    paint.draw_line(Point::new(5., 97.), Point::new(95., 92.), 1., Color::BLACK);
+    paint.into_display_list()
+}
+
+#[test]
+fn drawings_have_soft_edges_and_even_strokes() {
+    let Some(context) = context() else { return };
+    let mut target = Target::new(&context, 1000);
+    let gray = |paint: &PaintContext<'_>, target: &mut Target| -> Vec<u8> {
+        let pixels = target.draw(paint, None);
+        pixels.chunks(4).map(|pixel| pixel[0]).collect()
+    };
+    let mut circle = PaintContext::new();
+    circle.fill_circle(Point::new(100., 100.), 60., Color::BLACK);
+    let mut line = PaintContext::new();
+    line.draw_line(
+        Point::new(20., 30.),
+        Point::new(180., 90.),
+        3.,
+        Color::BLACK,
+    );
+    for (name, paint) in [("circle", circle), ("line", line)] {
+        let pixels = gray(&paint, &mut target);
+        let between = pixels.iter().filter(|&&value| value > 20 && value < 235);
+        assert!(between.count() > 100, "{name}");
+    }
+    let mut bent = PaintContext::new();
+    bent.stroke_line(
+        vec![
+            Point::new(30., 30.),
+            Point::new(160., 60.),
+            Point::new(40., 150.),
+            Point::new(120., 20.),
+        ],
+        12.,
+        Color::BLACK.with_opacity(0.5),
+    );
+    let pixels = gray(&bent, &mut target);
+    let darkest = *pixels.iter().min().unwrap();
+    assert!(darkest.abs_diff(128) <= 1, "{darkest}");
+    let even = pixels.iter().filter(|&&value| value.abs_diff(darkest) <= 1);
+    assert!(even.count() > 3500);
+}
+
+#[test]
+fn drawings_match_the_cpu_renderer_and_their_parts() {
+    let Some(context) = context() else { return };
+    let list = drawing();
+    for scale in [1000, 1500, 2000] {
+        let mut target = Target::new(&context, scale);
+        for (index, transform) in [
+            None,
+            Some(placed(1., 1., 30.)),
+            Some(placed(1.7, 1.7, -75.)),
+            Some(placed(0.4, 0.4, 10.)),
+            Some(placed(-1.3, 0.8, 100.)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let paint = match transform {
+                Some(transform) => scene(transform, &list),
+                None => {
+                    let mut paint = PaintContext::new();
+                    paint.push_rounded_clip(Rect::from_xywh(0., 0., 180., 180.), 40.);
+                    paint.draw_display_list(Point::new(60.3, 50.6), Arc::clone(&list));
+                    paint.pop_clip();
+                    paint
+                }
+            };
+            let full = target.draw(&paint, None);
+            let (mean, most) = difference(&full, &cpu(&paint, scale));
+            println!("scale {scale}, case {index}: mean {mean}, most {most}");
+            assert!(
+                mean < if index == 0 { 0.2 } else { 1. },
+                "scale {scale}, case {index}: mean {mean}"
+            );
+            // Repainting a part of the frame leaves no trace at its border.
+            let part = 73 * scale / 1000;
+            for area in [(part, part, part, part), (0, 0, part, 2 * part)] {
+                let partial = target.draw(&paint, Some(area));
+                let (_, most) = difference(&partial, &full);
+                assert!(most <= 2, "scale {scale}, case {index}, {area:?}: {most}");
+            }
+        }
+    }
+}
+
+#[test]
+fn moving_drawings_leave_nothing_behind() {
+    let Some(context) = context() else { return };
+    let list = drawing();
+    let frame = |step: usize| {
+        let mut paint = PaintContext::new();
+        let origin = Point::new(10. + 3.3 * step as f32, 20. + 2.7 * step as f32);
+        paint.draw_display_list(origin, Arc::clone(&list));
+        paint.flattened().into_display_list()
+    };
+    for scale in [1000, 1500] {
+        let mut warm = Target::new(&context, scale);
+        let mut direct = Target::new(&context, scale);
+        let mut last = frame(0);
+        warm.draw(last.context(), None);
+        for step in 1..5 {
+            let next = frame(step);
+            let factor = scale as f32 / 1000.;
+            let side = SIDE * scale / 1000;
+            let areas: Vec<_> = next
+                .damage_since(&last, scale)
+                .expect("known damage")
+                .iter()
+                .map(|area| {
+                    let low = |v: f32| (v * factor).floor().max(0.) as u32;
+                    let high = |v: f32| ((v * factor).ceil() as u32).min(side);
+                    let (x, y) = (low(area.left()), low(area.top()));
+                    (x, y, high(area.right()) - x, high(area.bottom()) - y)
+                })
+                .collect();
+            let moved = warm.draw_areas(next.context(), &areas);
+            let (_, most) = difference(&moved, &direct.draw(next.context(), None));
+            assert!(most <= 2, "scale {scale}, step {step}: {most}");
+            last = next;
+        }
+    }
+}
