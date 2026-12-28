@@ -429,6 +429,13 @@ pub trait Element {
     #[doc(hidden)]
     fn begin_layout(&mut self) {}
 
+    /// Whether this is a stack that has no child to give more width or height
+    /// to. A fixed frame around it then leaves it at the size of its content.
+    #[doc(hidden)]
+    fn hugs_content(&self) -> (bool, bool) {
+        (false, false)
+    }
+
     /// Tell whether every change below is reported by [`Self::invalidate_layout`]
     /// before a layout. If so, the last one can be kept.
     #[doc(hidden)]

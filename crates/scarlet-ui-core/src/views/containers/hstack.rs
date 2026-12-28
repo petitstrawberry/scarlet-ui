@@ -219,6 +219,10 @@ impl ElementRenderObject for HStackRenderObject {
         true
     }
 
+    fn hugs_content(&self, children: &[Box<dyn Element>]) -> (bool, bool) {
+        super::hugs_content(children)
+    }
+
     fn keeps_leaving_children(&self) -> bool {
         true
     }

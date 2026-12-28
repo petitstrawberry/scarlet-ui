@@ -473,6 +473,10 @@ impl<V: View + Clone> Element for ComponentElement<V> {
             .and_then(|child| child.take_window_action())
     }
 
+    fn hugs_content(&self) -> (bool, bool) {
+        (self.child.current()).map_or((false, false), |child| child.hugs_content())
+    }
+
     fn fill_width(&self) -> bool {
         self.child
             .current()

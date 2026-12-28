@@ -22,6 +22,8 @@ pub(super) trait Content {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size;
     /// Set the position for each size that was chosen.
     fn place(&mut self, origin: &dyn Fn(Size) -> Point);
+    /// See [`Element::hugs_content`].
+    fn hugs(&self) -> (bool, bool);
 }
 
 impl Content for &mut [Box<dyn Element>] {
@@ -44,6 +46,13 @@ impl Content for &mut [Box<dyn Element>] {
             child.set_position(origin(child.bounds().size));
         }
     }
+
+    fn hugs(&self) -> (bool, bool) {
+        match &**self {
+            [child] => child.hugs_content(),
+            _ => (false, false),
+        }
+    }
 }
 
 /// The render object that a modifier has on its own.
@@ -60,6 +69,15 @@ impl LayoutStep {
             Self::Padding(step) => step.arrange(constraints, content),
             Self::Alignment(step) => step.arrange(constraints, content),
             Self::Frame(step) => step.arrange(constraints, content),
+        }
+    }
+
+    fn hugs_content(&self, content: (bool, bool)) -> (bool, bool) {
+        match self {
+            Self::Padding(_) => content,
+            // It takes the space to align its content in.
+            Self::Alignment(_) => (false, false),
+            Self::Frame(step) => step.hugs(content),
         }
     }
 
@@ -169,6 +187,11 @@ impl ChainRenderObject {
         self.explicit_dimension(FrameRenderObject::height_value)
     }
 
+    pub(crate) fn has_fixed_frame(&self) -> bool {
+        (self.steps.iter())
+            .any(|placed| matches!(&placed.step, LayoutStep::Frame(frame) if frame.is_fixed()))
+    }
+
     fn explicit_dimension(&self, value: fn(&FrameRenderObject) -> Option<f32>) -> Option<bool> {
         self.steps
             .iter()
@@ -207,6 +230,22 @@ impl Content for Inner<'_> {
     fn place(&mut self, origin: &dyn Fn(Size) -> Point) {
         self.position = origin(self.size);
     }
+
+    fn hugs(&self) -> (bool, bool) {
+        hugs(self.steps, self.children)
+    }
+}
+
+/// Whether steps around an element that hugs its content do so as well.
+fn hugs(steps: &[PlacedStep], children: &[Box<dyn Element>]) -> (bool, bool) {
+    let [child] = children else {
+        return (false, false);
+    };
+    let content = child.hugs_content();
+    steps
+        .iter()
+        .rev()
+        .fold(content, |content, placed| placed.step.hugs_content(content))
 }
 
 fn arrange(
@@ -234,6 +273,10 @@ fn arrange(
 impl ElementRenderObject for ChainRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
+    }
+
+    fn hugs_content(&self, children: &[Box<dyn Element>]) -> (bool, bool) {
+        hugs(&self.steps, children)
     }
 
     fn decides_size(&self) -> (bool, bool) {

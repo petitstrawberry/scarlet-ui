@@ -235,5 +235,6 @@ fn panel(
         Text::new("Outlines mark both endpoints.").font_size(12.0).color(MUTED),
         code.button(example, "View code", inner),
     }.alignment(Alignment::Leading).spacing(10.0).padding(16.0).frame(width, PANEL_HEIGHT)
+        .content_alignment(Alignment::TopLeading)
         .background(Color::WHITE).clip_radius(14.0).border_rounded(OUTLINE, 1.0, 14.0)
 }
