@@ -147,6 +147,10 @@ impl AlignmentRenderObject {
 }
 
 impl ElementRenderObject for AlignmentRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn animates_child_positions(&self) -> bool {
         true
     }

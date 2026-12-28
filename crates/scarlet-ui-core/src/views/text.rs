@@ -389,6 +389,10 @@ impl TextRenderObject {
 }
 
 impl ElementRenderObject for TextRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         if crate::debug::is_enabled() {
             crate::logln!(

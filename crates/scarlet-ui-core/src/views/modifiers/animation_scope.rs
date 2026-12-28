@@ -82,6 +82,14 @@ impl<K: Clone + PartialEq + 'static> AnimationScopeRenderObject<K> {
 }
 
 impl<K: Clone + PartialEq + 'static> ElementRenderObject for AnimationScopeRenderObject<K> {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn hit_test(&self, _point: Point) -> bool {
         // Animation policy has no hit region of its own.
         false

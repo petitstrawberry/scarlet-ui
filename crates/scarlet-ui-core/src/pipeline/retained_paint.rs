@@ -3,7 +3,7 @@
 //! never borrow mutable elements; removed virtual rows release their resources.
 use super::rendering::RenderingPipeline;
 use crate::{
-    element::{Element, ElementId, ElementTree, subtree_transform},
+    element::{Element, ElementId, ElementTree, layout_state, subtree_transform},
     geometry::{Affine, Point, Rect},
     renderer::{DisplayList, PaintContext},
 };
@@ -45,6 +45,8 @@ struct Node {
     item: RefCell<Option<(u64, Option<Arc<DisplayList>>)>>,
     reads_backdrop: bool,
     deferred_paint: bool,
+    /// Whether everything here and below waits for its turn.
+    postponed: bool,
 }
 
 impl Node {
@@ -78,6 +80,15 @@ pub(super) struct RetainedPaint {
     path_scratch: Vec<ElementId>,
     /// Ancestors of changed branches with their depth.
     enclosing_scratch: Vec<(usize, ElementId)>,
+    /// Whether a reconciliation passes over what was neither reported nor laid
+    /// out since the last one.
+    only_changed: bool,
+    /// Whether there was a layout since then.
+    laid_out: bool,
+    /// The layout pass that began after the last look at the whole tree.
+    synced: u32,
+    /// What was reported as changed, and everything around it.
+    open: HashSet<ElementId>,
     /// Former children, each with the parent that lost it.
     removed: Vec<(ElementId, ElementId)>,
     #[cfg(test)]
@@ -97,6 +108,7 @@ impl RetainedPaint {
         self.structural_scratch = HashSet::new();
         self.path_scratch = Vec::new();
         self.enclosing_scratch = Vec::new();
+        self.open = HashSet::new();
         self.removed = Vec::new();
     }
     pub fn recorded_window(&self) -> bool {
@@ -111,11 +123,24 @@ impl RetainedPaint {
         paint_ids: &[ElementId],
         self_ids: &[ElementId],
         structural_ids: &[ElementId],
+        layout_ids: &[ElementId],
         full: bool,
         defer_outside: Option<Rect>,
+        postpone_outside: Option<Rect>,
     ) {
+        if self.root != Some(root.id()) {
+            self.nodes.clear();
+        }
         self.root = Some(root.id());
-        self.deferred_paint = false;
+        self.only_changed = !core::mem::take(&mut self.deferred_paint) && !full;
+        self.laid_out = !layout_ids.is_empty();
+        self.open.clear();
+        for id in paint_ids.iter().chain(structural_ids) {
+            let mut next = Some(*id);
+            while let Some(id) = next.filter(|id| self.open.insert(*id)) {
+                next = self.nodes.get(&id).and_then(|node| node.parent);
+            }
+        }
         self.generation = self.generation.wrapping_add(1);
         // A membership query happens for every element. Index the dirty IDs
         // once instead of linearly scanning a dense dirty list at each node.
@@ -125,7 +150,9 @@ impl RetainedPaint {
         paint_index.clear();
         self_index.clear();
         structural_index.clear();
-        paint_index.extend(paint_ids.iter().copied());
+        // A layout says by itself what it changed.
+        let laid_out = |id: &ElementId| layout_ids.binary_search(id).is_ok();
+        paint_index.extend(paint_ids.iter().copied().filter(|id| !laid_out(id)));
         self_index.extend(self_ids.iter().copied());
         structural_index.extend(structural_ids.iter().copied());
         #[cfg(test)]
@@ -142,10 +169,15 @@ impl RetainedPaint {
             None,
             Point::ZERO,
             defer_outside,
+            postpone_outside.map(|visible| Postpone {
+                visible: Some(visible),
+                here: false,
+            }),
         );
-        self.removed.clear();
-        self.nodes
-            .retain(|_, node| node.generation == self.generation);
+        self.drop_removed();
+        self.only_changed = false;
+        self.laid_out = false;
+        self.synced = layout_state::begin_pass();
         // Virtualization and root replacement must release a formerly large
         // table. Keep some slack to avoid reallocating during ordinary scrolling.
         if self.nodes.capacity() > self.nodes.len().saturating_mul(4).max(256) {
@@ -265,6 +297,7 @@ impl RetainedPaint {
                     Some(parent),
                     Point::ZERO,
                     None,
+                    None,
                 );
                 self.drop_removed();
                 if self.nodes[id].reads_backdrop != old_backdrop {
@@ -376,18 +409,64 @@ impl RetainedPaint {
         parent: Option<ElementId>,
         origin: Point,
         defer_outside: Option<Rect>,
+        postpone: Option<Postpone>,
     ) -> (u64, bool) {
         #[cfg(test)]
         {
             self.sync_visits += 1;
         }
         let id = element.id();
+        if !inherited
+            && self.only_changed
+            && !self.open.contains(&id)
+            && layout_state::unchanged_since(element, self.synced)
+            && let Some(node) = self.nodes.get_mut(&id)
+            && node.parent == parent
+        {
+            node.generation = self.generation;
+            if node.position != element.position() {
+                node.position = element.position();
+                node.subtree_stamp = self.generation;
+            }
+            let unchanged = (node.subtree_stamp, node.reads_backdrop);
+            if group {
+                self.cache_static_subtrees(id);
+            }
+            return unchanged;
+        }
+        if !inherited
+            && let Some(postpone) = postpone.filter(|postpone| postpone.here)
+            && !element.children().is_empty()
+            && let Some(node) = self.nodes.get_mut(&id)
+            && node.parent == parent
+            && !node.reads_backdrop
+            && is_plain(element)
+            && let extent = RenderingPipeline::presentation_subtree_bounds(element, Point::ZERO)
+            && !postpone.shows(extent, element.position(), origin)
+        {
+            node.generation = self.generation;
+            node.postponed = true;
+            node.subtree_bounds = extent;
+            if node.position != element.position() {
+                node.position = element.position();
+                node.subtree_stamp = self.generation;
+            }
+            self.deferred_paint = true;
+            return (node.subtree_stamp, false);
+        }
+        let postponed = |node: &mut Node| core::mem::take(&mut node.postponed);
+        let inherited = self.nodes.get_mut(&id).is_some_and(postponed) || inherited;
         self.recorded_window |= is_window(element);
+        let laid_out = match element.layout_pass() {
+            Some(_) => !layout_state::unchanged_since(element, self.synced),
+            None => self.laid_out,
+        };
         let subtree_dirty = inherited
             || (paint_ids.contains(&id)
                 && !self_ids.contains(&id)
                 && !structural_ids.contains(&id));
         let own_dirty = subtree_dirty
+            || laid_out
             || (paint_ids.contains(&id) && !structural_ids.contains(&id))
             || !self.nodes.contains_key(&id);
         let node = self.nodes.entry(id).or_insert_with(|| Node {
@@ -408,6 +487,7 @@ impl RetainedPaint {
             item: RefCell::new(None),
             reads_backdrop: false,
             deferred_paint: false,
+            postponed: false,
         });
         let own_dirty = own_dirty || node.deferred_paint;
         let position = element.position();
@@ -513,6 +593,19 @@ impl RetainedPaint {
         let group_children = groups_children(element);
         // Offsets below a transform are not window offsets.
         let defer_outside = defer_outside.filter(|_| transform.is_none());
+        let postpone = postpone.filter(|_| transform.is_none()).map(|outer| {
+            let clip = clip.map(|(clip, _)| {
+                let origin = Point::new(abs.x + clip.left(), abs.y + clip.top());
+                Rect::new(origin, clip.size)
+            });
+            Postpone {
+                visible: match (outer.visible, clip) {
+                    (Some(visible), Some(clip)) => intersect(visible, clip),
+                    (visible, _) => visible,
+                },
+                here: element.children().len() >= LONG_LIST,
+            }
+        });
         for child in element.children() {
             let (child_stamp, child_reads_backdrop) = self.sync(
                 child.as_ref(),
@@ -524,6 +617,7 @@ impl RetainedPaint {
                 Some(id),
                 abs,
                 defer_outside,
+                postpone,
             );
             stamp = stamp.max(child_stamp);
             reads_backdrop |= child_reads_backdrop;
@@ -878,6 +972,35 @@ impl RetainedPaint {
     }
 }
 
+/// Recordings that can wait, as the window does not show them.
+#[derive(Clone, Copy)]
+struct Postpone {
+    /// What is visible of the parent.
+    visible: Option<Rect>,
+    /// Whether the parent has so many children that it is worth a look.
+    here: bool,
+}
+
+impl Postpone {
+    fn shows(self, extent: Rect, position: Point, origin: Point) -> bool {
+        let at = Point::new(
+            extent.origin.x + position.x + origin.x,
+            extent.origin.y + position.y + origin.y,
+        );
+        self.visible
+            .is_some_and(|visible| intersect(Rect::new(at, extent.size), visible).is_some())
+    }
+}
+
+/// Whether paint at and below the element is only what it draws within its bounds.
+fn is_plain(element: &dyn Element) -> bool {
+    !is_window(element)
+        && element
+            .render_object()
+            .is_none_or(|object| !object.reads_backdrop() && !object.emits_paint_extension())
+        && element.children().iter().all(|c| is_plain(c.as_ref()))
+}
+
 fn is_window(element: &dyn Element) -> bool {
     element
         .render_object()
@@ -924,7 +1047,7 @@ mod tests {
         let root = tree.root().unwrap();
         let id = root.children()[0].id();
         let mut scene = RetainedPaint::default();
-        scene.sync_tree(root, &[], &[], &[], true, None);
+        scene.sync_tree(root, &[], &[], &[], &[], true, None, None);
         assert!(scene.nodes.len() > 20);
         assert!(scene.try_sync_branches(&tree, &[id], &[]));
         scene.sync_visits = 0;
@@ -976,7 +1099,7 @@ mod tests {
         tree.layout(crate::element::LayoutConstraints::tight(40., 30.));
         let id = rectangle(tree.root().unwrap()).unwrap();
         let mut scene = RetainedPaint::default();
-        scene.sync_tree(tree.root().unwrap(), &[], &[], &[], true, None);
+        scene.sync_tree(tree.root().unwrap(), &[], &[], &[], &[], true, None, None);
         assert!(scene.nodes.values().any(|n| n.group.is_some()));
         for color in [Color::BLUE, Color::CLEAR, Color::RED] {
             scene.bounds_refreshes = 0;
@@ -989,7 +1112,7 @@ mod tests {
                 "paint-only revisions must reuse aggregate ink bounds"
             );
             let mut fresh = RetainedPaint::default();
-            fresh.sync_tree(tree.root().unwrap(), &[], &[], &[], true, None);
+            fresh.sync_tree(tree.root().unwrap(), &[], &[], &[], &[], true, None, None);
             assert_eq!(pixels(&scene), pixels(&fresh));
         }
         tree.find_element_mut(id)
@@ -997,7 +1120,7 @@ mod tests {
             .set_position(Point::new(3., 4.));
         assert!(scene.try_sync_branches(&tree, &[id], &[]));
         let mut fresh = RetainedPaint::default();
-        fresh.sync_tree(tree.root().unwrap(), &[], &[], &[], true, None);
+        fresh.sync_tree(tree.root().unwrap(), &[], &[], &[], &[], true, None, None);
         assert_eq!(pixels(&scene), pixels(&fresh));
         tree.clear_root();
         assert!(!scene.try_sync_branches(&tree, &[id], &[]));
@@ -1075,13 +1198,13 @@ mod tests {
         let root = tree.root().unwrap().id();
         let id = tree.root().unwrap().children()[0].id();
         let mut scene = RetainedPaint::default();
-        scene.sync_tree(tree.root().unwrap(), &[], &[], &[], true, None);
+        scene.sync_tree(tree.root().unwrap(), &[], &[], &[], &[], true, None, None);
         let baseline = scene.group_bounds(root);
         for pad in [12., 3., 0.] {
             tree.find_element_mut(id).unwrap().update(&ink(pad));
             assert!(scene.try_sync_branches(&tree, &[id], &[]));
             let mut fresh = RetainedPaint::default();
-            fresh.sync_tree(tree.root().unwrap(), &[], &[], &[], true, None);
+            fresh.sync_tree(tree.root().unwrap(), &[], &[], &[], &[], true, None, None);
             assert_eq!(scene.group_bounds(root), fresh.group_bounds(root));
             assert_eq!(
                 scene.group_bounds(id),
@@ -1108,7 +1231,7 @@ mod tests {
         element.set_position(Point::new(200., 10.));
         let id = element.id();
         let mut scene = RetainedPaint::default();
-        scene.sync_tree(element.as_ref(), &[], &[], &[], true, None);
+        scene.sync_tree(element.as_ref(), &[], &[], &[], &[], true, None, None);
         let original = scene.nodes[&id].paint.as_ref().unwrap().identity();
         for color in [Color::BLUE, Color::GREEN] {
             element.update(&view(color));
@@ -1117,8 +1240,10 @@ mod tests {
                 &[id],
                 &[id],
                 &[],
+                &[],
                 false,
                 Some(Rect::from_xywh(0., 0., 100., 100.)),
+                None,
             );
             assert!(scene.has_deferred_paint());
             assert_eq!(
@@ -1128,14 +1253,14 @@ mod tests {
         }
         // Geometry/composite changes flush pending paint even without a dirty ID.
         element.set_position(Point::new(20., 10.));
-        scene.sync_tree(element.as_ref(), &[], &[], &[], false, None);
+        scene.sync_tree(element.as_ref(), &[], &[], &[], &[], false, None, None);
         assert!(!scene.has_deferred_paint());
         assert_ne!(
             scene.nodes[&id].paint.as_ref().unwrap().identity(),
             original
         );
         let mut fresh = RetainedPaint::default();
-        fresh.sync_tree(element.as_ref(), &[], &[], &[], true, None);
+        fresh.sync_tree(element.as_ref(), &[], &[], &[], &[], true, None, None);
         let pixels = |scene: &RetainedPaint| {
             let mut paint = PaintContext::new();
             scene.replay(&mut paint, None);
@@ -1151,8 +1276,10 @@ mod tests {
             &[id],
             &[id],
             &[],
+            &[],
             false,
             Some(Rect::from_xywh(0., 0., 100., 100.)),
+            None,
         );
         assert!(scene.has_deferred_paint());
         scene.clear();
@@ -1173,7 +1300,7 @@ mod tests {
         element.set_position(Point::new(101., 10.));
         let id = element.id();
         let mut scene = RetainedPaint::default();
-        scene.sync_tree(element.as_ref(), &[], &[], &[], true, None);
+        scene.sync_tree(element.as_ref(), &[], &[], &[], &[], true, None, None);
         assert!(scene.nodes[&id].bounds.left() < -1.);
         let old = scene.nodes[&id].paint.as_ref().unwrap().identity();
         element.update(&view(Color::GREEN));
@@ -1182,8 +1309,10 @@ mod tests {
             &[id],
             &[id],
             &[],
+            &[],
             false,
             Some(Rect::from_xywh(0., 0., 100., 100.)),
+            None,
         );
         assert!(!scene.has_deferred_paint());
         assert_ne!(scene.nodes[&id].paint.as_ref().unwrap().identity(), old);
@@ -1216,6 +1345,7 @@ mod tests {
             item: RefCell::new(None),
             reads_backdrop: false,
             deferred_paint: false,
+            postponed: false,
         };
         let root = ElementId::new(1);
         let child = ElementId::new(2);
@@ -1379,7 +1509,7 @@ mod tests {
         let constraints = crate::element::LayoutConstraints::tight(80., 40.);
         element.layout(constraints);
         let mut scene = RetainedPaint::default();
-        scene.sync_tree(element.as_ref(), &[], &[], &[], true, None);
+        scene.sync_tree(element.as_ref(), &[], &[], &[], &[], true, None, None);
         // Backdrop fallback can install a group below the immediate child of
         // a viewport. Such a node has no viewport-owning parent on the next
         // sync, but its recording still needs to follow content changes.
@@ -1388,7 +1518,16 @@ mod tests {
         let original = scene.nodes[&grouped].group.as_ref().unwrap().1.identity();
         element.update(&view(Color::GREEN));
         element.layout(constraints);
-        scene.sync_tree(element.as_ref(), &[element.id()], &[], &[], false, None);
+        scene.sync_tree(
+            element.as_ref(),
+            &[element.id()],
+            &[],
+            &[],
+            &[],
+            false,
+            None,
+            None,
+        );
         let node = &scene.nodes[&grouped];
         let (stamp, list) = node.group.as_ref().unwrap();
         assert_eq!(*stamp, node.content_stamp);
@@ -1444,7 +1583,7 @@ mod tests {
         element.set_viewport_hint(Rect::from_xywh(0., 0., 200., 100.));
         element.layout(crate::element::LayoutConstraints::tight(200., 100.));
         let mut scene = RetainedPaint::default();
-        scene.sync_tree(element.as_ref(), &[], &[], &[], true, None);
+        scene.sync_tree(element.as_ref(), &[], &[], &[], &[], true, None, None);
         // Simulate a formerly large mounted tree, then verify that scrolling
         // with a small live set releases spare table storage as well as nodes.
         scene.nodes.reserve(8192);
@@ -1457,7 +1596,16 @@ mod tests {
         );
         for y in [10_000., 20_000., 30_000., 40_000.] {
             element.set_viewport_hint(Rect::from_xywh(0., y, 200., 100.));
-            scene.sync_tree(element.as_ref(), &[], &[], &[element.id()], false, None);
+            scene.sync_tree(
+                element.as_ref(),
+                &[],
+                &[],
+                &[element.id()],
+                &[],
+                false,
+                None,
+                None,
+            );
             assert!(
                 scene.nodes.len() < 200,
                 "the scene must retain mounted virtual rows, not the full model"

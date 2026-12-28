@@ -232,6 +232,19 @@ fn arrange(
 }
 
 impl ElementRenderObject for ChainRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn decides_size(&self) -> (bool, bool) {
+        let first = self.steps.first();
+        first.map_or((false, false), |placed| placed.step.object().decides_size())
+    }
+
+    fn keep_layout(&mut self, constraints: LayoutConstraints) {
+        self.constraints = Some(constraints);
+    }
+
     fn animates_child_positions(&self) -> bool {
         self.steps
             .iter()

@@ -8,7 +8,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
-use crate::element::{ChildSlot, Element, ElementId, LayoutConstraints, Offers, UpdateResult};
+use crate::element::{ChildSlot, Element, ElementId, LayoutConstraints, LayoutState, UpdateResult};
 use crate::environment::{self, Scope, Values};
 use crate::geometry::{EdgeInsets, Point, Size};
 use crate::pipeline::{MountContext, PipelineId};
@@ -49,8 +49,7 @@ pub struct ComponentElement<V: View + Clone> {
     placed: bool,
     size: Size,
     position: Point,
-    last_constraints: Option<LayoutConstraints>,
-    offers: Offers,
+    layout_state: LayoutState,
     safe_area_insets: EdgeInsets,
     subscriptions: Vec<SubscriptionId>,
     pipeline_id: PipelineId,
@@ -116,8 +115,7 @@ impl<V: View + Clone> ComponentElement<V> {
             placed: false,
             size: Size::ZERO,
             position: Point::ZERO,
-            last_constraints: None,
-            offers: Offers::None,
+            layout_state: LayoutState::new(),
             safe_area_insets: EdgeInsets::ZERO,
             subscriptions: Vec::new(),
             pipeline_id: PipelineId::default(),
@@ -333,40 +331,75 @@ impl<V: View + Clone> Element for ComponentElement<V> {
     }
 
     fn set_safe_area_insets(&mut self, insets: EdgeInsets) {
+        if self.safe_area_insets != insets {
+            self.layout_state.invalidate();
+        }
         self.safe_area_insets = insets;
     }
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+        self.placed = true;
+        self.layout_state.offer(constraints);
+        if self.keeps_layout(constraints) {
+            return self.size;
+        }
+        self.layout_state.start(constraints);
+        let reuse = self.layout_state.reports_changes();
         if let Some(child) = self.child.current_mut() {
             child.set_safe_area_insets(self.safe_area_insets);
+            child.set_layout_reuse(reuse);
             child.begin_layout();
         }
-        self.offers = self.offers.with(self.last_constraints, constraints);
-        self.last_constraints = Some(constraints);
-        self.placed = true;
         // Delegate layout to the child
         if let Some(child) = self.child.current_mut() {
             self.size = child.layout(constraints);
         } else {
             self.size = Size::ZERO;
         }
+        if self.children().iter().all(|c| c.layout_pass().is_some()) {
+            self.layout_state.finish();
+        }
         self.size
     }
 
     fn begin_layout(&mut self) {
-        self.offers = Offers::None;
+        self.layout_state.begin();
+    }
+
+    fn set_layout_reuse(&mut self, reuse: bool) {
+        self.layout_state.set_reports_changes(reuse && self.mounted);
+    }
+
+    fn invalidate_layout(&mut self) {
+        self.layout_state.invalidate();
+    }
+
+    fn keeps_layout(&mut self, constraints: LayoutConstraints) -> bool {
+        let Some(last) = self.layout_state.reusable() else {
+            return false;
+        };
+        let same = last == constraints
+            || (self.child.current_mut()).is_some_and(|child| child.keeps_layout(constraints));
+        if same {
+            self.layout_state.keep(constraints);
+        }
+        same
+    }
+
+    fn layout_pass(&self) -> Option<u32> {
+        self.layout_state.valid_pass()
     }
 
     fn was_offered_repeatedly(&self) -> bool {
-        self.offers == Offers::Several
+        self.layout_state.was_offered_repeatedly()
     }
 
     fn last_layout_constraints(&self) -> Option<LayoutConstraints> {
-        self.last_constraints
+        self.layout_state.constraints
     }
 
     fn set_last_layout_constraints(&mut self, constraints: LayoutConstraints) {
-        self.last_constraints = Some(constraints);
+        self.layout_state.constraints = Some(constraints);
     }
 
     fn position(&self) -> Point {

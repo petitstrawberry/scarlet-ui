@@ -128,6 +128,10 @@ impl VStackRenderObject {
 }
 
 impl ElementRenderObject for VStackRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn keeps_leaving_children(&self) -> bool {
         true
     }

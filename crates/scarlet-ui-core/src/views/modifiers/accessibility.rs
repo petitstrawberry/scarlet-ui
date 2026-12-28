@@ -151,6 +151,14 @@ impl AccessibilityRenderObject {
 }
 
 impl ElementRenderObject for AccessibilityRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn perform_accessibility_action(&mut self, _part: u32, action: &AccessibilityAction) -> bool {
         match (action, &self.attributes.activate, &self.attributes.adjust) {
             (AccessibilityAction::Activate, Some(activate), _) => activate(),

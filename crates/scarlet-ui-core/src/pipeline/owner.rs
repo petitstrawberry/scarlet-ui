@@ -28,6 +28,8 @@ const MAX_TARGETED_UPDATES: usize = 64;
 pub(crate) struct PrepaintChanges {
     pub branches: alloc::vec::Vec<ElementId>,
     pub self_paint: alloc::vec::Vec<ElementId>,
+    /// Those of `branches` where only what was laid out changed, in order.
+    pub laid_out: alloc::vec::Vec<ElementId>,
     pub geometry: bool,
 }
 
@@ -229,6 +231,10 @@ pub struct PipelineOwner {
     dirty_self_paint: BTreeSet<ElementId>,
     dirty_children: BTreeSet<ElementId>,
     last_children_ids: alloc::vec::Vec<ElementId>,
+    /// Those of `dirty_paint` whose descendants have to be painted as well,
+    /// even if no layout changed them.
+    dirty_subtrees: BTreeSet<ElementId>,
+    last_layout_ids: alloc::vec::Vec<ElementId>,
     /// Elements whose retained layers only need recomposition.
     dirty_composite: alloc::vec::Vec<ElementId>,
     /// Elements repainted in the last flush
@@ -247,6 +253,8 @@ pub struct PipelineOwner {
     /// The preview of a drag, above everything else.
     dragged: Option<crate::views::drag_drop::DragPreview>,
     shows_dragged: bool,
+    /// The font revision of the last layout of the whole tree.
+    laid_out_fonts: usize,
 }
 
 impl PipelineOwner {
@@ -266,6 +274,8 @@ impl PipelineOwner {
             dirty_self_paint: BTreeSet::new(),
             dirty_children: BTreeSet::new(),
             last_children_ids: alloc::vec::Vec::new(),
+            dirty_subtrees: BTreeSet::new(),
+            last_layout_ids: alloc::vec::Vec::new(),
             dirty_composite: alloc::vec::Vec::new(),
             last_paint_ids: alloc::vec::Vec::new(),
             last_self_paint_ids: alloc::vec::Vec::new(),
@@ -276,6 +286,7 @@ impl PipelineOwner {
             anchors: alloc::vec::Vec::new(),
             dragged: None,
             shows_dragged: false,
+            laid_out_fonts: usize::MAX,
         }
     }
 
@@ -298,6 +309,7 @@ impl PipelineOwner {
             }
             DirtyPhase::Paint => {
                 self.dirty_paint.insert(id);
+                self.dirty_subtrees.insert(id);
             }
         }
     }
@@ -402,6 +414,10 @@ impl PipelineOwner {
         changes.branches.extend(self.dirty_children.iter().copied());
         changes.branches.sort_unstable();
         changes.branches.dedup();
+        changes.laid_out.clear();
+        changes
+            .laid_out
+            .extend(self.dirty_paint.difference(&self.dirty_subtrees).copied());
         changes.self_paint.clear();
         changes
             .self_paint
@@ -737,13 +753,22 @@ impl PipelineOwner {
             return false;
         }
 
+        let pass = crate::element::layout_state::begin_pass();
         // One conservative layout also coalesces overlapping dirty subtrees.
         // Finding an ancestor path separately for every node is quadratic for
         // dense updates, before any actual layout has even taken place.
+        let few = dirty_layout.len() <= MAX_TARGETED_UPDATES;
+        let mut paths = alloc::vec::Vec::new();
+        element_tree.invalidate_layouts(&dirty_layout, &mut |path| {
+            if few {
+                paths.push(path.to_vec());
+            }
+        });
         let mut settled = alloc::vec::Vec::new();
-        let local = dirty_layout.len() <= MAX_TARGETED_UPDATES
-            && dirty_layout.iter().all(|id| {
-                match super::local_layout::settle(element_tree, *id, &settled) {
+        let local = few
+            && paths.len() == dirty_layout.len()
+            && paths.iter().all(|path| {
+                match super::local_layout::settle(element_tree, path, &settled) {
                     Some(done) => {
                         settled.push(done);
                         true
@@ -753,10 +778,14 @@ impl PipelineOwner {
             });
         if !local {
             // Create constraints from window size
-            element_tree.layout(LayoutConstraints::loose(
-                window_size.width,
-                window_size.height,
-            ));
+            let constraints = LayoutConstraints::loose(window_size.width, window_size.height);
+            // Text everywhere is measured with the current fonts.
+            let fonts = crate::graphics::text_font_revision();
+            if core::mem::replace(&mut self.laid_out_fonts, fonts) == fonts {
+                element_tree.relayout(constraints, pass);
+            } else {
+                element_tree.layout(constraints);
+            }
             if let Some(root) = element_tree.root() {
                 self.dirty_paint.insert(root.id());
             }
@@ -764,7 +793,7 @@ impl PipelineOwner {
         }
         for id in super::local_layout::roots(&settled) {
             self.dirty_paint.insert(id);
-            element_tree.flush_layout_notifications_for(id);
+            element_tree.flush_layout_notifications_for(id, pass);
         }
         !settled.iter().all(|settled| settled.contained)
     }
@@ -773,6 +802,10 @@ impl PipelineOwner {
     fn flush_paint(&mut self, element_tree: &mut ElementTree, render_legacy_paint: bool) {
         let mut dirty_paint = core::mem::take(&mut self.dirty_paint);
         self.last_children_ids.clear();
+        let dirty_subtrees = core::mem::take(&mut self.dirty_subtrees);
+        self.last_layout_ids.clear();
+        self.last_layout_ids
+            .extend(dirty_paint.difference(&dirty_subtrees).copied());
         let mut children_changed = core::mem::take(&mut self.dirty_children);
         let owners: alloc::vec::Vec<_> = children_changed.iter().copied().collect();
         for id in owners {
@@ -1015,6 +1048,16 @@ impl PipelineOwner {
     /// Structural updates that can reuse existing children's display lists.
     pub fn last_children_ids(&self) -> &[ElementId] {
         &self.last_children_ids
+    }
+
+    /// Measures can change everywhere. Lay out the whole tree the next time.
+    pub(crate) fn forget_layouts(&mut self) {
+        self.laid_out_fonts = usize::MAX;
+    }
+
+    /// Those of the repainted elements where only what was laid out changed.
+    pub(crate) fn last_layout_ids(&self) -> &[ElementId] {
+        &self.last_layout_ids
     }
 
     /// Get the IDs repainted in the last flush.

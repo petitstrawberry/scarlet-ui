@@ -640,6 +640,10 @@ impl ButtonRenderObject {
 }
 
 impl ElementRenderObject for ButtonRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn keeps_touch_press_within_bounds(&self) -> bool {
         self.enabled && !self.repeats_on_press
     }

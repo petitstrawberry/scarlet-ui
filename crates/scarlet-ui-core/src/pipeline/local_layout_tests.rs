@@ -6,7 +6,9 @@ use crate::geometry::{Alignment, Size};
 use crate::renderer::{BackendFrame, PaintBackend};
 use crate::state::{State, generate_state_id};
 use crate::view::{View, ViewExt};
-use crate::views::{HStack, Rectangle, ScrollView, Spacer, Text, VStack, Window, ZStack};
+use crate::views::{
+    HStack, Rectangle, ScrollView, Spacer, Surface, SurfaceRole, Text, VStack, Window, ZStack,
+};
 use alloc::rc::Rc;
 use core::cell::RefCell;
 
@@ -17,7 +19,9 @@ impl PaintBackend for Pixels {
     fn supports_retained_display_lists(&self) -> bool {
         true
     }
-    fn resize(&mut self, _: Size, _: u32) {}
+    fn resize(&mut self, size: Size, scale: u32) {
+        self.0.borrow_mut().resize(size, scale);
+    }
     fn render<'a>(
         &'a mut self,
         context: &PaintContext<'_>,
@@ -257,4 +261,318 @@ fn a_change_in_a_list_leaves_the_other_rows_alone() {
         );
         assert!(visits.0 < 40 && visits.1 < 40, "{visits:?} of {count}");
     }
+}
+
+/// A list whose rows follow a state, each with a view of its own.
+#[derive(Clone)]
+struct Ordered {
+    order: State<Vec<usize>>,
+    cells: Vec<Cell>,
+    /// A scrolled list stays at the row that it showed first. One of a given
+    /// size offers its rows another height whenever their number changes.
+    scrolls: Option<bool>,
+}
+
+#[derive(Clone)]
+struct Line {
+    key: crate::view::ViewKey,
+    cell: Cell,
+}
+
+impl View for Line {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), |line| {
+            let content = Changing(line.cell.clone())
+                .padding(1.0)
+                .alignment(Alignment::Leading)
+                .frame_height(14.0);
+            Box::new(Surface::new(content, SurfaceRole::Structural).fill(Color::WHITE))
+        }))
+    }
+    fn key(&self) -> Option<&crate::view::ViewKey> {
+        Some(&self.key)
+    }
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+}
+
+impl View for Ordered {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
+            let lines: Vec<_> = (view.order.get().iter())
+                .map(|&index| Line {
+                    key: index.into(),
+                    cell: view.cells[index].clone(),
+                })
+                .collect();
+            let lines = VStack::new(lines).alignment(Alignment::Leading);
+            let height = view.order.get().len() as f32 * 14.0;
+            if let Some(sized) = view.scrolls {
+                // Its bars also show that the wheel was used without any effect.
+                let scroll = ScrollView::new(lines)
+                    .vertical()
+                    .scrollbar_visibility(crate::views::ScrollbarVisibility::Never);
+                Box::new(if sized {
+                    scroll.content_size(0.0, height)
+                } else {
+                    scroll
+                }) as Box<dyn View>
+            } else {
+                Box::new(lines)
+            }
+        }))
+    }
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        vec![&self.order]
+    }
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+}
+
+fn cells(count: usize) -> Vec<Cell> {
+    (0..count)
+        .map(|index| State::new(generate_state_id(), index as u32 % 36))
+        .collect()
+}
+
+#[test]
+fn rows_in_another_order_end_like_a_fresh_layout() {
+    let list = Ordered {
+        order: State::new(generate_state_id(), (0..30).collect()),
+        cells: cells(60),
+        scrolls: None,
+    };
+    let (mut pipeline, pixels) = mount(list.clone());
+    let mut seed = 5u32;
+    let mut next = |limit: usize| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 16) as usize % limit
+    };
+    for step in 0..200 {
+        for _ in 0..next(3) {
+            list.cells[next(60)].set(next(36) as u32);
+        }
+        list.order.update(|order| {
+            for _ in 0..next(3) {
+                let row = next(60);
+                let old = order.iter().position(|other| *other == row);
+                if let Some(old) = old {
+                    order.remove(old);
+                }
+                // Rows that were there move, or leave.
+                if old.is_none() || next(2) == 0 {
+                    order.insert(next(order.len().min(12) + 1), row);
+                }
+            }
+        });
+        if next(8) == 0 {
+            pipeline.resize(SIZE);
+        }
+        pipeline.render_for_present().unwrap();
+        let (fresh, expected) = mount(list.clone());
+        assert_eq!(places(&pipeline), places(&fresh), "step {step}");
+        assert!(
+            pixels.borrow().buffer().data() == expected.borrow().buffer().data(),
+            "step {step}"
+        );
+    }
+}
+
+/// Rows that enter, leave or move do not make the others lay out or paint.
+#[test]
+fn rows_that_only_move_are_passed_over() {
+    for sized in [false, true] {
+        let order = State::new(generate_state_id(), (0..399).collect::<Vec<_>>());
+        let (mut pipeline, _) = mount(Ordered {
+            order: order.clone(),
+            cells: cells(400),
+            scrolls: Some(sized),
+        });
+        let count = places(&pipeline).len();
+        pipeline.render_for_present().unwrap();
+        order.update(|order| order.insert(0, 399));
+        pipeline.render_for_present().unwrap();
+        for insert in [false, true] {
+            pipeline.scene_metadata.visits = 0;
+            pipeline.retained_paint.sync_visits = 0;
+            order.update(|order| {
+                if insert {
+                    order.insert(0, 399)
+                } else {
+                    order.remove(0);
+                }
+            });
+            pipeline.render_for_present().unwrap();
+            let visits = (
+                pipeline.scene_metadata.visits,
+                pipeline.retained_paint.sync_visits,
+            );
+            assert!(visits.0 < 450 && visits.1 < 450, "{visits:?} of {count}");
+        }
+    }
+}
+
+/// A view that offers what a state says to rows of a fixed and of any height.
+#[derive(Clone)]
+struct Offered {
+    space: State<(f32, f32)>,
+    cells: Vec<Cell>,
+}
+
+impl View for Offered {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
+            let (width, height) = view.space.get();
+            let cell = |index: usize| cell(&view.cells[index]);
+            let fixed = |index| {
+                cell(index)
+                    .alignment(Alignment::Trailing)
+                    .frame_height(22.0)
+                    .on_click(|| {})
+                    .background(Color::rgb(210, 220, 230))
+            };
+            let wide = cell(2)
+                .padding(2.0)
+                .frame_width(60.0)
+                .border(Color::BLACK, 1.0);
+            let exact = cell(3).frame(40.0, 18.0).clip_radius(4.0).opacity(0.8);
+            Box::new(
+                VStack::new((fixed(0), fixed(1), wide, exact, cell(4)))
+                    .alignment(Alignment::Leading)
+                    .frame(width, height),
+            )
+        }))
+    }
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        vec![&self.space]
+    }
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+}
+
+/// A layout that is kept for another offer is the one that offer leads to.
+#[test]
+fn other_offers_end_like_a_fresh_layout() {
+    let view = Offered {
+        space: State::new(generate_state_id(), (200.0, 200.0)),
+        cells: cells(5),
+    };
+    let (mut pipeline, pixels) = mount(view.clone());
+    let mut seed = 11u32;
+    let mut next = |limit: usize| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 16) as usize % limit
+    };
+    for step in 0..400 {
+        if next(3) > 0 {
+            // Down to less than a row needs.
+            let space = (next(12) as f32 * 20.0, next(12) as f32 * 18.0);
+            view.space.set(space);
+        }
+        if next(3) == 0 {
+            view.cells[next(5)].set(next(36) as u32);
+        }
+        pipeline.render_for_present().unwrap();
+        let (fresh, expected) = mount(view.clone());
+        assert_eq!(places(&pipeline), places(&fresh), "step {step}");
+        assert!(
+            pixels.borrow().buffer().data() == expected.borrow().buffer().data(),
+            "step {step}"
+        );
+    }
+}
+
+fn wheel(pipeline: &mut RenderingPipeline, delta_y: i32) {
+    pipeline.handle_event(&crate::event::Event::Mouse(
+        crate::event::MouseEvent::Wheel {
+            delta_x: 0,
+            delta_y,
+            x: 60,
+            y: 60,
+            phase: crate::event::WheelPhase::Moved,
+            source: crate::event::ScrollSource::Trackpad,
+        },
+    ));
+}
+
+/// What waits while a window changes its size is there once it shows.
+#[test]
+fn other_window_sizes_end_like_a_fresh_recording() {
+    for first in 0..6u32 {
+        let list = Ordered {
+            order: State::new(generate_state_id(), (0..80).collect()),
+            cells: cells(120),
+            scrolls: Some(first % 2 == 0),
+        };
+        let side = Rectangle::new()
+            .fill(Color::rgb(90, 90, 160))
+            .frame_width(30.0);
+        let (mut pipeline, pixels) = mount(HStack::new((side, list.clone())));
+        let mut seed = first + 3;
+        let mut next = |limit: usize| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 16) as usize % limit
+        };
+        let mut postponed = 0;
+        for step in 0..150 {
+            // Several at once, as events arrive between frames.
+            for _ in 0..next(2) + 1 {
+                match next(6) {
+                    0..3 => {
+                        let size = (140 + next(9) * 20, 100 + next(9) * 20);
+                        pipeline.resize(Size::new(size.0 as f32, size.1 as f32));
+                    }
+                    3 => list.cells[next(120)].set(next(36) as u32),
+                    4 => wheel(&mut pipeline, next(400) as i32 - 200),
+                    _ => list.order.update(|order| {
+                        let row = order.remove(next(order.len()));
+                        order.insert(next(order.len()), row);
+                    }),
+                }
+            }
+            pipeline.render_for_present().unwrap();
+            postponed += usize::from(pipeline.retained_paint.has_deferred_paint());
+            if next(3) > 0 {
+                continue;
+            }
+            let shown = pixels.borrow().buffer().data().to_vec();
+            let waiting = core::mem::take(&mut pipeline.retained_paint);
+            let needs_full = core::mem::replace(&mut pipeline.paint_needs_full, true);
+            pipeline.render_for_present().unwrap();
+            assert!(
+                shown == pixels.borrow().buffer().data(),
+                "seed {first}, step {step}"
+            );
+            // Go on with the older recordings.
+            pipeline.retained_paint = waiting;
+            pipeline.paint_needs_full = needs_full;
+        }
+        assert!(postponed > 10, "{postponed}");
+    }
+}
+
+/// A window of another size only records the rows that it shows again.
+#[test]
+fn rows_out_of_sight_wait_while_a_window_changes_its_size() {
+    let order = State::new(generate_state_id(), (0..400).collect::<Vec<_>>());
+    let (mut pipeline, _) = mount(Ordered {
+        order,
+        cells: cells(400),
+        scrolls: Some(false),
+    });
+    let count = places(&pipeline).len();
+    for width in [250.0, 240.0] {
+        pipeline.retained_paint.sync_visits = 0;
+        pipeline.resize(Size::new(width, SIZE.height));
+        pipeline.render_for_present().unwrap();
+        let visits = pipeline.retained_paint.sync_visits;
+        assert!(visits < 520, "{visits} of {count}");
+        assert!(pipeline.retained_paint.has_deferred_paint());
+    }
+    wheel(&mut pipeline, -40);
+    pipeline.render_for_present().unwrap();
+    assert!(!pipeline.retained_paint.has_deferred_paint());
 }

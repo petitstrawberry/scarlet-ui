@@ -326,6 +326,10 @@ impl SliderRenderObject {
 }
 
 impl ElementRenderObject for SliderRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn touch_drag_axis(&self, _local_point: Point) -> Option<crate::event::TouchDragAxis> {
         Some(crate::event::TouchDragAxis::Horizontal)
     }

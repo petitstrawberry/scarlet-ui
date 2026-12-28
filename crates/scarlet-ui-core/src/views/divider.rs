@@ -139,6 +139,10 @@ impl DividerRenderObject {
 }
 
 impl ElementRenderObject for DividerRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         match self.orientation {
             DividerOrientation::Horizontal => {

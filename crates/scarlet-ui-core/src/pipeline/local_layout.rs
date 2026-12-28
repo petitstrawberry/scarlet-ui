@@ -14,14 +14,14 @@ pub(super) struct Settled {
     pub contained: bool,
 }
 
-/// Lay out the part of the tree that a change of `target` affects. Return
+/// Lay out the part of the tree that a change at the end of `path` affects. Return
 /// `None` if that is the whole tree.
 pub(super) fn settle(
     tree: &mut ElementTree,
-    target: ElementId,
+    path: &[ElementId],
     settled: &[Settled],
 ) -> Option<Settled> {
-    let path = tree.find_path_ids(target)?;
+    let target = *path.last()?;
     if let Some(done) = settled
         .iter()
         .find(|done| done.root != target && path.contains(&done.root))
@@ -48,6 +48,7 @@ enum Reach {
 
 /// `steady` tells whether every ancestor was offered one space only.
 fn settle_below(element: &mut dyn Element, path: &[ElementId], steady: bool) -> Reach {
+    element.set_layout_reuse(true);
     let steady = steady && !element.was_offered_repeatedly();
     let Some((next, rest)) = path.split_first() else {
         return Reach::Open(plain_branch(element, MAX_BRANCH));

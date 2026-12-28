@@ -304,6 +304,14 @@ impl OnClickRenderObject {
 }
 
 impl ElementRenderObject for OnClickRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     // The collector makes a button of this and its content.
     fn perform_accessibility_action(
         &mut self,
@@ -433,7 +441,7 @@ where
     F: Fn() + Clone + 'static,
 {
     render_object.set_callback(Box::new(view.callback.clone()));
-    UpdateResult::Updated
+    UpdateResult::NoChange
 }
 
 /// Hover RenderObject
@@ -458,6 +466,14 @@ impl OnHoverRenderObject {
 }
 
 impl ElementRenderObject for OnHoverRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         self.size = Size::ZERO;
         self.size
@@ -609,7 +625,7 @@ impl<V: View + Clone, F: Fn(i32, i32) + Clone + 'static> View for OnMouseDelta<V
             },
             |render_object, view| {
                 render_object.callback = Box::new(view.callback.clone());
-                UpdateResult::Updated
+                UpdateResult::NoChange
             },
             |view| &view.inner,
         ))
@@ -631,6 +647,14 @@ pub struct OnMouseDeltaRenderObject {
 }
 
 impl ElementRenderObject for OnMouseDeltaRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         self.size = Size::ZERO;
         self.size
@@ -714,7 +738,7 @@ where
             },
             |render_object, view| {
                 render_object.callback = Box::new(view.callback.clone());
-                UpdateResult::Updated
+                UpdateResult::NoChange
             },
             |view| &view.inner,
         ))
@@ -736,6 +760,14 @@ pub struct OnMouseButtonRenderObject {
 }
 
 impl ElementRenderObject for OnMouseButtonRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         Size::ZERO
     }
@@ -824,7 +856,7 @@ where
     F: Fn(i32, i32) + Clone + 'static,
 {
     render_object.set_callback(Box::new(view.callback.clone()));
-    UpdateResult::Updated
+    UpdateResult::NoChange
 }
 
 /// Render object for [`OnMouseMove`].
@@ -847,6 +879,14 @@ impl OnMouseMoveRenderObject {
 }
 
 impl ElementRenderObject for OnMouseMoveRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         self.size = Size::ZERO;
         self.size
@@ -910,7 +950,7 @@ where
     F: Fn() + Clone + 'static,
 {
     render_object.set_callback(Box::new(view.callback.clone()));
-    UpdateResult::Updated
+    UpdateResult::NoChange
 }
 
 /// Exit RenderObject
@@ -935,6 +975,14 @@ impl OnExitRenderObject {
 }
 
 impl ElementRenderObject for OnExitRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         self.size = Size::ZERO;
         self.size
@@ -1065,7 +1113,7 @@ where
 {
     render_object.callback = Box::new(view.callback.clone());
     render_object.phase = view.phase;
-    UpdateResult::Updated
+    UpdateResult::NoChange
 }
 
 /// Render object for [`OnEvent`].
@@ -1076,6 +1124,14 @@ pub struct OnEventRenderObject {
 }
 
 impl ElementRenderObject for OnEventRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         Size::ZERO
     }
@@ -1233,6 +1289,14 @@ impl OnKeyRenderObject {
 }
 
 impl ElementRenderObject for OnKeyRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         Size::ZERO
     }
@@ -1800,7 +1864,7 @@ mod tests {
 
         let second_count = Rc::new(Cell::new(0));
         let second = event_view(second_count.clone(), true);
-        assert!(matches!(element.update(&second), UpdateResult::Updated));
+        assert!(matches!(element.update(&second), UpdateResult::NoChange));
         assert_eq!(element.id(), element_id);
         assert_eq!(
             element.render_object().unwrap() as *const dyn ElementRenderObject as *const (),
@@ -1920,7 +1984,7 @@ mod tests {
 
         let second_count = Rc::new(Cell::new(0));
         let second = hover_view(second_count.clone());
-        assert!(matches!(element.update(&second), UpdateResult::Updated));
+        assert!(matches!(element.update(&second), UpdateResult::NoChange));
         assert_eq!(element.id(), element_id);
         assert_eq!(
             element

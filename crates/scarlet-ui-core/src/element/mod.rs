@@ -7,6 +7,7 @@ mod element;
 mod focus;
 mod hstack;
 mod id;
+pub(crate) mod layout_state;
 mod offers;
 mod reconcile;
 mod render;
@@ -22,7 +23,8 @@ pub use element::{
 pub(crate) use focus::{focused_descendant_path, restore_focus_at_path};
 pub use hstack::HStackElement;
 pub use id::ElementId;
-pub(crate) use offers::Offers;
+pub(crate) use layout_state::LayoutState;
+use offers::Offers;
 pub(crate) use reconcile::{ChildSlot, release_removed, update_child, update_children};
 pub(crate) use render::ChildViews;
 pub use render::{RenderElement, RenderObject as ElementRenderObject, ScrollOffsetUpdate};

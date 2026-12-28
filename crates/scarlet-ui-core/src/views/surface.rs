@@ -249,6 +249,14 @@ impl<V: View> SurfaceRenderObject<V> {
 }
 
 impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::new(
             constraints.min_width.max(0.0),

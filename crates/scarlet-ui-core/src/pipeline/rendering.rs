@@ -119,6 +119,9 @@ pub struct RenderingPipeline {
     last_paint_bounds: BTreeMap<ElementId, Rect>,
     paint_damage: Option<Vec<DamageRect>>,
     paint_needs_full: bool,
+    /// Whether that is only for another window size. What was recorded then
+    /// remains, except where the layout changes.
+    only_resized: bool,
     // An unaccepted direct frame must be retried even without another dirty event.
     direct_paint_deferred: bool,
     paint_background_color: Option<crate::color::Color>,
@@ -177,6 +180,7 @@ impl RenderingPipeline {
             last_paint_bounds: BTreeMap::new(),
             paint_damage: None,
             paint_needs_full: true,
+            only_resized: false,
             direct_paint_deferred: false,
             paint_background_color: None,
             paint_enabled: true,
@@ -224,6 +228,7 @@ impl RenderingPipeline {
         self.last_paint_bounds.clear();
         self.paint_damage = None;
         self.paint_needs_full = true;
+        self.only_resized = false;
         self.paint_background_color = None;
         self.paint_caches.clear();
         self.window_backdrop_cache = None;
@@ -275,6 +280,7 @@ impl RenderingPipeline {
         self.last_paint_bounds.clear();
         self.paint_damage = None;
         self.paint_needs_full = true;
+        self.only_resized = false;
         self.paint_background_color = None;
         self.paint_caches.clear();
         self.window_backdrop_cache = None;
@@ -287,6 +293,7 @@ impl RenderingPipeline {
 
     /// Set the output scale in milli-units.
     pub fn set_scale_milli(&mut self, scale_milli: u32) {
+        self.pipeline_owner.forget_layouts();
         self.scale_milli = scale_milli.max(1);
         crate::graphics::set_current_scale_milli(self.scale_milli);
         if let Some(ref mut renderer) = self.renderer {
@@ -304,6 +311,7 @@ impl RenderingPipeline {
         self.last_paint_bounds.clear();
         self.paint_damage = None;
         self.paint_needs_full = true;
+        self.only_resized = false;
         self.paint_caches.clear();
         self.window_backdrop_cache = None;
         self.layer_store.clear();
@@ -339,6 +347,7 @@ impl RenderingPipeline {
         self.select_popup_input_synced = false;
         self.element_tree.set_safe_area_insets(insets);
         self.paint_needs_full = true;
+        self.only_resized = false;
         if let Some(root) = self.element_tree.root() {
             self.pipeline_owner.mark_needs_layout(root.id());
         }
@@ -356,6 +365,7 @@ impl RenderingPipeline {
         self.retained_backdrop = None;
         self.last_direct_scene = None;
         self.paint_needs_full = true;
+        self.only_resized = false;
         self.paint_caches.clear();
         self.window_backdrop_cache = None;
         self.layer_store.clear();
@@ -406,6 +416,7 @@ impl RenderingPipeline {
     /// output, including a compositor that withheld the old hidden contents.
     pub fn request_redraw(&mut self) {
         self.paint_needs_full = true;
+        self.only_resized = false;
         if let Some(root) = self.element_tree.root() {
             self.pipeline_owner.mark_needs_composite(root.id());
         }
@@ -416,9 +427,11 @@ impl RenderingPipeline {
     /// This schedules build, layout, and paint so device-dependent metrics are
     /// reflected by both geometry and rendering on the next frame.
     pub fn invalidate_input_environment(&mut self) {
+        self.pipeline_owner.forget_layouts();
         self.last_paint_bounds.clear();
         self.paint_damage = None;
         self.paint_needs_full = true;
+        self.only_resized = false;
         self.paint_caches.clear();
         self.window_backdrop_cache = None;
         self.layer_store.clear();
@@ -635,6 +648,7 @@ impl RenderingPipeline {
         self.window_size = window_size;
         self.paint_backend.resize(window_size, self.scale_milli);
         self.paint_needs_full = true;
+        self.only_resized = false;
 
         // Mark root as dirty for initial paint
         if let Some(root) = self.element_tree.root() {
@@ -665,12 +679,12 @@ impl RenderingPipeline {
         self.paint_backend.resize(new_size, self.scale_milli);
         self.last_paint_bounds.clear();
         self.paint_damage = None;
+        self.only_resized |= !self.paint_needs_full;
         self.paint_needs_full = true;
         self.paint_caches.clear();
         self.window_backdrop_cache = None;
         self.layer_store.clear();
         self.retained_ctx.clear();
-        self.retained_paint.clear();
         self.retained_backdrop = None;
         self.last_direct_scene = None;
 
@@ -885,6 +899,7 @@ impl RenderingPipeline {
             }
             force_full = true;
             self.paint_needs_full = true;
+            self.only_resized = false;
         }
 
         self.dirty_scratch.clear_for_frame();
@@ -1027,6 +1042,7 @@ impl RenderingPipeline {
         let should_render = force_full || any_painted;
 
         self.paint_needs_full = false;
+        self.only_resized = false;
         self.paint_background_color = Some(background_color);
         self.last_paint_bounds.clear();
         if let Some(root) = self.element_tree.root() {
@@ -1048,6 +1064,7 @@ impl RenderingPipeline {
                 Ok(frame) => frame,
                 Err(error) => {
                     self.paint_needs_full = true;
+                    self.only_resized = false;
                     return Err(error);
                 }
             };
@@ -1082,8 +1099,14 @@ impl RenderingPipeline {
                 .last_paint_ids()
                 .iter()
                 .copied()
-                .filter(|id| !self_ids.contains(id)),
+                .filter(|id| !self_ids.contains(id))
+                // Nothing was laid out since these were looked at.
+                .filter(|id| {
+                    let laid_out = self.pipeline_owner.last_layout_ids();
+                    laid_out.binary_search(id).is_err()
+                }),
         );
+        scope.laid_out.clear();
         scope
             .branches
             .extend_from_slice(self.pipeline_owner.last_children_ids());
@@ -1112,6 +1135,7 @@ impl RenderingPipeline {
             self.paint_caches.clear();
             self.layer_store.clear();
             self.paint_needs_full = true;
+            self.only_resized = false;
         }
         self.scene_reads_backdrop = reads_backdrop;
         self.scene_has_opacity = has_opacity;
@@ -1153,6 +1177,8 @@ impl RenderingPipeline {
             }
         }
         let force_full = force_recording_rebuild;
+        let rebuild_recordings = force_full
+            && !(self.only_resized && self.paint_background_color == Some(background_color));
         if !force_full && !self.direct_paint_deferred && self.dirty_scratch.ids.is_empty() {
             return Ok(PresentedFrame::Idle);
         }
@@ -1216,13 +1242,19 @@ impl RenderingPipeline {
                             self.pipeline_owner.last_paint_ids(),
                             self.pipeline_owner.last_self_paint_ids(),
                             self.pipeline_owner.last_children_ids(),
-                            force_recording_rebuild,
+                            self.pipeline_owner.last_layout_ids(),
+                            rebuild_recordings,
                             defer.then_some(Rect::from_xywh(
                                 0.,
                                 0.,
                                 self.window_size.width,
                                 self.window_size.height,
                             )),
+                            // While a window is dragged to another size, only
+                            // what shows has to keep up. The rest follows with
+                            // the next frame of any other kind.
+                            (force_full && !rebuild_recordings && !self.scene_has_extensions)
+                                .then_some(Rect::new(Point::ZERO, self.window_size)),
                         );
                     }
                 }
@@ -1347,6 +1379,7 @@ impl RenderingPipeline {
             self.last_direct_scene = Some(alloc::sync::Arc::clone(&scene));
             self.direct_paint_deferred = false;
             self.paint_needs_full = false;
+            self.only_resized = false;
             self.paint_background_color = Some(background_color);
             return Ok(PresentedFrame::Idle);
         }
@@ -1375,6 +1408,7 @@ impl RenderingPipeline {
                 self.last_direct_scene = Some(alloc::sync::Arc::clone(&scene));
                 self.direct_paint_deferred = false;
                 self.paint_needs_full = false;
+                self.only_resized = false;
                 self.paint_background_color = Some(background_color);
                 match frame {
                     BackendFrame::External => Ok(PresentedFrame::External),
@@ -1391,6 +1425,7 @@ impl RenderingPipeline {
                 // Rejected accepted-prefix work still requires full recovery.
                 // Clean deferral preserves a genuine pre-existing full repair.
                 self.paint_needs_full = !deferred || force_recording_rebuild;
+                self.only_resized &= deferred;
                 Err(error)
             }
         }
@@ -1586,6 +1621,7 @@ impl RenderingPipeline {
         }
 
         self.paint_needs_full = false;
+        self.only_resized = false;
         self.paint_background_color = Some(background_color);
         Self::update_paint_bounds_for_ids(
             &self.element_tree,
@@ -1618,6 +1654,7 @@ impl RenderingPipeline {
             Err(error) => {
                 self.retained_ctx.clear();
                 self.paint_needs_full = true;
+                self.only_resized = false;
                 return Err(error);
             }
         };
@@ -3161,7 +3198,7 @@ impl RenderingPipeline {
         )
     }
 
-    fn presentation_subtree_bounds(element: &dyn Element, origin: Point) -> Rect {
+    pub(super) fn presentation_subtree_bounds(element: &dyn Element, origin: Point) -> Rect {
         let mut bounds = Self::own_element_paint_bounds(element, origin);
         let clip = Self::clip_for_element(element, origin);
         let transform = subtree_transform(element).map(|transform| transform.around(origin));

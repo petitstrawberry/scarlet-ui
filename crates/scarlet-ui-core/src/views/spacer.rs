@@ -43,6 +43,10 @@ impl View for Spacer {
 pub struct SpacerRenderObject;
 
 impl ElementRenderObject for SpacerRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         // Spacer only expands on the axis where constraints are tight (min == max).
         let width = if constraints.min_width == constraints.max_width {
