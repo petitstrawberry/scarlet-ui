@@ -18,9 +18,22 @@ mod zstack;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+pub(crate) use {hstack::HStackRenderObject, vstack::VStackRenderObject};
+
 pub use hstack::HStack;
 pub use vstack::VStack;
 pub use zstack::{ZStack, ZStackRenderObject};
+
+/// Whether no child of a stack takes all the width or height there is. With
+/// spacers a stack does so by itself.
+fn hugs_content(children: &[Box<dyn Element>]) -> (bool, bool) {
+    let mut children = children.iter().filter(|child| child.occupies_layout());
+    let (fills_width, fills_height) = children.fold((false, false), |(width, height), child| {
+        (width || child.fill_width(), height || child.fill_height())
+    });
+    (!fills_width, !fills_height)
+}
 
 /// Trait for tuples of Views
 ///

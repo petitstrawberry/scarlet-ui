@@ -216,6 +216,14 @@ pub trait RenderObject: Any {
     fn takes_layout_of_child(&self) -> bool {
         false
     }
+    /// See [`Element::hugs_content`].
+    #[doc(hidden)]
+    fn hugs_content(&self, children: &[Box<dyn Element>]) -> (bool, bool) {
+        match children {
+            [child] if self.takes_layout_of_child() => child.hugs_content(),
+            _ => (false, false),
+        }
+    }
     /// Other constraints were offered that lead to the same layout.
     #[doc(hidden)]
     fn keep_layout(&mut self, _constraints: LayoutConstraints) {}
@@ -763,12 +771,31 @@ impl<V> Clone for ChildViews<V> {
 
 impl<V> Copy for ChildViews<V> {}
 
+/// Until when an answer about what is below an element holds.
+#[derive(Clone, Copy, PartialEq)]
+enum Structure {
+    /// While nothing below is laid out or reported.
+    Settled { revision: usize, serial: u32 },
+    /// Until any layout.
+    Frame(usize),
+}
+
+/// Answers that take a look at what is below an element.
+#[derive(Clone, Copy, Default)]
+struct Known {
+    structure: Option<Structure>,
+    scrolls: Option<bool>,
+    fills_width: Option<bool>,
+    fills_height: Option<bool>,
+}
+
 pub struct RenderElement<V: View + Clone, R: RenderObject> {
     id: ElementId,
     view: V,
     render_object: R,
     children: Vec<Box<dyn Element>>,
-    scroll_dependencies: core::cell::Cell<Option<(usize, bool)>>,
+    known: core::cell::Cell<Known>,
+    flexible: bool,
     position: Point,
     layout_state: LayoutState,
     safe_area_insets: EdgeInsets,
@@ -891,7 +918,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             view,
             render_object,
             children: Vec::new(),
-            scroll_dependencies: core::cell::Cell::new(None),
+            known: Default::default(),
+            flexible: core::any::type_name::<R>().contains("SpacerRenderObject"),
             position: Point::ZERO,
             layout_state: LayoutState::new(),
             safe_area_insets: EdgeInsets::ZERO,
@@ -926,7 +954,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             view,
             render_object,
             children: Vec::new(),
-            scroll_dependencies: core::cell::Cell::new(None),
+            known: Default::default(),
+            flexible: core::any::type_name::<R>().contains("SpacerRenderObject"),
             position: Point::ZERO,
             layout_state: LayoutState::new(),
             safe_area_insets: EdgeInsets::ZERO,
@@ -952,7 +981,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             view,
             render_object,
             children,
-            scroll_dependencies: core::cell::Cell::new(None),
+            known: Default::default(),
+            flexible: core::any::type_name::<R>().contains("SpacerRenderObject"),
             position: Point::ZERO,
             layout_state: LayoutState::new(),
             safe_area_insets: EdgeInsets::ZERO,
@@ -1062,7 +1092,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             view,
             render_object,
             children,
-            scroll_dependencies: core::cell::Cell::new(None),
+            known: Default::default(),
+            flexible: core::any::type_name::<R>().contains("SpacerRenderObject"),
             position: Point::ZERO,
             layout_state: LayoutState::new(),
             safe_area_insets: EdgeInsets::ZERO,
@@ -1273,6 +1304,107 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
     }
 
     /// The only child taking part in layout, if there is exactly one.
+    /// Until when an answer about this element holds, if a change is reported.
+    fn settled(&self) -> Option<Structure> {
+        let serial = self.layout_state.structure()?;
+        let revision = crate::element::scroll_structure_revision();
+        Some(Structure::Settled { revision, serial })
+    }
+
+    fn recall(
+        &self,
+        structure: Structure,
+        answer: fn(&mut Known) -> &mut Option<bool>,
+        find: impl FnOnce() -> bool,
+    ) -> bool {
+        let mut known = self.known.get();
+        if known.structure != Some(structure) {
+            known = Known {
+                structure: Some(structure),
+                ..Known::default()
+            };
+        }
+        if let Some(answer) = *answer(&mut known) {
+            return answer;
+        }
+        let found = find();
+        *answer(&mut known) = Some(found);
+        self.known.set(known);
+        found
+    }
+
+    fn finds_fill_width(&self) -> bool {
+        if let Some(frame) = self
+            .render_object
+            .as_any()
+            .downcast_ref::<crate::views::FrameRenderObject>()
+        {
+            if let Some(width) = frame.width_value() {
+                return !width.is_finite();
+            }
+        }
+        if let Some(fills) = self
+            .render_object
+            .as_any()
+            .downcast_ref::<crate::views::modifiers::ChainRenderObject>()
+            .and_then(|chain| chain.explicit_fill_width())
+        {
+            return fills;
+        }
+
+        if self.render_object.fill_width() {
+            return true;
+        }
+
+        if self
+            .render_object
+            .as_any()
+            .downcast_ref::<crate::views::TextViewRenderObject>()
+            .is_some()
+        {
+            return true;
+        }
+
+        self.only_layout_child()
+            .is_some_and(|child| child.fill_width())
+    }
+
+    fn finds_fill_height(&self) -> bool {
+        if let Some(frame) = self
+            .render_object
+            .as_any()
+            .downcast_ref::<crate::views::FrameRenderObject>()
+        {
+            if let Some(height) = frame.height_value() {
+                return !height.is_finite();
+            }
+        }
+        if let Some(fills) = self
+            .render_object
+            .as_any()
+            .downcast_ref::<crate::views::modifiers::ChainRenderObject>()
+            .and_then(|chain| chain.explicit_fill_height())
+        {
+            return fills;
+        }
+
+        if self.render_object.fill_height() {
+            return true;
+        }
+
+        if self
+            .render_object
+            .as_any()
+            .downcast_ref::<crate::views::TextViewRenderObject>()
+            .is_some()
+        {
+            return true;
+        }
+
+        self.only_layout_child()
+            .is_some_and(|child| child.fill_height())
+    }
+
     fn only_layout_child(&self) -> Option<&dyn Element> {
         let mut children = self.children.iter().filter(|child| child.occupies_layout());
         let only = children.next()?;
@@ -1510,7 +1642,11 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn children_mut(&mut self) -> &mut [Box<dyn Element>] {
-        self.scroll_dependencies.set(None);
+        self.known.take();
+        &mut self.children
+    }
+
+    fn visit_children_mut(&mut self) -> &mut [Box<dyn Element>] {
         &mut self.children
     }
 
@@ -1529,6 +1665,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         if self.mounted {
             self.unsubscribe_view_listenables();
         }
+        self.known.take();
         self.view = typed_view.clone();
         let outer = core::mem::replace(&mut self.environment, crate::environment::current());
         let recolored = !self.environment.has_colors_of(&outer);
@@ -1599,6 +1736,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn rebuild(&mut self) -> UpdateResult {
+        self.known.take();
         let _environment = self.environment.enter();
         let (render_result, render_needs_layout) = self.update_render_object_from_view();
         if matches!(render_result, UpdateResult::Replaced) {
@@ -1682,84 +1820,29 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
 
     fn flex_factor(&self) -> u32 {
         // Check if this is a Spacer (which should expand to fill available space)
-        let type_name = core::any::type_name_of_val(&self.render_object);
-        if type_name.contains("SpacerRenderObject") {
-            1
-        } else {
-            0
-        }
+        u32::from(self.flexible)
     }
 
     fn fill_width(&self) -> bool {
-        if let Some(frame) = self
-            .render_object
-            .as_any()
-            .downcast_ref::<crate::views::FrameRenderObject>()
-        {
-            if let Some(width) = frame.width_value() {
-                return !width.is_finite();
-            }
+        match self.settled() {
+            Some(structure) => self.recall(
+                structure,
+                |known| &mut known.fills_width,
+                || self.finds_fill_width(),
+            ),
+            None => self.finds_fill_width(),
         }
-        if let Some(fills) = self
-            .render_object
-            .as_any()
-            .downcast_ref::<crate::views::modifiers::ChainRenderObject>()
-            .and_then(|chain| chain.explicit_fill_width())
-        {
-            return fills;
-        }
-
-        if self.render_object.fill_width() {
-            return true;
-        }
-
-        if self
-            .render_object
-            .as_any()
-            .downcast_ref::<crate::views::TextViewRenderObject>()
-            .is_some()
-        {
-            return true;
-        }
-
-        self.only_layout_child()
-            .is_some_and(|child| child.fill_width())
     }
 
     fn fill_height(&self) -> bool {
-        if let Some(frame) = self
-            .render_object
-            .as_any()
-            .downcast_ref::<crate::views::FrameRenderObject>()
-        {
-            if let Some(height) = frame.height_value() {
-                return !height.is_finite();
-            }
+        match self.settled() {
+            Some(structure) => self.recall(
+                structure,
+                |known| &mut known.fills_height,
+                || self.finds_fill_height(),
+            ),
+            None => self.finds_fill_height(),
         }
-        if let Some(fills) = self
-            .render_object
-            .as_any()
-            .downcast_ref::<crate::views::modifiers::ChainRenderObject>()
-            .and_then(|chain| chain.explicit_fill_height())
-        {
-            return fills;
-        }
-
-        if self.render_object.fill_height() {
-            return true;
-        }
-
-        if self
-            .render_object
-            .as_any()
-            .downcast_ref::<crate::views::TextViewRenderObject>()
-            .is_some()
-        {
-            return true;
-        }
-
-        self.only_layout_child()
-            .is_some_and(|child| child.fill_height())
     }
 
     fn wants_keyboard_focus(&self) -> bool {
@@ -1884,7 +1967,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             return self.render_object.size();
         }
         self.layout_state.start(constraints);
-        crate::element::invalidate_scroll_structure();
+        crate::element::note_layout();
         let reuse = self.layout_state.reports_changes();
         self.render_object
             .set_safe_area_insets(self.safe_area_insets);
@@ -1962,6 +2045,10 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             self.layout_state.finish();
         }
         size
+    }
+
+    fn hugs_content(&self) -> (bool, bool) {
+        self.render_object.hugs_content(&self.children)
     }
 
     fn begin_layout(&mut self) {
@@ -2050,20 +2137,20 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         if self.render_object.owns_child_viewport() {
             return false;
         }
-        let revision = crate::element::scroll_structure_revision();
-        if let Some((old, result)) = self.scroll_dependencies.get() {
-            if old == revision {
-                return result;
-            }
-        }
-        let result = self.render_object.depends_on_viewport()
-            || self.view_key().is_some()
-            || self
-                .children
-                .iter()
-                .any(|child| child.has_scroll_dependencies());
-        self.scroll_dependencies.set(Some((revision, result)));
-        result
+        let structure =
+            (self.settled()).unwrap_or(Structure::Frame(crate::element::layout_revision()));
+        self.recall(
+            structure,
+            |known| &mut known.scrolls,
+            || {
+                self.render_object.depends_on_viewport()
+                    || self.view_key().is_some()
+                    || self
+                        .children
+                        .iter()
+                        .any(|child| child.has_scroll_dependencies())
+            },
+        )
     }
 
     fn set_viewport_hint(&mut self, viewport: Rect) -> bool {

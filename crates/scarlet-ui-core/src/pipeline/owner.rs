@@ -255,6 +255,8 @@ pub struct PipelineOwner {
     shows_dragged: bool,
     /// The font revision of the last layout of the whole tree.
     laid_out_fonts: usize,
+    /// The pass of the last layout, until its results are painted.
+    unpainted_pass: Option<u32>,
 }
 
 impl PipelineOwner {
@@ -287,6 +289,7 @@ impl PipelineOwner {
             dragged: None,
             shows_dragged: false,
             laid_out_fonts: usize::MAX,
+            unpainted_pass: None,
         }
     }
 
@@ -407,8 +410,10 @@ impl PipelineOwner {
             self.flush_layout(element_tree, window_size) || !self.dirty_children.is_empty();
         self.place_anchored(element_tree);
         crate::animation::clear_layout_animation(self.pipeline_id);
-        if geometry {
+        if !self.dirty_children.is_empty() {
             crate::element::invalidate_scroll_structure();
+        } else if geometry {
+            crate::element::note_layout();
         }
         changes.branches.extend(self.dirty_paint.iter().copied());
         changes.branches.extend(self.dirty_children.iter().copied());
@@ -789,6 +794,8 @@ impl PipelineOwner {
             if let Some(root) = element_tree.root() {
                 self.dirty_paint.insert(root.id());
             }
+            // Without paint in between, an earlier pass still counts.
+            self.unpainted_pass.get_or_insert(pass);
             return true;
         }
         for id in super::local_layout::roots(&settled) {
@@ -801,6 +808,7 @@ impl PipelineOwner {
     /// Flush the paint phase
     fn flush_paint(&mut self, element_tree: &mut ElementTree, render_legacy_paint: bool) {
         let mut dirty_paint = core::mem::take(&mut self.dirty_paint);
+        let unpainted_pass = self.unpainted_pass.take();
         self.last_children_ids.clear();
         let dirty_subtrees = core::mem::take(&mut self.dirty_subtrees);
         self.last_layout_ids.clear();
@@ -848,8 +856,13 @@ impl PipelineOwner {
             if let Some(root) = element_tree.root_mut()
                 && dirty_paint.contains(&root.id())
             {
-                Self::render_paint_buffers_recursive(root);
-                return;
+                // What a layout left alone only needs this if it asked for it.
+                let since = unpainted_pass.filter(|_| !dirty_subtrees.contains(&root.id()));
+                Self::render_paint_buffers_recursive(root, since);
+                if since.is_none() {
+                    return;
+                }
+                dirty_paint.retain(|id| dirty_subtrees.contains(id));
             }
             if dirty_paint.len() + dirty_self_paint.len() > MAX_TARGETED_UPDATES {
                 fn render_dirty(
@@ -860,7 +873,7 @@ impl PipelineOwner {
                 ) {
                     let subtree = inherited || subtree_ids.contains(&element.id());
                     let own = subtree || self_ids.contains(&element.id());
-                    for child in element.children_mut() {
+                    for child in element.visit_children_mut() {
                         render_dirty(child.as_mut(), subtree_ids, self_ids, subtree);
                     }
                     if own {
@@ -886,7 +899,7 @@ impl PipelineOwner {
             }
             for id in dirty_paint.iter().copied() {
                 if let Some(element) = element_tree.find_element_mut(id) {
-                    Self::render_paint_buffers_recursive(element);
+                    Self::render_paint_buffers_recursive(element, None);
                 }
             }
             for id in dirty_self_paint.iter().copied() {
@@ -988,9 +1001,18 @@ impl PipelineOwner {
     }
 
     /// Render only legacy buffers that are still referenced by PaintCommand output.
-    fn render_paint_buffers_recursive(element: &mut Box<dyn crate::element::Element>) {
-        for child in element.children_mut().iter_mut() {
-            Self::render_paint_buffers_recursive(child);
+    /// With a pass, leave out what was not laid out since.
+    fn render_paint_buffers_recursive(
+        element: &mut Box<dyn crate::element::Element>,
+        since: Option<u32>,
+    ) {
+        if since.is_some_and(|pass| {
+            crate::element::layout_state::unchanged_since(element.as_ref(), pass)
+        }) {
+            return;
+        }
+        for child in element.visit_children_mut() {
+            Self::render_paint_buffers_recursive(child, since);
         }
 
         if let Some(object) = element.render_object_mut() {

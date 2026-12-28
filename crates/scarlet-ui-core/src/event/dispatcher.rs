@@ -7,7 +7,7 @@
 mod drag;
 
 use crate::clock::Instant;
-use crate::element::{Element, ElementId, ElementTree, Space, point_for_children};
+use crate::element::{Element, ElementId, ElementTree, Space, is_hit, point_for_children};
 use crate::event::{
     Event, GesturePhase, TouchArena, TouchChange, TouchDragAxis, TouchFrame, TouchGesture,
     TouchPhase,
@@ -1934,7 +1934,7 @@ impl EventDispatcher {
         }
 
         // Check this element
-        if element.hit_test(point) {
+        if is_hit(element, point) {
             let mut path = Vec::new();
             path.push(element);
             return Some((element, path));
@@ -1993,7 +1993,7 @@ impl EventDispatcher {
             }
         }
 
-        if element.hit_test(point) {
+        if is_hit(element, point) {
             return true;
         }
         path.pop();
@@ -2017,7 +2017,7 @@ impl EventDispatcher {
             }
         }
 
-        if element.hit_test(point) {
+        if is_hit(element, point) {
             return Some(alloc::vec![element.id()]);
         }
 
@@ -2043,7 +2043,7 @@ impl EventDispatcher {
             }
         }
 
-        if Self::is_expanded_select(element) && element.hit_test(point) {
+        if Self::is_expanded_select(element) && is_hit(element, point) {
             return Some((element, alloc::vec![element]));
         }
 
@@ -2069,7 +2069,7 @@ impl EventDispatcher {
             }
         }
 
-        if Self::is_expanded_select(element) && element.hit_test(point) {
+        if Self::is_expanded_select(element) && is_hit(element, point) {
             return Some(alloc::vec![element.id()]);
         }
 
@@ -2260,13 +2260,18 @@ impl EventDispatcher {
     /// several are mounted together, the last declared request wins; this also
     /// lets an autofocus child take precedence over its focusable wrapper.
     pub(crate) fn reconcile_keyboard_focus(&mut self, element_tree: &mut ElementTree) {
-        self.reconcile_focus_target(element_tree);
+        self.reconcile_known_focus(element_tree, usize::MAX);
+    }
+
+    /// The same where it is known that at most `claims` elements want focus.
+    pub(crate) fn reconcile_known_focus(&mut self, element_tree: &mut ElementTree, claims: usize) {
+        self.reconcile_focus_target(element_tree, claims);
         self.sync_focus_ring(element_tree);
     }
 
-    fn reconcile_focus_target(&mut self, element_tree: &mut ElementTree) {
+    fn reconcile_focus_target(&mut self, element_tree: &mut ElementTree, claims: usize) {
         let restored = self.reconcile_modals(element_tree);
-        let mut claims = element_tree.keyboard_focus_claims();
+        let mut claims = element_tree.first_keyboard_focus_claims(claims);
         if let Some((modal, _)) = self.modals.last().copied() {
             // Nothing outside the modal keeps or takes focus while it is up.
             claims.retain(|id| {

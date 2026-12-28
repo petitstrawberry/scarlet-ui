@@ -150,7 +150,7 @@ impl ElementTree {
                 *remaining -= 1;
                 found(path);
             }
-            for child in element.children_mut() {
+            for child in element.visit_children_mut() {
                 if *remaining == 0 {
                     break;
                 }
@@ -201,7 +201,7 @@ impl ElementTree {
         if let Some(render_object) = element.render_object_mut() {
             render_object.flush_layout_notifications();
         }
-        for child in element.children_mut() {
+        for child in element.visit_children_mut() {
             Self::flush_layout_notifications_in(child.as_mut(), pass);
         }
     }
@@ -414,17 +414,25 @@ impl ElementTree {
     /// Mounted elements requesting focus, in declaration order. Reconciliation
     /// uses this to adopt autofocus requests and clear competing focus state.
     pub(crate) fn keyboard_focus_claims(&self) -> Vec<ElementId> {
-        fn collect(element: &dyn Element, claims: &mut Vec<ElementId>) {
+        self.first_keyboard_focus_claims(usize::MAX)
+    }
+
+    /// The same where it is known that there are at most `limit`.
+    pub(crate) fn first_keyboard_focus_claims(&self, limit: usize) -> Vec<ElementId> {
+        fn collect(element: &dyn Element, limit: usize, claims: &mut Vec<ElementId>) {
+            if claims.len() >= limit {
+                return;
+            }
             if element.wants_keyboard_focus() {
                 claims.push(element.id());
             }
             for child in element.children() {
-                collect(child.as_ref(), claims);
+                collect(child.as_ref(), limit, claims);
             }
         }
         let mut claims = Vec::new();
         if let Some(root) = self.root.as_deref() {
-            collect(root, &mut claims);
+            collect(root, limit, &mut claims);
         }
         claims
     }
@@ -549,19 +557,27 @@ impl ElementTree {
         element: &mut Box<dyn Element>,
         target_id: ElementId,
     ) -> Option<&mut Box<dyn Element>> {
-        // Check this element
-        if element.id() == target_id {
-            return Some(element);
+        /// Collect the places of the children that lead to the target, the
+        /// innermost first.
+        fn locate(element: &dyn Element, target: ElementId, path: &mut Vec<usize>) -> bool {
+            element.id() == target
+                || element.children().iter().enumerate().any(|(index, child)| {
+                    let found = locate(child.as_ref(), target, path);
+                    if found {
+                        path.push(index);
+                    }
+                    found
+                })
         }
 
-        // Search children
-        for child in element.children_mut().iter_mut() {
-            if let Some(found) = Self::find_element_recursive_helper(child, target_id) {
-                return Some(found);
-            }
+        // Only what encloses the target can be changed through it.
+        let mut path = Vec::new();
+        if !locate(element.as_ref(), target_id, &mut path) {
+            return None;
         }
-
-        None
+        (path.into_iter().rev()).try_fold(element, |element, index| {
+            element.children_mut().get_mut(index)
+        })
     }
 
     fn find_element_recursive(element: &dyn Element, target_id: ElementId) -> Option<&dyn Element> {
@@ -596,7 +612,7 @@ impl ElementTree {
         }
 
         // Check this element
-        if element.hit_test(point) {
+        if super::is_hit(element, point) {
             return Some(element);
         }
 
@@ -628,7 +644,7 @@ impl ElementTree {
                     .downcast_ref::<crate::views::SelectRenderObject>()
             })
             .is_some_and(|select| select.is_expanded());
-        if is_expanded_select && element.hit_test(point) {
+        if is_expanded_select && super::is_hit(element, point) {
             return Some(element);
         }
 

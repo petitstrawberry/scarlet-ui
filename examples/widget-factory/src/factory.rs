@@ -1062,7 +1062,8 @@ impl WidgetFactory {
                 vstack![label, control]
                     .spacing(8.0)
                     .alignment(Alignment::Leading)
-                    .frame_width(self.row_width()),
+                    .frame_width(self.row_width())
+                    .content_alignment(Alignment::Leading),
             )
         } else {
             Either::B(
@@ -1074,7 +1075,8 @@ impl WidgetFactory {
                 ]
                 .spacing(18.0)
                 .alignment(alignment)
-                .frame_width(self.row_width()),
+                .frame_width(self.row_width())
+                .content_alignment(Alignment::Leading),
             )
         }
     }

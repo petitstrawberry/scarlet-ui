@@ -458,11 +458,9 @@ impl<V: View + Clone> Element for ComponentElement<V> {
             x: point.x - self.position.x,
             y: point.y - self.position.y,
         };
-        if let Some(child) = self.child.current() {
-            child.hit_test(local_point)
-        } else {
-            self.bounds().contains(point)
-        }
+        self.child
+            .current()
+            .is_some_and(|child| child.hit_test(local_point))
     }
 
     fn handle_event(&mut self, event: &crate::event::Event, phase: crate::event::Phase) -> bool {
@@ -482,6 +480,10 @@ impl<V: View + Clone> Element for ComponentElement<V> {
         self.child
             .current_mut()
             .and_then(|child| child.take_window_action())
+    }
+
+    fn hugs_content(&self) -> (bool, bool) {
+        (self.child.current()).map_or((false, false), |child| child.hugs_content())
     }
 
     fn fill_width(&self) -> bool {
