@@ -285,6 +285,11 @@ fn is_font_path(path: &Path) -> bool {
         })
 }
 
+/// Inter has no Japanese, which comes from Noto Sans. M PLUS 1 is what older
+/// images have.
+#[cfg(target_os = "scarlet")]
+const SCARLET_UI_FAMILIES: [&str; 3] = ["Inter", "Noto Sans CJK JP", "M PLUS 1"];
+
 #[cfg(target_os = "scarlet")]
 fn register_scarlet_generic_families(collection: &mut Collection) {
     let family_names: Vec<_> = collection.family_names().map(str::to_owned).collect();
@@ -300,19 +305,21 @@ fn register_scarlet_generic_families(collection: &mut Collection) {
         GenericFamily::Emoji,
         GenericFamily::Math,
     ] {
-        // Preserve Scarlet's UI font even when discovery finds a monospace face first.
-        let preferred = match generic {
-            GenericFamily::SystemUi | GenericFamily::SansSerif => collection.family_id("M PLUS 1"),
-            _ => None,
+        // Scarlet's UI fonts come first, whatever discovery finds before them.
+        let preferred: Vec<_> = match generic {
+            GenericFamily::SystemUi | GenericFamily::SansSerif => SCARLET_UI_FAMILIES
+                .iter()
+                .filter_map(|name| collection.family_id(name))
+                .collect(),
+            _ => Vec::new(),
         };
+        let others = family_ids
+            .iter()
+            .copied()
+            .filter(|family| !preferred.contains(family));
         collection.append_generic_families(
             generic,
-            preferred.into_iter().chain(
-                family_ids
-                    .iter()
-                    .copied()
-                    .filter(|family| Some(*family) != preferred),
-            ),
+            preferred.iter().copied().chain(others),
         );
     }
 }
