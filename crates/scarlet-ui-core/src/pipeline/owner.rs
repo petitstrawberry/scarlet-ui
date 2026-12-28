@@ -1050,6 +1050,11 @@ impl PipelineOwner {
         &self.last_children_ids
     }
 
+    /// Measures can change everywhere. Lay out the whole tree the next time.
+    pub(crate) fn forget_layouts(&mut self) {
+        self.laid_out_fonts = usize::MAX;
+    }
+
     /// Those of the repainted elements where only what was laid out changed.
     pub(crate) fn last_layout_ids(&self) -> &[ElementId] {
         &self.last_layout_ids

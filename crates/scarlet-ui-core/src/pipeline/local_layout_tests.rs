@@ -19,7 +19,9 @@ impl PaintBackend for Pixels {
     fn supports_retained_display_lists(&self) -> bool {
         true
     }
-    fn resize(&mut self, _: Size, _: u32) {}
+    fn resize(&mut self, size: Size, scale: u32) {
+        self.0.borrow_mut().resize(size, scale);
+    }
     fn render<'a>(
         &'a mut self,
         context: &PaintContext<'_>,
@@ -307,7 +309,10 @@ impl View for Ordered {
             let lines = VStack::new(lines).alignment(Alignment::Leading);
             let height = view.order.get().len() as f32 * 14.0;
             if let Some(sized) = view.scrolls {
-                let scroll = ScrollView::new(lines).vertical();
+                // Its bars also show that the wheel was used without any effect.
+                let scroll = ScrollView::new(lines)
+                    .vertical()
+                    .scrollbar_visibility(crate::views::ScrollbarVisibility::Never);
                 Box::new(if sized {
                     scroll.content_size(0.0, height)
                 } else {
@@ -478,4 +483,96 @@ fn other_offers_end_like_a_fresh_layout() {
             "step {step}"
         );
     }
+}
+
+fn wheel(pipeline: &mut RenderingPipeline, delta_y: i32) {
+    pipeline.handle_event(&crate::event::Event::Mouse(
+        crate::event::MouseEvent::Wheel {
+            delta_x: 0,
+            delta_y,
+            x: 60,
+            y: 60,
+            phase: crate::event::WheelPhase::Moved,
+            source: crate::event::ScrollSource::Trackpad,
+        },
+    ));
+}
+
+/// What waits while a window changes its size is there once it shows.
+#[test]
+fn other_window_sizes_end_like_a_fresh_recording() {
+    for first in 0..6u32 {
+        let list = Ordered {
+            order: State::new(generate_state_id(), (0..80).collect()),
+            cells: cells(120),
+            scrolls: Some(first % 2 == 0),
+        };
+        let side = Rectangle::new()
+            .fill(Color::rgb(90, 90, 160))
+            .frame_width(30.0);
+        let (mut pipeline, pixels) = mount(HStack::new((side, list.clone())));
+        let mut seed = first + 3;
+        let mut next = |limit: usize| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 16) as usize % limit
+        };
+        let mut postponed = 0;
+        for step in 0..150 {
+            // Several at once, as events arrive between frames.
+            for _ in 0..next(2) + 1 {
+                match next(6) {
+                    0..3 => {
+                        let size = (140 + next(9) * 20, 100 + next(9) * 20);
+                        pipeline.resize(Size::new(size.0 as f32, size.1 as f32));
+                    }
+                    3 => list.cells[next(120)].set(next(36) as u32),
+                    4 => wheel(&mut pipeline, next(400) as i32 - 200),
+                    _ => list.order.update(|order| {
+                        let row = order.remove(next(order.len()));
+                        order.insert(next(order.len()), row);
+                    }),
+                }
+            }
+            pipeline.render_for_present().unwrap();
+            postponed += usize::from(pipeline.retained_paint.has_deferred_paint());
+            if next(3) > 0 {
+                continue;
+            }
+            let shown = pixels.borrow().buffer().data().to_vec();
+            let waiting = core::mem::take(&mut pipeline.retained_paint);
+            let needs_full = core::mem::replace(&mut pipeline.paint_needs_full, true);
+            pipeline.render_for_present().unwrap();
+            assert!(
+                shown == pixels.borrow().buffer().data(),
+                "seed {first}, step {step}"
+            );
+            // Go on with the older recordings.
+            pipeline.retained_paint = waiting;
+            pipeline.paint_needs_full = needs_full;
+        }
+        assert!(postponed > 10, "{postponed}");
+    }
+}
+
+/// A window of another size only records the rows that it shows again.
+#[test]
+fn rows_out_of_sight_wait_while_a_window_changes_its_size() {
+    let order = State::new(generate_state_id(), (0..400).collect::<Vec<_>>());
+    let (mut pipeline, _) = mount(Ordered {
+        order,
+        cells: cells(400),
+        scrolls: Some(false),
+    });
+    let count = places(&pipeline).len();
+    for width in [250.0, 240.0] {
+        pipeline.retained_paint.sync_visits = 0;
+        pipeline.resize(Size::new(width, SIZE.height));
+        pipeline.render_for_present().unwrap();
+        let visits = pipeline.retained_paint.sync_visits;
+        assert!(visits < 520, "{visits} of {count}");
+        assert!(pipeline.retained_paint.has_deferred_paint());
+    }
+    wheel(&mut pipeline, -40);
+    pipeline.render_for_present().unwrap();
+    assert!(!pipeline.retained_paint.has_deferred_paint());
 }

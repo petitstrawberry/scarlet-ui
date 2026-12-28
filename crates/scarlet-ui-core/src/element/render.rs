@@ -2092,7 +2092,6 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn clear_buffers(&mut self) {
-        self.layout_state.invalidate();
         self.render_object.clear_buffer();
         for child in self.children.iter_mut() {
             child.clear_buffers();

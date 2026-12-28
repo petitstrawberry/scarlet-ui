@@ -141,26 +141,16 @@ impl TreeMetadata {
             }
         }
     }
-    fn sync_branch(
+    /// Take over an element that is new or changed. Return whether that concerns
+    /// its place or its children.
+    fn replace(
         &mut self,
         element: &dyn Element,
         parent: Option<ElementId>,
-        below: Below,
+        facts: Facts,
         changes: &mut Changes,
-    ) {
-        #[cfg(test)]
-        {
-            self.visits += 1;
-        }
+    ) -> bool {
         let id = element.id();
-        if below == Below::Changed
-            && self.nodes.get(&id).is_some_and(|n| n.parent == parent)
-            && !self.open.contains(&id)
-            && layout_state::unchanged_since(element, self.synced)
-        {
-            return;
-        }
-        let facts = Facts::read(element);
         let mut previous = self.nodes.remove(&id);
         let mut topology = previous.as_ref().is_none_or(|node| {
             node.parent != parent
@@ -208,6 +198,35 @@ impl TreeMetadata {
                 facts,
             },
         );
+        topology
+    }
+    fn sync_branch(
+        &mut self,
+        element: &dyn Element,
+        parent: Option<ElementId>,
+        below: Below,
+        changes: &mut Changes,
+    ) {
+        #[cfg(test)]
+        {
+            self.visits += 1;
+        }
+        let id = element.id();
+        if below == Below::Changed
+            && self.nodes.get(&id).is_some_and(|n| n.parent == parent)
+            && !self.open.contains(&id)
+            && layout_state::unchanged_since(element, self.synced)
+        {
+            return;
+        }
+        let facts = Facts::read(element);
+        let same = self.nodes.get(&id).is_some_and(|node| {
+            node.parent == parent
+                && node.facts == facts
+                && (node.children.iter().copied())
+                    .eq(element.children().iter().map(|child| child.id()))
+        });
+        let topology = !same && self.replace(element, parent, facts, changes);
         let below = match below {
             Below::New if topology => Below::All,
             Below::New => return,

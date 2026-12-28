@@ -394,13 +394,6 @@ impl<V: View + Clone> Element for ComponentElement<V> {
         self.layout_state.was_offered_repeatedly()
     }
 
-    fn clear_buffers(&mut self) {
-        self.layout_state.invalidate();
-        for child in self.child.as_mut_slice() {
-            child.clear_buffers();
-        }
-    }
-
     fn last_layout_constraints(&self) -> Option<LayoutConstraints> {
         self.layout_state.constraints
     }
