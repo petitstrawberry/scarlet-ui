@@ -443,10 +443,15 @@ fn glyph_cache_get_or_rasterize(
     Some(entry)
 }
 
+/// The first that is installed is the UI font, the others stand in for glyphs
+/// it does not have. M PLUS 1 has the Japanese ones and is small enough to load
+/// in every application.
 #[cfg(not(feature = "std"))]
-const DEFAULT_FONT_PATH: &str = "/share/fonts/Mplus1-Regular.ttf";
-#[cfg(not(feature = "std"))]
-const FALLBACK_FONT_PATHS: &[&str] = &["/share/fonts/JetBrainsMonoNerdFontMono-Regular.ttf"];
+const FONT_PATHS: &[&str] = &[
+    "/share/fonts/Inter-Regular.ttf",
+    "/share/fonts/Mplus1-Regular.ttf",
+    "/share/fonts/JetBrainsMonoNerdFontMono-Regular.ttf",
+];
 
 static NEXT_FONT_STACK_ID: AtomicUsize = AtomicUsize::new(1);
 
@@ -831,14 +836,13 @@ fn load_fonts_from_rootfs_once() {
         return;
     }
 
-    if let Some(bytes) = read_font_file(DEFAULT_FONT_PATH) {
-        let _ = set_default_font_owned(bytes);
-    }
-    if DEFAULT_FONT.lock().font.is_none() {
-        return;
-    }
-    for path in FALLBACK_FONT_PATHS {
-        if let Some(bytes) = read_font_file(path) {
+    for path in FONT_PATHS {
+        let Some(bytes) = read_font_file(path) else {
+            continue;
+        };
+        if DEFAULT_FONT.lock().font.is_none() {
+            let _ = set_default_font_owned(bytes);
+        } else {
             let _ = add_fallback_font_owned(bytes);
         }
     }
