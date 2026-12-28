@@ -81,6 +81,28 @@ The window behind is not dimmed.
 An alert has a fixed width. Two short buttons share a row with the cancelling one
 first; otherwise buttons are stacked with it last. Without buttons there is "OK".
 
+## Appearance
+
+Sheets, alerts, popovers and tooltips are glass: what is behind shows as soft
+colors, and text on them stays legible whatever that is. `panel_style` changes
+them, together with menus and the options of a `Select`, for everything that a
+view or a `Window` contains:
+
+```rust
+// Opaque, for example where many of them open on a slow device.
+Window::new("Notes", content).panel_style(SurfaceStyle::solid(SystemColor::Surface));
+
+// Only this one lets more through.
+let clearer = GlassMaterial::panel().opacity(0.6);
+delete.panel_style(SurfaceStyle::bubble_glass().material(clearer));
+```
+
+`GlassMaterial::panel()` has the colors of the view that is being described, so
+make it in the body of a component if those can change. Shape and shadow stay
+those of each kind. Glass in a menu that is a window of the operating system is
+opaque, as nothing behind it can be read. See [Glass](GLASS_MATERIAL.md) for
+what it costs and `set_glass_quality` to limit it everywhere.
+
 ## Dismissal
 
 | | Sheet, popover | Alert |

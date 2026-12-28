@@ -5,9 +5,11 @@
 //! use a capsule. Palette values and widget layout remain owned by the widget.
 
 use crate::color::{Color, ColorPalette};
+use crate::environment::EnvironmentKey;
 use crate::geometry::{EdgeInsets, Offset, Rect};
 use crate::input_environment::{InteractionMode, current_input_environment};
 use crate::renderer::PaintContext;
+use crate::views::surface::{Face, PanelStyle};
 
 const TEXT_SELECTION_MIX: f32 = 0.24;
 const TEXT_SELECTION_TINT_LIFT: f32 = 0.12;
@@ -258,6 +260,21 @@ impl GlassMaterial {
         }
     }
 
+    /// Reading surface for alerts, sheets and popovers: what is behind shows as
+    /// soft colors, and text stays legible whatever they are.
+    pub fn panel() -> Self {
+        let palette = ColorPalette::current();
+        // Something light shines through a dark tint more than the reverse.
+        let opacity = match palette.scheme() {
+            crate::color::ColorScheme::Light => 0.82,
+            crate::color::ColorScheme::Dark => 0.84,
+        };
+        Self {
+            blur_radius: 24.0,
+            tint: palette.surface().with_opacity(opacity),
+        }
+    }
+
     /// Keep the editing face stable while focus is painted as a separate ring.
     /// Retained for source compatibility with material customization code.
     pub fn focused_editor(self) -> Self {
@@ -278,6 +295,7 @@ pub(crate) enum Glass {
     Button,
     Editing,
     Floating,
+    Panel,
     Custom(GlassMaterial),
 }
 
@@ -288,6 +306,7 @@ impl Glass {
             Self::Button => GlassMaterial::button(),
             Self::Editing => GlassMaterial::editing(),
             Self::Floating => GlassMaterial::floating(),
+            Self::Panel => GlassMaterial::panel(),
             Self::Custom(material) => material,
         }
     }
@@ -319,10 +338,36 @@ pub(crate) fn paint_glass_material(
     paint_glass_material_with_blur(ctx, rect, radius, material, material.blur_radius * 0.14);
 }
 
+/// Menus and lists of options, in the look that the views around them ask for.
 pub(crate) fn paint_menu_material(ctx: &mut PaintContext<'_>, rect: Rect, radius: f32) {
-    let material = GlassMaterial::menu();
-    // Menus are reading surfaces, so retain more diffusion than a navigation
-    // lens even in Refractive quality. The rim still uses the shared optics.
+    match PanelStyle::current().map(|style| style.face) {
+        None => paint_reading_material(ctx, rect, radius, GlassMaterial::menu()),
+        Some(Face::Glass(glass)) => paint_reading_material(ctx, rect, radius, glass.current()),
+        Some(Face::Solid(color)) => {
+            ctx.fill_rounded_rect(rect, radius_for(rect, radius), color.current());
+        }
+    }
+}
+
+/// What the menus of a separate window, which cannot be seen through, are
+/// filled with.
+pub(crate) fn opaque_menu_fill() -> Color {
+    let color = match PanelStyle::current().map(|style| style.face) {
+        None => GlassMaterial::menu().tint,
+        Some(Face::Glass(glass)) => glass.current().tint,
+        Some(Face::Solid(color)) => color.current(),
+    };
+    color.with_opacity(1.0)
+}
+
+/// Text on it covers arbitrary other text, so retain more diffusion than a
+/// navigation lens even in Refractive quality. The rim is the shared one.
+pub(crate) fn paint_reading_material(
+    ctx: &mut PaintContext<'_>,
+    rect: Rect,
+    radius: f32,
+    material: GlassMaterial,
+) {
     paint_glass_material_with_blur(ctx, rect, radius, material, material.blur_radius * 0.5);
 }
 

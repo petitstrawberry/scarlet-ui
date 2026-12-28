@@ -330,6 +330,7 @@ enum WindowColors {
     Palette(Rc<ColorPalette>),
     Palettes(Rc<(ColorPalette, ColorPalette)>),
     Tint(AdaptiveColor),
+    Panels(crate::views::SurfaceStyle),
 }
 
 pub trait WindowViewInfo {
@@ -563,6 +564,13 @@ impl<V: View> Window<V> {
     /// [`ViewExt::tint`](crate::ViewExt::tint).
     pub fn tint(self, color: impl Into<AdaptiveColor>) -> Self {
         self.changing_colors(WindowColors::Tint(color.into()))
+    }
+
+    /// Change the look of alerts, sheets, popovers, tooltips, menus and the
+    /// options of a select. See
+    /// [`ViewExt::panel_style`](crate::ViewExt::panel_style).
+    pub fn panel_style(self, style: crate::views::SurfaceStyle) -> Self {
+        self.changing_colors(WindowColors::Panels(style))
     }
 
     fn changing_colors(mut self, change: WindowColors) -> Self {
@@ -843,6 +851,7 @@ impl<V: View + Clone> WindowViewInfo for Window<V> {
             WindowColors::Palette(palette) => values.with_palette((**palette).clone()),
             WindowColors::Palettes(both) => values.with_palettes(both.0.clone(), both.1.clone()),
             WindowColors::Tint(tint) => values.with_tint(*tint),
+            WindowColors::Panels(style) => values.with_panel_style(*style),
         })
     }
 
@@ -1699,7 +1708,7 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
         self.view = typed_view.clone();
         self.outer = environment::current();
         let inner = self.view.environment(self.outer.clone());
-        let recolored = !inner.has_colors_of(&self.inner);
+        let recolored = !inner.has_look_of(&self.inner);
         if !inner.is_same_as(&self.inner) {
             self.inner = inner;
         }

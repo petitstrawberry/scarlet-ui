@@ -333,10 +333,13 @@ impl<T: Clone + 'static, F: Fn(&State<T>) -> Option<Alert>> Source for AlertSour
     }
 }
 
-/// Opaque, unlike [`Surface::overlay`]: a modal covers arbitrary text, which has
-/// to stay out of its own, and needs no backdrop filtered while it moves.
+/// What holds the content of a modal.
 fn panel(content: impl View + Clone) -> Box<dyn View> {
-    Box::new(Surface::new(content, SurfaceRole::Overlay).elevation(ElevationRole::Overlay))
+    Box::new(Surface::panel(
+        content,
+        SurfaceRole::Overlay,
+        ElevationRole::Overlay,
+    ))
 }
 
 struct HelpSource {
@@ -366,9 +369,7 @@ impl Source for HelpSource {
             role: AccessibilityRole::Group,
             label: String::new(),
             content: Box::new(
-                Surface::new(text, SurfaceRole::Floating)
-                    .elevation(ElevationRole::Floating)
-                    .fill(SystemColor::Surface)
+                Surface::panel(text, SurfaceRole::Floating, ElevationRole::Floating)
                     .corner_radius(6.0)
                     // The view it explains has the text as its hint.
                     .accessibility_hidden(true),

@@ -37,7 +37,7 @@ mod slider;
 mod spacer;
 mod split;
 pub(crate) mod style;
-mod surface;
+pub(crate) mod surface;
 mod tab;
 mod tab_pane;
 mod text;
