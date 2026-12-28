@@ -6,8 +6,8 @@ use scarlet_ui_core::color::Color;
 use scarlet_ui_core::compositor::DamageRect;
 use scarlet_ui_core::geometry::{Rect, Size};
 use scarlet_ui_core::renderer::{BackendFrame, PaintBackend, PaintContext};
-use scarlet_ui_core::{Error, Result};
-use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
+use scarlet_ui_core::{Error, RenderFailure, RenderFailureKind, Result};
+use scarlet_ui_renderer_sgfx::{FrameError, SgfxPaintEncoder};
 use sgfx::{MappedTargetSession, WindowContext};
 use winit::window::Window as WinitWindow;
 
@@ -165,21 +165,31 @@ impl PaintBackend for SgfxWindowPaintBackend {
         {
             // All passes of the frame go to the GPU in one submission.
             let mut batch = self.session.batch();
-            self.encoder
-                .encode_frame(
-                    &mut batch,
-                    slot,
-                    None,
-                    context,
-                    background_color,
-                    self.scale_milli,
-                    &render_areas,
-                )
-                .map_err(|error| {
-                    eprintln!("[ScarletUI] SGFX render failed: {error}");
-                    Error::RenderError
-                })?;
-            batch.finish().map_err(|error| {
+            let encoded = self.encoder.encode_frame(
+                &mut batch,
+                slot,
+                None,
+                context,
+                background_color,
+                self.scale_milli,
+                &render_areas,
+            );
+            // Also after a rejected frame: what was uploaded for it stays valid.
+            let submitted = batch.finish();
+            if let Err(error) = encoded {
+                let reason = self.encoder.failure_reason(&error);
+                if matches!(error, FrameError::Lowering(_)) && submitted.is_ok() {
+                    // Nothing was presented, so the window keeps its picture.
+                    self.encoder.discard_frame();
+                    return Err(Error::RenderFailure(RenderFailure {
+                        kind: RenderFailureKind::Rejected,
+                        reason,
+                    }));
+                }
+                eprintln!("[ScarletUI] SGFX render failed: {reason}");
+                return Err(Error::RenderError);
+            }
+            submitted.map_err(|error| {
                 eprintln!("[ScarletUI] SGFX submission failed: {error}");
                 Error::RenderError
             })?;

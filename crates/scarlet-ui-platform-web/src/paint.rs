@@ -1,11 +1,11 @@
 use scarlet_ui_core::{
-    Error, Result,
+    Error, RenderFailure, RenderFailureKind, Result,
     color::Color,
     compositor::DamageRect,
     geometry::{Point, Rect, Size},
     renderer::{BackendFrame, PaintBackend, PaintContext},
 };
-use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
+use scarlet_ui_renderer_sgfx::{FrameError, SgfxPaintEncoder};
 use sgfx_backend_wgpu::{MappedTargetSession, WindowContext};
 use std::{cell::RefCell, rc::Rc};
 
@@ -112,23 +112,25 @@ impl PaintBackend for WebPaint {
         }
         // All passes of the frame go to the GPU in one submission.
         let mut batch = self.session.batch();
-        self.encoder
-            .encode_frame(
-                &mut batch,
-                0,
-                None,
-                &composed,
-                background,
-                self.scale,
-                &areas,
-            )
-            .map_err(|error| {
-                web_sys::console::error_1(
-                    &format!("ScarletUI WebGPU encode_frame: {error:?}").into(),
-                );
-                Error::RenderError
-            })?;
-        batch.finish().map_err(|error| {
+        let encoded = self.encoder.encode_frame(
+            &mut batch, 0, None, &composed, background, self.scale, &areas,
+        );
+        // Also after a rejected frame: what was uploaded for it stays valid.
+        let submitted = batch.finish();
+        if let Err(error) = encoded {
+            let reason = self.encoder.failure_reason(&error);
+            if matches!(error, FrameError::Lowering(_)) && submitted.is_ok() {
+                // Nothing was presented, so the page keeps its picture.
+                self.encoder.discard_frame();
+                return Err(Error::RenderFailure(RenderFailure {
+                    kind: RenderFailureKind::Rejected,
+                    reason,
+                }));
+            }
+            web_sys::console::error_1(&format!("ScarletUI WebGPU encode_frame: {reason}").into());
+            return Err(Error::RenderError);
+        }
+        submitted.map_err(|error| {
             web_sys::console::error_1(&format!("ScarletUI WebGPU submission: {error:?}").into());
             Error::RenderError
         })?;

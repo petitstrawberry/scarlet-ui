@@ -300,7 +300,11 @@ impl SgfxPaintEncoder {
                 self.glyph_atlas_rebuild_required = false;
                 State::Rejected
             }
-            Err(Error::FrameTooComplex) => State::Rejected,
+            Err(Error::FrameTooComplex) => {
+                // Drawn without a recording instead, which can fit.
+                self.exceeded.set(None);
+                State::Rejected
+            }
             Err(error) => return Err(error),
         };
         let recorded = matches!(state, State::Recorded(_));

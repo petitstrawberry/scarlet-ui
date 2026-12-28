@@ -405,6 +405,8 @@ pub(crate) struct Tessellator {
     redundant_clip: Option<usize>,
     vertices: Vec<Vertex>,
     pub(crate) shape_cache: ShapeCache,
+    /// Vertices that did not fit, if that is what failed.
+    pub(crate) vertices_needed: Option<usize>,
     #[cfg(test)]
     tessellation_work: TessellationWork,
 }
@@ -430,6 +432,7 @@ impl Tessellator {
             redundant_clip: None,
             vertices: Vec::new(),
             shape_cache: ShapeCache::default(),
+            vertices_needed: None,
             #[cfg(test)]
             tessellation_work: TessellationWork::default(),
         })
@@ -1499,6 +1502,7 @@ impl Tessellator {
             return Err(Error::InvalidFrame);
         };
         if self.vertices.len().saturating_add(3) > MAX_FRAME_VERTICES {
+            self.vertices_needed = Some(self.vertices.len() + 3);
             return Err(Error::FrameTooComplex);
         }
         let first_vertex =
@@ -1593,6 +1597,21 @@ impl Tessellator {
             .map_err(|_| Error::FrameTooComplex)?;
         active.clear();
         let mut next_edge = 0;
+        // The part between two edges is one piece for as long as nothing
+        // comes between them. Cutting it wherever any other point of the path
+        // lies would make the pieces of a long outline grow with the square
+        // of its points. By left edge: the right edge and where it starts.
+        let mut open: Vec<Option<(usize, f32)>> = Vec::new();
+        let mut kept: Vec<bool> = Vec::new();
+        let mut open_pairs: Vec<(usize, usize)> = Vec::new();
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        open.try_reserve(edges.len())
+            .map_err(|_| Error::FrameTooComplex)?;
+        open.resize(edges.len(), None);
+        kept.try_reserve(edges.len())
+            .map_err(|_| Error::FrameTooComplex)?;
+        kept.resize(edges.len(), false);
+        let mut end = 0.0;
         for band in bands.windows(2) {
             let top = band[0];
             let bottom = band[1];
@@ -1620,35 +1639,59 @@ impl Tessellator {
                     // The old stable sort encountered equal Xs in edge order.
                     .then_with(|| left.1.cmp(&right.1))
             });
-            for pair in crossings.chunks_exact(2) {
-                let left = edges[pair[0].1];
-                let right = edges[pair[1].1];
-                let left_top = edge_x_at(left, top);
-                let left_bottom = edge_x_at(left, bottom);
-                let right_top = edge_x_at(right, top);
-                let right_bottom = edge_x_at(right, bottom);
-                if (right_top - left_top).abs() <= 0.0001
-                    && (right_bottom - left_bottom).abs() <= 0.0001
-                {
-                    continue;
+            pairs.clear();
+            pairs.extend(crossings.chunks_exact(2).map(|pair| (pair[0].1, pair[1].1)));
+            if pairs != open_pairs {
+                for &(left, right) in &pairs {
+                    if let Some((partner, _)) = open[left]
+                        && partner == right
+                    {
+                        kept[left] = true;
+                    }
                 }
-                let top_left = Point2::new(left_top, top);
-                let top_right = Point2::new(right_top, top);
-                let bottom_right = Point2::new(right_bottom, bottom);
-                let bottom_left = Point2::new(left_bottom, bottom);
-                self.push_triangle([
-                    Vertex::solid(top_left),
-                    Vertex::solid(top_right),
-                    Vertex::solid(bottom_right),
-                ])?;
-                self.push_triangle([
-                    Vertex::solid(top_left),
-                    Vertex::solid(bottom_right),
-                    Vertex::solid(bottom_left),
-                ])?;
+                for &(left, right) in &open_pairs {
+                    if !core::mem::take(&mut kept[left])
+                        && let Some((_, start)) = open[left].take()
+                    {
+                        self.fill_between(edges[left], edges[right], start, end)?;
+                    }
+                }
+                for &(left, right) in &pairs {
+                    open[left].get_or_insert((right, top));
+                }
+                core::mem::swap(&mut open_pairs, &mut pairs);
+            }
+            end = bottom;
+        }
+        for &(left, _) in &open_pairs {
+            if let Some((right, start)) = open[left] {
+                self.fill_between(edges[left], edges[right], start, end)?;
             }
         }
         Ok(())
+    }
+
+    /// Fill what lies between two edges from one height to another.
+    fn fill_between(
+        &mut self,
+        left: FillEdge,
+        right: FillEdge,
+        top: f32,
+        bottom: f32,
+    ) -> Result<()> {
+        let left_top = edge_x_at(left, top);
+        let left_bottom = edge_x_at(left, bottom);
+        let right_top = edge_x_at(right, top);
+        let right_bottom = edge_x_at(right, bottom);
+        if (right_top - left_top).abs() <= 0.0001 && (right_bottom - left_bottom).abs() <= 0.0001 {
+            return Ok(());
+        }
+        let top_left = Vertex::solid(Point2::new(left_top, top));
+        let top_right = Vertex::solid(Point2::new(right_top, top));
+        let bottom_right = Vertex::solid(Point2::new(right_bottom, bottom));
+        let bottom_left = Vertex::solid(Point2::new(left_bottom, bottom));
+        self.push_triangle([top_left, top_right, bottom_right])?;
+        self.push_triangle([top_left, bottom_right, bottom_left])
     }
 
     fn stroke_segment(&mut self, from: Point2, to: Point2, width: f32) -> Result<()> {
@@ -1769,6 +1812,7 @@ impl Tessellator {
     ) -> Result<GeometryRange> {
         let start = self.vertices.len();
         if start + vertices.len() > MAX_FRAME_VERTICES {
+            self.vertices_needed = Some(start + vertices.len());
             return Err(Error::FrameTooComplex);
         }
         self.vertices
@@ -1792,6 +1836,7 @@ impl Tessellator {
     fn append_triangles(&mut self, triangles: impl Iterator<Item = [Vertex; 3]>) -> Result<()> {
         for triangle in triangles.filter(triangle_has_area) {
             if self.vertices.len() + 3 > MAX_FRAME_VERTICES {
+                self.vertices_needed = Some(self.vertices.len() + 3);
                 return Err(Error::FrameTooComplex);
             }
             self.vertices
@@ -2281,31 +2326,106 @@ mod tests {
         if points.len() >= 3 {
             reference_tessellate(&mut expected, &points).unwrap();
         }
-        let expected_range = expected.finish_range(0).unwrap();
-        let range = |r: Option<GeometryRange>| {
-            r.map(|r| {
-                (
-                    r.first_vertex,
-                    r.vertex_count,
-                    r.scissor.x,
-                    r.scissor.y,
-                    r.scissor.width,
-                    r.scissor.height,
-                )
-            })
-        };
-        assert_eq!(
-            range(result),
-            range(expected_range),
-            "scale={scale}, origin={origin:?}, clip={clip}, path={path:?}"
+        assert_eq!(result.is_some(), !expected.vertices.is_empty());
+        assert!(
+            actual.vertices.len() <= expected.vertices.len() + 12,
+            "{} instead of {}",
+            actual.vertices.len(),
+            expected.vertices.len()
         );
-        for (index, (a, b)) in actual.vertices.iter().zip(&expected.vertices).enumerate() {
-            assert_eq!(
-                (a.position, a.color, a.tex_coord),
-                (b.position, b.color, b.tex_coord),
-                "vertex={index}, scale={scale}, origin={origin:?}, clip={clip}, path={path:?}"
-            );
+        // The pieces differ, what they cover together must not. The sum also
+        // finds pieces that overlap.
+        let coverage = |vertices: &[Vertex], x: f32, y: f32| {
+            let (mut sum, mut edge) = (0.0, false);
+            for [a, b, c] in vertices.as_chunks::<3>().0 {
+                let side = |from: &Vertex, to: &Vertex| {
+                    let [dx, dy] = [0, 1].map(|axis| to.position[axis] - from.position[axis]);
+                    let area = dx * (y - from.position[1]) - dy * (x - from.position[0]);
+                    (area, area / (dx * dx + dy * dy).sqrt().max(1e-6))
+                };
+                let sides = [side(b, c), side(c, a), side(a, b)];
+                let near = |sign: f32| sides.iter().all(|side| side.1 * sign > -0.02);
+                if !near(1.) && !near(-1.) {
+                    continue;
+                }
+                edge |= sides.iter().any(|side| side.1.abs() < 0.02);
+                let area: f32 = sides.iter().map(|side| side.0).sum();
+                sum += [a, b, c]
+                    .iter()
+                    .zip(sides)
+                    .map(|(vertex, side)| vertex.color[3] * side.0 / area)
+                    .sum::<f32>();
+            }
+            (!edge).then_some(sum)
+        };
+        let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for point in &points {
+            for (axis, value) in [point.x, point.y].into_iter().enumerate() {
+                low[axis] = low[axis].min(value);
+                high[axis] = high[axis].max(value);
+            }
         }
+        // Triangles are only cut where the scissor of the draw does not do it.
+        let Some(scissor) = result.map(|range| range.scissor) else {
+            return;
+        };
+        // Whether a triangle reaches into a pixel that a clip covers in part
+        // depends on the triangle, so leave out the pixels along the scissor.
+        low[0] = low[0].max(scissor.x as f32 + 1.);
+        low[1] = low[1].max(scissor.y as f32 + 1.);
+        high[0] = high[0].min((scissor.x + scissor.width) as f32 - 1.);
+        high[1] = high[1].min((scissor.y + scissor.height) as f32 - 1.);
+        if high[0] <= low[0] || high[1] <= low[1] {
+            return;
+        }
+        let mut compared = 0;
+        for index in 0..240 {
+            let at = |axis: usize, ratio: f32| {
+                let part = (index as f32 * ratio + 0.5) % 1.0;
+                low[axis] + (high[axis] - low[axis]) * part
+            };
+            let (x, y) = (at(0, 0.754_877_7), at(1, 0.569_840_3));
+            if let (Some(a), Some(b)) = (
+                coverage(&actual.vertices, x, y),
+                coverage(&expected.vertices, x, y),
+            ) {
+                compared += 1;
+                assert!(
+                    (a - b).abs() < 0.02,
+                    "{a} instead of {b} at ({x}, {y}), scale={scale}, origin={origin:?}, clip={clip}, path={path:?}"
+                );
+            }
+        }
+        assert!(
+            compared > 100 || high[0] - low[0] < 1. || high[1] - low[1] < 1.,
+            "{compared}"
+        );
+    }
+
+    #[test]
+    fn a_long_outline_needs_pieces_for_its_points_and_not_for_their_square() {
+        // Six rings joined by bridges that are walked back, as a gauge is drawn.
+        let rings = (0..6)
+            .flat_map(|ring| {
+                let radius = 20. + 8. * ring as f32;
+                (0..=200).map(move |step| {
+                    let angle = core::f32::consts::TAU * step as f32 / 200. + 0.1 * ring as f32;
+                    Point::new(
+                        90. + radius * libm::cosf(angle),
+                        90. + radius * libm::sinf(angle),
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut path = rings.clone();
+        path.extend((1..6).rev().map(|ring| rings[ring * 201]));
+        assert_path_matches_reference(&path, 1000, Point::ZERO, 0);
+        let mut tess = path_test_tessellator(1000, 0);
+        tess.fill_path(&path).unwrap().unwrap();
+        // Two triangles for each point, and some where edges cross.
+        let count = tess.vertices().len();
+        std::eprintln!("{} points: {count} vertices", path.len());
+        assert!(count < path.len() * 6 * 3 / 2, "{count}");
     }
 
     fn sampled_path(count: usize, f: impl Fn(f32) -> Point) -> Vec<Point> {
