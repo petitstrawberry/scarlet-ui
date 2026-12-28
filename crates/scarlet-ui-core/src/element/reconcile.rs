@@ -14,6 +14,19 @@ fn keys_match(element: &dyn Element, view: &dyn View) -> bool {
     element.view_key() == view.key()
 }
 
+/// Whether an element showing `current`, described in `environment`, can be left
+/// as it is. States that it listens to update it by themselves.
+pub(super) fn update_changes_nothing(
+    new: &dyn View,
+    current: &dyn View,
+    environment: &crate::environment::Values,
+) -> bool {
+    new.is_unchanged_from(current)
+        && environment.is_current()
+        // Running animations have to end.
+        && !crate::animation::current_transaction().disables_animations
+}
+
 fn update_retained_child(
     child: &mut Box<dyn Element>,
     view: &dyn View,

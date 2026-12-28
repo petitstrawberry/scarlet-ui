@@ -85,6 +85,18 @@ impl View for Rectangle {
         alloc::vec::Vec::new()
     }
 
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        previous
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|previous| {
+                self.color == previous.color
+                    && self.corner_radius == previous.corner_radius
+                    && self.border_width == previous.border_width
+                    && self.border_color == previous.border_color
+            })
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

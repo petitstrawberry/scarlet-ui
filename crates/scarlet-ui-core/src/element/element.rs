@@ -382,6 +382,13 @@ pub trait Element {
     /// Get mutable child Elements
     fn children_mut(&mut self) -> &mut [Box<dyn Element>];
 
+    /// Whether this shows `view` and notices by itself when any of the
+    /// listenables of `view` changes.
+    #[doc(hidden)]
+    fn follows(&self, _view: &dyn View) -> bool {
+        false
+    }
+
     /// Update this Element from a new View
     ///
     /// Called when a View changes due to State updates.

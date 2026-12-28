@@ -8,6 +8,7 @@ use crate::element::{ChildViews, Element, ElementRenderObject, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use core::any::Any;
 
 /// ZStack View - arranges children in layers
@@ -24,7 +25,8 @@ use core::any::Any;
 /// .alignment(Alignment::Center);
 /// ```
 pub struct ZStack<C: ViewTuple> {
-    content: C,
+    /// Shared, because the element keeps the view that describes it.
+    content: Arc<C>,
     alignment: crate::geometry::Alignment,
 }
 
@@ -32,7 +34,7 @@ impl<C: ViewTuple> ZStack<C> {
     /// Create a new ZStack with the given content tuple
     pub fn new(content: C) -> Self {
         Self {
-            content,
+            content: Arc::new(content),
             alignment: crate::geometry::Alignment::Center,
         }
     }
@@ -52,7 +54,7 @@ impl<C: ViewTuple> ZStack<C> {
 impl<C: ViewTuple + Clone> Clone for ZStack<C> {
     fn clone(&self) -> Self {
         Self {
-            content: self.content.clone(),
+            content: Arc::clone(&self.content),
             alignment: self.alignment,
         }
     }

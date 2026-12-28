@@ -60,6 +60,15 @@ where
         Some(&self.key)
     }
 
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        previous
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|previous| {
+                self.key == previous.key && self.content.is_unchanged_from(&previous.content)
+            })
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

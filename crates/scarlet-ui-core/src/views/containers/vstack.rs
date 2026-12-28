@@ -7,6 +7,7 @@ use crate::element::{ChildViews, Element, ElementRenderObject, LayoutConstraints
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
@@ -25,7 +26,8 @@ use core::any::Any;
 /// .alignment(Alignment::Center);
 /// ```
 pub struct VStack<C: ViewTuple> {
-    content: C,
+    /// Shared, because the element keeps the view that describes it.
+    content: Arc<C>,
     spacing: f32,
     alignment: crate::geometry::Alignment,
 }
@@ -34,7 +36,7 @@ impl<C: ViewTuple> VStack<C> {
     /// Create a new VStack with the given content tuple
     pub fn new(content: C) -> Self {
         Self {
-            content,
+            content: Arc::new(content),
             spacing: 0.0,
             alignment: crate::geometry::Alignment::Center,
         }
@@ -66,7 +68,7 @@ impl<C: ViewTuple> VStack<C> {
 impl<C: ViewTuple + Clone> Clone for VStack<C> {
     fn clone(&self) -> Self {
         Self {
-            content: self.content.clone(),
+            content: Arc::clone(&self.content),
             spacing: self.spacing,
             alignment: self.alignment,
         }

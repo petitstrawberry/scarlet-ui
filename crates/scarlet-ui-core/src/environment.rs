@@ -148,7 +148,7 @@ impl Values {
         Scope(Some(replace(self.clone())))
     }
 
-    fn is_current(&self) -> bool {
+    pub(crate) fn is_current(&self) -> bool {
         let current = current();
         match (&self.0, &current.0) {
             (None, None) => true,

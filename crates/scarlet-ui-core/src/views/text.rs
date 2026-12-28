@@ -252,6 +252,23 @@ impl View for Text {
         }
     }
 
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        previous
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|previous| {
+                self.content_state.is_none()
+                    && previous.content_state.is_none()
+                    && self.content == previous.content
+                    && self.font_size == previous.font_size
+                    && self.variant == previous.variant
+                    && self.color == previous.color
+                    && self.truncation == previous.truncation
+                    && self.line_limit == previous.line_limit
+                    && self.heading_level == previous.heading_level
+            })
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

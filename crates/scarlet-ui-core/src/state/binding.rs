@@ -45,6 +45,14 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 #[derive(Clone)]
 pub struct Binding<T>(pub(crate) State<T>);
 
+/// Two bindings are equal if they are clones of one another, or of one state.
+/// Bindings derived separately are not, even to the same part of a value.
+impl<T> PartialEq for Binding<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
 impl<T> From<State<T>> for Binding<T> {
     fn from(state: State<T>) -> Self {
         Self(state)

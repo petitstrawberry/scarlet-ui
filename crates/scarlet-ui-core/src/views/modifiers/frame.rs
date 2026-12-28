@@ -169,6 +169,22 @@ impl<V: View + Clone> View for Frame<V> {
         self.inner.listenables()
     }
 
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        previous
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|previous| {
+                self.content_alignment == previous.content_alignment
+                    && self.width == previous.width
+                    && self.height == previous.height
+                    && self.min_width == previous.min_width
+                    && self.min_height == previous.min_height
+                    && self.max_width == previous.max_width
+                    && self.max_height == previous.max_height
+                    && self.inner.is_unchanged_from(&previous.inner)
+            })
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

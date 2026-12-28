@@ -66,6 +66,17 @@ impl<V: View + Clone> View for RepaintBoundary<V> {
         self.inner.listenables()
     }
 
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        previous
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|previous| {
+                self.max_cache_pixels == previous.max_cache_pixels
+                    && self.cache_nested_boundaries == previous.cache_nested_boundaries
+                    && self.inner.is_unchanged_from(&previous.inner)
+            })
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

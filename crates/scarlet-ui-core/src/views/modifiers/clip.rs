@@ -46,6 +46,15 @@ impl<V: View + Clone> View for Clip<V> {
         self.inner.listenables()
     }
 
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        previous
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|previous| {
+                self.radius == previous.radius && self.inner.is_unchanged_from(&previous.inner)
+            })
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

@@ -198,6 +198,23 @@ impl<V: View + Clone> View for Surface<V> {
         self.inner.listenables()
     }
 
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        previous
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|previous| {
+                self.role == previous.role
+                    && self.elevation == previous.elevation
+                    && self.corner_radius == previous.corner_radius
+                    && self.fill == previous.fill
+                    && self.border_color == previous.border_color
+                    && self.bordered == previous.bordered
+                    && self.clip_content == previous.clip_content
+                    && self.material == previous.material
+                    && self.inner.is_unchanged_from(&previous.inner)
+            })
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

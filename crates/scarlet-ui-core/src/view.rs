@@ -80,6 +80,63 @@ pub trait View: Any + ViewClone {
         None
     }
 
+    /// Whether this view describes the same as `previous` did, so that the
+    /// element showing `previous` can be left as it is.
+    ///
+    /// The default says no, which is always right. A component that is described
+    /// again more often than it changes, such as the row of a long list, can
+    /// compare itself to save building and comparing its whole content:
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    /// use scarlet_ui_core::ComponentElement;
+    /// use scarlet_ui_core::state::Listenable;
+    ///
+    /// #[derive(Clone, PartialEq)]
+    /// struct Row {
+    ///     name: String,
+    ///     selected: State<bool>,
+    /// }
+    ///
+    /// impl View for Row {
+    ///     fn create_element(&self) -> Box<dyn Element> {
+    ///         Box::new(ComponentElement::new_with_builder(self.clone(), |row| {
+    ///             let mark = if row.selected.get() { "x" } else { " " };
+    ///             Box::new(Text::new(format!("{mark} {}", row.name)))
+    ///         }))
+    ///     }
+    ///
+    ///     fn listenables(&self) -> Vec<&dyn Listenable> {
+    ///         vec![&self.selected]
+    ///     }
+    ///
+    ///     fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+    ///         previous.as_any().downcast_ref() == Some(self)
+    ///     }
+    ///
+    ///     fn as_any(&self) -> &dyn std::any::Any {
+    ///         self
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// Only do so if the content follows from the fields that are compared, the
+    /// environment, and the states in [`listenables`](Self::listenables). Those
+    /// states still update the component by themselves.
+    ///
+    /// Everything inside an [`environment`](ViewExt::environment) that is
+    /// described again is described again too, whatever this says.
+    fn is_unchanged_from(&self, _previous: &dyn View) -> bool {
+        false
+    }
+
+    /// The [`listenables`](Self::listenables) that do not come from content
+    /// inside this view, if it can tell them apart.
+    #[doc(hidden)]
+    fn own_listenables(&self) -> Option<Vec<&dyn crate::state::Listenable>> {
+        None
+    }
+
     /// This view as a modifier that only arranges its content.
     #[doc(hidden)]
     fn layout_modifier(&self) -> Option<&dyn crate::views::modifiers::LayoutModifier> {

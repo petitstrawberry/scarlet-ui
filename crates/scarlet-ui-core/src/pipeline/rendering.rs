@@ -4076,6 +4076,10 @@ mod metadata_tests;
 mod local_layout_tests;
 
 #[cfg(test)]
+#[path = "unchanged_view_tests.rs"]
+mod unchanged_view_tests;
+
+#[cfg(test)]
 #[path = "damage_tests.rs"]
 mod damage_tests;
 
