@@ -10,7 +10,7 @@
 
   inputs = {
     # The Scarlet toolchain and its Cargo builder.
-    scarlet-rust-toolchain.url = "github:petitstrawberry/scarlet-rust-nix/4fc8f51c28700bcdf99d3e6a9df8efe7345ccef7";
+    scarlet-rust-toolchain.url = "github:petitstrawberry/scarlet-rust-nix/2e7661dd631ff2bad8226f58624d3c85b698569a";
     # The toolchain's own package set, so its cached builds are reused.
     nixpkgs.follows = "scarlet-rust-toolchain/nixpkgs";
   };
