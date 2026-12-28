@@ -93,7 +93,8 @@ and launched on macOS, but interactive visual QA was blocked by the locked Mac.
   It separates resting buttons from a plain white canvas without adding a bevel.
 - `editing()`: the same family with a denser 0.78 neutral button-surface tint
   for editable text; it stays distinguishable on a plain white canvas.
-- `thumb()`: 6-pixel support and 0.72 tint for small interactive faces.
+- `thumb()`: 6-pixel support and 0.72 tint for small interactive faces. In
+  dark mode it is light too, with 0.90 tint, to stand out from its track.
 - `panel()`: 24-pixel support and 0.82 tint (0.84 in dark mode) for alerts, sheets,
   popovers and tooltips, drawn with more diffusion than other glass.
 - `floating()`: 18-pixel support and 0.70 tint for menus and popovers.

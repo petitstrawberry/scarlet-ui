@@ -7,7 +7,8 @@ use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
 use crate::state::generate_state_id;
 use crate::views::{
-    GlassMaterial, Rectangle, ScrollView, Select, Spacer, SurfaceStyle, TextField, Window,
+    GlassMaterial, Rectangle, ScrollView, Select, SliderRenderObject, Spacer, SurfaceStyle,
+    TextField, ToggleRenderObject, Window,
 };
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
@@ -1173,6 +1174,48 @@ fn text_on_glass_is_legible_whatever_is_behind() {
             let dimmed = over(palette.overlay(), behind);
             let text = contrast(palette.text_secondary(), dimmed);
             assert!(text >= 4.5, "{scheme:?} over dimmed {behind:?}: {text}");
+        }
+    }
+}
+
+/// What a renderer without blur shows of the thumb and of what is around it.
+#[test]
+fn the_thumbs_of_controls_stand_out_in_the_dark() {
+    use crate::color::ColorScheme;
+    use crate::renderer::{PaintCommand, PaintContext};
+    let _scope = Values::default()
+        .with_color_scheme(ColorScheme::Dark)
+        .enter();
+    let card = ColorPalette::current().surface();
+    let controls: [(&str, Box<dyn crate::element::ElementRenderObject>); 4] = [
+        ("off", Box::new(ToggleRenderObject::new(false))),
+        ("on", Box::new(ToggleRenderObject::new(true))),
+        (
+            "low",
+            Box::new(SliderRenderObject::new(0.0, 0.0, 1.0, false)),
+        ),
+        (
+            "high",
+            Box::new(SliderRenderObject::new(1.0, 0.0, 1.0, false)),
+        ),
+    ];
+    for (name, control) in &controls {
+        let mut ctx = PaintContext::new();
+        control.paint(&mut ctx, Point::ZERO);
+        let mut behind = card;
+        let mut thumb = None;
+        for command in ctx.commands() {
+            match command {
+                PaintCommand::FillRoundedRect { color, .. } => behind = color.blend_over(behind),
+                PaintCommand::BackdropFilterRoundedRect { tint, .. } => thumb = Some(*tint),
+                _ => {}
+            }
+        }
+        let face = thumb.expect(name).blend_over(behind);
+        for (place, around) in [("track", behind), ("card", card)] {
+            let (a, b) = (luminance(face), luminance(around));
+            let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            assert!(contrast >= 3.0, "{name} on its {place}: {contrast}");
         }
     }
 }

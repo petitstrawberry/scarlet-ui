@@ -891,8 +891,12 @@ impl ElementRenderObject for SelectRenderObject {
                     } else {
                         palette.text_tertiary().with_opacity(0.06)
                     };
-                    let mut material = style::GlassMaterial::thumb();
-                    material.tint = fill.blend_over(material.tint);
+                    // As small as a thumb, but a part of the surface.
+                    let surface = palette.surface().with_opacity(0.72);
+                    let material = style::GlassMaterial {
+                        tint: fill.blend_over(surface),
+                        ..style::GlassMaterial::thumb()
+                    };
                     style::paint_glass_material(ctx, button, 10.0, material);
                     let cx = button.origin.x + 10.0;
                     let cy = button.origin.y + 10.0;
