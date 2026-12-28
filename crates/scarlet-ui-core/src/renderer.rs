@@ -307,7 +307,7 @@ pub struct DisplayList {
     nested: bool,
     replay_indices: core::cell::RefCell<Vec<(dependencies::ExtentKey, Arc<replay::ReplayIndex>)>>,
     flat: core::cell::OnceCell<PaintContext<'static>>,
-    footprints: core::cell::RefCell<Vec<(u32, Arc<[PaintDependencies]>)>>,
+    footprints: core::cell::RefCell<Vec<(u32, dependencies::Footprints)>>,
     context: PaintContext<'static>,
     self_contained: bool,
     /// Clips are balanced and the opacity ends at 1, where it starts.
@@ -1653,6 +1653,15 @@ pub trait PaintBackend {
     /// the original paint commands directly and must not pre-rasterize UI on
     /// the CPU before encoding their frame.
     fn uses_cpu_picture_cache(&self) -> bool {
+        false
+    }
+    /// Whether the backend can redraw a part of a material that shows what is
+    /// behind it, without changing any pixel outside of that part.
+    ///
+    /// The damage passed to [`render`](Self::render) then only covers pixels
+    /// that change. Otherwise it is extended to everything that has to be
+    /// drawn again with them, which is the whole of each such material.
+    fn repairs_backdrops_locally(&self) -> bool {
         false
     }
 

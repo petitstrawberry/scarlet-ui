@@ -201,6 +201,24 @@ impl SgfxPaintEncoder {
             }
             return Ok(());
         }
+        // At full resolution, filter only what the visible part reads.
+        let bounds = if refraction > 0.0 {
+            let shift = 1.4 * 12.0 * scale + 1.0;
+            let samples = FloatRect::new(
+                visible.x as f32 - shift,
+                visible.y as f32 - shift,
+                visible.width as f32 + 2.0 * shift,
+                visible.height as f32 + 2.0 * shift,
+            );
+            match source_bounds(samples, radius, self.width, self.height)
+                .and_then(|read| intersect_bounds(bounds, read))
+            {
+                Some(bounds) => bounds,
+                None => return Ok(()),
+            }
+        } else {
+            bounds
+        };
         let pixels = u64::from(bounds.width) * u64::from(bounds.height);
         if u64::from(self.width) * u64::from(self.height) > MAX_SNAPSHOT_PIXELS
             || self.backdrop_pixels.saturating_add(pixels) > MAX_FRAME_COPY_PIXELS
@@ -635,7 +653,7 @@ fn pixel_rect(bounds: PixelBounds) -> Result<PixelRect> {
     PixelRect::new(bounds.x, bounds.y, bounds.width, bounds.height)
         .map_err(|_| Error::sgfx(Stage::EncodeCommands))
 }
-fn texture(
+pub(super) fn texture(
     table: &ResourceTable,
     width: u32,
     height: u32,

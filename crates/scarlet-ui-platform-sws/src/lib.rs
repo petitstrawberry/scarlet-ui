@@ -604,6 +604,9 @@ struct SwsSgfxPaintBackend {
 }
 
 impl PaintBackend for SwsSgfxPaintBackend {
+    fn repairs_backdrops_locally(&self) -> bool {
+        true
+    }
     fn supports_retained_display_lists(&self) -> bool {
         scarlet_ui_core::debug::retained_paint_enabled()
     }

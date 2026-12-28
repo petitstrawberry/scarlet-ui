@@ -44,6 +44,9 @@ impl WebPaint {
     }
 }
 impl PaintBackend for WebPaint {
+    fn repairs_backdrops_locally(&self) -> bool {
+        true
+    }
     fn supports_retained_display_lists(&self) -> bool {
         true
     }

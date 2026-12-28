@@ -70,6 +70,74 @@ impl PaintDependencies {
         )
     }
 }
+/// How far away the pixels are that a material shows, where that is limited.
+#[derive(Clone, Copy)]
+struct Lens {
+    rect: Rect,
+    /// The support of its filter.
+    halo: f32,
+    /// How far its edges shift what is behind them, towards the middle.
+    shift: f32,
+    /// How deep these edges are.
+    edge: f32,
+}
+impl Lens {
+    fn around(&self, rect: Rect) -> Rect {
+        let far = self.halo + self.shift;
+        let pad = |low, high, start, end| {
+            if low - far < start + self.edge || high + far > end - self.edge {
+                far
+            } else {
+                self.halo
+            }
+        };
+        let lens = self.rect;
+        let x = pad(rect.left(), rect.right(), lens.left(), lens.right());
+        let y = pad(rect.top(), rect.bottom(), lens.top(), lens.bottom());
+        Rect::from_xywh(
+            rect.left() - x,
+            rect.top() - y,
+            rect.size.width + x * 2.,
+            rect.size.height + y * 2.,
+        )
+    }
+}
+/// `PaintDependencies` with what is not public about them.
+#[derive(Clone, Copy)]
+pub(super) struct Footprint {
+    dependencies: PaintDependencies,
+    /// `None` where any pixel read can change any pixel written.
+    lens: Option<Lens>,
+}
+#[derive(Clone)]
+pub(super) struct Footprints {
+    dependencies: Arc<[PaintDependencies]>,
+    /// As long as `dependencies`, or empty where nothing is read.
+    lenses: Arc<[Option<Lens>]>,
+}
+impl Footprints {
+    fn iter(&self) -> impl Iterator<Item = Footprint> + '_ {
+        let lenses = self.lenses.iter().copied().chain(core::iter::repeat(None));
+        (self.dependencies.iter().zip(lenses)).map(|(dependencies, lens)| Footprint {
+            dependencies: *dependencies,
+            lens,
+        })
+    }
+}
+impl From<Vec<Footprint>> for Footprints {
+    fn from(footprints: Vec<Footprint>) -> Self {
+        let reads = |f: &Footprint| f.dependencies.reads != PaintRegion::Empty;
+        Self {
+            dependencies: footprints.iter().map(|f| f.dependencies).collect(),
+            lenses: if footprints.iter().any(reads) {
+                footprints.iter().map(|f| f.lens).collect()
+            } else {
+                Arc::default()
+            },
+        }
+    }
+}
+
 /// How many changes among the commands of a recording are kept apart.
 const MAX_SEPARATE_CHANGES: usize = 16;
 
@@ -136,6 +204,33 @@ fn add_region(dirty: &mut Vec<Rect>, region: PaintRegion, viewport: Rect) {
         }
     }
 }
+fn command_lens(c: &PaintCommand, reads: PaintRegion, scale: u32) -> Option<Lens> {
+    match (c, reads) {
+        // Filtering at a lower resolution depends on the place of the whole
+        // material, so only the one at full resolution can be drawn in parts.
+        (
+            PaintCommand::BackdropFilterRoundedRect {
+                rect,
+                corner_radius,
+                refraction,
+                ..
+            },
+            PaintRegion::Rect(reads),
+        ) if *refraction > 0. && corner_radius.is_finite() => {
+            let bezel = crate::glass::glass_bezel(*rect, *corner_radius);
+            // A mesh of the material mixes both directions beyond its corners.
+            let mixed = crate::glass::glass_shift(corner_radius.max(0.), bezel);
+            let halo = rect.left() - reads.left();
+            Some(Lens {
+                rect: *rect,
+                halo: halo + mixed + 1000. / scale.max(1) as f32,
+                shift: crate::glass::glass_shift(0., bezel),
+                edge: bezel.max(*corner_radius),
+            })
+        }
+        _ => None,
+    }
+}
 pub(super) fn command_dependencies(
     c: &PaintCommand,
     ctx: &PaintContext<'_>,
@@ -197,15 +292,15 @@ fn visit(
     origin: Point,
     clips: &mut Vec<ClipRegion>,
     scale: u32,
-    out: &mut Vec<PaintDependencies>,
+    out: &mut Vec<Footprint>,
 ) {
     for c in ctx.commands() {
         match c {
             PaintCommand::DrawDisplayList { origin: p, list } => {
                 let p = Point::new(origin.x + p.x, origin.y + p.y);
                 if list.self_contained {
-                    for dep in list.cached_dependencies(scale).iter() {
-                        push_clipped(dep.translated(p), clips, out);
+                    for footprint in list.cached_footprints(scale).iter() {
+                        push_clipped(footprint, p, clips, out);
                     }
                 } else {
                     visit(list.context(), p, clips, scale, out);
@@ -225,28 +320,38 @@ fn visit(
                 clips.pop();
             }
             _ => {
-                push_clipped(
-                    command_dependencies(c, ctx, scale).translated(origin),
-                    clips,
-                    out,
-                );
+                let dependencies = command_dependencies(c, ctx, scale);
+                let lens = command_lens(c, dependencies.reads, scale);
+                let footprint = Footprint { dependencies, lens };
+                push_clipped(footprint, origin, clips, out);
             }
         }
     }
 }
 
 fn push_clipped(
-    mut dep: PaintDependencies,
+    footprint: Footprint,
+    origin: Point,
     clips: &[ClipRegion],
-    out: &mut Vec<PaintDependencies>,
+    out: &mut Vec<Footprint>,
 ) {
+    let mut dep = footprint.dependencies.translated(origin);
     for clip in clips {
         if let PaintRegion::Rect(bounds) = dep.writes {
             dep.writes = intersect(bounds, clip.rect).map_or(PaintRegion::Empty, PaintRegion::Rect);
         }
     }
     if dep.writes != PaintRegion::Empty {
-        out.push(dep);
+        out.push(Footprint {
+            dependencies: dep,
+            lens: footprint.lens.map(|lens| Lens {
+                rect: Rect::new(
+                    Point::new(origin.x + lens.rect.left(), origin.y + lens.rect.top()),
+                    lens.rect.size,
+                ),
+                ..lens
+            }),
+        });
     }
 }
 
@@ -255,40 +360,44 @@ impl DisplayList {
     /// The bounded scale cache lets renderers cull invisible recordings without
     /// repeating text measurement or walking nested commands every frame.
     pub fn paint_dependencies(&self, scale: u32) -> Arc<[PaintDependencies]> {
-        self.cached_dependencies(scale)
+        self.cached_footprints(scale).dependencies
     }
 
     // Immutable records can reuse glyph/geometry footprints across revisions of
     // their parent. Bound scale variants so moving a window cannot grow the cache.
-    fn cached_dependencies(&self, scale: u32) -> Arc<[PaintDependencies]> {
+    fn cached_footprints(&self, scale: u32) -> Footprints {
         if let Some((_, deps)) = self.footprints.borrow().iter().find(|(s, _)| *s == scale) {
             return deps.clone();
         }
-        let deps: Arc<[PaintDependencies]> = if let Some(bounds) = self.raster_bounds {
+        let deps: Footprints = if let Some(bounds) = self.raster_bounds {
             // The cached image can write its complete bounds, but a local
             // reader does not rewrite the entire image. Keep each reader's
             // input/output edge rather than coupling the union of every glass
             // halo to the whole group. Otherwise one thumb reconstructs all
             // unrelated editors and controls in the same cached page.
-            let mut deps = alloc::vec![PaintDependencies::new(
-                PaintRegion::Rect(expand(bounds, 2.)),
-                PaintRegion::Empty,
-            )];
+            let mut deps = alloc::vec![Footprint {
+                dependencies: PaintDependencies::new(
+                    PaintRegion::Rect(expand(bounds, 2.)),
+                    PaintRegion::Empty,
+                ),
+                lens: None,
+            }];
             // An ancestor clip can remove a reader's opaque backing. Preserve
             // those reads (including unknown coverage) even for isolated groups.
             if !self.plain {
                 deps.extend(
                     self.context
-                        .paint_dependencies(scale)
+                        .footprints(scale)
                         .into_iter()
-                        .filter(|dep| {
+                        .filter(|footprint| {
+                            let dep = footprint.dependencies;
                             dep.reads != PaintRegion::Empty || dep.writes == PaintRegion::Unknown
                         }),
                 );
             }
             deps.into()
         } else {
-            self.context.paint_dependencies(scale).into()
+            self.context.footprints(scale).into()
         };
         let mut cache = self.footprints.borrow_mut();
         if cache.len() == 2 {
@@ -303,8 +412,12 @@ impl PaintContext<'_> {
     /// Ordered conservative footprints. Backends may use these for invalidation,
     /// cache eligibility and clean-prefix reconstruction without knowing widgets.
     pub fn paint_dependencies(&self, scale_milli: u32) -> Vec<PaintDependencies> {
+        let footprints = self.footprints(scale_milli).into_iter();
+        footprints.map(|f| f.dependencies).collect()
+    }
+    fn footprints(&self, scale: u32) -> Vec<Footprint> {
         let mut out = Vec::new();
-        visit(self, Point::ZERO, &mut Vec::new(), scale_milli, &mut out);
+        visit(self, Point::ZERO, &mut Vec::new(), scale, &mut out);
         out
     }
     /// Propagate changed pixels to subsequent operations that sample them.
@@ -314,12 +427,57 @@ impl PaintContext<'_> {
         for r in damage {
             add_region(&mut out, PaintRegion::Rect(*r), viewport);
         }
-        for dep in self.paint_dependencies(scale) {
-            if hits(dep.reads, &out) {
-                add_region(&mut out, dep.writes, viewport);
+        for footprint in self.footprints(scale) {
+            let dep = footprint.dependencies;
+            if !hits(dep.reads, &out) {
+                continue;
+            }
+            match (dep.writes, footprint.lens) {
+                (PaintRegion::Rect(writes), Some(lens)) => {
+                    for rect in out.clone() {
+                        if hits(dep.reads, &[rect])
+                            && let Some(rect) = intersect(writes, lens.around(rect))
+                        {
+                            add_region(&mut out, PaintRegion::Rect(rect), viewport);
+                        }
+                    }
+                }
+                (writes, _) => add_region(&mut out, writes, viewport),
             }
         }
         out
+    }
+    /// The region to clear and replay for the pixels of `damage` to come out
+    /// right. The other pixels of the region may not, so it has to be drawn
+    /// apart from the picture that `damage` belongs to.
+    ///
+    /// Returns `None` if something in `damage` may read pixels from anywhere.
+    /// Then only [`reconstruction_regions`](Self::reconstruction_regions) helps.
+    pub fn local_reconstruction_region(
+        &self,
+        damage: Rect,
+        viewport: Rect,
+        scale: u32,
+    ) -> Option<Rect> {
+        let mut region = intersect(damage, viewport)?;
+        // What is drawn later reads what was drawn before.
+        for footprint in self.footprints(scale).into_iter().rev() {
+            let PaintDependencies { writes, reads } = footprint.dependencies;
+            if reads == PaintRegion::Empty || !hits(writes, &[region]) {
+                continue;
+            }
+            let (PaintRegion::Rect(writes), PaintRegion::Rect(reads)) = (writes, reads) else {
+                return None;
+            };
+            let lens = footprint.lens?;
+            let read = intersect(writes, region)
+                .and_then(|drawn| intersect(lens.around(drawn), reads))
+                .and_then(|read| intersect(read, viewport));
+            if let Some(read) = read {
+                region = union(region, read);
+            }
+        }
+        Some(region)
     }
     /// Regions that can be cleared and replayed without sampling last frame's
     /// foreground. Close over both input and output of every intersected reader.
@@ -427,15 +585,15 @@ fn atoms(
                 } else {
                     let mut deps = Vec::new();
                     if list.self_contained {
-                        for dep in list.cached_dependencies(scale).iter() {
-                            push_clipped(dep.translated(p), clips, &mut deps);
+                        for footprint in list.cached_footprints(scale).iter() {
+                            push_clipped(footprint, p, clips, &mut deps);
                         }
                     } else {
                         visit(list.context(), p, &mut clips.clone(), scale, &mut deps);
                     }
                     let mut writes = PaintRegion::Empty;
-                    for dep in deps {
-                        writes = writes.union(dep.writes);
+                    for footprint in deps {
+                        writes = writes.union(footprint.dependencies.writes);
                     }
                     out.push(Atom {
                         key: AtomKey::List(list.identity()),
@@ -489,9 +647,9 @@ impl DisplayList {
     /// Local bounds of everything a CPU backend can paint from this recording.
     /// Paint of unknown extent belongs to other backends.
     pub(super) fn paint_bounds(&self, scale: u32) -> Option<Rect> {
-        self.cached_dependencies(scale)
+        self.cached_footprints(scale)
             .iter()
-            .filter_map(|dep| match dep.writes {
+            .filter_map(|footprint| match footprint.dependencies.writes {
                 PaintRegion::Rect(rect) => Some(rect),
                 _ => None,
             })
@@ -508,8 +666,8 @@ impl DisplayList {
         let scale = key.scale;
         let mut bounds = PaintRegion::Empty;
         if self.raster_bounds.is_some() || !self.self_contained {
-            for dep in self.cached_dependencies(scale).iter() {
-                bounds = bounds.union(dep.writes);
+            for footprint in self.cached_footprints(scale).iter() {
+                bounds = bounds.union(footprint.dependencies.writes);
             }
         } else {
             let mut clips = Vec::new();
@@ -733,19 +891,34 @@ impl DisplayList {
         // A child that was replaced in its place says itself what changed. Only
         // children in the same order can be compared with one another.
         let mut replaced: [Vec<usize>; 2] = Default::default();
-        if changed.iter().all(|c| c.len() <= MAX_SEPARATE_CHANGES) {
-            let [old, new] = changed;
+        let [old, new] = changed;
+        // Among commands that were only replaced, those that stay are skipped.
+        let stays = |i: usize| old.len() == new.len() && same(&(&old[i], &new[i]));
+        let staying = (0..old.len()).filter(|i| stays(*i)).collect::<Vec<_>>();
+        if old.len().max(new.len()) - staying.len() <= MAX_SEPARATE_CHANGES {
             let mut next = 0;
             for (i, command) in old.iter().enumerate() {
+                if !staying.is_empty() {
+                    next = i;
+                }
+                if staying.binary_search(&i).is_ok() {
+                    replaced[0].push(i);
+                    replaced[1].push(i);
+                    continue;
+                }
                 let PaintCommand::DrawDisplayList { origin, list } = command else {
                     continue;
                 };
-                let found = new[next..].iter().enumerate().find_map(|(j, c)| match c {
-                    PaintCommand::DrawDisplayList { origin: p, list } if p == origin => {
-                        Some((next + j, list))
-                    }
-                    _ => None,
-                });
+                let last = if staying.is_empty() { new.len() } else { i + 1 };
+                let found = new[next..last]
+                    .iter()
+                    .enumerate()
+                    .find_map(|(j, c)| match c {
+                        PaintCommand::DrawDisplayList { origin: p, list } if p == origin => {
+                            Some((next + j, list))
+                        }
+                        _ => None,
+                    });
                 let Some((j, new)) = found else {
                     continue;
                 };
@@ -773,10 +946,10 @@ impl DisplayList {
         {
             // Everything after a row that was added has moved. One region then
             // says as much as one for each.
-            let single = commands.len() > MAX_SEPARATE_CHANGES;
+            let single = commands.len() - replaced.len() > MAX_SEPARATE_CHANGES;
             let mut bounds: Option<Rect> = None;
             for (i, command) in commands.iter().enumerate() {
-                if replaced.contains(&i) {
+                if replaced.binary_search(&i).is_ok() {
                     continue;
                 }
                 let writes = match command {
@@ -967,6 +1140,52 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn commands_between_changed_ones_damage_nothing() {
+        let scene = |caret: f32, first: Color| {
+            let mut scene = PaintContext::new();
+            scene.push_clip(r(0., 0., 300., 2000.));
+            for line in 0..100 {
+                let color = if line == 0 { first } else { Color::BLACK };
+                scene.fill_rect(r(0., line as f32 * 20., 200., 10.), color);
+            }
+            scene.fill_rect(r(caret, 0., 1., 10.), Color::BLUE);
+            scene.pop_clip();
+            scene.into_display_list()
+        };
+        let changes = scene(60., Color::RED).damage_since(&scene(50., Color::BLACK), 1000);
+        let changes = changes.unwrap();
+        assert_eq!(changes.len(), 4);
+        assert!(
+            changes.iter().all(|rect| rect.bottom() < 15.),
+            "{changes:?}"
+        );
+    }
+    #[test]
+    fn a_change_on_glass_needs_only_what_the_glass_shows_there() {
+        let viewport = r(0., 0., 800., 600.);
+        let mut scene = PaintContext::new();
+        scene.fill_rect(viewport, Color::WHITE);
+        scene.refractive_glass_rounded_rect(r(10., 10., 780., 580.), 8., 2., Color::WHITE, 1.);
+        let clean = r(300., 300., 40., 20.);
+        let damage = scene.dependent_damage(&[clean], viewport, 1000);
+        let region = scene.local_reconstruction_region(damage[0], viewport, 1000);
+        let region = region.unwrap();
+        assert_eq!(damage.len(), 1);
+        assert!(
+            region.size.width < 80. && region.size.height < 60.,
+            "{region:?}"
+        );
+        // The left edge moves what is behind it sideways, but not up or down.
+        let edge = scene.dependent_damage(&[r(12., 300., 4., 20.)], viewport, 1000)[0];
+        assert!(edge.size.width > 15. && edge.size.height < 40., "{edge:?}");
+        // It is not known where another material reads from.
+        scene.draw_extension(r(320., 300., 20., 20.), Arc::new(0u32));
+        assert_eq!(
+            scene.local_reconstruction_region(clean, viewport, 1000),
+            None
+        );
     }
     #[test]
     fn external_glass_body_does_not_expand_local_control_damage() {

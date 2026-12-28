@@ -75,6 +75,10 @@ impl Target {
 
     fn draw(&mut self, paint: &PaintContext<'_>, area: Option<(u32, u32, u32, u32)>) -> Vec<u8> {
         let side = SIDE * self.scale / 1000;
+        self.draw_areas(paint, &[area.unwrap_or((0, 0, side, side))])
+    }
+
+    fn draw_areas(&mut self, paint: &PaintContext<'_>, areas: &[(u32, u32, u32, u32)]) -> Vec<u8> {
         self.encoder
             .encode_frame(
                 &mut self.context.create_queue().executor(&mut self.resources),
@@ -83,7 +87,7 @@ impl Target {
                 paint,
                 Color::WHITE,
                 self.scale,
-                &[area.unwrap_or((0, 0, side, side))],
+                areas,
             )
             .unwrap();
         self.resources.read_texture(self.texture).unwrap()
@@ -535,6 +539,98 @@ fn repainting_the_damage_of_a_fade_matches_a_full_frame() {
                 .collect::<Vec<_>>();
             assert_eq!(differing, [], "step {step} at {scale}");
             last = Some(scene);
+        }
+    }
+}
+
+/// Two materials over one another, with content behind, between and above them.
+fn glazed(radius: f32, blur: f32, places: &[Point; 3]) -> Arc<DisplayList> {
+    let mut scene = PaintContext::new();
+    for i in 0..20 {
+        let color = if i % 2 == 0 {
+            Color::BLUE
+        } else {
+            Color::YELLOW
+        };
+        scene.fill_rect(Rect::from_xywh(i as f32 * 10., 0., 10., 200.), color);
+        let row = Rect::from_xywh(0., i as f32 * 10. + 3., 200., 2.);
+        scene.fill_rect(row, Color::BLACK);
+    }
+    let item = |scene: &mut PaintContext<'_>, place: Point| {
+        scene.fill_rect(Rect::new(place, Size::new(14., 9.)), Color::RED);
+    };
+    let tint = Color::WHITE.with_opacity(0.3);
+    item(&mut scene, places[0]);
+    let first = Rect::from_xywh(6., 8., 180., 170.);
+    scene.refractive_glass_rounded_rect(first, radius, blur, tint, 1.);
+    item(&mut scene, places[1]);
+    let second = Rect::from_xywh(50., 40., 140., 90.);
+    scene.refractive_glass_rounded_rect(second, radius, blur, tint, 1.);
+    item(&mut scene, places[2]);
+    scene.into_display_list()
+}
+
+#[test]
+fn repairing_a_part_of_glass_matches_a_full_frame() {
+    let Some(context) = context() else { return };
+    let mut seed = 5u32;
+    let mut random = |limit: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) % limit
+    };
+    let viewport = Rect::from_xywh(0., 0., SIDE as f32, SIDE as f32);
+    for (analytic, scale, radius, blur) in [
+        (true, 1000, 8., 1.2),
+        (true, 1500, 30., 6.),
+        (true, 2000, 0., 3.),
+        (false, 1000, 8., 1.2),
+        (false, 1500, 30., 6.),
+        (false, 2000, 0., 3.),
+    ] {
+        let mut targets = [Target::new(&context, scale), Target::new(&context, scale)];
+        for target in &mut targets {
+            target.encoder.set_analytic_glass(analytic);
+        }
+        let [partial, full] = &mut targets;
+        let factor = scale as f32 / 1000.;
+        let side = SIDE * scale / 1000;
+        let mut places = [Point::new(20., 20.); 3];
+        let mut last = glazed(radius, blur, &places);
+        partial.draw(last.context(), None);
+        for step in 0..24 {
+            let place = Point::new(random(190) as f32, random(190) as f32);
+            places[step % 3] = place;
+            let scene = glazed(radius, blur, &places);
+            let changes = scene.damage_since(&last, scale).expect("known damage");
+            // A host may leave it to the encoder what else a change reaches.
+            let damage = match step % 2 {
+                0 => scene.context().dependent_damage(&changes, viewport, scale),
+                _ => changes,
+            };
+            let areas = damage
+                .iter()
+                .filter_map(|rect| {
+                    let left = (rect.left() * factor).floor().max(0.) as u32;
+                    let top = (rect.top() * factor).floor().max(0.) as u32;
+                    let right = ((rect.right() * factor).ceil() as u32).min(side);
+                    let bottom = ((rect.bottom() * factor).ceil() as u32).min(side);
+                    (right > left && bottom > top).then(|| (left, top, right - left, bottom - top))
+                })
+                .collect::<Vec<_>>();
+            let pixels = partial.draw_areas(scene.context(), &areas);
+            let expected = full.draw(scene.context(), None);
+            let differing = (pixels.chunks(4).zip(expected.chunks(4)))
+                .enumerate()
+                .filter(|(_, (a, b))| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 1))
+                .map(|(i, (a, b))| (i as u32 % side, i as u32 / side, a.to_vec(), b.to_vec()))
+                .collect::<Vec<_>>();
+            assert!(
+                differing.is_empty(),
+                "analytic {analytic}, scale {scale}, step {step}: {} pixels, first {:?}",
+                differing.len(),
+                differing[0]
+            );
+            last = scene;
         }
     }
 }
