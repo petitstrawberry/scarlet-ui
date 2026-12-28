@@ -508,6 +508,7 @@ pub struct SgfxPaintEncoder {
     optical_cache: optical_cache::OpticalCache,
     transformed_meshes: transformed::TransformedMeshes,
     backdrop: Option<backdrop::Resources>,
+    repair_target: Option<TextureId>,
     backdrop_pixels: u64,
     backdrop_filters: u32,
     backdrop_fallbacks: u32,
@@ -671,6 +672,7 @@ impl SgfxPaintEncoder {
             optical_cache: optical_cache::OpticalCache::default(),
             transformed_meshes: transformed::TransformedMeshes::default(),
             backdrop: None,
+            repair_target: None,
             backdrop_pixels: 0,
             backdrop_filters: 0,
             backdrop_fallbacks: 0,
@@ -948,45 +950,62 @@ impl SgfxPaintEncoder {
                 .paint_dependencies(scale_milli)
                 .iter()
                 .any(|dep| dep.reads != scarlet_ui_core::renderer::PaintRegion::Empty);
+        let logical = |r: PixelBounds| {
+            scarlet_ui_core::geometry::Rect::from_xywh(
+                r.x as f32 / factor,
+                r.y as f32 / factor,
+                r.width as f32 / factor,
+                r.height as f32 / factor,
+            )
+        };
+        let physical = |r: scarlet_ui_core::geometry::Rect| {
+            // Whole pixels must not grow by the rounding of the division.
+            let x = libm::floorf(r.left() * factor + 0.01).max(0.) as u32;
+            let y = libm::floorf(r.top() * factor + 0.01).max(0.) as u32;
+            let right = (libm::ceilf(r.right() * factor - 0.01) as u32).min(self.width);
+            let bottom = (libm::ceilf(r.bottom() * factor - 0.01) as u32).min(self.height);
+            (right > x && bottom > y).then_some(PixelBounds {
+                x,
+                y,
+                width: right - x,
+                height: bottom - y,
+            })
+        };
+        // Pairs of an area to repair and the one to draw for it.
+        let mut repairs = Vec::new();
         let render_areas = if !dependency_passes {
             render_areas
         } else {
-            let logical = render_areas
-                .iter()
-                .map(|r| {
-                    scarlet_ui_core::geometry::Rect::from_xywh(
-                        r.x as f32 / factor,
-                        r.y as f32 / factor,
-                        r.width as f32 / factor,
-                        r.height as f32 / factor,
-                    )
-                })
-                .collect::<Vec<_>>();
-            paint
-                .reconstruction_regions(
-                    &logical,
-                    scarlet_ui_core::geometry::Rect::from_xywh(
-                        0.,
-                        0.,
-                        self.width as f32 / factor,
-                        self.height as f32 / factor,
-                    ),
-                    scale_milli,
-                )
+            let requested = render_areas.iter().map(|r| logical(*r)).collect::<Vec<_>>();
+            let closures = paint
+                .reconstruction_regions(&requested, logical(full), scale_milli)
                 .into_iter()
-                .filter_map(|r| {
-                    let x = libm::floorf(r.left() * factor).max(0.) as u32;
-                    let y = libm::floorf(r.top() * factor).max(0.) as u32;
-                    let right = (libm::ceilf(r.right() * factor) as u32).min(self.width);
-                    let bottom = (libm::ceilf(r.bottom() * factor) as u32).min(self.height);
-                    (right > x && bottom > y).then_some(PixelBounds {
-                        x,
-                        y,
-                        width: right - x,
-                        height: bottom - y,
-                    })
+                .filter_map(physical)
+                .collect::<Vec<_>>();
+            // Materials around an area show what changed in it, too.
+            let render_areas = paint
+                .dependent_damage(&requested, logical(full), scale_milli)
+                .into_iter()
+                .filter_map(physical)
+                .collect::<Vec<_>>();
+            let requested = render_areas.iter().map(|r| logical(*r)).collect::<Vec<_>>();
+            let local = (requested.iter().zip(&render_areas))
+                .map(|(rect, area)| {
+                    let region =
+                        paint.local_reconstruction_region(*rect, logical(full), scale_milli)?;
+                    Some((*area, bounding_area(&[*area, physical(region)?])?))
                 })
-                .collect()
+                .collect::<Option<Vec<_>>>();
+            let pixels = |area: &PixelBounds| u64::from(area.width) * u64::from(area.height);
+            if let Some(local) = local
+                && local.iter().map(|(_, region)| pixels(region)).sum::<u64>()
+                    < closures.iter().map(pixels).sum()
+            {
+                repairs = local;
+                render_areas
+            } else {
+                closures
+            }
         };
         self.backdrop_pixels = 0;
         self.backdrop_filters = 0;
@@ -1010,7 +1029,13 @@ impl SgfxPaintEncoder {
         if dependency_passes && (render_areas.len() != 1 || render_areas[0] != full) {
             // Reconstruct disjoint dependency closures separately. Filters cannot
             // sample last frame's foreground in a gap between damage rectangles.
-            for area in &render_areas {
+            if repairs.is_empty() {
+                repairs.extend(render_areas.iter().map(|area| (*area, *area)));
+            }
+            for (repaired, area) in &repairs {
+                // Each is a picture of its own, as large as the budget is for.
+                self.backdrop_pixels = 0;
+                self.backdrop_filters = 0;
                 let mut clipped = PaintContext::new();
                 clipped.push_clip(scarlet_ui_core::geometry::Rect::from_xywh(
                     area.x as f32 / factor,
@@ -1026,7 +1051,15 @@ impl SgfxPaintEncoder {
                     self.lower(&clipped, scale_milli, *area)?
                 };
                 batching::batch_draws(self, &mut frame)?;
-                self.submit(executor, target, background, &[*area], &frame)?;
+                if repaired == area {
+                    self.submit(executor, target, background, &[*area], &frame)?;
+                } else {
+                    // The surroundings are only good enough to be read by the
+                    // materials in the repaired part. Keep them off the target.
+                    let scratch = self.repair_target()?;
+                    self.submit(executor, scratch, background, &[*area], &frame)?;
+                    self.copy_texture(executor, scratch, target, *repaired)?;
+                }
             }
             return Ok(());
         }
@@ -1070,23 +1103,48 @@ impl SgfxPaintEncoder {
         if source_slot == destination_slot {
             return Err(FrameError::Lowering(Error::InvalidFrame));
         }
+        let source = *self.targets.get(source_slot).ok_or(Error::InvalidFrame)?;
+        let destination = *(self.targets.get(destination_slot)).ok_or(Error::InvalidFrame)?;
+        let full = PixelBounds {
+            x: 0,
+            y: 0,
+            width: self.width,
+            height: self.height,
+        };
+        self.copy_texture(executor, source, destination, full)
+    }
+
+    /// A picture as large as the targets, to draw the surroundings of a part of
+    /// a material on.
+    fn repair_target(&mut self) -> Result<TextureId> {
+        if let Some(texture) = self.repair_target {
+            return Ok(texture);
+        }
+        let usage = TextureUsage::RENDER_ATTACHMENT | TextureUsage::COPY_SRC;
+        let texture = backdrop::texture(&self.table, self.width, self.height, usage)?;
+        self.repair_target = Some(texture);
+        Ok(texture)
+    }
+
+    fn copy_texture<E: CommandExecutor>(
+        &mut self,
+        executor: &mut E,
+        source: TextureId,
+        destination: TextureId,
+        area: PixelBounds,
+    ) -> core::result::Result<(), FrameError<E::Error>> {
         let table = Rc::clone(&self.table);
         let source = table
-            .texture_ref(*self.targets.get(source_slot).ok_or(Error::InvalidFrame)?)
+            .texture_ref(source)
             .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
         let destination = table
-            .texture_ref(
-                *self
-                    .targets
-                    .get(destination_slot)
-                    .ok_or(Error::InvalidFrame)?,
-            )
+            .texture_ref(destination)
             .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-        let full_rect = PixelRect::new(0, 0, self.width, self.height)
+        let area = PixelRect::new(area.x, area.y, area.width, area.height)
             .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
         let mut encoder = CommandEncoder::new(&table);
         encoder
-            .copy_texture_to_texture(source, full_rect, destination, full_rect)
+            .copy_texture_to_texture(source, area, destination, area)
             .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
         let commands = encoder
             .finish()

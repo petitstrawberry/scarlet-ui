@@ -1340,8 +1340,13 @@ impl RenderingPipeline {
             if let Some(changes) = changes {
                 let viewport =
                     Rect::from_xywh(0., 0., self.window_size.width, self.window_size.height);
-                self.paint_damage =
-                    Self::dependency_damage_rects(ctx, &changes, viewport, self.scale_milli);
+                self.paint_damage = Self::dependency_damage_rects(
+                    ctx,
+                    &changes,
+                    viewport,
+                    self.scale_milli,
+                    self.paint_backend.repairs_backdrops_locally(),
+                );
                 self.dirty_scratch.rects =
                     self.paint_damage.as_ref().map_or_else(Vec::new, |damage| {
                         let scale = self.scale_milli.max(1) as f32 / 1000.;
@@ -3631,11 +3636,22 @@ impl RenderingPipeline {
         changes: &[Rect],
         viewport: Rect,
         scale_milli: u32,
+        repairs_locally: bool,
     ) -> Option<Vec<DamageRect>> {
         let factor = scale_milli.max(1) as f32 / 1000.;
         let width = Self::scale_len(viewport.size.width as u32, scale_milli);
         let height = Self::scale_len(viewport.size.height as u32, scale_milli);
         let mut regions = ctx.dependent_damage(changes, viewport, scale_milli);
+        if repairs_locally {
+            let mut damage = Vec::new();
+            return Self::present_damage_rects_into(
+                &regions,
+                viewport.size,
+                scale_milli,
+                &mut damage,
+            )
+            .then_some(damage);
+        }
         loop {
             regions = ctx.reconstruction_regions(&regions, viewport, scale_milli);
             let mut before = regions
@@ -4126,6 +4142,7 @@ mod tests {
             ],
             Rect::from_xywh(0., 0., 100., 100.),
             1000,
+            false,
         )
         .unwrap();
         assert!(

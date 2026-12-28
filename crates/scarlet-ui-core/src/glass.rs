@@ -73,6 +73,24 @@ pub fn glass_bezel(rect: Rect, radius: f32) -> f32 {
         .max(0.0)
 }
 
+/// How far the shoulder moves what is behind it, at a distance from the edge.
+pub(crate) fn glass_shift(distance: f32, bezel: f32) -> f32 {
+    if bezel <= 0.0 || distance >= bezel {
+        return 0.0;
+    }
+    // Normal incidence at the flat center, grazing incidence at the rim.
+    // Snell's law, n_air/n_glass = 1/1.5; no ray marching or dispersion.
+    let t = (1.0 - distance / bezel).clamp(0.0, 0.98);
+    let sin_i = t * t;
+    let cos_i = libm::sqrtf(1.0 - sin_i * sin_i);
+    let sin_t = sin_i / 1.5;
+    let cos_t = libm::sqrtf(1.0 - sin_t * sin_t);
+    let tangent = (sin_i * cos_t - cos_i * sin_t) / (cos_i * cos_t + sin_i * sin_t);
+    // Widen the transition, not the maximum displacement or capture halo.
+    let thickness = bezel.min(12.0);
+    (tangent * thickness * 1.65).min(thickness * 1.4)
+}
+
 /// Sample the broader curved edge while keeping optical thickness bounded.
 #[doc(hidden)]
 pub fn glass_sample(rect: Rect, radius: f32, p: Point, strength: f32) -> Point {
@@ -87,17 +105,7 @@ pub fn glass_sample(rect: Rect, radius: f32, p: Point, strength: f32) -> Point {
     if distance >= bezel || distance < -0.001 {
         return p;
     }
-    // Normal incidence at the flat center, grazing incidence at the rim.
-    // Snell's law, n_air/n_glass = 1/1.5; no ray marching or dispersion.
-    let t = (1.0 - distance / bezel).clamp(0.0, 0.98);
-    let sin_i = t * t;
-    let cos_i = libm::sqrtf(1.0 - sin_i * sin_i);
-    let sin_t = sin_i / 1.5;
-    let cos_t = libm::sqrtf(1.0 - sin_t * sin_t);
-    let tangent = (sin_i * cos_t - cos_i * sin_t) / (cos_i * cos_t + sin_i * sin_t);
-    // Widen the transition, not the maximum displacement or capture halo.
-    let thickness = bezel.min(12.0);
-    let shift = (tangent * thickness * 1.65).min(thickness * 1.4) * strength;
+    let shift = glass_shift(distance, bezel) * strength;
     Point::new(p.x + nx * shift, p.y + ny * shift)
 }
 

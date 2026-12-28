@@ -1122,6 +1122,9 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
 }
 
 impl<S: SgfxFrameSink> PaintBackend for SgfxPaintBackend<S> {
+    fn repairs_backdrops_locally(&self) -> bool {
+        true
+    }
     fn resize(&mut self, size: Size, scale_milli: u32) {
         self.scale_milli = scale_milli.max(1);
         if let Ok((width, height)) = physical_dimensions(size, scale_milli) {

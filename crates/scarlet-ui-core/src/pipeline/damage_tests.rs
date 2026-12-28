@@ -264,3 +264,70 @@ fn clean_deferral_keeps_damage_relative_to_last_accepted_scene() {
     ));
     assert!(damage.borrow().is_none());
 }
+
+#[test]
+fn typing_on_glass_damages_its_line_where_the_backend_can_repair_it() {
+    use crate::views::{TextDocument, TextPosition, TextSelection, TextView};
+    use core::cell::Cell;
+    use std::rc::Rc;
+
+    struct Backend {
+        local: bool,
+        pixels: Rc<Cell<u32>>,
+    }
+    impl PaintBackend for Backend {
+        fn supports_retained_display_lists(&self) -> bool {
+            true
+        }
+        fn repairs_backdrops_locally(&self) -> bool {
+            self.local
+        }
+        fn resize(&mut self, _: Size, _: u32) {}
+        fn render<'a>(
+            &'a mut self,
+            _: &PaintContext<'_>,
+            _: Color,
+            _: Option<&[Rect]>,
+            physical: Option<&[DamageRect]>,
+        ) -> crate::error::Result<BackendFrame<'a>> {
+            let full: &[DamageRect] = &[(0, 0, 400, 400)];
+            let areas = physical.unwrap_or(full).iter();
+            self.pixels.set(areas.map(|area| area.2 * area.3).sum());
+            Ok(BackendFrame::External)
+        }
+    }
+
+    for local in [true, false] {
+        let lines = |word: &str| TextDocument::from_str(&alloc::format!("{word}\n").repeat(4));
+        let text = State::new(generate_state_id(), lines("line"));
+        let caret = TextPosition::new(0);
+        let selection = TextSelection {
+            anchor: caret,
+            caret,
+        };
+        let selection = State::new(generate_state_id(), selection);
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_root(TextView::with_document(text.clone(), selection).create_element());
+        pipeline.resize(Size::new(400., 400.));
+        pipeline.layout_initial();
+        let pixels = Rc::new(Cell::new(0));
+        pipeline.set_paint_backend(Box::new(Backend {
+            local,
+            pixels: pixels.clone(),
+        }));
+        pipeline.render_for_present().unwrap();
+        assert_eq!(pixels.get(), 400 * 400);
+        text.set(TextDocument::from_str("lime\nline\nline\nline\n"));
+        pipeline.render_for_present().unwrap();
+        let expected = if local {
+            1..400 * 100
+        } else {
+            400 * 390..400 * 401
+        };
+        assert!(
+            expected.contains(&pixels.get()),
+            "{local}: {}",
+            pixels.get()
+        );
+    }
+}
