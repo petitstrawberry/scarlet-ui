@@ -70,6 +70,9 @@ impl PaintDependencies {
         )
     }
 }
+/// How many changes among the commands of a recording are kept apart.
+const MAX_SEPARATE_CHANGES: usize = 16;
+
 fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     let (x, y) = (a.left().max(b.left()), a.top().max(b.top()));
     let (r, b) = (a.right().min(b.right()), a.bottom().min(b.bottom()));
@@ -683,6 +686,127 @@ impl DisplayList {
         Some(Some(damage))
     }
 
+    /// Changes where commands were added, removed or moved among others that stay
+    /// where they are. Return `None` if that takes a look at each of them.
+    fn sequence_damage(&self, previous: &Self, scale: u32) -> Option<Option<Vec<Rect>>> {
+        if !self.context.buffers.is_empty() || !previous.context.buffers.is_empty() {
+            return None;
+        }
+        let same = |(a, b): &(&PaintCommand, &PaintCommand)| match (a, b) {
+            (
+                PaintCommand::DrawDisplayList { origin: p, list: a },
+                PaintCommand::DrawDisplayList { origin: q, list: b },
+            ) => p == q && a.identity() == b.identity(),
+            _ => a == b && !a.has_live_content(),
+        };
+        let (new, old) = (&self.context.commands[..], &previous.context.commands[..]);
+        let before = new.iter().zip(old).take_while(same).count();
+        let (common, new, old) = (&new[..before], &new[before..], &old[before..]);
+        let after = (new.iter().rev().zip(old.iter().rev()))
+            .take_while(same)
+            .count();
+        let changed = [&old[..old.len() - after], &new[..new.len() - after]];
+        // What follows must be drawn in the same state as before.
+        let stateful = |command: &PaintCommand| match command {
+            PaintCommand::PushClip { .. }
+            | PaintCommand::PopClip
+            | PaintCommand::SetOpacity { .. } => true,
+            PaintCommand::DrawDisplayList { list, .. }
+            | PaintCommand::DrawTransformed { list, .. } => !list.self_contained,
+            _ => false,
+        };
+        if changed.iter().any(|commands| commands.iter().any(stateful)) {
+            return None;
+        }
+        let mut clips = Vec::new();
+        for command in common {
+            match command {
+                PaintCommand::PushClip { rect, .. } => clips.push(*rect),
+                PaintCommand::PopClip => {
+                    clips.pop();
+                }
+                _ => {}
+            }
+        }
+        let key = ExtentKey::current(scale);
+        let mut damage = Vec::new();
+        // A child that was replaced in its place says itself what changed. Only
+        // children in the same order can be compared with one another.
+        let mut replaced: [Vec<usize>; 2] = Default::default();
+        if changed.iter().all(|c| c.len() <= MAX_SEPARATE_CHANGES) {
+            let [old, new] = changed;
+            let mut next = 0;
+            for (i, command) in old.iter().enumerate() {
+                let PaintCommand::DrawDisplayList { origin, list } = command else {
+                    continue;
+                };
+                let found = new[next..].iter().enumerate().find_map(|(j, c)| match c {
+                    PaintCommand::DrawDisplayList { origin: p, list } if p == origin => {
+                        Some((next + j, list))
+                    }
+                    _ => None,
+                });
+                let Some((j, new)) = found else {
+                    continue;
+                };
+                let Some(changes) = new.damage_since(list, scale) else {
+                    return Some(None);
+                };
+                damage.extend(changes.into_iter().filter_map(|rect| {
+                    let rect = Rect::new(
+                        Point::new(rect.left() + origin.x, rect.top() + origin.y),
+                        rect.size,
+                    );
+                    clips
+                        .iter()
+                        .try_fold(rect, |rect, clip| intersect(rect, *clip))
+                }));
+                replaced[0].push(i);
+                replaced[1].push(j);
+                next = j + 1;
+            }
+        }
+        for ((commands, context), replaced) in changed
+            .into_iter()
+            .zip([&previous.context, &self.context])
+            .zip(&replaced)
+        {
+            // Everything after a row that was added has moved. One region then
+            // says as much as one for each.
+            let single = commands.len() > MAX_SEPARATE_CHANGES;
+            let mut bounds: Option<Rect> = None;
+            for (i, command) in commands.iter().enumerate() {
+                if replaced.contains(&i) {
+                    continue;
+                }
+                let writes = match command {
+                    PaintCommand::DrawDisplayList { origin, list } => {
+                        list.cached_write_bounds(key).translated(*origin)
+                    }
+                    _ => command_dependencies(command, context, scale).writes,
+                };
+                let rect = match writes {
+                    PaintRegion::Rect(rect) => rect,
+                    PaintRegion::Unknown => return Some(None),
+                    PaintRegion::Empty => continue,
+                };
+                let clipped = clips
+                    .iter()
+                    .try_fold(rect, |rect, clip| intersect(rect, *clip));
+                let Some(rect) = clipped else {
+                    continue;
+                };
+                if single {
+                    bounds = Some(bounds.map_or(rect, |bounds| union(bounds, rect)));
+                } else {
+                    damage.push(rect);
+                }
+            }
+            damage.extend(bounds);
+        }
+        Some(Some(damage))
+    }
+
     /// Local changes between immutable revisions, before dependency propagation.
     /// Unknown coverage returns None: callers must repaint the complete picture.
     pub fn damage_since(&self, previous: &DisplayList, scale: u32) -> Option<Vec<Rect>> {
@@ -695,6 +819,9 @@ impl DisplayList {
             return None;
         }
         if let Some(damage) = self.hierarchical_damage(previous, scale) {
+            return damage;
+        }
+        if let Some(damage) = self.sequence_damage(previous, scale) {
             return damage;
         }
         let mut old = Vec::new();
@@ -751,6 +878,95 @@ mod tests {
             Arc::new(1u32),
             PaintDependencies::new(PaintRegion::Rect(writes), PaintRegion::Rect(reads)),
         );
+    }
+    fn block(size: f32, inner: Color) -> Arc<DisplayList> {
+        let mut child = PaintContext::new();
+        child.fill_rect(r(4., 4., 6., 6.), inner);
+        let mut block = PaintContext::new();
+        block.fill_rect(r(0., 0., size, 14.), Color::WHITE);
+        block.draw_display_list(Point::ZERO, child.into_display_list());
+        block.into_display_list()
+    }
+    #[test]
+    fn a_replaced_child_beside_an_added_one_damages_only_what_changed() {
+        let scene = |inner, added| {
+            let mut scene = PaintContext::new();
+            scene.draw_display_list(Point::new(10., 10.), block(200., inner));
+            if added {
+                scene.draw_display_list(Point::new(10., 80.), block(20., Color::RED));
+            }
+            scene.into_display_list()
+        };
+        let damage = scene(Color::RED, true)
+            .damage_since(&scene(Color::BLUE, false), 1000)
+            .unwrap();
+        assert!(!damage.is_empty());
+        assert!(
+            damage.iter().all(|rect| rect.size.width < 40.),
+            "{damage:?}"
+        );
+    }
+    #[test]
+    fn damage_covers_every_changed_pixel_of_a_changed_sequence() {
+        let mut seed = 7u32;
+        let mut random = move |n: usize| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 16) as usize % n
+        };
+        let colors = [Color::RED, Color::GREEN, Color::BLUE, Color::BLACK];
+        let blocks = (0..12)
+            .map(|i| block(20. + i as f32 * 5., colors[i % 4]))
+            .collect::<Vec<_>>();
+        for round in 0..120 {
+            // Few children are compared one by one, many as one region. Some
+            // stay where they are, others follow the ones before them.
+            let count = if round % 2 == 0 { 6 } else { 40 };
+            let stacked = round % 3 != 0;
+            let mut items = (0..count)
+                .map(|_| (random(12), random(80) as f32, random(100) as f32))
+                .collect::<Vec<_>>();
+            let record = |items: &[(usize, f32, f32)]| {
+                let mut paint = PaintContext::new();
+                paint.push_clip(r(3., 3., 90., 100.));
+                for (i, (block, x, y)) in items.iter().enumerate() {
+                    let y = if stacked { i as f32 * 6. } else { *y };
+                    paint.draw_display_list(Point::new(*x, y), blocks[*block].clone());
+                }
+                paint.pop_clip();
+                paint.fill_rect(r(0., 110., 100., 4.), Color::RED);
+                paint.into_display_list()
+            };
+            let old = record(&items);
+            for _ in 0..1 + random(3) {
+                let at = random(items.len());
+                match random(4) {
+                    0 => items.insert(at, (random(12), random(80) as f32, random(100) as f32)),
+                    1 => drop(items.remove(at)),
+                    2 => items[at].0 = random(12),
+                    _ => {
+                        let item = items.remove(at);
+                        items.insert(random(items.len() + 1), item);
+                    }
+                }
+            }
+            let new = record(&items);
+            let damage = new.damage_since(&old, 1000).unwrap();
+            let draw = |list: &DisplayList| {
+                let mut renderer = CpuPaintRenderer::new(Size::new(100., 120.), 1000, Color::WHITE);
+                renderer.execute(list.context());
+                renderer.buffer().as_slice().to_vec()
+            };
+            for (i, (a, b)) in draw(&old).iter().zip(&draw(&new)).enumerate() {
+                let (x, y) = ((i % 100) as f32, (i / 100) as f32);
+                assert!(
+                    a == b
+                        || damage
+                            .iter()
+                            .any(|d| intersect(*d, r(x, y, 1., 1.)).is_some()),
+                    "round {round}: ({x}, {y}) changed outside {damage:?}"
+                );
+            }
+        }
     }
     #[test]
     fn external_glass_body_does_not_expand_local_control_damage() {

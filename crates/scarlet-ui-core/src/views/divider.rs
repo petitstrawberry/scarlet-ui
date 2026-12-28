@@ -96,6 +96,17 @@ impl View for Divider {
         alloc::vec::Vec::new()
     }
 
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        previous
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|previous| {
+                self.orientation == previous.orientation
+                    && self.color == previous.color
+                    && self.thickness == previous.thickness
+            })
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

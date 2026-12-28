@@ -163,6 +163,20 @@ enum Storage<T> {
     Derived(Arc<dyn Source<T> + Send + Sync>),
 }
 
+/// Two states are equal if they share one value: writing to one changes the
+/// other. The values themselves are not compared.
+impl<T> PartialEq for State<T> {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.inner, &other.inner) {
+            (Storage::Own(a), Storage::Own(b)) => Arc::ptr_eq(a, b),
+            (Storage::Derived(a), Storage::Derived(b)) => {
+                core::ptr::addr_eq(Arc::as_ptr(a), Arc::as_ptr(b))
+            }
+            _ => false,
+        }
+    }
+}
+
 impl<T> Clone for Storage<T> {
     fn clone(&self) -> Self {
         match self {
@@ -306,6 +320,14 @@ impl<T> State<T> {
         match &self.inner {
             Storage::Own(inner) => inner.subscribe_any(callback),
             Storage::Derived(source) => source.subscribe(callback),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn subscriber_count(&self) -> usize {
+        match &self.inner {
+            Storage::Own(inner) => inner.subscribers.lock().len(),
+            Storage::Derived(_) => 0,
         }
     }
 

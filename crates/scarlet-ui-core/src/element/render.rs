@@ -11,6 +11,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
+use super::reconcile::update_changes_nothing;
 use super::update_children;
 use crate::element::{Element, ElementId, LayoutConstraints, LayoutState, UpdateResult};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
@@ -773,6 +774,10 @@ pub struct RenderElement<V: View + Clone, R: RenderObject> {
     safe_area_insets: EdgeInsets,
     pipeline_id: PipelineId,
     subscriptions: Vec<SubscriptionId>,
+    /// Whether every child notices changes of its view by itself.
+    children_follow: bool,
+    /// Whether `subscriptions` leave out what comes from the children.
+    subscribed_own: bool,
     mounted: bool,
     animation_registered: bool,
     /// Children on their way to a position assigned by an animated layout.
@@ -892,6 +897,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
+            children_follow: false,
+            subscribed_own: false,
             mounted: false,
             animation_registered: false,
             moves: BTreeMap::new(),
@@ -925,6 +932,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
+            children_follow: false,
+            subscribed_own: false,
             mounted: false,
             animation_registered: false,
             moves: BTreeMap::new(),
@@ -949,6 +958,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
+            children_follow: false,
+            subscribed_own: false,
             mounted: false,
             animation_registered: false,
             moves: BTreeMap::new(),
@@ -1030,16 +1041,21 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         child_views: ChildViews<V>,
     ) -> Self {
         let render_object = render_object_builder(&view);
-        let children = match child_views {
-            ChildViews::Built(build) => build(&view)
-                .iter()
-                .map(|child| child.create_element())
-                .collect(),
-            ChildViews::Content(content) => alloc::vec![content(&view).create_element()],
-            ChildViews::List(list) => list(&view)
-                .iter()
-                .map(|child| child.create_element())
-                .collect(),
+        let create = |children: &mut dyn Iterator<Item = &dyn View>| {
+            let mut follow = true;
+            let children = children
+                .map(|view| {
+                    let child = view.create_element();
+                    follow &= child.follows(view);
+                    child
+                })
+                .collect::<Vec<_>>();
+            (children, follow)
+        };
+        let (children, children_follow) = match child_views {
+            ChildViews::Built(build) => create(&mut build(&view).iter().map(|view| view.as_ref())),
+            ChildViews::Content(content) => create(&mut core::iter::once(content(&view))),
+            ChildViews::List(list) => create(&mut list(&view).iter().map(|view| &**view)),
         };
         Self {
             id: ElementId::generate(),
@@ -1052,6 +1068,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
+            children_follow,
+            subscribed_own: false,
             mounted: false,
             animation_registered: false,
             moves: BTreeMap::new(),
@@ -1077,7 +1095,11 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             return;
         }
 
-        let listenables = self.view.listenables();
+        let own = (self.children_follow)
+            .then(|| self.view.own_listenables())
+            .flatten();
+        self.subscribed_own = own.is_some();
+        let listenables = own.unwrap_or_else(|| self.view.listenables());
         for listenable in listenables {
             let element_id = self.id;
             let pipeline_id = self.pipeline_id;
@@ -1110,7 +1132,10 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             return;
         }
 
-        let listenables = self.view.listenables();
+        let own = (self.subscribed_own)
+            .then(|| self.view.own_listenables())
+            .flatten();
+        let listenables = own.unwrap_or_else(|| self.view.listenables());
         for (listenable, subscription_id) in listenables.iter().zip(self.subscriptions.iter()) {
             listenable.unsubscribe(*subscription_id);
         }
@@ -1328,26 +1353,26 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             .render_object
             .child_update_transaction(crate::animation::current_transaction());
         let (view, children) = (&self.view, &mut self.children);
+        let children_follow = &mut self.children_follow;
+        let mut update = |views: &[ViewRef<'_>]| {
+            let result = crate::animation::with_transaction(transaction, || {
+                update_children(children, views, mount_context, keep_leaving)
+            });
+            let mut views = views.iter();
+            *children_follow = children
+                .iter()
+                .filter(|child| !child.is_leaving())
+                .all(|child| views.next().is_some_and(|view| child.follows(&**view)));
+            result
+        };
+        // What builds the views is not part of the transaction.
         match child_views {
-            // What builds the views is not part of the transaction.
             ChildViews::Built(build) => {
-                let views = build(view);
-                crate::animation::with_transaction(transaction, || {
-                    update_children(children, &views, mount_context, keep_leaving)
-                })
+                let views: Vec<_> = build(view).into_iter().map(ViewRef::Owned).collect();
+                update(&views)
             }
-            ChildViews::Content(content) => {
-                let views = [ViewRef::Borrowed(content(view))];
-                crate::animation::with_transaction(transaction, || {
-                    update_children(children, &views, mount_context, keep_leaving)
-                })
-            }
-            ChildViews::List(list) => {
-                let views = list(view);
-                crate::animation::with_transaction(transaction, || {
-                    update_children(children, &views, mount_context, keep_leaving)
-                })
-            }
+            ChildViews::Content(content) => update(&[ViewRef::Borrowed(content(view))]),
+            ChildViews::List(list) => update(&list(view)),
         }
     }
 }
@@ -1485,10 +1510,17 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         &mut self.children
     }
 
+    fn follows(&self, view: &dyn View) -> bool {
+        view.as_any().is::<V>() && (self.children.is_empty() || self.children_follow)
+    }
+
     fn update(&mut self, new_view: &dyn View) -> UpdateResult {
         let Some(typed_view) = new_view.as_any().downcast_ref::<V>() else {
             return UpdateResult::Replaced;
         };
+        if update_changes_nothing(typed_view, &self.view, &self.environment) {
+            return UpdateResult::NoChange;
+        }
 
         if self.mounted {
             self.unsubscribe_view_listenables();

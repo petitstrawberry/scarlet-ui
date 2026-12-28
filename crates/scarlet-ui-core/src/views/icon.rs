@@ -264,6 +264,18 @@ impl View for IconView {
         ))
     }
 
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        previous
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|previous| {
+                self.icon == previous.icon
+                    && self.size == previous.size
+                    && self.style == previous.style
+                    && self.color == previous.color
+            })
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

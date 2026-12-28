@@ -676,13 +676,18 @@ impl<V: View + Clone + 'static> View for ScrollView<V> {
 
     fn listenables(&self) -> Vec<&dyn Listenable> {
         let mut listenables = self.inner.listenables();
-        if let Some(index) = &self.selection_index_state {
-            listenables.push(index);
-        }
-        if let Some(range) = &self.selection_range_state {
-            listenables.push(range);
-        }
+        listenables.extend(self.own_listenables().into_iter().flatten());
         listenables
+    }
+
+    fn own_listenables(&self) -> Option<Vec<&dyn Listenable>> {
+        let index = self.selection_index_state.iter();
+        let range = self.selection_range_state.iter();
+        Some(
+            (index.map(|state| state as &dyn Listenable))
+                .chain(range.map(|state| state as &dyn Listenable))
+                .collect(),
+        )
     }
 
     fn as_any(&self) -> &dyn Any {

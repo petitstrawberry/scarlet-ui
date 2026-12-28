@@ -34,6 +34,10 @@ impl View for Spacer {
         alloc::vec::Vec::new()
     }
 
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        previous.as_any().is::<Self>()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

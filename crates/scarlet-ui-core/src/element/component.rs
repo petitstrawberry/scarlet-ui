@@ -8,6 +8,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
+use super::reconcile::update_changes_nothing;
 use crate::element::{ChildSlot, Element, ElementId, LayoutConstraints, LayoutState, UpdateResult};
 use crate::environment::{self, Scope, Values};
 use crate::geometry::{EdgeInsets, Point, Size};
@@ -281,10 +282,17 @@ impl<V: View + Clone> Element for ComponentElement<V> {
         self.child.has_leaving()
     }
 
+    fn follows(&self, view: &dyn View) -> bool {
+        view.as_any().is::<V>()
+    }
+
     fn update(&mut self, new_view: &dyn View) -> UpdateResult {
         let Some(new_typed_view) = new_view.as_any().downcast_ref::<V>() else {
             return UpdateResult::Replaced;
         };
+        if update_changes_nothing(new_typed_view, &self.view, &self.environment) {
+            return UpdateResult::NoChange;
+        }
 
         if self.mounted {
             self.unsubscribe_view_listenables();
