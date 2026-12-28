@@ -140,6 +140,9 @@ mod transform_tests;
 mod transition_tests;
 
 #[cfg(test)]
+mod absent_view_tests;
+
+#[cfg(test)]
 mod public_api_tests {
     use super::*;
     use core::time::Duration;

@@ -7,7 +7,7 @@
 mod drag;
 
 use crate::clock::Instant;
-use crate::element::{Element, ElementId, ElementTree, Space, point_for_children};
+use crate::element::{Element, ElementId, ElementTree, Space, is_hit, point_for_children};
 use crate::event::{
     Event, GesturePhase, TouchArena, TouchChange, TouchDragAxis, TouchFrame, TouchGesture,
     TouchPhase,
@@ -1934,7 +1934,7 @@ impl EventDispatcher {
         }
 
         // Check this element
-        if element.hit_test(point) {
+        if is_hit(element, point) {
             let mut path = Vec::new();
             path.push(element);
             return Some((element, path));
@@ -1993,7 +1993,7 @@ impl EventDispatcher {
             }
         }
 
-        if element.hit_test(point) {
+        if is_hit(element, point) {
             return true;
         }
         path.pop();
@@ -2017,7 +2017,7 @@ impl EventDispatcher {
             }
         }
 
-        if element.hit_test(point) {
+        if is_hit(element, point) {
             return Some(alloc::vec![element.id()]);
         }
 
@@ -2043,7 +2043,7 @@ impl EventDispatcher {
             }
         }
 
-        if Self::is_expanded_select(element) && element.hit_test(point) {
+        if Self::is_expanded_select(element) && is_hit(element, point) {
             return Some((element, alloc::vec![element]));
         }
 
@@ -2069,7 +2069,7 @@ impl EventDispatcher {
             }
         }
 
-        if Self::is_expanded_select(element) && element.hit_test(point) {
+        if Self::is_expanded_select(element) && is_hit(element, point) {
             return Some(alloc::vec![element.id()]);
         }
 

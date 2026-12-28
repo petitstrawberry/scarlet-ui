@@ -238,7 +238,7 @@ impl Collector {
     /// Append the nodes of an element. Those of its descendants are appended
     /// directly unless the element is a node itself.
     fn collect(&mut self, element: &dyn Element, around: Space, out: &mut Vec<Collected>) {
-        if element.is_leaving() {
+        if element.is_leaving() || !element.occupies_layout() {
             return;
         }
         let object = element.render_object();
