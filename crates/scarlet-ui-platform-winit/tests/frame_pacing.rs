@@ -15,7 +15,6 @@ use std::time::{Duration, Instant};
 struct Busy {
     frame: State<u32>,
     times: Vec<Instant>,
-    end: Instant,
 }
 
 impl View for Busy {
@@ -42,7 +41,8 @@ impl Application for Busy {
     fn on_frame_presented(&mut self, _: &WindowContext) {
         let now = Instant::now();
         self.times.push(now);
-        if now < self.end {
+        // From the first frame: opening the window can take seconds.
+        if now - self.times[0] < Duration::from_secs(4) {
             self.frame.set(self.times.len() as u32);
         } else {
             dismiss_window("main");
@@ -71,7 +71,6 @@ fn main() {
     let mut app = Busy {
         frame: State::new(StateId::new(1), 0),
         times: Vec::new(),
-        end: Instant::now() + Duration::from_secs(4),
     };
     ApplicationRunner::new(Box::new(WinitBackend::new()))
         .run(&mut app)
