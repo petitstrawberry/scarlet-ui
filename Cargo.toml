@@ -17,4 +17,5 @@ members = [
     "examples/preview-demo",
     "examples/widget-factory",
     "examples/animation-lab",
+    "examples/orbit",
 ]

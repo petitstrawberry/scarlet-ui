@@ -2664,6 +2664,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "scarlet-ui-orbit"
+version = "1.0.0"
+dependencies = [
+ "console_error_panic_hook",
+ "objc2-app-kit 0.2.2",
+ "objc2-foundation 0.2.2",
+ "pollster",
+ "raw-window-handle",
+ "scarlet-ui",
+ "scarlet-ui-macros",
+ "scarlet-ui-renderer-sgfx",
+ "sgfx-backend-wgpu",
+ "sgfx-core",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+ "wgpu",
+]
+
+[[package]]
 name = "scarlet-ui-platform-sws"
 version = "1.0.0"
 dependencies = [
