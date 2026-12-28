@@ -26,6 +26,8 @@ mod dependencies;
 pub use dependencies::{PaintDependencies, PaintRegion};
 #[path = "paint_replay.rs"]
 mod replay;
+#[path = "paint_stroke.rs"]
+mod stroke;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClipRegion {
@@ -60,6 +62,81 @@ pub fn path_circle(center: Point, radius: f32) -> Path {
             )
         })
         .collect()
+}
+
+/// The outline of an arc with round ends that is `half * 2` wide.
+fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Option<Path> {
+    use core::f32::consts::{PI, TAU};
+    let finite = [center.x, center.y, radius, start, sweep, half]
+        .iter()
+        .all(|value| value.is_finite());
+    if !finite || radius <= 0.0 {
+        return None;
+    }
+    let (start, sweep) = if sweep < 0.0 {
+        (start + sweep, -sweep)
+    } else {
+        (start, sweep)
+    };
+    let half = half.min(radius);
+    let point = |origin: Point, distance: f32, angle: f32| {
+        Point::new(
+            origin.x + distance * libm::cosf(angle),
+            origin.y + distance * libm::sinf(angle),
+        )
+    };
+    // About a sixteenth of a pixel from the circle at twice the resolution.
+    let steps = |radius: f32, angle: f32| {
+        libm::ceilf(angle.abs() * (libm::sqrtf(radius) * 2.0).max(4.0) / 2.0).max(1.0) as usize
+    };
+    let mut path = Path::new();
+    let arc = |path: &mut Path, origin: Point, distance: f32, from: f32, turn: f32| {
+        let count = steps(distance, turn);
+        path.extend(
+            (0..=count).map(|step| point(origin, distance, from + turn * step as f32 / count as f32)),
+        );
+    };
+    let end = start + sweep;
+    let (first, last) = (point(center, radius, start), point(center, radius, end));
+    // Half of the way between the two ends.
+    let gap = radius * libm::sinf((TAU - sweep) * 0.5);
+    if sweep <= PI || gap >= half {
+        arc(&mut path, center, radius + half, start, sweep);
+        arc(&mut path, last, half, end, PI);
+        arc(&mut path, center, radius - half, end, -sweep);
+        arc(&mut path, first, half, start + PI, PI);
+        return Some(path);
+    }
+    // The ends run into each other. What is left open is a notch outside and
+    // one inside, so the outline is two loops, joined by a line there and back.
+    let reach = libm::acosf((gap / half).clamp(-1.0, 1.0));
+    let away = (TAU - sweep) * 0.5;
+    // Seen from the last end, the other one lies at this angle.
+    let toward = end + PI * 0.5 + away;
+    let back = start - PI * 0.5 - away;
+    arc(&mut path, center, radius + half, start, sweep);
+    arc(&mut path, last, half, end, toward - reach - end);
+    arc(&mut path, first, half, back + reach, start - back - reach);
+    let (bridge, inside) = (path[0], path.len());
+    arc(&mut path, center, radius - half, end, -sweep);
+    arc(&mut path, first, half, start + PI, back - reach + TAU - start - PI);
+    arc(&mut path, last, half, toward + reach, end + PI - toward - reach);
+    path.push(path[inside]);
+    path.push(bridge);
+    Some(path)
+}
+
+/// The number of points of an open line, if `path` is one.
+///
+/// A stroked path of more than two points is closed. An open line walks back
+/// to its start over the points it came by.
+#[doc(hidden)]
+pub fn open_line_points<P: PartialEq>(path: &[P]) -> Option<usize> {
+    let count = path.len();
+    let open = count >= 4
+        && count % 2 == 0
+        && (1..count / 2).all(|index| path[index] == path[count - index]);
+    open.then_some(count / 2 + 1)
 }
 
 pub fn path_rounded_rect(rect: Rect, corner_radius: f32) -> Path {
@@ -1032,7 +1109,14 @@ impl<'a> PaintContext<'a> {
     }
 
     pub fn fill_circle(&mut self, center: Point, radius: f32, color: Color) {
-        self.fill_path(path_circle(center, radius), color);
+        let radius = radius.abs();
+        let rect = Rect::from_xywh(
+            center.x - radius,
+            center.y - radius,
+            radius * 2.0,
+            radius * 2.0,
+        );
+        self.fill_rounded_rect(rect, radius, color);
     }
 
     pub fn fill_triangle(&mut self, a: Point, b: Point, c: Point, color: Color) {
@@ -1139,12 +1223,58 @@ impl<'a> PaintContext<'a> {
         });
     }
 
+    /// Stroke a path centered on its points, with square ends and pointed
+    /// corners that turn round where they get sharp. A path of more than two
+    /// points is closed; see [`stroke_line`](Self::stroke_line) for an open
+    /// one. A translucent stroke is equally dark where it meets itself.
     pub fn stroke_path(&mut self, path: impl Into<Path>, stroke_width: f32, color: Color) {
         self.commands.push(PaintCommand::StrokePath {
             path: path.into(),
             stroke_width,
             color,
         });
+    }
+
+    /// Stroke a line through `points` that ends at the last one, such as a
+    /// chart or a check mark.
+    pub fn stroke_line(&mut self, points: impl Into<Path>, stroke_width: f32, color: Color) {
+        let mut path = points.into();
+        for index in (1..path.len().saturating_sub(1)).rev() {
+            path.push(path[index]);
+        }
+        self.stroke_path(path, stroke_width, color);
+    }
+
+    /// Stroke a part of a circle with round ends, such as the ring of a gauge.
+    ///
+    /// Angles are in radians, clockwise from the right. `radius` is that of
+    /// the middle of the line. A `sweep` of a full turn or more is a ring.
+    pub fn stroke_arc(
+        &mut self,
+        center: Point,
+        radius: f32,
+        start_angle: f32,
+        sweep: f32,
+        stroke_width: f32,
+        color: Color,
+    ) {
+        let half = stroke_width.max(1.0) * 0.5;
+        if sweep.abs() >= core::f32::consts::TAU {
+            let outside = radius + half;
+            self.stroke_rounded_rect(
+                Rect::from_xywh(
+                    center.x - outside,
+                    center.y - outside,
+                    outside * 2.0,
+                    outside * 2.0,
+                ),
+                outside,
+                half * 2.0,
+                color,
+            );
+        } else if let Some(path) = path_arc(center, radius, start_angle, sweep, half) {
+            self.fill_path(path, color);
+        }
     }
 
     pub fn stroke_rect(&mut self, rect: Rect, stroke_width: f32, color: Color) {
@@ -1442,7 +1572,9 @@ impl<'a> PaintContext<'a> {
                             bottom = bottom.max(point.y);
                         }
                         let pad = match command {
-                            PaintCommand::StrokePath { stroke_width, .. } => stroke_width.max(1.0),
+                            PaintCommand::StrokePath { stroke_width, .. } => {
+                    stroke_width.max(1.0) + 1.0 / scale
+                }
                             _ => 1.0 / scale,
                         };
                         include(Rect::from_xywh(
@@ -1996,7 +2128,9 @@ fn command_paint_bounds(
                 bottom = bottom.max(p.y);
             }
             let pad = match command {
-                PaintCommand::StrokePath { stroke_width, .. } => stroke_width.max(1.0),
+                PaintCommand::StrokePath { stroke_width, .. } => {
+                    stroke_width.max(1.0) + 1.0 / scale
+                }
                 _ => 1.0 / scale,
             };
             Rect::from_xywh(
@@ -2961,17 +3095,24 @@ impl CpuPaintRenderer {
     }
 
     fn draw_scaled_path_stroke(&mut self, stroke_width: f32, color: Color, clip: Option<Rect>) {
-        let point_count = self.scratch.scaled_points.len();
-        for index in 0..point_count.saturating_sub(1) {
-            let from = self.scratch.scaled_points[index];
-            let to = self.scratch.scaled_points[index + 1];
+        if let [from, to] = self.scratch.scaled_points[..] {
             self.draw_thick_line(stroke_width, color, from, to, clip);
+            return;
         }
-        if point_count > 2 {
-            let from = self.scratch.scaled_points[point_count - 1];
-            let to = self.scratch.scaled_points[0];
-            self.draw_thick_line(stroke_width, color, from, to, clip);
-        }
+        let scratch = &mut self.scratch;
+        let buffer = match self.layer_stack.last_mut() {
+            Some(layer) => &mut layer.buffer,
+            None => &mut self.buffer,
+        };
+        stroke::stroke_polyline(
+            buffer,
+            &scratch.scaled_points,
+            stroke_width,
+            color,
+            clip,
+            &mut scratch.path_points,
+            &mut scratch.coverage,
+        );
     }
 
     fn draw_thick_line(
@@ -5366,7 +5507,10 @@ mod tests {
     #[test]
     fn cpu_paint_renderer_reuses_scaled_point_scratch() {
         let mut ctx = PaintContext::new();
-        ctx.fill_circle(Point::new(50.0, 50.0), 20.0, Color::rgb(0, 255, 0));
+        ctx.fill_path(
+            path_circle(Point::new(50.0, 50.0), 20.0),
+            Color::rgb(0, 255, 0),
+        );
         let mut renderer =
             CpuPaintRenderer::new(Size::new(100.0, 100.0), 1000, Color::rgb(0, 0, 0));
 

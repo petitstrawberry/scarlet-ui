@@ -6,6 +6,9 @@ use scarlet_ui_core::geometry::{Affine, Point, Rect};
 
 use crate::error::{Error, Result};
 
+mod outline;
+use outline::Station;
+
 pub(crate) const MAX_FRAME_VERTICES: usize = 196_608;
 
 /// A point on an inset rounded contour; 25 points per quarter include both
@@ -314,9 +317,32 @@ impl ClipShape {
 struct FillEdge {
     start: Point2,
     end: Point2,
+    // Alpha at the start and at the end.
+    alpha: [f32; 2],
 }
 
 impl FillEdge {
+    const fn new(start: Point2, end: Point2) -> Self {
+        Self {
+            start,
+            end,
+            alpha: [1.0; 2],
+        }
+    }
+
+    /// The point of the edge at a height. Exactly an end at that end's height.
+    fn at(self, y: f32) -> Vertex {
+        let mut vertex = Vertex::solid(Point2::new(edge_x_at(self, y), y));
+        let [from, to] = self.alpha;
+        if from != to {
+            let amount = (y - self.start.y) / (self.end.y - self.start.y);
+            vertex.color[3] = from + (to - from) * amount;
+        } else {
+            vertex.color[3] = from;
+        }
+        vertex
+    }
+
     fn minimum_y(self) -> f32 {
         self.start.y.min(self.end.y)
     }
@@ -324,6 +350,31 @@ impl FillEdge {
     fn maximum_y(self) -> f32 {
         self.start.y.max(self.end.y)
     }
+}
+
+/// What lies between two edges, given by index, from one height to another.
+#[derive(Clone, Copy)]
+struct Piece {
+    left: usize,
+    right: usize,
+    top: f32,
+    bottom: f32,
+}
+
+impl Piece {
+    /// Left and right at the top, then at the bottom.
+    fn corners(self, edges: &[FillEdge]) -> [[Vertex; 2]; 2] {
+        [self.top, self.bottom].map(|y| [self.left, self.right].map(|side| edges[side].at(y)))
+    }
+}
+
+/// Where the pieces of a path meet others.
+#[derive(Default)]
+struct Seams {
+    /// Corners of pieces on an edge, away from its ends.
+    cuts: Vec<(usize, f32)>,
+    /// Pieces that are not drawn yet.
+    pieces: Vec<Piece>,
 }
 
 #[cfg(test)]
@@ -403,6 +454,10 @@ pub(crate) struct Tessellator {
     clip_stack: Vec<ClipShape>,
     // A clip that the current shape fills exactly, and must not fade twice.
     redundant_clip: Option<usize>,
+    // The current shape reaches the frame as it is.
+    uncut: bool,
+    // The current shape is given with x and y exchanged.
+    flipped: bool,
     vertices: Vec<Vertex>,
     pub(crate) shape_cache: ShapeCache,
     /// Vertices that did not fit, if that is what failed.
@@ -430,6 +485,8 @@ impl Tessellator {
             render_bounds,
             clip_stack: Vec::new(),
             redundant_clip: None,
+            uncut: false,
+            flipped: false,
             vertices: Vec::new(),
             shape_cache: ShapeCache::default(),
             vertices_needed: None,
@@ -736,13 +793,8 @@ impl Tessellator {
         if points.len() < 3 {
             return Ok(None);
         }
-        if self.is_transformed()
-            && points.len() == 4
-            && (0..4).all(|index| {
-                let (a, b) = (points[index], points[(index + 1) % 4]);
-                a.x == b.x || a.y == b.y
-            })
-        {
+        let upright = is_upright(&points, true);
+        if self.is_transformed() && points.len() == 4 && upright {
             let rect = Rect::from_xywh(
                 left / self.scale,
                 top / self.scale,
@@ -765,17 +817,140 @@ impl Tessellator {
         if (self.render_bounds != full_frame
             || !self.clip_stack.is_empty()
             || self.is_transformed())
-            && (right < clip.x - 1.
-                || bottom < clip.y - 1.
-                || left > clip.right() + 1.
-                || top > clip.bottom() + 1.)
+            && (right < clip.x - 2. * self.fringe
+                || bottom < clip.y - 2. * self.fringe
+                || left > clip.right() + 2. * self.fringe
+                || top > clip.bottom() + 2. * self.fringe)
         {
             return Ok(None);
         }
 
         let start = self.vertices.len();
-        self.tessellate_even_odd(&points)?;
+        if upright && !self.is_transformed() {
+            // Upright edges stay as sharp as those of a rectangle.
+            self.tessellate_even_odd(&points)?;
+        } else {
+            self.fill_soft(alloc::vec![points], false)?;
+        }
         self.finish_range(start)
+    }
+
+    /// Fill what the contours enclose, by the even-odd or the nonzero rule,
+    /// with antialiased edges. No part of it is covered twice.
+    fn fill_soft(&mut self, mut contours: Vec<Vec<Point2>>, nonzero: bool) -> Result<()> {
+        let tolerance = 0.1 * self.fringe;
+        contours.retain_mut(|contour| outline::simplify(contour, tolerance, true));
+        // Work goes along one axis and looks at every edge that lies across.
+        // A long chart has few of them from left to right and very many from
+        // top to bottom.
+        let flipped = outline::is_simpler_flipped(&contours);
+        if flipped {
+            for contour in &mut contours {
+                for point in contour.iter_mut() {
+                    *point = Point2::new(point.y, point.x);
+                }
+                contour.reverse();
+            }
+        }
+        let loops = if outline::is_simple(&contours) && (nonzero || contours.len() == 1) {
+            // The contours of a stroke already have their inside on one side.
+            if !nonzero && outline::signed_area(&contours[0]) < 0.0 {
+                contours[0].reverse();
+            }
+            contours
+        } else {
+            let mut loops = outline::loops_around(&contours, nonzero);
+            loops.retain_mut(|points| {
+                outline::simplify(points, tolerance, true)
+                    && outline::signed_area(points).abs() > 0.01 * self.fringe * self.fringe
+            });
+            loops
+        };
+        let rings = outline::soft_edges(&loops, self.fringe);
+
+        let mut edges = Vec::new();
+        edges
+            .try_reserve(rings.iter().map(Vec::len).sum())
+            .map_err(|_| Error::FrameTooComplex)?;
+        let mut bounds = [
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        for ring in &rings {
+            for (index, station) in ring.iter().enumerate() {
+                let next = &ring[(index + 1) % ring.len()];
+                edges.push(FillEdge {
+                    start: station.inner,
+                    end: next.inner,
+                    alpha: [station.alpha, next.alpha],
+                });
+                for point in [station.outer, station.inner] {
+                    bounds = [
+                        bounds[0].min(point.x),
+                        bounds[1].min(point.y),
+                        bounds[2].max(point.x),
+                        bounds[3].max(point.y),
+                    ];
+                }
+            }
+        }
+        let [left, top, right, bottom] = bounds;
+        self.uncut = self.leaves_uncut(if flipped {
+            [top, left, bottom, right]
+        } else {
+            bounds
+        });
+        self.flipped = flipped;
+        let result = self.fill_soft_rings(&rings, &edges);
+        self.flipped = false;
+        self.uncut = false;
+        result
+    }
+
+    fn fill_soft_rings(&mut self, rings: &[Vec<Station>], edges: &[FillEdge]) -> Result<()> {
+        // Where the inside puts a corner on an edge, the fringe needs one too.
+        // Without it, rounding could leave a pixel between them empty.
+        let mut seams = Seams::default();
+        self.tessellate_edges(edges, Some(&mut seams))?;
+        self.fill_pieces(edges, &seams.pieces)?;
+        let mut cuts = seams.cuts;
+        cuts.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        cuts.dedup();
+        let mut cuts = cuts.as_slice();
+        let mut first = 0;
+        for ring in rings {
+            for (index, station) in ring.iter().enumerate() {
+                let edge = first + index;
+                let next = &ring[(index + 1) % ring.len()];
+                let count = cuts.iter().take_while(|cut| cut.0 == edge).count();
+                let (here, rest) = cuts.split_at(count);
+                cuts = rest;
+                let inner = |station: &Station| {
+                    let mut vertex = Vertex::solid(station.inner);
+                    vertex.color[3] = station.alpha;
+                    vertex
+                };
+                let outer = |station: &Station| {
+                    let mut vertex = Vertex::solid(station.outer);
+                    vertex.color[3] = 0.0;
+                    vertex
+                };
+                self.push_triangle([outer(station), outer(next), inner(next)])?;
+                let mut from = inner(station);
+                let down = station.inner.y < next.inner.y;
+                for step in 0..count {
+                    let y = here[if down { step } else { count - 1 - step }].1;
+                    let to = edges[edge].at(y);
+                    self.push_triangle([outer(station), to, from])?;
+                    from = to;
+                }
+                self.push_triangle([outer(station), inner(next), from])?;
+            }
+            first += ring.len();
+        }
+        Ok(())
     }
 
     fn shape(
@@ -1025,7 +1200,7 @@ impl Tessellator {
             let outer = rounded_inset_points(bounds, radius, -fringe, segments);
             let inner = rounded_inset_points(bounds, radius, fringe, segments);
             self.coverage_band(&outer, 0.0, &inner, 1.0)?;
-            self.tessellate_even_odd(&inner)?;
+            self.fill_convex(&inner)?;
             return self.finish_range(start);
         }
         // Thinner than its edges: lower the peak to keep the covered area.
@@ -1053,6 +1228,22 @@ impl Tessellator {
             }))?;
         }
         self.finish_range(start)
+    }
+
+    /// Fill a convex polygon without points of its own on the edges, so that it
+    /// fits a band around it after any transform.
+    fn fill_convex(&mut self, points: &[Point2]) -> Result<()> {
+        let at = |index: usize| Vertex::solid(points[index]);
+        let (mut first, mut last) = (0, points.len().saturating_sub(1));
+        while first + 1 < last {
+            self.push_triangle([at(first), at(first + 1), at(last)])?;
+            first += 1;
+            if first + 1 < last {
+                self.push_triangle([at(first), at(last - 1), at(last)])?;
+                last -= 1;
+            }
+        }
+        Ok(())
     }
 
     fn coverage_band(
@@ -1108,18 +1299,144 @@ impl Tessellator {
 
         let start = self.vertices.len();
         let width = stroke_width.max(1.0) * self.scale;
-        let closed = points.len() > 2;
-        let segment_count = if closed {
-            points.len()
-        } else {
-            points.len() - 1
-        };
-        for index in 0..segment_count {
-            let from = points[index];
-            let to = points[(index + 1) % points.len()];
-            self.stroke_segment(from, to, width)?;
+        let mut closed = points.len() > 2;
+        if let Some(count) = scarlet_ui_core::renderer::open_line_points(&points) {
+            points.truncate(count);
+            closed = false;
+        }
+        points.dedup_by(|a, b| points_near(*a, *b));
+        while closed && points.len() > 1 && points_near(points[0], points[points.len() - 1]) {
+            points.pop();
+        }
+        let upright = is_upright(&points, closed) && !self.is_transformed();
+        if points.len() == 1 || (points.len() == 2 && upright) {
+            self.stroke_segment(points[0], points[points.len() - 1], width)?;
+            return self.finish_range(start);
+        }
+        closed &= points.len() > 2;
+        let half = width * 0.5;
+        let bounds = polygon_bounds(points.iter().copied());
+        // Farther than a corner or a cap can reach.
+        let reach = 1.5 * half + 2.0 * self.fringe;
+        let [left, top, right, bottom] = [
+            bounds[0] - reach,
+            bounds[1] - reach,
+            bounds[2] + reach,
+            bounds[3] + reach,
+        ];
+        let full_frame = FloatRect::new(0., 0., self.frame_width as f32, self.frame_height as f32);
+        if self.render_bounds != full_frame || !self.clip_stack.is_empty() || self.is_transformed()
+        {
+            let visible = self.visible_bounds().is_some_and(|clip| {
+                right >= clip.x && bottom >= clip.y && left <= clip.right() && top <= clip.bottom()
+            });
+            if !visible {
+                return Ok(None);
+            }
+        }
+        if upright {
+            // Corners join, and the edges stay sharp.
+            let outline = outline::stroke_outline(&points, closed, half);
+            let mut edges = Vec::new();
+            for points in outline::loops_around(&outline, true) {
+                edges
+                    .try_reserve(points.len())
+                    .map_err(|_| Error::FrameTooComplex)?;
+                edges.extend(edges_around(&points));
+            }
+            self.tessellate_edges(&edges, None)?;
+            return self.finish_range(start);
+        }
+        let _ = outline::simplify(&mut points, 0.1 * self.fringe, closed);
+        self.uncut = self.leaves_uncut([left, top, right, bottom]);
+        let result = self.stroke_strip(&points, closed, half);
+        self.uncut = false;
+        if !result? {
+            let outline = outline::stroke_outline(&points, closed, half);
+            self.fill_soft(outline, true)?;
         }
         self.finish_range(start)
+    }
+
+    /// Stroke a line that nowhere comes near itself as a strip along it.
+    /// Returns whether it is one.
+    fn stroke_strip(&mut self, line: &[Point2], closed: bool, half: f32) -> Result<bool> {
+        let fringe = self.fringe;
+        let Some(miters) = outline::rails(line, closed, half + fringe) else {
+            return Ok(false);
+        };
+        let at = |index: usize, distance: f32| {
+            let (point, miter) = (line[index], miters[index]);
+            Point2::new(point.x + miter.x * distance, point.y + miter.y * distance)
+        };
+        let full = half - fringe;
+        let distances = [-half - fringe, -full.abs(), full.abs(), half + fringe];
+        let alpha = (half / fringe).min(1.0);
+        let row = |index: usize| {
+            let mut row = distances.map(|distance| Vertex::solid(at(index, distance)));
+            for (vertex, alpha) in row.iter_mut().zip([0.0, alpha, alpha, 0.0]) {
+                vertex.color[3] = alpha;
+            }
+            row
+        };
+        let mut rows = Vec::new();
+        rows.try_reserve(line.len() + 4)
+            .map_err(|_| Error::FrameTooComplex)?;
+        rows.extend((0..line.len()).map(row));
+        if closed {
+            rows.push(rows[0]);
+        } else {
+            let last = line.len() - 1;
+            // Square ends reach half the width past the points.
+            for (index, other) in [(last, last - 1), (0, 1)] {
+                let end = index;
+                let (dx, dy) = (line[index].x - line[other].x, line[index].y - line[other].y);
+                let size = inverse_sqrt(dx * dx + dy * dy);
+                let moved = |mut row: [Vertex; 4], distance: f32| {
+                    for vertex in &mut row {
+                        vertex.position[0] += dx * size * distance;
+                        vertex.position[1] += dy * size * distance;
+                    }
+                    row
+                };
+                let edge = rows[end];
+                rows[end] = moved(edge, full.max(0.0));
+                let mut outside = moved(edge, half + fringe);
+                for vertex in &mut outside {
+                    vertex.color[3] = 0.0;
+                }
+                if index == 0 {
+                    rows.insert(0, outside);
+                } else {
+                    rows.push(outside);
+                }
+            }
+        }
+        // A strip whose sides do not cross covers nothing twice.
+        let side = |index: usize| rows.iter().map(move |row| row[index].point());
+        let sides = if closed {
+            alloc::vec![side(0).skip(1).collect(), side(3).skip(1).collect()]
+        } else {
+            alloc::vec![side(0).chain(side(3).rev()).collect::<Vec<_>>()]
+        };
+        if !outline::is_simple(&sides) {
+            return Ok(false);
+        }
+        for pair in rows.windows(2) {
+            for index in 0..3 {
+                let [a, b] = [pair[0][index], pair[0][index + 1]];
+                let [d, c] = [pair[1][index], pair[1][index + 1]];
+                // Cut off the corner that is not covered, for even ends.
+                if a.color[3] + c.color[3] >= b.color[3] + d.color[3] {
+                    self.push_triangle([a, b, c])?;
+                    self.push_triangle([a, c, d])?;
+                } else {
+                    self.push_triangle([a, b, d])?;
+                    self.push_triangle([b, c, d])?;
+                }
+            }
+        }
+        Ok(true)
     }
 
     pub(crate) fn stroke_rect(
@@ -1521,29 +1838,30 @@ impl Tessellator {
     }
 
     fn tessellate_even_odd(&mut self, points: &[Point2]) -> Result<()> {
+        let mut edges = Vec::new();
+        edges
+            .try_reserve(points.len())
+            .map_err(|_| Error::FrameTooComplex)?;
+        edges.extend(edges_around(points));
+        self.tessellate_edges(&edges, None)
+    }
+
+    /// Fill between the edges by the even-odd rule. With `seams`, what meets
+    /// there can share its points.
+    fn tessellate_edges(
+        &mut self,
+        edges: &[FillEdge],
+        mut seams: Option<&mut Seams>,
+    ) -> Result<()> {
         #[cfg(test)]
         {
             self.tessellation_work.paths += 1;
         }
-        let mut edges = Vec::new();
         let mut bands = Vec::new();
-        edges
-            .try_reserve(points.len())
-            .map_err(|_| Error::FrameTooComplex)?;
         bands
-            .try_reserve(points.len())
+            .try_reserve(edges.len())
             .map_err(|_| Error::FrameTooComplex)?;
-        for index in 0..points.len() {
-            let start = points[index];
-            let end = points[(index + 1) % points.len()];
-            bands.push(start.y);
-            if (start.y - end.y).abs() > 0.0001 {
-                edges.push(FillEdge { start, end });
-            }
-        }
-        if edges.len() < 2 {
-            return Ok(());
-        }
+        bands.extend(edges.iter().map(|edge| edge.start.y));
 
         // Edge crossings are band boundaries too. Between consecutive
         // boundaries the left-to-right edge order is stable, so pairing
@@ -1556,7 +1874,13 @@ impl Tessellator {
         order
             .try_reserve(edges.len())
             .map_err(|_| Error::FrameTooComplex)?;
-        order.extend(0..edges.len());
+        order.extend((0..edges.len()).filter(|&index| {
+            let edge = edges[index];
+            (edge.start.y - edge.end.y).abs() > 0.0001
+        }));
+        if order.len() < 2 {
+            return Ok(());
+        }
         order.sort_unstable_by(|&left, &right| {
             edges[left]
                 .minimum_y()
@@ -1639,6 +1963,9 @@ impl Tessellator {
                     // The old stable sort encountered equal Xs in edge order.
                     .then_with(|| left.1.cmp(&right.1))
             });
+            // Nearly in order already for the next band.
+            active.clear();
+            active.extend(crossings.iter().map(|crossing| crossing.1));
             pairs.clear();
             pairs.extend(crossings.chunks_exact(2).map(|pair| (pair[0].1, pair[1].1)));
             if pairs != open_pairs {
@@ -1653,7 +1980,16 @@ impl Tessellator {
                     if !core::mem::take(&mut kept[left])
                         && let Some((_, start)) = open[left].take()
                     {
-                        self.fill_between(edges[left], edges[right], start, end)?;
+                        self.fill_between(
+                            edges,
+                            Piece {
+                                left,
+                                right,
+                                top: start,
+                                bottom: end,
+                            },
+                            &mut seams,
+                        )?;
                     }
                 }
                 for &(left, right) in &pairs {
@@ -1665,7 +2001,16 @@ impl Tessellator {
         }
         for &(left, _) in &open_pairs {
             if let Some((right, start)) = open[left] {
-                self.fill_between(edges[left], edges[right], start, end)?;
+                self.fill_between(
+                    edges,
+                    Piece {
+                        left,
+                        right,
+                        top: start,
+                        bottom: end,
+                    },
+                    &mut seams,
+                )?;
             }
         }
         Ok(())
@@ -1674,24 +2019,87 @@ impl Tessellator {
     /// Fill what lies between two edges from one height to another.
     fn fill_between(
         &mut self,
-        left: FillEdge,
-        right: FillEdge,
-        top: f32,
-        bottom: f32,
+        edges: &[FillEdge],
+        piece: Piece,
+        seams: &mut Option<&mut Seams>,
     ) -> Result<()> {
-        let left_top = edge_x_at(left, top);
-        let left_bottom = edge_x_at(left, bottom);
-        let right_top = edge_x_at(right, top);
-        let right_bottom = edge_x_at(right, bottom);
-        if (right_top - left_top).abs() <= 0.0001 && (right_bottom - left_bottom).abs() <= 0.0001 {
+        let [[top_left, top_right], [bottom_left, bottom_right]] = piece.corners(edges);
+        if (top_right.position[0] - top_left.position[0]).abs() <= 0.0001
+            && (bottom_right.position[0] - bottom_left.position[0]).abs() <= 0.0001
+        {
             return Ok(());
         }
-        let top_left = Vertex::solid(Point2::new(left_top, top));
-        let top_right = Vertex::solid(Point2::new(right_top, top));
-        let bottom_right = Vertex::solid(Point2::new(right_bottom, bottom));
-        let bottom_left = Vertex::solid(Point2::new(left_bottom, bottom));
+        if let Some(seams) = seams {
+            for side in [piece.left, piece.right] {
+                let edge = edges[side];
+                for y in [piece.top, piece.bottom] {
+                    if y > edge.minimum_y() && y < edge.maximum_y() {
+                        seams
+                            .cuts
+                            .try_reserve(1)
+                            .map_err(|_| Error::FrameTooComplex)?;
+                        seams.cuts.push((side, y));
+                    }
+                }
+            }
+            if self.is_transformed() {
+                seams
+                    .pieces
+                    .try_reserve(1)
+                    .map_err(|_| Error::FrameTooComplex)?;
+                seams.pieces.push(piece);
+                return Ok(());
+            }
+        }
         self.push_triangle([top_left, top_right, bottom_right])?;
         self.push_triangle([top_left, bottom_right, bottom_left])
+    }
+
+    /// Fill pieces that are turned later. Pieces above each other then only
+    /// fit together with the same points along the side they share.
+    fn fill_pieces(&mut self, edges: &[FillEdge], pieces: &[Piece]) -> Result<()> {
+        let mut corners: Vec<(f32, f32)> = Vec::new();
+        corners
+            .try_reserve(pieces.len() * 4)
+            .map_err(|_| Error::FrameTooComplex)?;
+        for piece in pieces {
+            let corner = |vertex: Vertex| (vertex.position[1], vertex.position[0]);
+            corners.extend(
+                piece
+                    .corners(edges)
+                    .as_flattened()
+                    .iter()
+                    .copied()
+                    .map(corner),
+            );
+        }
+        corners.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        corners.dedup();
+        for piece in pieces {
+            let [top, bottom] = piece.corners(edges);
+            // The points of the top seen from the last corner below, and those
+            // of the bottom seen from the first one above.
+            for ([from, to], other) in [(top, bottom[0]), (bottom, top[1])] {
+                let y = from.position[1];
+                let (left, right) = (from.position[0], to.position[0]);
+                let first = corners.partition_point(|corner| *corner <= (y, left));
+                let mut last = from;
+                for corner in &corners[first..] {
+                    if *corner >= (y, right) {
+                        break;
+                    }
+                    let next = from.interpolate(to, (corner.1 - left) / (right - left));
+                    let next = Vertex {
+                        position: [corner.1, y],
+                        ..next
+                    };
+                    self.push_triangle([last, next, other])?;
+                    last = next;
+                }
+                self.push_triangle([last, to, other])?;
+            }
+        }
+        Ok(())
     }
 
     fn stroke_segment(&mut self, from: Point2, to: Point2, width: f32) -> Result<()> {
@@ -1746,6 +2154,14 @@ impl Tessellator {
     fn push_triangle(&mut self, mut triangle: [Vertex; 3]) -> Result<()> {
         if !triangle_has_area(&triangle) {
             return Ok(());
+        }
+        if self.flipped {
+            for vertex in &mut triangle {
+                vertex.position.swap(0, 1);
+            }
+        }
+        if self.uncut {
+            return self.append_triangles([triangle].into_iter());
         }
         // Clip and map a single triangle in place while every clip either
         // contains or excludes it, which is by far the most common case.
@@ -2062,6 +2478,9 @@ fn signed_area(points: &[Point2]) -> f32 {
 }
 
 fn edge_x_at(edge: FillEdge, y: f32) -> f32 {
+    if y == edge.end.y {
+        return edge.end.x;
+    }
     let amount = (y - edge.start.y) / (edge.end.y - edge.start.y);
     edge.start.x + (edge.end.x - edge.start.x) * amount
 }
@@ -2087,6 +2506,21 @@ fn edge_intersection_y(left: FillEdge, right: FillEdge) -> Option<f32> {
         return None;
     }
     Some(left.start.y + left_dy * left_amount)
+}
+
+fn edges_around(points: &[Point2]) -> impl Iterator<Item = FillEdge> + '_ {
+    let next = points.iter().cycle().skip(1);
+    points.iter().zip(next).map(|(&a, &b)| FillEdge::new(a, b))
+}
+
+/// Whether every edge is horizontal or vertical.
+fn is_upright(points: &[Point2], closed: bool) -> bool {
+    let ends = if closed { points.first() } else { None };
+    let next = points.iter().skip(1).chain(ends);
+    points
+        .iter()
+        .zip(next)
+        .all(|(a, b)| a.x == b.x || a.y == b.y)
 }
 
 fn points_near(left: Point2, right: Point2) -> bool {
@@ -2129,6 +2563,9 @@ fn sine(angle: f32) -> f32 {
 fn cosine(angle: f32) -> f32 {
     libm::cosf(angle)
 }
+
+#[cfg(test)]
+mod soft_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2210,7 +2647,7 @@ mod tests {
             let end = points[(index + 1) % points.len()];
             bands.push(start.y);
             if (start.y - end.y).abs() > 0.0001 {
-                edges.push(FillEdge { start, end });
+                edges.push(FillEdge::new(start, end));
             }
         }
         if edges.len() < 2 {
@@ -2305,13 +2742,32 @@ mod tests {
         tess
     }
 
+    impl Tessellator {
+        /// Fill without antialiased edges.
+        pub(super) fn fill_sharp(&mut self, path: &[Point]) -> Option<GeometryRange> {
+            let mut points: Vec<Point2> = path
+                .iter()
+                .map(|p| Point2::new(p.x * self.scale, p.y * self.scale))
+                .collect();
+            points.dedup_by(|a, b| points_near(*a, *b));
+            if points.len() > 2 && points_near(points[0], points[points.len() - 1]) {
+                points.pop();
+            }
+            let start = self.vertices.len();
+            if points.len() > 2 {
+                self.tessellate_even_odd(&points).unwrap();
+            }
+            self.finish_range(start).unwrap()
+        }
+    }
+
     fn assert_path_matches_reference(path: &[Point], scale: u32, origin: Point, clip: usize) {
         let path = path
             .iter()
             .map(|p| Point::new(p.x + origin.x, p.y + origin.y))
             .collect::<Vec<_>>();
         let mut actual = path_test_tessellator(scale, clip);
-        let result = actual.fill_path(&path).unwrap();
+        let result = actual.fill_sharp(&path);
         let mut expected = path_test_tessellator(scale, clip);
         let mut points = Vec::new();
         for point in &path {

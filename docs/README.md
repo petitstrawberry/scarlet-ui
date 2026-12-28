@@ -12,6 +12,7 @@ The repository files below are the documentation sources; the website imports th
 - [Accessibility](ACCESSIBILITY.md): screen readers, describing custom views, and testing by role and name.
 - [Animations](ANIMATIONS.md): state-driven transitions, scoped animations, interruption, and immediate updates.
 - [Sheets, alerts, popovers and tooltips](SHEETS_AND_ALERTS.md): content above the window, dismissal, and focus.
+- [Drawing](DRAWING.md): shapes, circles, lines and arcs with soft edges, and what they cost.
 - [Images](IMAGES.md): JPEG, PNG and SVG pictures, reading in the background, sizes, one-color shapes, and what is supported.
 - [Drag and drop](DRAG_AND_DROP.md): dragging values between views, reordering, and scrolling while dragging.
 - [Keyboard](KEYBOARD.md): moving with Tab, shortcuts, and selecting in lists with the arrow keys.
