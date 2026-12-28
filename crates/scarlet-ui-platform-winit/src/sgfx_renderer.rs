@@ -160,10 +160,11 @@ impl PaintBackend for SgfxWindowPaintBackend {
         )
         .ok_or(Error::RenderError)?;
         {
-            let mut executor = self.session.executor();
+            // All passes of the frame go to the GPU in one submission.
+            let mut batch = self.session.batch();
             self.encoder
                 .encode_frame(
-                    &mut executor,
+                    &mut batch,
                     slot,
                     None,
                     context,
@@ -175,6 +176,10 @@ impl PaintBackend for SgfxWindowPaintBackend {
                     eprintln!("[ScarletUI] SGFX render failed: {error}");
                     Error::RenderError
                 })?;
+            batch.finish().map_err(|error| {
+                eprintln!("[ScarletUI] SGFX submission failed: {error}");
+                Error::RenderError
+            })?;
         }
         self.present(slot).map_err(|error| {
             eprintln!("[ScarletUI] SGFX present failed: {error}");
