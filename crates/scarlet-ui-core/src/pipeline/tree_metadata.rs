@@ -15,11 +15,17 @@ struct Facts {
     focusable: bool,
     focused: bool,
     popup: bool,
+    select: bool,
+    window: bool,
     scroll: (bool, bool, bool),
 }
 impl Facts {
     fn read(element: &dyn Element) -> Self {
         let object = element.render_object();
+        let select = object.and_then(|r| {
+            r.as_any()
+                .downcast_ref::<crate::views::SelectRenderObject>()
+        });
         Self {
             backdrop: object.is_some_and(|r| r.reads_backdrop()),
             extension: object.is_some_and(|r| r.emits_paint_extension()),
@@ -31,12 +37,9 @@ impl Facts {
                 object.is_some_and(|r| r.depends_on_viewport()),
                 object.is_some_and(|r| r.owns_child_viewport()),
             ),
-            popup: object
-                .and_then(|r| {
-                    r.as_any()
-                        .downcast_ref::<crate::views::SelectRenderObject>()
-                })
-                .is_some_and(|r| r.is_expanded()),
+            popup: select.is_some_and(|r| r.is_expanded()),
+            select: select.is_some(),
+            window: object.is_some_and(|r| r.as_any().is::<crate::views::WindowRenderObject>()),
         }
     }
 }
@@ -50,16 +53,24 @@ enum Below {
     All,
 }
 
-/// The former children that are not among the current ones.
-fn absent(old: &[ElementId], new: &[Box<dyn Element>]) -> Vec<ElementId> {
-    // Most changes are in one place, with the same children around it.
+/// How many children are the same at the start and at the end. Most changes are
+/// in one place, with the same children around it.
+fn unchanged_ends(old: &[ElementId], new: &[Box<dyn Element>]) -> (usize, usize) {
     let same = |(old, new): &(&ElementId, &Box<dyn Element>)| **old == new.id();
     let before = old.iter().zip(new).take_while(same).count();
-    let (old, new) = (&old[before..], &new[before..]);
-    let after = (old.iter().rev().zip(new.iter().rev()))
+    let after = (old[before..].iter().rev().zip(new[before..].iter().rev()))
         .take_while(same)
         .count();
-    let old = &old[..old.len() - after];
+    (before, after)
+}
+
+/// The former children that are not among the current ones.
+fn absent(
+    old: &[ElementId],
+    new: &[Box<dyn Element>],
+    (before, after): (usize, usize),
+) -> Vec<ElementId> {
+    let (old, new) = (&old[before..old.len() - after], &new[before..]);
     if old.is_empty() {
         return Vec::new();
     }
@@ -76,7 +87,7 @@ struct Node {
 pub(super) struct TreeMetadata {
     root: Option<ElementId>,
     nodes: HashMap<ElementId, Node>,
-    counts: [usize; 3],
+    counts: [usize; 6],
     path_scratch: Vec<ElementId>,
     branch_scratch: Vec<ElementId>,
     refreshed_scratch: Vec<ElementId>,
@@ -95,12 +106,24 @@ pub(super) struct Changes {
     pub topology: bool,
     pub popup: bool,
     pub scroll: bool,
+    /// Whether elements changed that had no layout.
+    pub settled: bool,
+}
+impl Changes {
+    /// Let elements look again at what may have changed below them.
+    pub fn note(&self) {
+        if self.settled {
+            crate::element::invalidate_scroll_structure();
+        } else if self.topology || self.scroll {
+            crate::element::note_layout();
+        }
+    }
 }
 impl TreeMetadata {
     pub fn clear(&mut self) {
         self.root = None;
         self.nodes.clear();
-        self.counts = [0; 3];
+        self.counts = [0; 6];
     }
     pub fn dependencies(&self) -> (bool, bool, bool) {
         (
@@ -109,12 +132,28 @@ impl TreeMetadata {
             self.counts[2] != 0,
         )
     }
+    #[cfg(test)]
+    pub fn counts(&self) -> [usize; 6] {
+        self.counts
+    }
+    /// How many elements want keyboard focus.
+    pub fn focus_claims(&self) -> usize {
+        self.counts[3]
+    }
+    /// How many selects and windows there are, unless the tree is not known.
+    pub fn selects_and_windows(&self, tree: &ElementTree) -> Option<(usize, usize)> {
+        let known = self.root.is_some() && self.root == tree.root().map(|root| root.id());
+        known.then_some((self.counts[4], self.counts[5]))
+    }
     fn count(&mut self, facts: Facts, add: bool) {
-        for (total, present) in
-            self.counts
-                .iter_mut()
-                .zip([facts.backdrop, facts.extension, facts.opacity])
-        {
+        for (total, present) in self.counts.iter_mut().zip([
+            facts.backdrop,
+            facts.extension,
+            facts.opacity,
+            facts.focused,
+            facts.select,
+            facts.window,
+        ]) {
             if present {
                 if add {
                     *total += 1;
@@ -142,15 +181,17 @@ impl TreeMetadata {
         }
     }
     /// Take over an element that is new or changed. Return whether that concerns
-    /// its place or its children.
+    /// its place or its children, and how many of these are the same as before
+    /// at the start and at the end.
     fn replace(
         &mut self,
         element: &dyn Element,
         parent: Option<ElementId>,
         facts: Facts,
         changes: &mut Changes,
-    ) -> bool {
+    ) -> (bool, (usize, usize)) {
         let id = element.id();
+        let mut same = (0, 0);
         let mut previous = self.nodes.remove(&id);
         let mut topology = previous.as_ref().is_none_or(|node| {
             node.parent != parent
@@ -166,8 +207,11 @@ impl TreeMetadata {
                 old.facts.focusable != facts.focusable || old.facts.focused != facts.focused;
             changes.popup |= old.facts.popup != facts.popup;
             changes.scroll |= old.facts.scroll != facts.scroll;
+            changes.settled |= (topology || old.facts.scroll != facts.scroll)
+                && layout_state::unchanged_since(element, self.synced);
+            same = unchanged_ends(&old.children, element.children());
             if topology {
-                for old_child in absent(&old.children, element.children()) {
+                for old_child in absent(&old.children, element.children(), same) {
                     let node = self.nodes.get(&old_child);
                     if node.is_some_and(|node| node.parent == Some(id)) {
                         self.remove(old_child, changes);
@@ -198,7 +242,7 @@ impl TreeMetadata {
                 facts,
             },
         );
-        topology
+        (topology, same)
     }
     fn sync_branch(
         &mut self,
@@ -226,15 +270,28 @@ impl TreeMetadata {
                 && (node.children.iter().copied())
                     .eq(element.children().iter().map(|child| child.id()))
         });
-        let topology = !same && self.replace(element, parent, facts, changes);
+        let (topology, (before, after)) = if same {
+            (false, (element.children().len(), 0))
+        } else {
+            self.replace(element, parent, facts, changes)
+        };
         let below = match below {
             Below::New if topology => Below::All,
             Below::New => return,
             below => below,
         };
-        for child in element.children() {
-            let all = below == Below::All || self.subtrees.contains(&id);
-            let below = if all { Below::All } else { below };
+        let all = below == Below::All || self.subtrees.contains(&id);
+        let below = if all { Below::All } else { below };
+        let after = element.children().len() - after;
+        for (index, child) in element.children().iter().enumerate() {
+            // One that was here before is known to belong here.
+            if below == Below::Changed
+                && (index < before || index >= after)
+                && !self.open.contains(&child.id())
+                && layout_state::unchanged_since(child.as_ref(), self.synced)
+            {
+                continue;
+            }
             self.sync_branch(child.as_ref(), Some(id), below, changes);
         }
     }

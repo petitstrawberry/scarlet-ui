@@ -32,11 +32,22 @@ pub(crate) use space::{Space, point_for_children, subtree_transform};
 pub use tree::{ElementTree, generate_element_id};
 pub use vstack::VStackElement;
 
-// Scroll dependency metadata survives placement-only updates. Build/layout and
-// structural notifications invalidate it before the next input/frame pass.
+// What an element remembers about the structure below it. While its last layout
+// is valid, only this revision and that layout count.
 static SCROLL_STRUCTURE_REVISION: core::sync::atomic::AtomicUsize =
     core::sync::atomic::AtomicUsize::new(1);
+// Other elements cannot tell what changed below them, so any layout counts.
+static LAYOUT_REVISION: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(1);
+/// A layout was done, or something else was reported to the elements around it.
+pub(crate) fn note_layout() {
+    LAYOUT_REVISION.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+}
+pub(crate) fn layout_revision() -> usize {
+    LAYOUT_REVISION.load(core::sync::atomic::Ordering::Relaxed)
+}
+/// The structure changed without a layout.
 pub(crate) fn invalidate_scroll_structure() {
+    note_layout();
     SCROLL_STRUCTURE_REVISION.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }
 pub(crate) fn scroll_structure_revision() -> usize {

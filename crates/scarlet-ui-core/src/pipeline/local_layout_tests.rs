@@ -7,7 +7,8 @@ use crate::renderer::{BackendFrame, PaintBackend};
 use crate::state::{State, generate_state_id};
 use crate::view::{View, ViewExt};
 use crate::views::{
-    HStack, Rectangle, ScrollView, Spacer, Surface, SurfaceRole, Text, VStack, Window, ZStack,
+    HStack, LazyVStack, Rectangle, ScrollView, Select, Spacer, Surface, SurfaceRole, Text, VStack,
+    Window, ZStack,
 };
 use alloc::rc::Rc;
 use core::cell::RefCell;
@@ -72,6 +73,23 @@ fn places(pipeline: &RenderingPipeline) -> Vec<Rect> {
     places
 }
 
+/// What each element says of itself and of what is below it.
+fn answers(pipeline: &RenderingPipeline) -> Vec<[bool; 3]> {
+    fn walk(element: &dyn Element, answers: &mut Vec<[bool; 3]>) {
+        answers.push([
+            element.fill_width(),
+            element.fill_height(),
+            element.has_scroll_dependencies(),
+        ]);
+        for child in element.children() {
+            walk(child.as_ref(), answers);
+        }
+    }
+    let mut answers = Vec::new();
+    walk(pipeline.element_tree().root().unwrap(), &mut answers);
+    answers
+}
+
 std::thread_local! {
     static QUIET: core::cell::Cell<bool> = const { core::cell::Cell::new(true) };
 }
@@ -125,7 +143,10 @@ impl Changing {
         let value = self.0.get();
         let color = Color::rgb((value * 37 % 200) as u8, 90, (value * 71 % 200) as u8);
         let side = 6.0 + (value % 4) as f32 * 3.0;
-        match value % 9 {
+        let kind = value
+            .checked_sub(100)
+            .map_or(value % 9, |rest| rest % 2 + 10);
+        match kind {
             0 => Box::new(Text::new("a").font_size(10.0)) as Box<dyn View>,
             1 => Box::new(Text::new("wide label").font_size(10.0)),
             2 => Box::new(Rectangle::new().fill(color).frame(14.0, side)),
@@ -146,6 +167,14 @@ impl Changing {
                     .frame(side, 9.0)
                     .offset(3.0, 1.0),
             ),
+            // Follows what is visible, and wants all the width there is.
+            10 => Box::new(LazyVStack::new(3, 5.0, move |_| {
+                Rectangle::new().fill(color).frame(9.0, 4.0)
+            })),
+            11 => Box::new(Select::new(
+                vec!["a".into()],
+                crate::state::Binding::constant(0usize),
+            )),
             _ => Box::new(Rectangle::new().fill(color).frame(side, 9.0).opacity(0.5)),
         }
     }
@@ -177,17 +206,25 @@ fn check_with(name: &str, seed: u32, view: &impl Fn(&[Cell]) -> Box<dyn View>) {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         (seed >> 16) % limit
     };
+    // The last ones stand for views that are not among the usual ones.
+    let kind = |value| if value < 36 { value } else { value + 64 };
     let cells: Vec<Cell> = (0..120)
-        .map(|_| State::new(generate_state_id(), next(36)))
+        .map(|_| State::new(generate_state_id(), kind(next(40))))
         .collect();
     let (mut pipeline, pixels) = mount(ZStack::new(vec![view(&cells)]));
     for step in 0..60 {
         for _ in 0..next(3) + 1 {
-            cells[next(12) as usize].set(next(36));
+            cells[next(12) as usize].set(kind(next(40)));
         }
         pipeline.render_for_present().unwrap();
         let (fresh, expected) = mount(ZStack::new(vec![view(&cells)]));
         assert_eq!(places(&pipeline), places(&fresh), "{name}, step {step}");
+        assert_eq!(answers(&pipeline), answers(&fresh), "{name}, step {step}");
+        assert_eq!(
+            pipeline.scene_metadata.counts(),
+            fresh.scene_metadata.counts(),
+            "{name}, step {step}"
+        );
         assert!(
             pixels.borrow().buffer().data() == expected.borrow().buffer().data(),
             "{name}, step {step}"
@@ -222,6 +259,29 @@ fn changes_in_aligned_and_layered_stacks_end_like_a_fresh_layout() {
                 row(&cells[8..]).frame(120.0, 40.0),
             ))
             .alignment(Alignment::Trailing),
+        )
+    });
+}
+
+/// What wraps a view answers for it, also where a change stays inside.
+#[test]
+fn changes_in_wrapped_views_end_like_a_fresh_layout() {
+    check("wrapped", |cells| {
+        let wrapped = |index: usize| {
+            cell(&cells[index])
+                .padding(1.0)
+                .background(Color::rgb(210, 220, 230))
+                .opacity(0.9)
+        };
+        let fixed = |index: usize| VStack::new((wrapped(index),)).frame(50.0, 30.0);
+        Box::new(
+            VStack::new((
+                HStack::new((fixed(0), fixed(1), fixed(2))),
+                HStack::new((fixed(3), fixed(4), fixed(5))),
+                HStack::new((wrapped(6), wrapped(7))),
+                wrapped(8),
+            ))
+            .spacing(2.0),
         )
     });
 }

@@ -382,6 +382,13 @@ pub trait Element {
     /// Get mutable child Elements
     fn children_mut(&mut self) -> &mut [Box<dyn Element>];
 
+    /// The same for a walk that replaces no child and changes nothing that a
+    /// layout depends on without reporting it.
+    #[doc(hidden)]
+    fn visit_children_mut(&mut self) -> &mut [Box<dyn Element>] {
+        self.children_mut()
+    }
+
     /// Whether this shows `view` and notices by itself when any of the
     /// listenables of `view` changes.
     #[doc(hidden)]

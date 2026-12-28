@@ -32,6 +32,8 @@ pub(crate) struct LayoutState {
     valid: bool,
     /// Whether all changes are reported, so that a valid layout can be kept.
     reports: bool,
+    /// Changes with each layout and each report.
+    serial: u32,
 }
 
 impl LayoutState {
@@ -42,6 +44,7 @@ impl LayoutState {
             pass: 0,
             valid: false,
             reports: false,
+            serial: 0,
         }
     }
 
@@ -56,6 +59,7 @@ impl LayoutState {
 
     pub fn invalidate(&mut self) {
         self.valid = false;
+        self.serial = self.serial.wrapping_add(1);
     }
 
     pub fn set_reports_changes(&mut self, reports: bool) {
@@ -69,6 +73,12 @@ impl LayoutState {
     /// The pass of the last layout while it is valid.
     pub fn valid_pass(&self) -> Option<u32> {
         self.valid.then_some(self.pass)
+    }
+
+    /// Stays the same as long as nothing below was laid out or reported. `None`
+    /// if that is not certain.
+    pub fn structure(&self) -> Option<u32> {
+        (self.valid && self.reports).then_some(self.serial)
     }
 
     /// The constraints of the last layout, if it can be kept for them.
@@ -90,7 +100,7 @@ impl LayoutState {
     pub fn start(&mut self, constraints: LayoutConstraints) {
         self.constraints = Some(constraints);
         self.pass = PASS.load(Ordering::Relaxed);
-        self.valid = false;
+        self.invalidate();
     }
 
     /// The layout is done, and asking again would give the same.

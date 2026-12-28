@@ -368,6 +368,11 @@ impl SelectRenderObject {
 
     /// Window viewport translated into this control's local coordinates.
     /// It is supplied by the pipeline, independently of ancestor scroll clips.
+    #[cfg(test)]
+    pub(crate) fn popup_viewport(&self) -> Option<Rect> {
+        self.popup_viewport
+    }
+
     pub(crate) fn set_popup_viewport(&mut self, viewport: Rect) -> bool {
         if self.popup_viewport == Some(viewport) {
             return false;
