@@ -128,7 +128,7 @@ pub(crate) fn for_each_shortcut(
     editing: bool,
     found: &mut dyn FnMut(&dyn Element, &KeyboardShortcutRenderObject),
 ) {
-    if element.is_leaving() {
+    if element.is_leaving() || !element.occupies_layout() {
         return;
     }
     if let Some(object) = element.render_object().and_then(|object| {

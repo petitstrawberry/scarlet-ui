@@ -25,6 +25,13 @@ pub(crate) fn point_for_children(element: &dyn Element, point: Point) -> Point {
     }
 }
 
+/// Whether a point from the element's parent is on the element itself. One that
+/// takes no part in the layout, such as an optional view without content, still
+/// has the size it was last given.
+pub(crate) fn is_hit(element: &dyn Element, point: Point) -> bool {
+    element.occupies_layout() && element.hit_test(point)
+}
+
 /// Where an element is. `origin` sums the positions of its ancestors as if none
 /// were transformed, and `outer` maps that flat space to the window.
 #[derive(Clone, Copy, Debug)]

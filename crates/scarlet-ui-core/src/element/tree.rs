@@ -612,7 +612,7 @@ impl ElementTree {
         }
 
         // Check this element
-        if element.hit_test(point) {
+        if super::is_hit(element, point) {
             return Some(element);
         }
 
@@ -644,7 +644,7 @@ impl ElementTree {
                     .downcast_ref::<crate::views::SelectRenderObject>()
             })
             .is_some_and(|select| select.is_expanded());
-        if is_expanded_select && element.hit_test(point) {
+        if is_expanded_select && super::is_hit(element, point) {
             return Some(element);
         }
 
