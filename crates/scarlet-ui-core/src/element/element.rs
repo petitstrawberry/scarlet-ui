@@ -550,6 +550,13 @@ pub trait Element {
         None
     }
 
+    /// What surrounds this element, which its render object can read while it
+    /// draws. `None` for elements that do not know.
+    #[doc(hidden)]
+    fn environment(&self) -> Option<&crate::environment::Values> {
+        None
+    }
+
     /// Get the RenderObject for this Element (if any)
     ///
     /// Elements that wrap RenderObjects (e.g., RenderElement) should return

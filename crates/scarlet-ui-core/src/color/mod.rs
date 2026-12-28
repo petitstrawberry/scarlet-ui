@@ -6,14 +6,19 @@
 //! - macOS-style system colors
 //! - Window-specific colors
 
+pub mod adaptive;
 pub mod base;
 pub mod palette;
 pub mod scheme;
 pub mod semantic;
 pub mod system;
 
+pub use adaptive::{AdaptiveColor, SystemColor};
 pub use base::{Color, ColorComponent};
 pub use palette::ColorPalette;
 pub use scheme::ColorScheme;
 pub use semantic::SemanticColor;
 pub use system::SystemColors;
+
+#[cfg(test)]
+mod tests;

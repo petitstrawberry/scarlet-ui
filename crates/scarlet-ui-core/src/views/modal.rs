@@ -15,7 +15,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, AccessibilityRole};
 use crate::animation::{Animation, Edge, Transition};
-use crate::color::{Color, ColorPalette};
+use crate::color::{Color, ColorPalette, SystemColor};
 use crate::element::{
     Element, ElementId, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
@@ -62,6 +62,8 @@ pub(crate) struct Presentation {
     /// For Enter, when no control in the panel used it.
     confirm: Option<Action>,
     follow: Option<Follow>,
+    /// What dims the window below a sheet or an alert.
+    dimming: Color,
 }
 
 /// Where the preview of a drag is.
@@ -93,6 +95,7 @@ impl Presentation {
             click_outside: None,
             confirm: None,
             follow: Some(follow),
+            dimming: Color::CLEAR,
         }
     }
 
@@ -120,6 +123,7 @@ impl Presentation {
             click_outside: self.click_outside,
             confirm: self.confirm,
             follow: self.follow,
+            dimming: None,
         };
         let nearby = Transition::opacity().animation(APPEAR_NEARBY);
         match self.kind {
@@ -151,6 +155,7 @@ impl Presentation {
             click_outside: None,
             confirm: None,
             follow: None,
+            dimming: Some(self.dimming),
         };
         let fade = Transition::opacity().animation(APPEAR);
         vec![
@@ -302,6 +307,7 @@ impl<T: Clone + 'static, F: Fn(&State<T>) -> Option<Box<dyn View>>> Source for S
             click_outside: dismiss,
             confirm: None,
             follow: None,
+            dimming: ColorPalette::current().overlay(),
         })
     }
 }
@@ -346,7 +352,6 @@ impl Source for HelpSource {
         if self.text.is_empty() {
             return None;
         }
-        let palette = ColorPalette::default();
         let size = TextStyle::Caption.font_size();
         // Ask for a width only where a longer text has to wrap.
         let (width, _) = crate::graphics::measure_text_sized(&self.text, size);
@@ -363,7 +368,7 @@ impl Source for HelpSource {
             content: Box::new(
                 Surface::new(text, SurfaceRole::Floating)
                     .elevation(ElevationRole::Floating)
-                    .fill(palette.surface())
+                    .fill(SystemColor::Surface)
                     .corner_radius(6.0)
                     // The view it explains has the text as its hint.
                     .accessibility_hidden(true),
@@ -372,6 +377,7 @@ impl Source for HelpSource {
             click_outside: None,
             confirm: None,
             follow: None,
+            dimming: ColorPalette::current().overlay(),
         })
     }
 }
@@ -541,6 +547,7 @@ impl<V: View + Clone> View for HelpView<V> {
                 )
             },
             |object, view| {
+                object.environment = environment::current();
                 object.source = view.source.clone();
                 UpdateResult::NoChange
             },
@@ -675,6 +682,7 @@ struct ModalLayer {
     click_outside: Option<Action>,
     confirm: Option<Action>,
     follow: Option<Follow>,
+    dimming: Option<Color>,
 }
 
 impl ModalLayer {
@@ -686,7 +694,7 @@ impl ModalLayer {
             .kind
             .is_modal()
             .then(|| AccessibilityProperties::new(self.role).label(self.label.clone()));
-        object.scrim = (self.kind == LayerKind::Scrim).then(|| ColorPalette::default().overlay());
+        object.scrim = self.dimming;
         object.cancel = self.cancel.clone();
         object.click_outside = self.click_outside.clone();
         object.confirm = self.confirm.clone();
@@ -1072,12 +1080,12 @@ impl Alert {
             confirm: choose(default),
             click_outside: None,
             follow: None,
+            dimming: ColorPalette::current().overlay(),
             content: panel(self.body(default, &dismiss)),
         }
     }
 
     fn body(&self, default: Option<usize>, dismiss: &Action) -> impl View + Clone + use<> {
-        let palette = ColorPalette::default();
         let width = ALERT_WIDTH - 2.0 * ALERT_PADDING;
         let half = (width - ALERT_BUTTON_GAP) / 2.0;
         let mut order: Vec<usize> = (0..self.buttons.len()).collect();
@@ -1089,13 +1097,13 @@ impl Alert {
             let mut button = Button::new(choice.label.clone()).on_click(move || chosen());
             if choice.role == ButtonRole::Destructive {
                 button = button
-                    .background_color(palette.error())
-                    .border_color(palette.error())
+                    .background_color(SystemColor::Error)
+                    .border_color(SystemColor::Error)
                     .text_color(Color::WHITE);
             } else if default == Some(index) {
                 button = button
-                    .background_color(palette.primary())
-                    .border_color(palette.primary())
+                    .background_color(SystemColor::Primary)
+                    .border_color(SystemColor::Primary)
                     .text_color(Color::WHITE);
             }
             Box::new(button.frame_width(width))

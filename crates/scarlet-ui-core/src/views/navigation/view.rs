@@ -9,7 +9,7 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
 
-use crate::color::Color;
+use crate::color::{AdaptiveColor, Color};
 use crate::geometry::Size;
 use crate::icon::{IconFill, IconStyle, IconWeight};
 use crate::input_environment::InteractionMode;
@@ -199,7 +199,7 @@ where
     /// Shared rendering style for sidebar icons.
     icon_style: IconStyle,
     /// Optional shared tint override for sidebar icons.
-    icon_color: Option<Color>,
+    icon_color: Option<AdaptiveColor>,
     /// Optional builder for the content header.
     header_builder: Option<Rc<dyn Fn() -> Box<dyn View>>>,
     /// Height reserved for the content header.
@@ -459,8 +459,8 @@ where
     /// # Returns
     ///
     /// Navigation view with the requested icon tint.
-    pub fn icon_color(mut self, color: Color) -> Self {
-        self.icon_color = Some(color);
+    pub fn icon_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.icon_color = Some(color.into());
         self
     }
 
@@ -601,7 +601,7 @@ where
     }
 
     pub(crate) fn get_icon_color(&self) -> Option<Color> {
-        self.icon_color
+        self.icon_color.map(AdaptiveColor::current)
     }
 
     /// Get the number of navigation links

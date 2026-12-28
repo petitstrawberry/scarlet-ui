@@ -298,7 +298,7 @@ impl ElementRenderObject for ToggleRenderObject {
     }
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let (mut bg_color, thumb_color) = self.colors(&palette);
         if !self.enabled {
             bg_color = style::disabled_accent(bg_color);

@@ -129,7 +129,9 @@ pub use color::system::{
     BlueColors, GrayColors, GreenColors, OrangeColors, PinkColors, PurpleColors, RedColors,
     YellowColors,
 };
-pub use color::{Color, ColorPalette, ColorScheme, SemanticColor, SystemColors};
+pub use color::{
+    AdaptiveColor, Color, ColorPalette, ColorScheme, SemanticColor, SystemColor, SystemColors,
+};
 pub use command::{dismiss_window, open_new_window, open_url, open_window};
 pub use compositor::Compositor;
 pub use element::{
@@ -221,7 +223,9 @@ pub mod prelude {
         with_transaction, without_animation,
     };
     pub use crate::application::{Application, ApplicationRunner};
-    pub use crate::color::{Color, ColorPalette, ColorScheme, SemanticColor};
+    pub use crate::color::{
+        AdaptiveColor, Color, ColorPalette, ColorScheme, SemanticColor, SystemColor,
+    };
     pub use crate::command::{dismiss_window, open_new_window, open_url, open_window};
     pub use crate::element::{
         DirtyFlags, Element, ElementId, ElementRenderObject, LayoutConstraints,

@@ -5,7 +5,7 @@ use core::any::Any;
 
 use super::{ElevationRole, Surface, SurfaceStyle, VStack};
 use crate::{
-    color::{Color, ColorPalette},
+    color::{AdaptiveColor, SystemColor},
     element::{ComponentElement, Element},
     view::{View, ViewExt},
 };
@@ -34,7 +34,7 @@ pub struct TabPane<B: View, C: View> {
     bar: B,
     content: C,
     style: SurfaceStyle,
-    border: Color,
+    border: AdaptiveColor,
     radius: f32,
 }
 
@@ -46,7 +46,7 @@ impl<B: View, C: View> TabPane<B, C> {
             bar,
             content,
             style: SurfaceStyle::bubble_glass().elevation(ElevationRole::Raised),
-            border: ColorPalette::default().divider(),
+            border: SystemColor::Divider.into(),
             radius: 16.0,
         }
     }
@@ -59,8 +59,8 @@ impl<B: View, C: View> TabPane<B, C> {
     }
 
     /// Set the frame color; the shared surface renderer paints it above content.
-    pub fn border_color(mut self, color: Color) -> Self {
-        self.border = color;
+    pub fn border_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.border = color.into();
         self
     }
 
@@ -113,6 +113,7 @@ impl<B: View + Clone, C: View + Clone> TabPane<B, C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color::Color;
     use crate::{
         geometry::Size,
         pipeline::RenderingPipeline,

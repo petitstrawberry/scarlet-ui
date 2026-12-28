@@ -1,6 +1,7 @@
 //! Window-local context menu state shared by every backend.
 use crate::accessibility::AccessibilityPart;
 use crate::element::ElementRenderObject;
+use crate::environment::Values;
 use crate::event::{Event, FocusEvent, KeyCode, KeyEvent, MouseButton, MouseEvent};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -13,11 +14,14 @@ pub(super) struct ContextMenuPopup {
     renderer: MenuRenderObject,
     origin: Point,
     viewport: Size,
+    environment: Values,
     pressed: Option<usize>,
 }
 impl ContextMenuPopup {
-    pub fn new(menu: Menu, point: Point, viewport: Size) -> Self {
+    pub fn new(menu: Menu, point: Point, viewport: Size, environment: Values) -> Self {
+        let scope = environment.enter();
         let renderer = menu.popup_renderer(viewport.width);
+        drop(scope);
         let size = renderer.size();
         let origin = Point::new(
             point.x.max(0.0).min((viewport.width - size.width).max(0.0)),
@@ -31,17 +35,21 @@ impl ContextMenuPopup {
             renderer,
             origin,
             viewport,
+            environment,
             pressed: None,
         }
     }
     pub fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>) {
+        let _scope = self.environment.enter();
         self.renderer.paint(ctx, self.origin);
     }
     #[allow(deprecated)]
     pub fn composite(&mut self, buffer: &mut crate::buffer::Buffer) {
         self.renderer
             .layout(crate::element::LayoutConstraints::unconstrained());
+        let scope = self.environment.enter();
         self.renderer.render();
+        drop(scope);
         if let Some(source) = self.renderer.get_buffer() {
             buffer.composite(source, self.origin.x as i32, self.origin.y as i32, 1.0);
         }
@@ -202,6 +210,7 @@ mod tests {
             ]),
             Point::ZERO,
             Size::new(400.0, 400.0),
+            Values::default(),
         );
         assert_eq!(popup.handle(&press(KeyCode::Down)), (true, false));
         assert_eq!(popup.renderer.hovered(), Some(2));
@@ -214,6 +223,7 @@ mod tests {
             Menu::new(vec![MenuItemContent::new("Run")]),
             Point::ZERO,
             Size::new(300.0, 200.0),
+            Values::default(),
         );
         assert_eq!(
             popup.handle(&Event::TextInputSelection {
@@ -243,6 +253,7 @@ mod tests {
             Menu::new(vec![MenuItemContent::new("Run")]),
             Point::ZERO,
             Size::new(300., 200.),
+            Values::default(),
         );
         for phase in [
             WheelPhase::Started,
@@ -273,6 +284,7 @@ mod tests {
             Menu::new(vec![MenuItemContent::new("Run")]),
             Point::new(399.0, 299.0),
             Size::new(400.0, 300.0),
+            Values::default(),
         );
         assert!(popup.origin.x + popup.renderer.size().width <= 400.0);
         assert!(popup.origin.y + popup.renderer.size().height <= 300.0);
@@ -297,6 +309,7 @@ mod tests {
             ]),
             Point::ZERO,
             Size::new(400.0, 400.0),
+            Values::default(),
         );
         assert_eq!(
             popup.handle(&Event::Mouse(MouseEvent::ButtonReleased {

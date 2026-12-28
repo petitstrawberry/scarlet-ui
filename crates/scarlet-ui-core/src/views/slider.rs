@@ -412,7 +412,7 @@ impl ElementRenderObject for SliderRenderObject {
             0.0
         };
         let fill_width = normalized_value * track_width;
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let track_color = palette
             .text_primary()
             .with_opacity(0.13)

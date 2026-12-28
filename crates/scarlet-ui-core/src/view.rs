@@ -501,7 +501,10 @@ pub trait ViewExt: View {
     ///
     /// # Arguments
     /// * `color` - The background color
-    fn background(self, color: crate::color::Color) -> crate::views::Background<Self>
+    fn background(
+        self,
+        color: impl Into<crate::color::AdaptiveColor>,
+    ) -> crate::views::Background<Self>
     where
         Self: Sized,
     {
@@ -918,6 +921,71 @@ pub trait ViewExt: View {
         crate::environment::EnvironmentView::new::<K>(self, value)
     }
 
+    /// Show this view and everything inside it in light or dark colors.
+    ///
+    /// Menus, sheets, alerts, popovers and tooltips that open from inside
+    /// follow, and so do the default colors of every control. A plain
+    /// [`Color`](crate::Color) stays as it is; use a [`SystemColor`](crate::SystemColor) or
+    /// an [`AdaptiveColor`](crate::AdaptiveColor) for one that changes too.
+    ///
+    /// The view gets no background. For a whole window use
+    /// [`Window::color_scheme`](crate::Window::color_scheme).
+    fn color_scheme(
+        self,
+        scheme: crate::color::ColorScheme,
+    ) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::environment::EnvironmentView::changing(self, move |outer| {
+            outer.with_color_scheme(scheme)
+        })
+    }
+
+    /// Show this view and everything inside it with the colors of a
+    /// [`ColorPalette`](crate::ColorPalette), and in the scheme it is for.
+    ///
+    /// Where something inside sets that scheme again, it gets this palette.
+    fn palette(
+        self,
+        palette: crate::color::ColorPalette,
+    ) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::environment::EnvironmentView::changing(self, move |outer| {
+            outer.with_palette(palette.clone())
+        })
+    }
+
+    /// Set the palettes that light and dark views in here use, without
+    /// choosing between the two.
+    fn palettes(
+        self,
+        light: crate::color::ColorPalette,
+        dark: crate::color::ColorPalette,
+    ) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::environment::EnvironmentView::changing(self, move |outer| {
+            outer.with_palettes(light.clone(), dark.clone())
+        })
+    }
+
+    /// Change the color that marks selections, values and the focus in this
+    /// view, which is [`SystemColor::Primary`](crate::SystemColor::Primary).
+    fn tint(
+        self,
+        color: impl Into<crate::color::AdaptiveColor>,
+    ) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        let color = color.into();
+        crate::environment::EnvironmentView::changing(self, move |outer| outer.with_tint(color))
+    }
+
     /// Let the user drag this view onto a
     /// [`drop_destination`](Self::drop_destination) for values of type `T` in
     /// the same window, which gets a clone of `payload`.
@@ -1022,7 +1090,11 @@ pub trait ViewExt: View {
     /// # Arguments
     /// * `color` - Border color
     /// * `width` - Border width
-    fn border(self, color: crate::color::Color, width: f32) -> crate::views::modifiers::Border<Self>
+    fn border(
+        self,
+        color: impl Into<crate::color::AdaptiveColor>,
+        width: f32,
+    ) -> crate::views::modifiers::Border<Self>
     where
         Self: Sized,
     {
@@ -1037,7 +1109,7 @@ pub trait ViewExt: View {
     /// * `radius` - Corner radius
     fn border_rounded(
         self,
-        color: crate::color::Color,
+        color: impl Into<crate::color::AdaptiveColor>,
         width: f32,
         radius: f32,
     ) -> crate::views::modifiers::Border<Self>

@@ -5,7 +5,7 @@
 use super::text_fit::{self, FittedLine, Truncation, Wrapping};
 use super::text_selection::{self, SelectableText, Selecting, SelectionLine, TextSelectionEnabled};
 use crate::buffer::Buffer;
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::LayoutConstraints;
 use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
 use crate::environment::EnvironmentKey;
@@ -98,23 +98,33 @@ pub struct Text {
     content_state: Option<crate::state::State<String>>,
     font_size: f32,
     variant: FontVariant,
-    color: Color,
+    color: AdaptiveColor,
     truncation: Truncation,
     line_limit: Option<usize>,
     heading_level: Option<u8>,
+}
+
+impl From<TextTone> for AdaptiveColor {
+    fn from(tone: TextTone) -> Self {
+        match tone {
+            TextTone::Primary => SystemColor::Text,
+            TextTone::Secondary => SystemColor::TextSecondary,
+            TextTone::Tertiary => SystemColor::TextTertiary,
+        }
+        .into()
+    }
 }
 
 impl Text {
     /// Create a new Text view with the given content
     pub fn new(content: impl Into<String>) -> Self {
         let content_str = content.into();
-        let palette = ColorPalette::default();
         Self {
             content: content_str,
             content_state: None,
             font_size: TextStyle::Body.font_size(),
             variant: FontVariant::default(),
-            color: palette.text_primary(),
+            color: SystemColor::Text.into(),
             truncation: Truncation::Tail,
             line_limit: Some(1),
             heading_level: None,
@@ -148,12 +158,12 @@ impl Text {
         self
     }
 
-    /// Apply a semantic foreground tone from the current default palette.
+    /// Apply a semantic foreground tone of the palette around the text.
     ///
     /// The text size is unchanged. A later [`Self::color`] call overrides this
     /// tone. Use [`TextTone::color`] for an explicitly chosen palette.
     pub fn tone(mut self, tone: TextTone) -> Self {
-        self.color = tone.color(&ColorPalette::default());
+        self.color = tone.into();
         self
     }
 
@@ -187,8 +197,8 @@ impl Text {
     }
 
     /// Set the text color
-    pub fn color(mut self, color: Color) -> Self {
-        self.color = color;
+    pub fn color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.color = color.into();
         self
     }
 
@@ -223,7 +233,7 @@ impl Text {
 
     /// Get the text color
     pub fn text_color(&self) -> Color {
-        self.color
+        self.color.current()
     }
 
     fn content_for_render(&self) -> String {
@@ -236,8 +246,11 @@ impl Text {
 
 impl View for Text {
     fn create_element(&self) -> Box<dyn Element> {
-        let mut render =
-            TextRenderObject::new(self.content_for_render(), self.font_size, self.color);
+        let mut render = TextRenderObject::new(
+            self.content_for_render(),
+            self.font_size,
+            self.color.current(),
+        );
         render.variant = self.variant;
         render.truncation = self.truncation;
         render.line_limit = self.line_limit;
@@ -622,7 +635,7 @@ impl ElementRenderObject for TextRenderObject {
         if self.content == content
             && self.font_size == text.font_size
             && self.variant == text.variant
-            && self.color == text.color
+            && self.color == text.color.current()
             && self.truncation == text.truncation
             && self.line_limit == text.line_limit
             && !selectable
@@ -648,7 +661,7 @@ impl ElementRenderObject for TextRenderObject {
         self.content = content;
         self.font_size = text.font_size;
         self.variant = text.variant;
-        self.color = text.color;
+        self.color = text.color.current();
         UpdateResult::Updated
     }
 
@@ -912,7 +925,7 @@ mod tests {
             .tone(TextTone::Secondary);
         assert_eq!(text.listenables().len(), 1);
         let mut render =
-            TextRenderObject::new(text.content_for_render(), text.font_size, text.color);
+            TextRenderObject::new(text.content_for_render(), text.font_size, text.text_color());
         content.set(String::from("Second"));
         assert!(matches!(render.update(&text), UpdateResult::Updated));
         render.layout(LayoutConstraints::loose(200.0, 40.0));

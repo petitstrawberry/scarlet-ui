@@ -198,7 +198,7 @@ impl ElementRenderObject for SelectionKeysRenderObject {
         let focused = self.focused.get();
         if focused {
             let bounds = Rect::new(origin, self.viewport.get());
-            style::control_focus(ctx, bounds, &ColorPalette::default());
+            style::control_focus(ctx, bounds, &ColorPalette::current());
         }
         focused
     }

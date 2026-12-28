@@ -3,7 +3,7 @@
 //! Divider is a visual separator that can be horizontal or vertical.
 
 use crate::buffer::Buffer;
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, SystemColor};
 use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::graphics;
@@ -29,17 +29,16 @@ impl Default for DividerOrientation {
 #[derive(Clone)]
 pub struct Divider {
     orientation: DividerOrientation,
-    color: Color,
+    color: AdaptiveColor,
     thickness: f32,
 }
 
 impl Divider {
     /// Create a new horizontal Divider
     pub fn new() -> Self {
-        let palette = ColorPalette::default();
         Self {
             orientation: DividerOrientation::Horizontal,
-            color: palette.divider(),
+            color: SystemColor::Divider.into(),
             thickness: 1.0,
         }
     }
@@ -51,8 +50,8 @@ impl Divider {
     }
 
     /// Set color
-    pub fn color(mut self, color: Color) -> Self {
-        self.color = color;
+    pub fn color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.color = color.into();
         self
     }
 
@@ -69,7 +68,7 @@ impl Divider {
 
     /// Get color
     pub fn get_color(&self) -> Color {
-        self.color
+        self.color.current()
     }
 
     /// Get thickness
@@ -88,7 +87,7 @@ impl View for Divider {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::new(
             self.clone(),
-            DividerRenderObject::new(self.orientation, self.color, self.thickness),
+            DividerRenderObject::new(self.orientation, self.color.current(), self.thickness),
         ))
     }
 
@@ -248,13 +247,13 @@ impl ElementRenderObject for DividerRenderObject {
             return crate::element::UpdateResult::Replaced;
         };
         if self.orientation == divider.orientation
-            && self.color == divider.color
+            && self.color == divider.color.current()
             && self.thickness == divider.thickness
         {
             return crate::element::UpdateResult::NoChange;
         }
         self.orientation = divider.orientation;
-        self.color = divider.color;
+        self.color = divider.color.current();
         self.thickness = divider.thickness;
         crate::element::UpdateResult::Updated
     }

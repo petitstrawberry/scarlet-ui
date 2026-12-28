@@ -84,17 +84,20 @@ impl RenderingPipeline {
                 let menu = performers
                     .menu
                     .and_then(|id| self.element_tree.find_element(id))
-                    .and_then(|element| element.render_object())
-                    .and_then(|object| object.context_menu());
-                let Some(menu) = menu else {
+                    .and_then(|element| {
+                        let menu = element.render_object()?.context_menu()?;
+                        Some((menu, element.environment().cloned().unwrap_or_default()))
+                    });
+                let Some((menu, environment)) = menu else {
                     return false;
                 };
-                self.open_context_menu_at(
+                self.open_context_menu_in(
                     menu,
                     Point::new(
                         bounds.origin.x + bounds.size.width / 2.0,
                         bounds.origin.y + bounds.size.height / 2.0,
                     ),
+                    environment,
                 );
                 true
             }

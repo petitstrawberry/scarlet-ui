@@ -203,14 +203,14 @@ impl GlassMaterial {
     pub fn regular() -> Self {
         Self {
             blur_radius: 18.0,
-            tint: ColorPalette::default().surface().with_opacity(0.64),
+            tint: ColorPalette::current().surface().with_opacity(0.64),
         }
     }
 
     /// Neutral button face that stays visible on a plain canvas while retaining
     /// the shared backdrop blur. This does not change menu or thumb materials.
     pub fn button() -> Self {
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let tint = match palette.scheme() {
             crate::color::ColorScheme::Light => palette.button_background().darken(0.035),
             crate::color::ColorScheme::Dark => palette.button_background().lighten(0.035),
@@ -225,7 +225,7 @@ impl GlassMaterial {
     /// legible even over a plain white canvas without adding an outline.
     pub fn editing() -> Self {
         Self {
-            tint: ColorPalette::default()
+            tint: ColorPalette::current()
                 .button_background()
                 .with_opacity(0.78),
             ..Self::regular()
@@ -236,7 +236,7 @@ impl GlassMaterial {
     pub fn thumb() -> Self {
         Self {
             blur_radius: 6.0,
-            tint: ColorPalette::default().surface().with_opacity(0.72),
+            tint: ColorPalette::current().surface().with_opacity(0.72),
         }
     }
 
@@ -245,7 +245,7 @@ impl GlassMaterial {
     pub fn floating() -> Self {
         Self {
             blur_radius: 8.0,
-            tint: ColorPalette::default().surface().with_opacity(0.52),
+            tint: ColorPalette::current().surface().with_opacity(0.52),
         }
     }
 
@@ -254,7 +254,7 @@ impl GlassMaterial {
     pub fn menu() -> Self {
         Self {
             blur_radius: 18.0,
-            tint: ColorPalette::default().surface().with_opacity(0.88),
+            tint: ColorPalette::current().surface().with_opacity(0.88),
         }
     }
 
@@ -267,6 +267,35 @@ impl GlassMaterial {
     /// Construct an explicitly configured material.
     pub const fn new(blur_radius: f32, tint: Color) -> Self {
         Self { blur_radius, tint }
+    }
+}
+
+/// The material of a view. The presets are colored by the palette around the
+/// view, so they are looked up where it is shown and not where it is made.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Glass {
+    Regular,
+    Button,
+    Editing,
+    Floating,
+    Custom(GlassMaterial),
+}
+
+impl Glass {
+    pub(crate) fn current(self) -> GlassMaterial {
+        match self {
+            Self::Regular => GlassMaterial::regular(),
+            Self::Button => GlassMaterial::button(),
+            Self::Editing => GlassMaterial::editing(),
+            Self::Floating => GlassMaterial::floating(),
+            Self::Custom(material) => material,
+        }
+    }
+}
+
+impl From<GlassMaterial> for Glass {
+    fn from(material: GlassMaterial) -> Self {
+        Self::Custom(material)
     }
 }
 
@@ -436,15 +465,13 @@ pub(crate) fn keyboard_focus(
     radius: f32,
     face: Option<Color>,
 ) {
-    let palette = ColorPalette::default();
+    let palette = ColorPalette::current();
     let primary = palette.primary();
     let width = metrics().keyboard_focus_stroke_width;
     let radius = radius_for(rect, radius);
     let is_primary = face.is_some_and(|face| {
         face.a > 0.5
-            && (face.r - primary.r).abs()
-                + (face.g - primary.g).abs()
-                + (face.b - primary.b).abs()
+            && (face.r - primary.r).abs() + (face.g - primary.g).abs() + (face.b - primary.b).abs()
                 < 0.6
     });
     if is_primary {

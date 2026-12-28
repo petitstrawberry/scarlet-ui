@@ -515,6 +515,7 @@ impl RenderingPipeline {
             .and_then(|render_object| render_object.as_any().downcast_ref::<WindowRenderObject>());
         if let Some(window) = window {
             *windows -= 1;
+            let _scope = element.environment().map(|environment| environment.enter());
             if let Some(backdrop) = window.deferred_backdrop() {
                 return Some((backdrop, absolute_origin));
             }
@@ -3002,6 +3003,7 @@ impl RenderingPipeline {
             })
             && let Some(ro) = element.render_object()
         {
+            let _scope = element.environment().map(|environment| environment.enter());
             if let Some(outer) = space.outer {
                 let mut inner = PaintContext::new();
                 painted |= ro.paint(&mut inner, abs);
@@ -3070,6 +3072,7 @@ impl RenderingPipeline {
             return false;
         }
         let before = ctx.commands().len();
+        let _scope = element.environment().map(|environment| environment.enter());
         if ro.paint(ctx, abs) || ctx.commands().len() > before {
             return true;
         }
@@ -3107,6 +3110,7 @@ impl RenderingPipeline {
         };
 
         let before = ctx.commands().len();
+        let _scope = element.environment().map(|environment| environment.enter());
         ro.paint_overlay(ctx, abs) || ctx.commands().len() > before
     }
 
@@ -3942,14 +3946,16 @@ impl RenderingPipeline {
                 .hit_test_with_path(&self.element_tree, point)
                 .and_then(|hit| {
                     hit.path.iter().rev().find_map(|element| {
-                        element
-                            .render_object()
-                            .and_then(|object| object.context_menu())
+                        let menu = element.render_object()?.context_menu()?;
+                        Some((menu, element.environment().cloned()))
                     })
                 })
-                .or_else(|| self.text_edit_context_menu(point));
-            if let Some(menu) = menu {
-                self.open_context_menu_at(menu, point);
+                .or_else(|| Some((self.text_edit_context_menu(point)?, None)));
+            if let Some((menu, environment)) = menu {
+                match environment {
+                    Some(environment) => self.open_context_menu_in(menu, point, environment),
+                    None => self.open_context_menu_at(menu, point),
+                }
                 return true;
             }
         }
@@ -4001,6 +4007,27 @@ impl RenderingPipeline {
     /// Present a menu at a window-local logical position without moving core focus.
     /// The popup is clamped to the window and dismisses on Escape or outside click.
     pub fn open_context_menu_at(&mut self, menu: crate::views::Menu, point: Point) {
+        let window = self.element_tree.root().and_then(|root| {
+            let mut element = root;
+            // Ask the window rather than what the application is made of.
+            while !element
+                .render_object()
+                .is_some_and(|object| object.as_any().is::<WindowRenderObject>())
+            {
+                element = element.children().first()?.as_ref();
+            }
+            element.environment().cloned()
+        });
+        self.open_context_menu_in(menu, point, window.unwrap_or_default());
+    }
+
+    /// Present a menu with the colors of the view it belongs to.
+    pub(super) fn open_context_menu_in(
+        &mut self,
+        menu: crate::views::Menu,
+        point: Point,
+        environment: crate::environment::Values,
+    ) {
         if menu.items().is_empty() {
             return;
         }
@@ -4009,6 +4036,7 @@ impl RenderingPipeline {
             menu,
             point,
             self.window_size,
+            environment,
         ));
         self.request_redraw();
     }

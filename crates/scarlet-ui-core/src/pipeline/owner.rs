@@ -885,9 +885,7 @@ impl PipelineOwner {
                             .is_some_and(|object| object.requires_buffer_render_for_paint());
                         if requires_buffer {
                             if subtree {
-                                if let Some(object) = element.render_object_mut() {
-                                    object.render();
-                                }
+                                PipelineOwner::render_object_of(element);
                             } else {
                                 element.render();
                             }
@@ -1024,9 +1022,15 @@ impl PipelineOwner {
             .render_object()
             .is_some_and(|render_object| render_object.requires_buffer_render_for_paint());
         if requires_buffer {
-            if let Some(render_object) = element.render_object_mut() {
-                render_object.render();
-            }
+            Self::render_object_of(element.as_mut());
+        }
+    }
+
+    /// Render the legacy buffer of an element without those below it.
+    fn render_object_of(element: &mut dyn crate::element::Element) {
+        let _scope = element.environment().map(|environment| environment.enter());
+        if let Some(object) = element.render_object_mut() {
+            object.render();
         }
     }
 

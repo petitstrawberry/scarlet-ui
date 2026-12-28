@@ -3,7 +3,7 @@
 //! Rectangle is a basic shape primitive that fills its frame with a solid color.
 
 use crate::buffer::Buffer;
-use crate::color::Color;
+use crate::color::{AdaptiveColor, Color};
 use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::graphics;
@@ -15,17 +15,17 @@ use core::any::Any;
 /// Rectangle View - displays a filled rectangle
 #[derive(Clone)]
 pub struct Rectangle {
-    color: Color,
+    color: AdaptiveColor,
     corner_radius: f32,
     border_width: f32,
-    border_color: Option<Color>,
+    border_color: Option<AdaptiveColor>,
 }
 
 impl Rectangle {
     /// Create a new Rectangle filled with the given color
     pub fn new() -> Self {
         Self {
-            color: Color::BLACK,
+            color: Color::BLACK.into(),
             corner_radius: 0.0,
             border_width: 0.0,
             border_color: None,
@@ -33,8 +33,8 @@ impl Rectangle {
     }
 
     /// Set the fill color
-    pub fn fill(mut self, color: Color) -> Self {
-        self.color = color;
+    pub fn fill(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.color = color.into();
         self
     }
 
@@ -45,15 +45,15 @@ impl Rectangle {
     }
 
     /// Set the border width and color
-    pub fn border(mut self, width: f32, color: Color) -> Self {
+    pub fn border(mut self, width: f32, color: impl Into<AdaptiveColor>) -> Self {
         self.border_width = width;
-        self.border_color = Some(color);
+        self.border_color = Some(color.into());
         self
     }
 
     /// Get the fill color
     pub fn get_color(&self) -> Color {
-        self.color
+        self.color.current()
     }
 
     /// Get the corner radius
@@ -73,10 +73,10 @@ impl View for Rectangle {
         Box::new(RenderElement::new(
             self.clone(),
             RectangleRenderObject::new(
-                self.color,
+                self.color.current(),
                 self.corner_radius,
                 self.border_width,
-                self.border_color,
+                self.border_color.map(AdaptiveColor::current),
             ),
         ))
     }
@@ -396,17 +396,17 @@ impl ElementRenderObject for RectangleRenderObject {
         let Some(rectangle) = new_view.as_any().downcast_ref::<Rectangle>() else {
             return crate::element::UpdateResult::Replaced;
         };
-        if self.color == rectangle.color
+        if self.color == rectangle.color.current()
             && self.corner_radius == rectangle.corner_radius
             && self.border_width == rectangle.border_width
-            && self.border_color == rectangle.border_color
+            && self.border_color == rectangle.border_color.map(AdaptiveColor::current)
         {
             return crate::element::UpdateResult::NoChange;
         }
-        self.color = rectangle.color;
+        self.color = rectangle.color.current();
         self.corner_radius = rectangle.corner_radius;
         self.border_width = rectangle.border_width;
-        self.border_color = rectangle.border_color;
+        self.border_color = rectangle.border_color.map(AdaptiveColor::current);
         crate::element::UpdateResult::Updated
     }
 }

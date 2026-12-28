@@ -114,7 +114,7 @@ impl ProgressViewRenderObject {
         if let Some(ref mut buffer) = self.buffer {
             let mut canvas = graphics::Canvas::for_buffer(buffer);
             canvas.fill_rect(0, 0, canvas.width(), canvas.height(), Color::TRANSPARENT);
-            let palette = ColorPalette::default();
+            let palette = ColorPalette::current();
             let y = libm::roundf(rect.origin.y) as i32;
             let width = libm::ceilf(rect.size.width) as u32;
             let height = libm::ceilf(rect.size.height) as u32;
@@ -191,7 +191,7 @@ impl ElementRenderObject for ProgressViewRenderObject {
     }
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let bg_color = style::surface_color(&palette, style::SurfaceRole::Section);
         let fill_color = palette.primary();
         let rect = self.track_rect(origin);

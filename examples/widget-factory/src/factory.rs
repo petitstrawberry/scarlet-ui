@@ -611,7 +611,7 @@ impl scarlet_ui::element::ElementRenderObject for FactoryPageLayout {
         // glass and backdrop can be retained together as one scroll layer.
         ctx.fill_rect(
             Rect::new(origin, self.0),
-            ColorPalette::light().window_background(),
+            ColorPalette::current().window_background(),
         );
         true
     }
@@ -737,7 +737,7 @@ impl Board {
             SurfaceRole::Canvas,
         )
         .corner_radius(8.0)
-        .border_rounded(ColorPalette::default().border(), 1.0, 8.0)
+        .border_rounded(SystemColor::Border, 1.0, 8.0)
         .opacity(opacity)
         .draggable(DraggedCard(title))
         .on_drag(move |active| dragged.set(active.then_some(title)))

@@ -1,6 +1,6 @@
 //! Typed icon views backed by Tabler alpha-mask rendering.
 
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::icon::{Icon, IconFill, IconSize, IconStyle, IconWeight};
@@ -15,7 +15,7 @@ pub struct IconView {
     icon: Icon,
     size: IconSize,
     style: IconStyle,
-    color: Option<Color>,
+    color: Option<AdaptiveColor>,
 }
 
 impl IconView {
@@ -125,8 +125,8 @@ impl IconView {
     /// # Returns
     ///
     /// The updated icon view.
-    pub fn color(mut self, color: Color) -> Self {
-        self.color = Some(color);
+    pub fn color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.color = Some(color.into());
         self
     }
 
@@ -220,7 +220,7 @@ impl ElementRenderObject for IconRenderObject {
             side,
             self.icon,
             self.style,
-            self.color.unwrap_or_else(|| ColorPalette::default().text()),
+            self.color.unwrap_or_else(|| ColorPalette::current().text()),
         );
         true
     }
@@ -240,14 +240,14 @@ impl ElementRenderObject for IconRenderObject {
         if self.icon == icon.icon
             && self.preferred_size == icon.size
             && self.style == icon.style
-            && self.color == icon.color
+            && self.color == icon.color.map(AdaptiveColor::current)
         {
             return crate::element::UpdateResult::NoChange;
         }
         self.icon = icon.icon;
         self.preferred_size = icon.size;
         self.style = icon.style;
-        self.color = icon.color;
+        self.color = icon.color.map(AdaptiveColor::current);
         crate::element::UpdateResult::Updated
     }
 
@@ -260,7 +260,12 @@ impl View for IconView {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::new(
             self.clone(),
-            IconRenderObject::new(self.icon, self.size, self.style, self.color),
+            IconRenderObject::new(
+                self.icon,
+                self.size,
+                self.style,
+                self.color.map(AdaptiveColor::current),
+            ),
         ))
     }
 

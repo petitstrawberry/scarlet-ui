@@ -10,7 +10,7 @@ use core::any::Any;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, TextInputElementState,
 };
@@ -20,6 +20,7 @@ use crate::graphics;
 use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
+use crate::views::style::Glass;
 
 use super::style;
 use super::text_view::paint;
@@ -39,15 +40,15 @@ pub struct TextField {
     blur_on_empty: bool,
     autofocus: bool,
     automatic_software_keyboard: bool,
-    background_color: Color,
-    material: Option<style::GlassMaterial>,
-    border_color: Color,
-    focused_border_color: Color,
+    background_color: AdaptiveColor,
+    material: Option<Glass>,
+    border_color: AdaptiveColor,
+    focused_border_color: AdaptiveColor,
     custom_focus_color: bool,
-    text_color: Color,
-    placeholder_color: Color,
+    text_color: AdaptiveColor,
+    placeholder_color: AdaptiveColor,
     /// Behind selected text; `None` derives it from the background.
-    selection_color: Option<Color>,
+    selection_color: Option<AdaptiveColor>,
     font_size: f32,
     padding: Option<f32>,
     enabled: bool,
@@ -57,7 +58,6 @@ impl TextField {
     /// Create a new text field bound to the supplied text state.
     pub fn new(text: impl Into<Binding<String>>) -> Self {
         let text = text.into().into_state();
-        let palette = ColorPalette::default();
         Self {
             text,
             placeholder: String::new(),
@@ -68,13 +68,13 @@ impl TextField {
             blur_on_empty: false,
             autofocus: false,
             automatic_software_keyboard: true,
-            background_color: style::surface_color(&palette, style::SurfaceRole::Canvas),
-            material: Some(style::GlassMaterial::editing()),
-            border_color: palette.border(),
-            focused_border_color: style::focus_highlight(&palette),
+            background_color: SystemColor::Background.into(),
+            material: Some(Glass::Editing),
+            border_color: SystemColor::Border.into(),
+            focused_border_color: SystemColor::Primary.into(),
             custom_focus_color: false,
-            text_color: palette.text(),
-            placeholder_color: palette.text_secondary(),
+            text_color: SystemColor::Text.into(),
+            placeholder_color: SystemColor::TextSecondary.into(),
             selection_color: None,
             font_size: style::CONTROL_FONT_SIZE,
             padding: None,
@@ -84,7 +84,7 @@ impl TextField {
 
     /// Override the default editing backdrop material without changing input or layout.
     pub fn material(mut self, material: style::GlassMaterial) -> Self {
-        self.material = Some(material);
+        self.material = Some(material.into());
         self
     }
 
@@ -192,8 +192,8 @@ impl TextField {
     /// # Returns
     ///
     /// The updated text field.
-    pub fn background_color(mut self, color: Color) -> Self {
-        self.background_color = color;
+    pub fn background_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.background_color = color.into();
         self.material = None;
         self
     }
@@ -207,8 +207,8 @@ impl TextField {
     /// # Returns
     ///
     /// The updated text field.
-    pub fn border_color(mut self, color: Color) -> Self {
-        self.border_color = color;
+    pub fn border_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.border_color = color.into();
         self.material = None;
         self
     }
@@ -222,8 +222,8 @@ impl TextField {
     /// # Returns
     ///
     /// The updated text field.
-    pub fn focused_border_color(mut self, color: Color) -> Self {
-        self.focused_border_color = color;
+    pub fn focused_border_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.focused_border_color = color.into();
         self.custom_focus_color = true;
         self.material = None;
         self
@@ -238,8 +238,8 @@ impl TextField {
     /// # Returns
     ///
     /// The updated text field.
-    pub fn text_color(mut self, color: Color) -> Self {
-        self.text_color = color;
+    pub fn text_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.text_color = color.into();
         self
     }
 
@@ -249,14 +249,14 @@ impl TextField {
     /// light text readable when selected.
     ///
     /// [`TextView::selection_color`]: super::text_view::TextView::selection_color
-    pub fn selection_color(mut self, color: Color) -> Self {
-        self.selection_color = Some(color);
+    pub fn selection_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.selection_color = Some(color.into());
         self
     }
 
     /// Set the placeholder color without changing the entered text or glass material.
-    pub fn placeholder_color(mut self, color: Color) -> Self {
-        self.placeholder_color = color;
+    pub fn placeholder_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.placeholder_color = color.into();
         self
     }
 
@@ -362,14 +362,14 @@ impl TextFieldRenderObject {
             automatic_software_keyboard: view.automatic_software_keyboard,
             dragging: false,
             placeholder: view.placeholder.clone(),
-            background_color: view.background_color,
-            material: view.material,
-            border_color: view.border_color,
-            focused_border_color: view.focused_border_color,
+            background_color: view.background_color.current(),
+            material: view.material.map(Glass::current),
+            border_color: view.border_color.current(),
+            focused_border_color: view.focused_border_color.current(),
             custom_focus_color: view.custom_focus_color,
-            text_color: view.text_color,
-            placeholder_color: view.placeholder_color,
-            selection_color: view.selection_color,
+            text_color: view.text_color.current(),
+            placeholder_color: view.placeholder_color.current(),
+            selection_color: view.selection_color.map(AdaptiveColor::current),
             font_size: view.font_size,
             padding: view.padding,
             enabled: view.enabled,
@@ -454,12 +454,12 @@ impl ElementRenderObject for TextFieldRenderObject {
             && self.placeholder == view.placeholder
             && self.autofocus == view.autofocus
             && self.automatic_software_keyboard == view.automatic_software_keyboard
-            && self.background_color == view.background_color
-            && self.material == view.material
-            && self.border_color == view.border_color
-            && self.focused_border_color == view.focused_border_color
-            && self.text_color == view.text_color
-            && self.placeholder_color == view.placeholder_color
+            && self.background_color == view.background_color.current()
+            && self.material == view.material.map(Glass::current)
+            && self.border_color == view.border_color.current()
+            && self.focused_border_color == view.focused_border_color.current()
+            && self.text_color == view.text_color.current()
+            && self.placeholder_color == view.placeholder_color.current()
             && self.font_size == view.font_size
             && self.padding == view.padding
             && self.enabled == view.enabled
@@ -518,7 +518,7 @@ impl ElementRenderObject for TextFieldRenderObject {
     }
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let background = if self.enabled {
             self.background_color
         } else {
@@ -656,7 +656,7 @@ impl TextFieldRenderObject {
             // Over the field's own background: over the default (light)
             // canvas, a dark field's light text would vanish when selected.
             style::text_selection_highlight(
-                ColorPalette::default().primary(),
+                ColorPalette::current().primary(),
                 self.background_color,
             )
         })

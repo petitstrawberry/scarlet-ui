@@ -3,7 +3,7 @@
 //! `SplitView` keeps its divider position in the render object. Each pane stays
 //! a normal child View subtree.
 
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, SystemColor};
 use crate::element::{ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement};
 use crate::event::{
     Event, GesturePhase, MouseButton, MouseEvent, Phase, TouchDragAxis, TouchGesture, TouchPhase,
@@ -113,8 +113,8 @@ pub struct SplitView<A: View, B: View> {
     min_second: f32,
     divider_thickness: f32,
     divider_hit_slop: f32,
-    divider_color: Color,
-    active_divider_color: Color,
+    divider_color: AdaptiveColor,
+    active_divider_color: AdaptiveColor,
 }
 
 impl<A: View, B: View> SplitView<A, B> {
@@ -129,7 +129,6 @@ impl<A: View, B: View> SplitView<A, B> {
     ///
     /// New split view with an even split.
     pub fn new(first: A, second: B) -> Self {
-        let palette = ColorPalette::default();
         Self {
             first,
             second,
@@ -141,8 +140,8 @@ impl<A: View, B: View> SplitView<A, B> {
             min_second: 0.0,
             divider_thickness: 1.0,
             divider_hit_slop: DEFAULT_DIVIDER_HIT_SLOP,
-            divider_color: palette.divider(),
-            active_divider_color: crate::views::style::focus_highlight(&palette),
+            divider_color: SystemColor::Divider.into(),
+            active_divider_color: SystemColor::Primary.into(),
         }
     }
 
@@ -283,9 +282,13 @@ impl<A: View, B: View> SplitView<A, B> {
     /// # Returns
     ///
     /// Updated split view.
-    pub fn divider_colors(mut self, normal: Color, active: Color) -> Self {
-        self.divider_color = normal;
-        self.active_divider_color = active;
+    pub fn divider_colors(
+        mut self,
+        normal: impl Into<AdaptiveColor>,
+        active: impl Into<AdaptiveColor>,
+    ) -> Self {
+        self.divider_color = normal.into();
+        self.active_divider_color = active.into();
         self
     }
 
@@ -358,7 +361,10 @@ impl<A: View, B: View> SplitView<A, B> {
     ///
     /// `(normal, active)` divider colors.
     pub fn split_divider_colors(&self) -> (Color, Color) {
-        (self.divider_color, self.active_divider_color)
+        (
+            self.divider_color.current(),
+            self.active_divider_color.current(),
+        )
     }
 }
 

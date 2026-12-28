@@ -9,6 +9,7 @@
 #![allow(deprecated)]
 
 use alloc::boxed::Box;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -20,10 +21,11 @@ use crate::accessibility::{
     AccessibilityProperties, AccessibilityRole,
 };
 use crate::buffer::Buffer;
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, ColorPalette, ColorScheme, SystemColor};
 use crate::element::{
     Element, ElementId, ElementRenderObject, LayoutConstraints, UpdateResult, WindowSizeLimits,
 };
+use crate::environment::{self, Values};
 use crate::geometry::{EdgeInsets, Point, Rect, SafeAreaEdges, Size};
 use crate::menu_model::MenuBarModel;
 use crate::pipeline::{MountContext, PipelineId};
@@ -306,7 +308,8 @@ pub struct Window<V: View> {
     movable: bool,
     decoration: WindowDecoration,
     corner_radius: f32,
-    background_color: Color,
+    background_color: AdaptiveColor,
+    colors: Vec<WindowColors>,
     opaque: bool,
     window_type: u32,
     menu_bar: Option<MenuBarModel>,
@@ -320,11 +323,27 @@ pub struct Window<V: View> {
     content: V,
 }
 
+/// A change of the colors in a window.
+#[derive(Clone)]
+enum WindowColors {
+    Scheme(ColorScheme),
+    Palette(Rc<ColorPalette>),
+    Palettes(Rc<(ColorPalette, ColorPalette)>),
+    Tint(AdaptiveColor),
+}
+
 pub trait WindowViewInfo {
     /// Edges handled by Window before laying out its content.
     fn content_safe_area_edges(&self) -> SafeAreaEdges {
         SafeAreaEdges::ALL
     }
+    /// What surrounds the content and the frame of the window, given what
+    /// surrounds the window.
+    #[doc(hidden)]
+    fn environment(&self, outer: Values) -> Values {
+        outer
+    }
+
     /// Return window metadata used by the platform window.
     ///
     /// # Returns
@@ -406,7 +425,8 @@ impl<V: View> Window<V> {
             movable: true,
             decoration: WindowDecoration::DEFAULT,
             corner_radius: style::metrics().window_radius,
-            background_color: ColorPalette::light().window_background(),
+            background_color: SystemColor::WindowBackground.into(),
+            colors: Vec::new(),
             opaque: true,
             window_type: window_type::NORMAL,
             menu_bar: None,
@@ -512,8 +532,41 @@ impl<V: View> Window<V> {
     }
 
     /// Set the background color.
-    pub fn background_color(mut self, color: Color) -> Self {
-        self.background_color = color;
+    pub fn background_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.background_color = color.into();
+        self
+    }
+
+    /// Show the window in light or dark colors, with everything in it.
+    ///
+    /// Give it a value that a state of the application decides to switch while
+    /// the window is open. It is light unless this is called. See
+    /// [`ViewExt::color_scheme`](crate::ViewExt::color_scheme) for a part of a
+    /// window.
+    pub fn color_scheme(self, scheme: ColorScheme) -> Self {
+        self.changing_colors(WindowColors::Scheme(scheme))
+    }
+
+    /// Show the window with the colors of a palette, and in the scheme it is
+    /// for. See [`ViewExt::palette`](crate::ViewExt::palette).
+    pub fn palette(self, palette: ColorPalette) -> Self {
+        self.changing_colors(WindowColors::Palette(Rc::new(palette)))
+    }
+
+    /// Set the palettes for the light and the dark scheme, without choosing
+    /// between the two.
+    pub fn palettes(self, light: ColorPalette, dark: ColorPalette) -> Self {
+        self.changing_colors(WindowColors::Palettes(Rc::new((light, dark))))
+    }
+
+    /// Change the color that marks selections, values and the focus. See
+    /// [`ViewExt::tint`](crate::ViewExt::tint).
+    pub fn tint(self, color: impl Into<AdaptiveColor>) -> Self {
+        self.changing_colors(WindowColors::Tint(color.into()))
+    }
+
+    fn changing_colors(mut self, change: WindowColors) -> Self {
+        self.colors.push(change);
         self
     }
 
@@ -760,6 +813,7 @@ impl<V: View + Clone> Clone for Window<V> {
             decoration: self.decoration,
             corner_radius: self.corner_radius,
             background_color: self.background_color,
+            colors: self.colors.clone(),
             opaque: self.opaque,
             window_type: self.window_type,
             menu_bar: self.menu_bar.clone(),
@@ -781,7 +835,19 @@ impl<V: View + Clone> WindowViewInfo for Window<V> {
     fn content_safe_area_edges(&self) -> SafeAreaEdges {
         self.content_safe_area_edges
     }
+
+    // The first one is the outermost, as for the modifiers of a view.
+    fn environment(&self, outer: Values) -> Values {
+        (self.colors.iter()).fold(outer, |values, change| match change {
+            WindowColors::Scheme(scheme) => values.with_color_scheme(*scheme),
+            WindowColors::Palette(palette) => values.with_palette((**palette).clone()),
+            WindowColors::Palettes(both) => values.with_palettes(both.0.clone(), both.1.clone()),
+            WindowColors::Tint(tint) => values.with_tint(*tint),
+        })
+    }
+
     fn window_info(&self) -> WindowInfo {
+        let _environment = self.environment(environment::current()).enter();
         let (surface_size, insets, shadow_elevation, _) = self.resolved_surface_presentation();
         WindowInfo::new(
             self.app_id.clone(),
@@ -791,7 +857,7 @@ impl<V: View + Clone> WindowViewInfo for Window<V> {
             self.menu_bar.clone(),
             self.focus_on_create,
             self.active_on_focus,
-            self.background_color,
+            self.background_color.current(),
             self.opaque,
             self.placement,
         )
@@ -844,6 +910,8 @@ impl<V: View + Clone + 'static> View for Window<V> {
     fn create_element(&self) -> Box<dyn Element> {
         // Create WindowRenderObject for the background and border.
         let window_info = self.window_info();
+        let inner = self.environment(environment::current());
+        let scope = inner.enter();
         let mut render_object =
             WindowRenderObject::from_window_info(&window_info).with_deferred_backdrop();
         render_object.content_safe_area_edges = self.content_safe_area_edges;
@@ -858,12 +926,12 @@ impl<V: View + Clone + 'static> View for Window<V> {
             );
         }
         children.push(self.content.create_element());
+        drop(scope);
 
-        Box::new(WindowRenderElement::new(
-            self.clone(),
-            render_object,
-            children,
-        ))
+        let mut element = WindowRenderElement::new(self.clone(), render_object, children);
+        // The children were made in this one, not in its equal.
+        element.inner = inner;
+        Box::new(element)
     }
 
     fn listenables(&self) -> Vec<&dyn Listenable> {
@@ -1033,7 +1101,7 @@ impl ElementRenderObject for WindowTitleBarRenderObject {
         let width_px = libm::ceilf(self.size.width.max(0.0)) as u32;
         let width = width_px as f32;
         let titlebar_rect = Rect::from_xywh(origin.x, origin.y, width, titlebar_height() as f32);
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let base_color = palette.window_titlebar_background();
         style::chrome_surface(ctx, titlebar_rect, base_color);
 
@@ -1188,6 +1256,11 @@ pub struct WindowRenderElement<C: View + Clone + WindowViewInfo> {
     view: C,
     // Preferred declaration size is independent of the platform allocation.
     // Layout can change the latter without changing application configuration.
+    /// What surrounds the window.
+    outer: Values,
+    /// What the window surrounds its content and frame with. Kept as long as it
+    /// is the same.
+    inner: Values,
     declared_size: Size,
     // Authoritative platform state, independent of the application's declaration.
     tablet_presented: bool,
@@ -1221,9 +1294,13 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
         children: Vec<Box<dyn Element>>,
     ) -> Self {
         let declared_size = view.window_info().size;
+        let outer = environment::current();
+        let inner = view.environment(outer.clone());
         Self {
             id: ElementId::generate(),
             view,
+            outer,
+            inner,
             declared_size,
             tablet_presented: false,
             content_pan_y: 0.0,
@@ -1265,7 +1342,9 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
     }
 
     fn effective_window_info(&self) -> WindowInfo {
+        let scope = self.outer.enter();
         let mut info = self.view.window_info();
+        drop(scope);
         if self.tablet_presented {
             info.decoration = WindowDecoration::NONE;
             info.corner_radius = 0.0;
@@ -1289,6 +1368,7 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
                 titlebar.unmount();
             }
         } else {
+            let _environment = self.inner.enter();
             let mut titlebar =
                 WindowTitleBarView::new(info.title.clone(), info.decoration.frame.is_custom())
                     .create_element();
@@ -1368,6 +1448,7 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
             .children
             .split_off(self.children.len() - self.modal_layers);
         let mount_context = self.mounted.then(|| MountContext::new(self.pipeline_id));
+        let _environment = self.inner.enter();
         let result = crate::element::update_children(&mut layers, &views, mount_context, true);
         self.modal_layers = layers.len();
         self.children.append(&mut layers);
@@ -1575,6 +1656,10 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
 }
 
 impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
+    fn environment(&self) -> Option<&Values> {
+        Some(&self.inner)
+    }
+
     fn id(&self) -> ElementId {
         self.id
     }
@@ -1612,6 +1697,12 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
             return UpdateResult::Replaced;
         };
         self.view = typed_view.clone();
+        self.outer = environment::current();
+        let inner = self.view.environment(self.outer.clone());
+        let recolored = !inner.has_colors_of(&self.inner);
+        if !inner.is_same_as(&self.inner) {
+            self.inner = inner;
+        }
         let mut window_info = self.effective_window_info();
         if self.declared_size == window_info.size {
             // A tiled/resized allocation must survive unrelated declarations.
@@ -1642,10 +1733,16 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
         let mut layers = self
             .children
             .split_off(self.children.len() - self.modal_layers);
+        let scope = self.inner.enter();
         let child_result =
             crate::element::update_children(&mut self.children, &child_views, mount_context, false);
+        drop(scope);
         self.children.append(&mut layers);
 
+        // The shadow and the frame are not a part of the window information.
+        if recolored && self.mounted {
+            crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+        }
         if safe_area_changed
             || chrome_changed
             || matches!(render_result, UpdateResult::Updated)
@@ -1758,6 +1855,7 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
     fn render(&mut self) {
         // Render the window background and border. The titlebar and content are
         // independent children so their paint invalidation stays separate.
+        let _scope = self.inner.enter();
         self.render_object.render();
     }
 
@@ -2361,7 +2459,7 @@ impl WindowRenderObject {
             background_color: self.background_color,
             window_geometry_insets: self.window_geometry_insets,
             shadow_elevation: self.shadow_elevation,
-            shadow_color: ColorPalette::default().window_shadow(),
+            shadow_color: ColorPalette::current().window_shadow(),
         }
     }
 
@@ -2531,7 +2629,7 @@ impl WindowRenderObject {
             );
         }
 
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let base_color = palette.window_titlebar_background();
 
         let close_rect = Self::control_button_rect_static(width, 0);
@@ -2735,7 +2833,7 @@ impl WindowRenderObject {
         }
 
         // Match the titlebar outline: one physical-looking stroke, no extra inner highlight.
-        let border_color = ColorPalette::default().window_border();
+        let border_color = ColorPalette::current().window_border();
         if width == 0 || height == 0 {
             return;
         }
@@ -2926,7 +3024,7 @@ impl ElementRenderObject for WindowRenderObject {
             && border_rect.size.width > 0.0
             && border_rect.size.height > 0.0
         {
-            let border_color = ColorPalette::default().window_border();
+            let border_color = ColorPalette::current().window_border();
             let stroke_width = WINDOW_BORDER_WIDTH as f32;
             ctx.stroke_rounded_rect(
                 border_rect,

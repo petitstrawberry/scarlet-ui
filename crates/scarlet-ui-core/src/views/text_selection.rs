@@ -255,7 +255,7 @@ impl Selecting {
         let Some(selected) = self.selection.normalized_range() else {
             return;
         };
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let color = style::text_selection_highlight(
             palette.primary(),
             style::surface_color(&palette, style::SurfaceRole::Canvas),

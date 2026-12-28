@@ -637,7 +637,7 @@ impl NavigationSidebarRenderObject {
     }
 
     fn paint_glass_bottom_bar(&self, ctx: &mut PaintContext<'_>, origin: Point) {
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let panel = self.glass_bottom_panel(origin);
         if panel.size.width <= 0.0 || panel.size.height <= 0.0 {
             return;
@@ -734,7 +734,7 @@ impl NavigationSidebarRenderObject {
     }
 
     fn paint_floating(&self, ctx: &mut PaintContext<'_>, origin: Point) {
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let panel = Rect::new(origin, self.size);
         if panel.size.width <= 0. || panel.size.height <= 0. {
             return;
@@ -803,7 +803,7 @@ impl NavigationSidebarRenderObject {
             self.paint_floating(ctx, origin);
             return;
         }
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let metrics = style::metrics();
         let width = self.size.width.max(0.0);
         let height = self.size.height.max(0.0);
@@ -1092,7 +1092,7 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
             return;
         }
         if let Some(buffer) = self.buffer.as_mut() {
-            let palette = ColorPalette::default();
+            let palette = ColorPalette::current();
             let metrics = style::metrics();
             let width = buffer.logical_width();
             let height = buffer.logical_height();

@@ -508,7 +508,7 @@ impl crate::element::ElementRenderObject for MenuRenderObject {
             );
         }
 
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let bg_color = style::GlassMaterial::menu().tint.with_opacity(1.0);
         let text_color = palette.text_primary();
         let hover_color = palette.menu_hover();
@@ -626,7 +626,7 @@ impl crate::element::ElementRenderObject for MenuRenderObject {
     }
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let text_color = palette.text_primary();
         let hover_color = palette.menu_hover();
         let separator_color = palette.divider();

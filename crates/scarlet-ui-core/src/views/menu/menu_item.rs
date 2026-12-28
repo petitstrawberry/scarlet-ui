@@ -4,7 +4,7 @@
 //! When clicked, it can show a dropdown menu.
 
 use crate::buffer::Buffer;
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::graphics;
@@ -31,9 +31,9 @@ pub struct MenuItem {
     font_size: f32,
     padding: f32,
     selected: bool,
-    foreground_color: Option<Color>,
-    hover_background_color: Option<Color>,
-    active_background_color: Option<Color>,
+    foreground_color: Option<AdaptiveColor>,
+    hover_background_color: Option<AdaptiveColor>,
+    active_background_color: Option<AdaptiveColor>,
 }
 
 impl MenuItem {
@@ -123,8 +123,8 @@ impl MenuItem {
     /// # Returns
     ///
     /// The updated menu item.
-    pub fn foreground_color(mut self, color: Color) -> Self {
-        self.foreground_color = Some(color);
+    pub fn foreground_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.foreground_color = Some(color.into());
         self
     }
 
@@ -141,9 +141,13 @@ impl MenuItem {
     /// # Returns
     ///
     /// The updated menu item.
-    pub fn interaction_background_colors(mut self, hover: Color, active: Color) -> Self {
-        self.hover_background_color = Some(hover);
-        self.active_background_color = Some(active);
+    pub fn interaction_background_colors(
+        mut self,
+        hover: impl Into<AdaptiveColor>,
+        active: impl Into<AdaptiveColor>,
+    ) -> Self {
+        self.hover_background_color = Some(hover.into());
+        self.active_background_color = Some(active.into());
         self
     }
 
@@ -211,10 +215,10 @@ impl View for MenuItem {
                 self.selected,
             )
             .with_icon(self.icon, self.icon_size)
-            .with_foreground_color(self.foreground_color)
+            .with_foreground_color(self.foreground_color.map(AdaptiveColor::current))
             .with_interaction_background_colors(
-                self.hover_background_color,
-                self.active_background_color,
+                self.hover_background_color.map(AdaptiveColor::current),
+                self.active_background_color.map(AdaptiveColor::current),
             ),
         ))
     }
@@ -337,7 +341,7 @@ impl MenuItemRenderObject {
     }
 
     fn current_background(&self) -> Color {
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         if self.pressed.is_pressed() || self.selected {
             self.active_background_color
                 .unwrap_or_else(|| palette.menu_active())
@@ -417,9 +421,9 @@ impl ElementRenderObject for MenuItemRenderObject {
             self.font_size = view.font_size;
             self.padding = view.padding;
             self.selected = view.selected;
-            self.foreground_color = view.foreground_color;
-            self.hover_background_color = view.hover_background_color;
-            self.active_background_color = view.active_background_color;
+            self.foreground_color = view.foreground_color.map(AdaptiveColor::current);
+            self.hover_background_color = view.hover_background_color.map(AdaptiveColor::current);
+            self.active_background_color = view.active_background_color.map(AdaptiveColor::current);
             crate::element::UpdateResult::Updated
         } else {
             crate::element::UpdateResult::Replaced
@@ -448,7 +452,7 @@ impl ElementRenderObject for MenuItemRenderObject {
             );
         }
         let background = self.current_background();
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let text_color = self
             .foreground_color
             .unwrap_or_else(|| palette.text_primary());
@@ -485,7 +489,7 @@ impl ElementRenderObject for MenuItemRenderObject {
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
         let background = self.current_background();
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let text_color = self
             .foreground_color
             .unwrap_or_else(|| palette.text_primary());

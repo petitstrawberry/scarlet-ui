@@ -1510,6 +1510,10 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
 }
 
 impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
+    fn environment(&self) -> Option<&crate::environment::Values> {
+        Some(&self.environment)
+    }
+
     fn advance_visual_animation(&mut self, elapsed: core::time::Duration) -> bool {
         let moved = self.advance_moves(Some(elapsed));
         let changed = self.render_object.advance_visual_animation(elapsed);
@@ -1663,17 +1667,22 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         }
         self.known.take();
         self.view = typed_view.clone();
-        self.environment = crate::environment::current();
+        let outer = core::mem::replace(&mut self.environment, crate::environment::current());
+        let recolored = !self.environment.has_colors_of(&outer);
         self.follow_environment();
         if self.control_is_disabled() {
             self.activation_key = None;
         }
-        let (render_result, render_needs_layout) = self.update_render_object_from_view();
+        let (mut render_result, mut render_needs_layout) = self.update_render_object_from_view();
         if matches!(render_result, UpdateResult::Replaced) {
             if self.mounted {
                 self.subscribe_view_listenables();
             }
             return UpdateResult::Replaced;
+        }
+        // Many render objects ask for the palette only when they draw.
+        if recolored && !matches!(render_result, UpdateResult::Updated) {
+            (render_result, render_needs_layout) = (UpdateResult::Updated, false);
         }
         self.sync_visual_animation();
         let child_result = self.update_children_from_view();
@@ -2195,7 +2204,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
 
     fn render(&mut self) {
         // Render this element first
+        let scope = self.environment.enter();
         self.render_object.render();
+        drop(scope);
 
         // Render children
         for child in &mut self.children {

@@ -8,13 +8,14 @@ use alloc::boxed::Box;
 use core::any::Any;
 use core::marker::PhantomData;
 
-use crate::color::{Color, ColorPalette};
+use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{
     ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
+use crate::views::style::Glass;
 
 use super::style;
 pub use super::style::{ChromeStyle, ElevationRole, GlassMaterial, SurfaceRole};
@@ -26,7 +27,7 @@ pub use super::style::{ChromeStyle, ElevationRole, GlassMaterial, SurfaceRole};
 /// a separate elevation adds a cast shadow when needed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfaceStyle {
-    material: GlassMaterial,
+    material: Glass,
     elevation: ElevationRole,
 }
 
@@ -34,14 +35,14 @@ impl SurfaceStyle {
     /// Bubble Glass appearance without imposing rounded corners or a shadow.
     pub fn bubble_glass() -> Self {
         Self {
-            material: GlassMaterial::regular(),
+            material: Glass::Regular,
             elevation: ElevationRole::Flat,
         }
     }
 
     /// Customize the material independently from the cast shadow.
     pub fn material(mut self, material: GlassMaterial) -> Self {
-        self.material = material;
+        self.material = material.into();
         self
     }
 
@@ -63,18 +64,18 @@ pub struct Surface<V: View> {
     role: SurfaceRole,
     elevation: ElevationRole,
     corner_radius: f32,
-    fill: Option<Color>,
-    border_color: Option<Color>,
+    fill: Option<AdaptiveColor>,
+    border_color: Option<AdaptiveColor>,
     bordered: bool,
     clip_content: bool,
-    material: Option<GlassMaterial>,
+    material: Option<Glass>,
 }
 
 impl<V: View> Surface<V> {
     /// Apply a reusable appearance while preserving this surface's shape.
     pub fn surface_style(mut self, style: SurfaceStyle) -> Self {
         self.elevation = style.elevation;
-        self.material(style.material)
+        self.glass(style.material)
     }
 
     /// Create a flat semantic surface around `inner`.
@@ -104,21 +105,21 @@ impl<V: View> Surface<V> {
     pub fn floating(inner: V) -> Self {
         Self::new(inner, SurfaceRole::Floating)
             .elevation(ElevationRole::Floating)
-            .material(GlassMaterial::floating())
+            .glass(Glass::Floating)
     }
 
     /// Create a dialog/sheet-style overlay surface.
     pub fn overlay(inner: V) -> Self {
         Self::new(inner, SurfaceRole::Overlay)
             .elevation(ElevationRole::Overlay)
-            .material(GlassMaterial::floating())
+            .glass(Glass::Floating)
     }
 
     /// Set visual elevation without changing the surface's tonal role.
     pub fn elevation(mut self, elevation: ElevationRole) -> Self {
         self.elevation = elevation;
         if elevation == ElevationRole::Raised && self.fill.is_none() && self.material.is_none() {
-            self.material = Some(GlassMaterial::regular());
+            self.material = Some(Glass::Regular);
         }
         self
     }
@@ -129,15 +130,19 @@ impl<V: View> Surface<V> {
     }
 
     /// Override the semantic fill color.
-    pub fn fill(mut self, color: Color) -> Self {
-        self.fill = Some(color);
+    pub fn fill(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.fill = Some(color.into());
         self.material = None;
         self
     }
 
     /// Use a real in-app backdrop blur and uniform tint instead of a solid fill.
     /// No decorative border is added; callers can opt into one afterward.
-    pub fn material(mut self, material: GlassMaterial) -> Self {
+    pub fn material(self, material: GlassMaterial) -> Self {
+        self.glass(material.into())
+    }
+
+    fn glass(mut self, material: Glass) -> Self {
         self.material = Some(material);
         self.bordered = false;
         self
@@ -150,8 +155,8 @@ impl<V: View> Surface<V> {
     }
 
     /// Override the semantic border color and enable the border.
-    pub fn border_color(mut self, color: Color) -> Self {
-        self.border_color = Some(color);
+    pub fn border_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
+        self.border_color = Some(color.into());
         self.bordered = true;
         self
     }
@@ -240,11 +245,11 @@ impl<V: View> SurfaceRenderObject<V> {
             role: view.role,
             elevation: view.elevation,
             corner_radius: view.corner_radius,
-            fill: view.fill,
-            border_color: view.border_color,
+            fill: view.fill.map(AdaptiveColor::current),
+            border_color: view.border_color.map(AdaptiveColor::current),
             bordered: view.bordered,
             clip_content: view.clip_content,
-            material: view.material,
+            material: view.material.map(Glass::current),
             size: Size::ZERO,
             repaint_subtree: true,
             marker: PhantomData,
@@ -323,7 +328,7 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
         if rect.size.width <= 0.0 || rect.size.height <= 0.0 {
             return false;
         }
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let radius = style::radius_for(rect, self.corner_radius);
         let fill = self.resolved_fill(&palette);
         style::elevation_shadow(ctx, rect, radius, palette.shadow(), self.elevation);
@@ -341,7 +346,7 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
         if !self.bordered || self.size.width <= 0.0 || self.size.height <= 0.0 {
             return false;
         }
-        let palette = ColorPalette::default();
+        let palette = ColorPalette::current();
         let half = style::metrics().border_width * 0.5;
         let rect = self.rect(origin).inset(EdgeInsets::all(half));
         ctx.stroke_rounded_rect(
@@ -386,23 +391,25 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
         let Some(surface) = new_view.as_any().downcast_ref::<Surface<V>>() else {
             return UpdateResult::Replaced;
         };
+        let fill = surface.fill.map(AdaptiveColor::current);
+        let border_color = surface.border_color.map(AdaptiveColor::current);
+        let material = surface.material.map(Glass::current);
         self.repaint_subtree = self.role != surface.role
             || self.elevation != surface.elevation
             || self.corner_radius != surface.corner_radius
             || self.bordered != surface.bordered
             || self.clip_content != surface.clip_content
-            || self.material != surface.material;
-        let changed = self.repaint_subtree
-            || self.fill != surface.fill
-            || self.border_color != surface.border_color;
+            || self.material != material;
+        let changed =
+            self.repaint_subtree || self.fill != fill || self.border_color != border_color;
         self.role = surface.role;
         self.elevation = surface.elevation;
         self.corner_radius = surface.corner_radius;
-        self.fill = surface.fill;
-        self.border_color = surface.border_color;
+        self.fill = fill;
+        self.border_color = border_color;
         self.bordered = surface.bordered;
         self.clip_content = surface.clip_content;
-        self.material = surface.material;
+        self.material = material;
         if changed {
             UpdateResult::Updated
         } else {
@@ -479,7 +486,7 @@ mod tests {
             .surface_shadow(ElevationRole::Raised)
             .corner_radius(3.0);
         assert_eq!(shadow.material, None);
-        assert_eq!(shadow.fill, Some(Color::CLEAR));
+        assert_eq!(shadow.fill, Some(Color::CLEAR.into()));
         assert_eq!(shadow.elevation, ElevationRole::Raised);
     }
 
