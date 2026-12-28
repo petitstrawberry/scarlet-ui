@@ -274,6 +274,11 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
         true
     }
 
+    // A panel has the size that it is given, whatever it shows.
+    fn hugs_content(&self, _: &[Box<dyn Element>]) -> (bool, bool) {
+        (false, false)
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::new(
             constraints.min_width.max(0.0),

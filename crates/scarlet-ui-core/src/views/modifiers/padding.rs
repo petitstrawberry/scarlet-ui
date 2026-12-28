@@ -149,6 +149,13 @@ impl ElementRenderObject for PaddingRenderObject {
         true
     }
 
+    fn hugs_content(&self, children: &[Box<dyn Element>]) -> (bool, bool) {
+        match children {
+            [child] => child.hugs_content(),
+            _ => (false, false),
+        }
+    }
+
     fn update_needs_layout(&self) -> bool {
         true
     }
