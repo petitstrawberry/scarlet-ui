@@ -1,0 +1,97 @@
+# Keyboard
+
+People can use a window without a pointer: Tab moves between controls, shortcuts
+reach a view from anywhere, and lists follow the arrow keys.
+
+## Moving with Tab
+
+Tab goes to the next control in the order of the description, Shift+Tab to the
+previous one. Controls that are scrolled out of view are included, and are
+scrolled into view when they get the focus. Disabled controls, those without a
+size and those covered by a sheet or an alert are left out.
+
+The focused control is marked with an outline from the first Tab until the next
+click or touch. A button that was only clicked has the focus without the outline.
+Text fields and lists show every focus.
+
+Of a virtual list, the rows near the visible ones take part. More of them come up
+as Tab moves on.
+
+## Shortcuts
+
+`keyboard_shortcut` uses a control with a key, wherever the focus is:
+
+```rust
+Button::new("Save")
+    .on_click(save)
+    .keyboard_shortcut(Shortcut::primary('s'))
+
+TextField::new(query).keyboard_shortcut(Shortcut::primary('f'))
+```
+
+Buttons, links and views with `on_click` are pressed, toggles are switched, and
+text fields and selects get the focus. In a container it is the first control that
+can be used.
+
+`on_shortcut` does something that has no control:
+
+```rust
+Player::new().on_shortcut(Shortcut::key(KeyCode::Space), toggle_playing)
+```
+
+| Shortcut | Keys |
+| --- | --- |
+| `Shortcut::primary('s')` | Command+S on macOS, Ctrl+S elsewhere |
+| `Shortcut::primary('s').shift()` | The same with Shift; there are `.alt()` and `.control()` too |
+| `Shortcut::key(KeyCode::F(5))` | F5 |
+| `Shortcut::key(KeyCode::Left).with_primary()` | Command or Ctrl with the arrow key |
+| `Shortcut::DEFAULT_ACTION` | Enter, for the main button of a window or sheet |
+| `Shortcut::CANCEL_ACTION` | Escape |
+
+- The focused view gets the key first, then those around it. A shortcut is for
+  what they leave. While text is edited, shortcuts of plain letters, of arrow
+  keys and of Backspace or Delete rest.
+- Enter in a `TextField` is left to shortcuts, and to the default button of an
+  alert, unless the field has `on_submit` or `blur_on_submit`.
+- A shortcut is used once however long the key is held. On macOS, repeats with
+  Command do count.
+- It rests while its view is disabled, under a sheet or an alert, or not part of
+  the window. Inside a sheet, a shortcut for Enter or Escape comes before what
+  these keys mean for the sheet.
+- If several views have the same shortcut, the first that can be used takes it.
+- `accessibility_hidden` hides a control from `keyboard_shortcut` as well. Use
+  `on_shortcut` there.
+
+In a browser, the page keeps the keys that a mounted view has as its shortcut, and
+all others stay with the browser. Some, such as Ctrl+T and Ctrl+W, are never given
+to a page.
+
+A menu item shows a shortcut but does not listen for it, except in the menu bar of
+macOS. Give it the same one, so that both agree:
+
+```rust
+const SAVE: Shortcut = Shortcut::primary('s');
+
+MenuItem::new("Save").shortcut(SAVE)
+```
+
+To take a key before the focused view does, use `on_event_capture`.
+
+## Lists and grids
+
+```rust
+ListView::new(songs, selected, 32.0, song_row)
+    .keyboard_selection(true)
+    .on_activate(move |index| play(index))
+```
+
+The list becomes one stop for Tab, and takes the focus on a click. Then the arrow
+keys, Home, End, Page Up and Page Down move the selection and keep it in view, and
+Enter calls `on_activate`. A `GridView` moves by its rows and columns, as many as
+fit at the moment.
+
+This is for rows that are not controls themselves. A button in a row is a stop of
+its own, and has the focus after a click on it.
+
+`Table` does this by itself. Views that take keys in another way can use
+`focusable` with `on_key`.

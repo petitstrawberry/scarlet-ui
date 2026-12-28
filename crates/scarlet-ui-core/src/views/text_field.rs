@@ -797,7 +797,8 @@ pub(crate) fn handle_text_field_keyboard(
             if field.blur_on_submit {
                 render_object.set_focused(false);
             }
-            true
+            // Without a use for it here, Enter is for what is around the field.
+            field.on_submit.is_some() || field.blur_on_submit
         }
         KeyEvent::Pressed {
             keycode: KeyCode::Escape,

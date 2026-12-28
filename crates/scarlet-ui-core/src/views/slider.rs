@@ -189,6 +189,8 @@ pub struct SliderRenderObject {
     value: f32,
     enabled: bool,
     focused: bool,
+    /// Whether focus came from the keyboard, so that it has to be seen.
+    pub(crate) focus_ring: bool,
     min: f32,
     max: f32,
     size: Size,
@@ -225,6 +227,7 @@ impl SliderRenderObject {
             value: value.clamp(min, max),
             enabled: true,
             focused: false,
+            focus_ring: false,
             min,
             max,
             size: Size::new(200.0, metrics.slider_height),
@@ -495,6 +498,28 @@ impl ElementRenderObject for SliderRenderObject {
             );
         }
         true
+    }
+
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+        let shown = self.focus_ring && self.focused;
+        if shown {
+            let (start, width) = self.track_metrics();
+            let range = self.max - self.min;
+            let value = if range > 0.0 {
+                (self.value - self.min) / range
+            } else {
+                0.0
+            };
+            let radius = self.thumb_diameter().max(1.0) / 2.0 + 3.0;
+            let thumb = Rect::from_xywh(
+                origin.x + start + value * width - radius,
+                origin.y + self.size.height / 2.0 - 11.0,
+                radius * 2.0,
+                22.0,
+            );
+            style::keyboard_focus(ctx, thumb, 11.0, None);
+        }
+        shown
     }
 
     fn update(&mut self, new_view: &dyn crate::view::View) -> crate::element::UpdateResult {

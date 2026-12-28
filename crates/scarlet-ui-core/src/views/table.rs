@@ -226,7 +226,7 @@ impl<K: Ord + Clone + Send + 'static> Selection<K> {
 
 /// A state that asks for less than a rebuild when it changes.
 #[derive(Clone)]
-struct Notify<T>(State<T>, InvalidationKind);
+pub(super) struct Notify<T>(pub(super) State<T>, pub(super) InvalidationKind);
 
 impl<T: 'static> Listenable for Notify<T> {
     fn subscribe_any(&self, callback: Arc<dyn Fn() + Send + Sync>) -> SubscriptionId {

@@ -20,7 +20,7 @@ impl RenderingPipeline {
         AccessibilityTree::flatten(window, focus)
     }
 
-    fn collect_accessibility(&self) -> (Collected, AccessibilityId) {
+    pub(super) fn collect_accessibility(&self) -> (Collected, AccessibilityId) {
         let root = self.element_tree.root();
         let title = root
             .and_then(crate::application::find_window_info)
@@ -143,7 +143,12 @@ impl RenderingPipeline {
         chosen
     }
 
-    fn perform_on(&mut self, id: ElementId, part: u32, action: &AccessibilityAction) -> bool {
+    pub(super) fn perform_on(
+        &mut self,
+        id: ElementId,
+        part: u32,
+        action: &AccessibilityAction,
+    ) -> bool {
         let Some(element) = self.element_tree.find_element_mut(id) else {
             return false;
         };
@@ -156,7 +161,7 @@ impl RenderingPipeline {
 
     /// Scroll the ancestors of an element, innermost first, until `bounds` is
     /// in view. Returns whether anything moved.
-    fn reveal(&mut self, id: ElementId, mut bounds: Rect) -> bool {
+    pub(super) fn reveal(&mut self, id: ElementId, mut bounds: Rect) -> bool {
         let Some(path) = self.element_tree.find_path_ids(id) else {
             return false;
         };
@@ -180,7 +185,10 @@ impl RenderingPipeline {
             let target = space.local_rect(bounds);
             // Prefer the start of something larger than the viewport.
             let distance = |start: f32, end: f32, length: f32| {
-                if start < 0.0 || end - start > length {
+                if start <= 0.0 && end >= length {
+                    // It fills the viewport already.
+                    0.0
+                } else if start < 0.0 || end - start > length {
                     start
                 } else {
                     (end - length).max(0.0)
@@ -190,7 +198,23 @@ impl RenderingPipeline {
                 offset.x + distance(target.left(), target.right(), viewport.width),
                 offset.y + distance(target.top(), target.bottom(), viewport.height),
             );
+            // Others can only show what this one does.
+            let shown = |bounds: Rect| {
+                let window = space.to_window(Rect::new(space.origin, viewport));
+                if !bounds.overlaps(&window) {
+                    return bounds;
+                }
+                let left = bounds.left().max(window.left());
+                let top = bounds.top().max(window.top());
+                Rect::from_xywh(
+                    left,
+                    top,
+                    bounds.right().min(window.right()) - left,
+                    bounds.bottom().min(window.bottom()) - top,
+                )
+            };
             if !self.perform_on(scroller, 0, &AccessibilityAction::ScrollTo(wanted)) {
+                bounds = shown(bounds);
                 continue;
             }
             moved = true;
@@ -200,13 +224,13 @@ impl RenderingPipeline {
                 .and_then(|element| element.accessibility())
                 .and_then(|info| info.properties.scroll)
                 .map_or(offset, |scroll| scroll.offset);
-            bounds = space.to_window(Rect::new(
+            bounds = shown(space.to_window(Rect::new(
                 Point::new(
                     space.origin.x + target.left() - (reached.x - offset.x),
                     space.origin.y + target.top() - (reached.y - offset.y),
                 ),
                 target.size,
-            ));
+            )));
         }
         moved
     }

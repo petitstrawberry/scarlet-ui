@@ -285,7 +285,7 @@ fn reverse_tab_without_focus_starts_at_the_last_target() {
 }
 
 #[test]
-fn traversal_skips_zero_sized_and_clipped_offscreen_controls() {
+fn traversal_reaches_scrolled_controls_and_skips_those_never_visible() {
     let scroll = ScrollView::new(VStack::new((
         TextField::new(state(String::from("visible"))).frame(180.0, 32.0),
         Spacer::new().frame_height(120.0),
@@ -299,11 +299,13 @@ fn traversal_skips_zero_sized_and_clipped_offscreen_controls() {
         Select::new(vec![], state(0)),
     )));
     let order = pipeline.element_tree().keyboard_focus_candidates();
-    assert_eq!(order.len(), 1);
-    assert!(tab(&mut pipeline, false));
-    assert_eq!(focused(&pipeline), Some(order[0]));
-    assert!(tab(&mut pipeline, false));
-    assert_eq!(focused(&pipeline), Some(order[0]));
+    assert_eq!(order.len(), 2);
+    for stop in [0, 1, 0] {
+        assert!(tab(&mut pipeline, false));
+        assert_eq!(focused(&pipeline), Some(order[stop]));
+        // It stays the same whatever is scrolled into view.
+        assert_eq!(pipeline.element_tree().keyboard_focus_candidates(), order);
+    }
 }
 
 #[test]
@@ -585,7 +587,7 @@ fn page_navigation_reveals_offscreen_form_actions_without_pointer_input() {
         .frame(200.0, 80.0),
     );
     pipeline.render_for_present().unwrap();
-    assert_eq!(pipeline.element_tree().keyboard_focus_candidates().len(), 1);
+    assert_eq!(pipeline.element_tree().keyboard_focus_candidates().len(), 2);
     assert!(tab(&mut pipeline, false));
     assert!(press(&mut pipeline, KeyCode::PageDown));
     assert_eq!(offsets(&pipeline)[0].y, -72.0);
@@ -842,4 +844,75 @@ fn embedded_control_can_keep_tab_and_reverse_tab_without_moving_focus() {
     }
     assert_eq!(received.get(), 3);
     pipeline.teardown();
+}
+
+/// The outlines of keyboard focus, which nothing else draws this wide.
+fn focus_rings(element: &dyn Element) -> usize {
+    let mut paint = crate::renderer::PaintContext::new();
+    if let Some(object) = element.render_object() {
+        object.paint_overlay(&mut paint, Point::ZERO);
+    }
+    let own = paint
+        .commands()
+        .iter()
+        .filter(|command| {
+            matches!(command, crate::renderer::PaintCommand::StrokeRoundedRect { stroke_width, .. }
+                if *stroke_width == 2.0)
+        })
+        .count();
+    own + element
+        .children()
+        .iter()
+        .map(|child| focus_rings(child.as_ref()))
+        .sum::<usize>()
+}
+
+#[test]
+fn only_focus_from_the_keyboard_has_a_ring() {
+    let click = |pipeline: &mut RenderingPipeline| {
+        for event in [
+            crate::event::MouseEvent::ButtonPressed {
+                button: crate::event::MouseButton::Left,
+                x: 20,
+                y: 10,
+                click_count: 1,
+            },
+            crate::event::MouseEvent::ButtonReleased {
+                button: crate::event::MouseButton::Left,
+                x: 20,
+                y: 10,
+                click_count: 1,
+            },
+        ] {
+            pipeline.handle_event(&Event::Mouse(event));
+        }
+    };
+    let rings = |pipeline: &RenderingPipeline| focus_rings(pipeline.element_tree().root().unwrap());
+    let open = state(false);
+    let mut pipeline = pipeline(
+        VStack::new((
+            Button::new("Go").frame(100.0, 40.0),
+            Toggle::new(state(false)),
+            Slider::new(state(0.5)),
+        ))
+        .alignment(crate::geometry::Alignment::Leading)
+        .sheet(open.clone(), || Button::new("Done")),
+    );
+    click(&mut pipeline);
+    assert!(focused(&pipeline).is_some());
+    assert_eq!(rings(&pipeline), 0);
+    for _ in 0..4 {
+        assert!(tab(&mut pipeline, false));
+        assert_eq!(rings(&pipeline), 1);
+    }
+    // It comes back with the focus after a sheet.
+    open.set(true);
+    pipeline.render_for_present().unwrap();
+    assert_eq!(rings(&pipeline), 0);
+    open.set(false);
+    pipeline.render_for_present().unwrap();
+    press(&mut pipeline, KeyCode::F(1));
+    assert_eq!(rings(&pipeline), 1);
+    click(&mut pipeline);
+    assert_eq!(rings(&pipeline), 0);
 }

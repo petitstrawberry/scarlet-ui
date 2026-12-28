@@ -15,7 +15,7 @@ use scarlet_ui_core::{
     Application, ApplicationRunner, Buffer, Error, Result, View,
     event::{
         Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, ScrollSource,
-        WheelPhase,
+        WheelPhase, shortcut_is_registered,
     },
     geometry::{EdgeInsets, Point, Size},
     platform::{
@@ -657,7 +657,8 @@ impl WebWindow {
                     }));
                 }
                 // Keep browser shortcuts (reload, address bar, find, devtools,
-                // zoom, etc.) intact. Ordinary canvas navigation belongs to UI.
+                // zoom, etc.) intact, except for those that a view has as its
+                // own. Ordinary canvas navigation belongs to UI.
                 let navigation = matches!(
                     keycode,
                     KeyCode::Tab
@@ -680,6 +681,7 @@ impl WebWindow {
                     && matches!(keycode, KeyCode::Char('a' | 'A'));
                 if (text_allowed && (navigation || matches!(keycode, KeyCode::Char(_))))
                     || select_all
+                    || shortcut_is_registered(keycode, modifiers, false)
                 {
                     key.prevent_default();
                 }

@@ -658,6 +658,52 @@ pub trait ViewExt: View {
         crate::views::modifiers::OnEvent::new_capture(self, callback)
     }
 
+    /// Use this view with a key, wherever the keyboard focus is.
+    ///
+    /// A button is pressed, a toggle switched, and a text field gets the focus,
+    /// as the first enabled control in this view would be by a click:
+    ///
+    /// ```no_run
+    /// # use scarlet_ui_core::prelude::*;
+    /// # fn example(save: impl Fn() + 'static) {
+    /// Button::new("Save")
+    ///     .on_click(save)
+    ///     .keyboard_shortcut(Shortcut::primary('s'));
+    /// # }
+    /// ```
+    ///
+    /// The focused view and those around it get the key first, so that a text
+    /// field keeps the keys it edits with. A shortcut is used once per press.
+    /// It rests while the view is disabled, covered by a sheet or an alert, or
+    /// not part of the window. If several views have the same one, the first
+    /// that can be used takes it.
+    fn keyboard_shortcut(
+        self,
+        shortcut: crate::event::Shortcut,
+    ) -> crate::views::modifiers::KeyboardShortcut<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::KeyboardShortcut::new(self, shortcut, None)
+    }
+
+    /// Do something with a key while this view is there, for what has no
+    /// control. The rules are those of [`Self::keyboard_shortcut`].
+    fn on_shortcut(
+        self,
+        shortcut: crate::event::Shortcut,
+        action: impl Fn() + 'static,
+    ) -> crate::views::modifiers::KeyboardShortcut<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::KeyboardShortcut::new(
+            self,
+            shortcut,
+            Some(alloc::rc::Rc::new(action)),
+        )
+    }
+
     /// Name this view for screen readers and other assistive technology.
     ///
     /// Controls that show their own text do not need it. Pictures, toggles and

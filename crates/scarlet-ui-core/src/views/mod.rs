@@ -29,7 +29,10 @@ mod progress;
 mod rectangle;
 mod rich_text;
 mod scroll;
+#[cfg(test)]
+pub(crate) mod rebuilt;
 mod select;
+mod selection_keys;
 mod slider;
 mod spacer;
 mod split;

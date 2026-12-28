@@ -88,6 +88,8 @@ pub struct ToggleRenderObject {
     is_on: bool,
     enabled: bool,
     focused: bool,
+    /// Whether focus came from the keyboard, so that it has to be seen.
+    pub(crate) focus_ring: bool,
     activation_key: Option<crate::event::KeyCode>,
     hovered: bool,
     pressed: crate::views::press::PressSources,
@@ -168,6 +170,7 @@ impl ToggleRenderObject {
             is_on,
             enabled: true,
             focused: false,
+            focus_ring: false,
             activation_key: None,
             hovered: false,
             pressed: crate::views::press::PressSources::default(),
@@ -355,6 +358,20 @@ impl ElementRenderObject for ToggleRenderObject {
             );
         }
         true
+    }
+
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+        let shown = self.focus_ring && self.focused;
+        if shown {
+            let track = Rect::from_xywh(
+                origin.x - 3.0,
+                origin.y + self.size.height / 2.0 - 11.0,
+                self.size.width + 6.0,
+                22.0,
+            );
+            style::keyboard_focus(ctx, track, 11.0, None);
+        }
+        shown
     }
 
     fn update(&mut self, new_view: &dyn crate::view::View) -> crate::element::UpdateResult {

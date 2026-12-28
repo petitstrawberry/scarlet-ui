@@ -15,6 +15,9 @@ let list = ListView::new(songs.clone(), selected.clone(), 44.0, |_, song: Song, 
 `item_key` tells the items apart. With it, the visible items stay in place when
 others are added or removed above them.
 
+The [arrow keys](KEYBOARD.md#lists-and-grids) move the selection with
+`keyboard_selection(true)`.
+
 ## Loading more
 
 `on_reach_end` calls a function when the end comes near, before people see it:

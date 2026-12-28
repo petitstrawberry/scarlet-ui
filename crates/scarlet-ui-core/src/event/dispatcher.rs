@@ -124,6 +124,12 @@ pub struct EventDispatcher {
     modals: Vec<(ElementId, Option<ElementId>)>,
     // Enter or Escape while held down, and the one whose repeats are ignored.
     held_choice: Option<crate::event::KeyCode>,
+    /// Where Tab has moved focus, until that is brought into view.
+    tab_stop: Option<ElementId>,
+    /// Whether Tab was used since the last press of a pointer.
+    keyboard_navigation: bool,
+    /// The element that is marked as focused.
+    focus_ring: Option<ElementId>,
     ignored_choice: Option<crate::event::KeyCode>,
     tooltip: Option<Tooltip>,
     drags: drag::Drags,
@@ -187,6 +193,9 @@ impl EventDispatcher {
             pending_text_input_reveal: None,
             modals: Vec::new(),
             held_choice: None,
+            tab_stop: None,
+            keyboard_navigation: false,
+            focus_ring: None,
             ignored_choice: None,
             tooltip: None,
             drags: drag::Drags::default(),
@@ -338,6 +347,33 @@ impl EventDispatcher {
 
     /// Dispatch an event to the appropriate element
     pub fn dispatch(&mut self, element_tree: &mut ElementTree, event: &Event) -> bool {
+        if matches!(
+            event,
+            Event::Mouse(crate::event::MouseEvent::ButtonPressed { .. })
+        ) || matches!(event, Event::TouchFrame(frame) if frame.changes.iter().any(|change| change.phase == TouchPhase::Down))
+        {
+            self.keyboard_navigation = false;
+        }
+        let handled = self.dispatch_event(element_tree, event);
+        self.sync_focus_ring(element_tree);
+        handled
+    }
+
+    /// Mark the focused element while people move with Tab.
+    fn sync_focus_ring(&mut self, element_tree: &mut ElementTree) {
+        let target = self.focused_id.filter(|_| self.keyboard_navigation);
+        let previous = core::mem::replace(&mut self.focus_ring, target);
+        if previous == target {
+            return;
+        }
+        for (id, shown) in [(previous, false), (target, true)] {
+            if let Some(element) = id.and_then(|id| element_tree.find_element_mut(id)) {
+                element.show_focus_ring(shown);
+            }
+        }
+    }
+
+    fn dispatch_event(&mut self, element_tree: &mut ElementTree, event: &Event) -> bool {
         if crate::debug::is_enabled() {
             crate::logln!("[EventDispatcher] dispatch: {:?}", event);
         }
@@ -1543,6 +1579,11 @@ impl EventDispatcher {
                     >>()
                     .is_some_and(|field| !field.view().has_cancel_callback())
             });
+        // The buttons in a modal may have Enter and Escape as their shortcuts,
+        // which comes before what these mean for the modal itself.
+        if !handled && Self::has_modal_shortcut(element_tree, target_id, event) {
+            return false;
+        }
         if !handled && !leave_to_modal {
             if let Some(target) = element_tree.find_element_mut(target_id) {
                 handled = target.handle_event(&keyboard_event, Phase::Target);
@@ -1551,6 +1592,9 @@ impl EventDispatcher {
 
         if !handled {
             for id in path.iter().rev().skip(1) {
+                if Self::has_modal_shortcut(element_tree, *id, event) {
+                    return false;
+                }
                 if let Some(element) = element_tree.find_element_mut(*id) {
                     if element.handle_event(&keyboard_event, Phase::Bubble) {
                         handled = true;
@@ -1564,6 +1608,39 @@ impl EventDispatcher {
             crate::logln!("[EventDispatcher] keyboard handled={}", handled);
         }
         handled
+    }
+
+    /// Whether `id` is the layer of a modal with a view in it that has this key
+    /// press as its shortcut.
+    fn has_modal_shortcut(
+        element_tree: &ElementTree,
+        id: ElementId,
+        event: &crate::event::KeyEvent,
+    ) -> bool {
+        let crate::event::KeyEvent::Pressed { keycode, modifiers } = event else {
+            return false;
+        };
+        if !crate::event::shortcut_is_registered(*keycode, *modifiers, false) {
+            return false;
+        }
+        let Some(layer) = element_tree.find_element(id).filter(|element| {
+            element.render_object().is_some_and(|object| {
+                object
+                    .as_any()
+                    .is::<crate::views::modal::ModalLayerRenderObject>()
+            })
+        }) else {
+            return false;
+        };
+        let mut found = false;
+        crate::views::modifiers::for_each_shortcut(
+            layer,
+            *keycode,
+            *modifiers,
+            false,
+            &mut |_, _| found = true,
+        );
+        found
     }
 
     /// Whether this is the Enter or Escape that opened or closed a modal, still
@@ -1655,7 +1732,14 @@ impl EventDispatcher {
             return false;
         };
         self.set_focused_element(element_tree, target_id, &path);
+        self.tab_stop = Some(target_id);
+        self.keyboard_navigation = true;
         true
+    }
+
+    /// Where the last event moved focus with Tab.
+    pub(crate) fn take_tab_stop(&mut self) -> Option<ElementId> {
+        self.tab_stop.take()
     }
 
     fn reset_text_input_reveal(&mut self, tree: &mut ElementTree) -> bool {
@@ -2176,6 +2260,11 @@ impl EventDispatcher {
     /// several are mounted together, the last declared request wins; this also
     /// lets an autofocus child take precedence over its focusable wrapper.
     pub(crate) fn reconcile_keyboard_focus(&mut self, element_tree: &mut ElementTree) {
+        self.reconcile_focus_target(element_tree);
+        self.sync_focus_ring(element_tree);
+    }
+
+    fn reconcile_focus_target(&mut self, element_tree: &mut ElementTree) {
         let restored = self.reconcile_modals(element_tree);
         let mut claims = element_tree.keyboard_focus_claims();
         if let Some((modal, _)) = self.modals.last().copied() {
