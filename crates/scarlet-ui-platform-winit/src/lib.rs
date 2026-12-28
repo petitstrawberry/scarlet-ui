@@ -641,6 +641,7 @@ impl WinitEventState {
     }
 
     /// Leave the pointer to the system, which moves the window with it.
+    #[cfg(any(target_os = "macos", test))]
     fn begin_native_move(&mut self) {
         self.reconcile_pointer_buttons(0);
         self.native_move_active = true;
