@@ -10,7 +10,7 @@ use crate::element::{
 };
 use crate::geometry::{Affine, Point, Size};
 use crate::view::View;
-use alloc::{boxed::Box, vec};
+use alloc::boxed::Box;
 use core::{any::Any, time::Duration};
 
 /// A view that animates when it is inserted into or removed from its parent.
@@ -32,7 +32,7 @@ impl<V: View> TransitionView<V> {
 
 impl<V: View + Clone> View for TransitionView<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| TransitionRenderObject::new(view.transition),
             |render, view| {
@@ -40,7 +40,7 @@ impl<V: View + Clone> View for TransitionView<V> {
                 render.transition = view.transition;
                 UpdateResult::NoChange
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 

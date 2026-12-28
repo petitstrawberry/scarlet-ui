@@ -80,6 +80,12 @@ pub trait View: Any + ViewClone {
         None
     }
 
+    /// This view as a modifier that only arranges its content.
+    #[doc(hidden)]
+    fn layout_modifier(&self) -> Option<&dyn crate::views::modifiers::LayoutModifier> {
+        None
+    }
+
     /// Get this View as Any for downcasting
     fn as_any(&self) -> &dyn Any;
 

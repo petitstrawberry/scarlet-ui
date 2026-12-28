@@ -2,13 +2,13 @@
 //!
 //! Constrains a child view to a specific size and centers smaller content.
 
+use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::animation::{Animated, Animation, current_transaction};
 use crate::element::LayoutConstraints;
 use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
 use crate::geometry::{Alignment, Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
-use alloc::vec;
 use core::any::Any;
 use core::time::Duration;
 
@@ -126,35 +126,42 @@ impl<V: View> Frame<V> {
     pub fn height_value(&self) -> Option<f32> {
         self.height
     }
+
+    fn create_render_object(&self) -> FrameRenderObject {
+        let mut render = FrameRenderObject::new(
+            self.width,
+            self.height,
+            self.min_width,
+            self.min_height,
+            self.max_width,
+            self.max_height,
+        );
+        render.content_alignment = self.content_alignment;
+        render
+    }
+
+    fn update_render_object(&self, render: &mut FrameRenderObject) -> UpdateResult {
+        let alignment_changed = render.content_alignment != self.content_alignment;
+        render.content_alignment = self.content_alignment;
+        let result = render.update_frame(self, current_transaction().effective_animation());
+        if alignment_changed {
+            UpdateResult::Updated
+        } else {
+            result
+        }
+    }
 }
 
 impl<V: View + Clone> View for Frame<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        if let Some(element) = chain::create_element(self) {
+            return element;
+        }
+        Box::new(RenderElement::with_view_content(
             self.clone(),
-            |view| {
-                let mut render = FrameRenderObject::new(
-                    view.width,
-                    view.height,
-                    view.min_width,
-                    view.min_height,
-                    view.max_width,
-                    view.max_height,
-                );
-                render.content_alignment = view.content_alignment;
-                render
-            },
-            |render, view| {
-                let alignment_changed = render.content_alignment != view.content_alignment;
-                render.content_alignment = view.content_alignment;
-                let result = render.update_frame(view, current_transaction().effective_animation());
-                if alignment_changed {
-                    UpdateResult::Updated
-                } else {
-                    result
-                }
-            },
-            |view| vec![view.inner.clone_view()],
+            Self::create_render_object,
+            |render, view| view.update_render_object(render),
+            |view| &view.inner,
         ))
     }
 
@@ -164,6 +171,27 @@ impl<V: View + Clone> View for Frame<V> {
 
     fn as_any(&self) -> &dyn Any {
         self
+    }
+
+    fn layout_modifier(&self) -> Option<&dyn LayoutModifier> {
+        Some(self)
+    }
+}
+
+impl<V: View + Clone> LayoutModifier for Frame<V> {
+    fn content(&self) -> &dyn View {
+        &self.inner
+    }
+
+    fn create_step(&self) -> LayoutStep {
+        LayoutStep::Frame(self.create_render_object())
+    }
+
+    fn update_step(&self, step: &mut LayoutStep) -> UpdateResult {
+        match step {
+            LayoutStep::Frame(render) => self.update_render_object(render),
+            _ => UpdateResult::Replaced,
+        }
     }
 }
 
@@ -424,6 +452,39 @@ impl FrameRenderObject {
         self.values.height
     }
 
+    pub(super) fn arrange(
+        &mut self,
+        constraints: LayoutConstraints,
+        content: &mut dyn Content,
+    ) -> Size {
+        let (min_width, max_width) = match self.width_value() {
+            Some(w) if w.is_finite() => (w, w),
+            Some(_) if constraints.max_width.is_finite() => {
+                (constraints.max_width, constraints.max_width)
+            }
+            _ => (constraints.min_width, constraints.max_width),
+        };
+        let (min_height, max_height) = match self.height_value() {
+            Some(h) if h.is_finite() => (h, h),
+            Some(_) if constraints.max_height.is_finite() => {
+                (constraints.max_height, constraints.max_height)
+            }
+            _ => (constraints.min_height, constraints.max_height),
+        };
+        let content_size = content.layout(LayoutConstraints {
+            min_width,
+            max_width,
+            min_height,
+            max_height,
+        });
+        let size = self.layout_with_child(content_size, constraints);
+        // The parent positions this frame; this frame owns its child's local
+        // origin. Intrinsic children (Text, Slider) may be smaller than the
+        // proposal even when the frame has an explicit size.
+        content.place(&|content| self.content_alignment.apply(size, content));
+        size
+    }
+
     /// Layout the frame using a child size
     pub fn layout_with_child(&mut self, child_size: Size, constraints: LayoutConstraints) -> Size {
         let min_w = self.values.min_width.max(constraints.min_width);
@@ -564,47 +625,9 @@ impl ElementRenderObject for FrameRenderObject {
     fn layout_with_children(
         &mut self,
         constraints: LayoutConstraints,
-        children: &mut [Box<dyn Element>],
+        mut children: &mut [Box<dyn Element>],
     ) -> Size {
-        let (min_w, max_w) = match self.width_value() {
-            Some(w) if w.is_finite() => (w, w),
-            Some(_) if constraints.max_width.is_finite() => {
-                (constraints.max_width, constraints.max_width)
-            }
-            Some(_) => (constraints.min_width, constraints.max_width),
-            None => (constraints.min_width, constraints.max_width),
-        };
-        let (min_h, max_h) = match self.height_value() {
-            Some(h) if h.is_finite() => (h, h),
-            Some(_) if constraints.max_height.is_finite() => {
-                (constraints.max_height, constraints.max_height)
-            }
-            Some(_) => (constraints.min_height, constraints.max_height),
-            None => (constraints.min_height, constraints.max_height),
-        };
-
-        let child_constraints = LayoutConstraints {
-            min_width: min_w,
-            max_width: max_w,
-            min_height: min_h,
-            max_height: max_h,
-        };
-
-        let mut child_max = Size::ZERO;
-        for child in children.iter_mut() {
-            let child_size = child.layout(child_constraints);
-            child_max.width = child_max.width.max(child_size.width);
-            child_max.height = child_max.height.max(child_size.height);
-        }
-
-        let size = self.layout_with_child(child_max, constraints);
-        // The parent positions this frame; this frame owns its child's local
-        // origin. Intrinsic children (Text, Slider) may be smaller than the
-        // proposal even when the frame has an explicit size.
-        for child in children {
-            child.set_position(self.content_alignment.apply(size, child.bounds().size));
-        }
-        size
+        self.arrange(constraints, &mut children)
     }
 
     fn size(&self) -> Size {

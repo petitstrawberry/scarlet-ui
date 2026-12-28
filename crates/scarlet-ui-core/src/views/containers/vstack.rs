@@ -3,7 +3,7 @@
 //! Arranges children in a vertical column with spacing.
 
 use super::ViewTuple;
-use crate::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use crate::element::{ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -75,18 +75,18 @@ impl<C: ViewTuple + Clone> Clone for VStack<C> {
 
 impl<C: ViewTuple + Clone + 'static> View for VStack<C> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_child_views(
             self.clone(),
             |view| VStackRenderObject::new(view.spacing, view.alignment),
-            |render, view| {
+            Some(|render: &mut VStackRenderObject, view: &Self| {
                 if render.spacing == view.spacing && render.alignment == view.alignment {
                     return crate::element::UpdateResult::NoChange;
                 }
                 render.spacing = view.spacing;
                 render.alignment = view.alignment;
                 crate::element::UpdateResult::Updated
-            },
-            |view| view.content.clone_views(),
+            }),
+            ChildViews::List(|view| view.content.view_refs()),
         ))
     }
 
@@ -108,6 +108,9 @@ pub struct VStackRenderObject {
     size: Size,
     child_sizes: Vec<Size>,
     greedy_indices: Vec<usize>,
+    measured: super::measured::Measured,
+    /// Whether the last layout divided remaining space among children.
+    shares_space: bool,
 }
 
 impl VStackRenderObject {
@@ -118,6 +121,8 @@ impl VStackRenderObject {
             size: Size::ZERO,
             child_sizes: Vec::new(),
             greedy_indices: Vec::new(),
+            measured: Default::default(),
+            shares_space: false,
         }
     }
 }
@@ -169,6 +174,7 @@ impl ElementRenderObject for VStackRenderObject {
         self.greedy_indices.clear();
         self.child_sizes.clear();
         self.child_sizes.resize(child_count, Size::ZERO);
+        self.measured.begin(children);
 
         for (index, child) in children.iter_mut().enumerate() {
             let flex = child.flex_factor();
@@ -187,7 +193,9 @@ impl ElementRenderObject for VStackRenderObject {
                 } else {
                     LayoutConstraints::new(0.0, constraints.max_width, 0.0, constraints.max_height)
                 };
-                let child_size = child.layout(child_constraints);
+                let child_size = self
+                    .measured
+                    .layout(index, child.as_mut(), child_constraints);
                 self.child_sizes[index] = child_size;
                 // Hitting a height cap does not make intrinsic content
                 // flexible. Re-measuring such nested stacks doubles work at
@@ -213,7 +221,9 @@ impl ElementRenderObject for VStackRenderObject {
                     min_height: share,
                     max_height: share,
                 };
-                let child_size = child.layout(child_constraints);
+                let child_size = self
+                    .measured
+                    .layout(index, child.as_mut(), child_constraints);
                 self.child_sizes[index] = child_size;
                 fixed_total_height += child_size.height;
                 max_width = max_width.max(child_size.width);
@@ -242,7 +252,7 @@ impl ElementRenderObject for VStackRenderObject {
                     min_height: if max_height_finite { share } else { 0.0 },
                     max_height: if max_height_finite { share } else { 0.0 },
                 };
-                let child_size = child.layout(child_constraints);
+                let child_size = self.measured.layout(i, child.as_mut(), child_constraints);
                 self.child_sizes[i] = child_size;
                 total_height += child_size.height;
                 max_width = max_width.max(child_size.width);
@@ -324,7 +334,9 @@ impl ElementRenderObject for VStackRenderObject {
                 min_height: height,
                 max_height: height,
             };
-            let child_size = child.layout(child_constraints);
+            let child_size = self
+                .measured
+                .layout(index, child.as_mut(), child_constraints);
             self.child_sizes[index] = child_size;
         }
 
@@ -339,6 +351,7 @@ impl ElementRenderObject for VStackRenderObject {
             }
         }
 
+        self.shares_space = flex_total > 0 || !self.greedy_indices.is_empty();
         self.size = Size {
             width: final_width,
             height: final_height,
@@ -351,6 +364,28 @@ impl ElementRenderObject for VStackRenderObject {
             );
         }
         self.size
+    }
+
+    fn relayout_child(&mut self, index: usize, children: &mut [Box<dyn Element>]) -> Option<bool> {
+        if !self.measured.knows(children.len()) {
+            return None;
+        }
+        let child = children.get_mut(index)?;
+        if self.shares_space {
+            return self.measured.relayout(index, child.as_mut());
+        }
+        let size = self.measured.relayout_across(
+            index,
+            child.as_mut(),
+            |size| (size.height, size.width),
+            self.size.width,
+        )?;
+        self.child_sizes[index] = size;
+        child.set_position(Point::new(
+            self.alignment.align_x(self.size.width, size.width),
+            child.position().y,
+        ));
+        Some(true)
     }
 
     fn size(&self) -> Size {

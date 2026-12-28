@@ -14,7 +14,6 @@ use crate::renderer::PaintContext;
 use crate::view::View;
 use crate::views::style::{self, ChromeStyle, GlassMaterial, SurfaceRole};
 use alloc::boxed::Box;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
 
@@ -142,7 +141,7 @@ impl<C: View + Clone> HeaderBar<C> {
 
 impl<C: View + Clone + 'static> View for HeaderBar<C> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| {
                 let mut render =
@@ -167,7 +166,7 @@ impl<C: View + Clone + 'static> View for HeaderBar<C> {
                 render.corner_radius = view.corner_radius;
                 UpdateResult::Updated
             },
-            |view| vec![view.content.clone_view()],
+            |view| &view.content,
         ))
     }
 

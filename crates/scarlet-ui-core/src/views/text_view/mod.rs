@@ -769,18 +769,31 @@ impl TextViewRenderObject {
                 self.font_stack.as_ref(),
             )
         {
-            self.layout = TextViewLayout::compute_with_inlay_hints_reusing(
-                &self.text_document,
-                self.font_size,
-                self.padding,
-                self.wrap_mode,
-                self.size,
-                self.scroll,
-                self.line_numbers,
-                self.font_stack.as_ref(),
-                &self.inlay_hints,
-                Some(&self.layout),
-            );
+            let document = self.layout.document.clone();
+            let only_edited = self.inlay_hints.is_empty()
+                && self.layout.matches_with_font_stack(
+                    &document,
+                    self.font_size,
+                    self.padding,
+                    self.wrap_mode,
+                    self.size,
+                    self.line_numbers,
+                    self.font_stack.as_ref(),
+                );
+            if !(only_edited && self.layout.apply_edit(&self.text_document)) {
+                self.layout = TextViewLayout::compute_with_inlay_hints_reusing(
+                    &self.text_document,
+                    self.font_size,
+                    self.padding,
+                    self.wrap_mode,
+                    self.size,
+                    self.scroll,
+                    self.line_numbers,
+                    self.font_stack.as_ref(),
+                    &self.inlay_hints,
+                    Some(&self.layout),
+                );
+            }
         }
         self.layout.set_viewport(self.size);
         self.layout.viewport_height = (self.visible_bottom() - self.padding * 2.0).max(1.0);

@@ -8,7 +8,6 @@ use crate::element::{Element, ElementRenderObject, LayoutConstraints, RenderElem
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
-use alloc::vec;
 use core::any::Any;
 
 /// Repaint boundary view modifier.
@@ -41,7 +40,7 @@ impl<V: View> RepaintBoundary<V> {
 
 impl<V: View + Clone> View for RepaintBoundary<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| {
                 RepaintBoundaryRenderObject::new(
@@ -59,7 +58,7 @@ impl<V: View + Clone> View for RepaintBoundary<V> {
                 render.cache_nested_boundaries = view.cache_nested_boundaries;
                 crate::element::UpdateResult::Updated
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 

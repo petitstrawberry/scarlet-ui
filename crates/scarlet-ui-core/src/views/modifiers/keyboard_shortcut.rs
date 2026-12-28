@@ -9,7 +9,6 @@ use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
-use alloc::vec;
 use core::any::Any;
 
 /// A view with a keyboard shortcut. See
@@ -33,7 +32,7 @@ impl<V: View> KeyboardShortcut<V> {
 
 impl<V: View + Clone> View for KeyboardShortcut<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| KeyboardShortcutRenderObject {
                 registration: Registration::new(view.shortcut),
@@ -49,7 +48,7 @@ impl<V: View + Clone> View for KeyboardShortcut<V> {
                 object.enabled = IsEnabled::current();
                 UpdateResult::NoChange
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 

@@ -3,11 +3,10 @@
 //! Constrains a child view to minimum/maximum dimensions.
 
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{ChildViews, Element, ElementRenderObject, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
-use alloc::vec;
 use core::any::Any;
 
 /// Size view modifier - sets size constraints
@@ -64,7 +63,7 @@ impl<V: View> SetSize<V> {
 
 impl<V: View + Clone> View for SetSize<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children(
+        Box::new(RenderElement::with_child_views(
             self.clone(),
             |view| {
                 SizeRenderObject::new(
@@ -74,7 +73,8 @@ impl<V: View + Clone> View for SetSize<V> {
                     view.max_height,
                 )
             },
-            |view| vec![view.inner.clone_view()],
+            None,
+            ChildViews::Content(|view| &view.inner),
         ))
     }
 

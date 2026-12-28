@@ -107,9 +107,11 @@ impl PaintBackend for WebPaint {
         if areas.is_empty() {
             return Err(Error::RenderError);
         }
+        // All passes of the frame go to the GPU in one submission.
+        let mut batch = self.session.batch();
         self.encoder
             .encode_frame(
-                &mut self.session.executor(),
+                &mut batch,
                 0,
                 None,
                 &composed,
@@ -123,6 +125,10 @@ impl PaintBackend for WebPaint {
                 );
                 Error::RenderError
             })?;
+        batch.finish().map_err(|error| {
+            web_sys::console::error_1(&format!("ScarletUI WebGPU submission: {error:?}").into());
+            Error::RenderError
+        })?;
         self.window
             .present(
                 &self.session,

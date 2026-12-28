@@ -1176,6 +1176,7 @@ impl RenderingPipeline {
             );
             self.store_paint_damage(partial);
         }
+        let mut window_may_have_changed = !self.pipeline_owner.last_paint_ids().is_empty();
         if self.paint_backend.supports_retained_display_lists() {
             if let Some(root) = self.element_tree.root() {
                 if force_recording_rebuild
@@ -1196,14 +1197,20 @@ impl RenderingPipeline {
                             .last_direct_scene
                             .as_ref()
                             .is_some_and(|s| s.is_self_contained() && !s.has_extensions());
-                    let leaf_synced = !force_recording_rebuild
+                    let branches_synced = !force_recording_rebuild
                         && !self.pipeline_owner.last_geometry_changed()
                         && self.pipeline_owner.last_children_ids().is_empty()
                         && self.pipeline_owner.last_composite_ids().is_empty()
                         && self
                             .retained_paint
-                            .try_sync_leaf_paint(&self.element_tree, &self.dirty_scratch.ids);
-                    if !leaf_synced {
+                            .try_sync_branches(
+                                &self.element_tree,
+                                &self.dirty_scratch.ids,
+                                self.pipeline_owner.last_self_paint_ids(),
+                            );
+                    window_may_have_changed =
+                        !branches_synced || self.retained_paint.recorded_window();
+                    if !branches_synced {
                         self.retained_paint.sync_tree(
                             root,
                             self.pipeline_owner.last_paint_ids(),
@@ -1229,7 +1236,7 @@ impl RenderingPipeline {
         if !self.direct_paint_deferred && self.paint_damage.as_ref().is_some_and(Vec::is_empty) {
             return Ok(PresentedFrame::Idle);
         }
-        if force_recording_rebuild || !self.pipeline_owner.last_paint_ids().is_empty() {
+        if force_recording_rebuild || window_may_have_changed {
             self.direct_backdrop_absent = false;
         }
         let deferred_backdrop = if self.direct_backdrop_absent {
@@ -4026,6 +4033,10 @@ mod rebuild_tests;
 #[cfg(test)]
 #[path = "metadata_tests.rs"]
 mod metadata_tests;
+
+#[cfg(test)]
+#[path = "local_layout_tests.rs"]
+mod local_layout_tests;
 
 #[cfg(test)]
 #[path = "damage_tests.rs"]

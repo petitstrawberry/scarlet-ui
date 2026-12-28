@@ -11,7 +11,6 @@ use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
 use alloc::boxed::Box;
-use alloc::vec;
 use core::any::Any;
 use core::time::Duration;
 
@@ -55,7 +54,7 @@ impl<V: View> Background<V> {
 
 impl<V: View + Clone> View for Background<V> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| {
                 let mut render = BackgroundRenderObject::new(view.color);
@@ -69,7 +68,7 @@ impl<V: View + Clone> View for Background<V> {
                     current_transaction().effective_animation(),
                 )
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 

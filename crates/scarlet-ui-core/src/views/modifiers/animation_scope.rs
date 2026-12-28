@@ -6,7 +6,7 @@ use crate::element::{
 };
 use crate::geometry::{Point, Size};
 use crate::view::View;
-use alloc::{boxed::Box, vec};
+use alloc::boxed::Box;
 use core::any::Any;
 
 /// Override the child update's animation only when `value` changes.
@@ -36,7 +36,7 @@ impl<V: View, K: Clone + PartialEq + 'static> AnimationScope<V, K> {
 
 impl<V: View + Clone, K: Clone + PartialEq + 'static> View for AnimationScope<V, K> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::with_view_children_and_updater(
+        Box::new(RenderElement::with_view_content(
             self.clone(),
             |view| AnimationScopeRenderObject::new(view.value.clone()),
             |render, view| {
@@ -45,7 +45,7 @@ impl<V: View + Clone, K: Clone + PartialEq + 'static> View for AnimationScope<V,
                 // still reconciled using child_update_transaction below.
                 UpdateResult::NoChange
             },
-            |view| vec![view.inner.clone_view()],
+            |view| &view.inner,
         ))
     }
 

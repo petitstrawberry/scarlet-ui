@@ -11,6 +11,9 @@ use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use core::cell::RefCell;
 use hashbrown::{HashMap, HashSet};
 
+/// From how many children on each is kept as one recording.
+const LONG_LIST: usize = 32;
+
 struct Transformed {
     map: Affine,
     // The children, recorded without the transform and kept while only the
@@ -37,6 +40,9 @@ struct Node {
     paint: Option<Arc<DisplayList>>,
     overlay: Option<Arc<DisplayList>>,
     group: Option<(u64, Arc<DisplayList>)>,
+    /// This child of a long list as one recording, for its content stamp, or
+    /// that it cannot be one.
+    item: RefCell<Option<(u64, Option<Arc<DisplayList>>)>>,
     reads_backdrop: bool,
     deferred_paint: bool,
 }
@@ -64,10 +70,16 @@ pub(super) struct RetainedPaint {
     // Lookup order is irrelevant: replay always follows the explicit child order.
     nodes: HashMap<ElementId, Node>,
     deferred_paint: bool,
+    /// Whether the last update of branches included a window.
+    recorded_window: bool,
     paint_scratch: HashSet<ElementId>,
     self_scratch: HashSet<ElementId>,
     structural_scratch: HashSet<ElementId>,
     path_scratch: Vec<ElementId>,
+    /// Ancestors of changed branches with their depth.
+    enclosing_scratch: Vec<(usize, ElementId)>,
+    /// Former children, each with the parent that lost it.
+    removed: Vec<(ElementId, ElementId)>,
     #[cfg(test)]
     pub(super) sync_visits: usize,
     #[cfg(test)]
@@ -84,6 +96,11 @@ impl RetainedPaint {
         self.self_scratch = HashSet::new();
         self.structural_scratch = HashSet::new();
         self.path_scratch = Vec::new();
+        self.enclosing_scratch = Vec::new();
+        self.removed = Vec::new();
+    }
+    pub fn recorded_window(&self) -> bool {
+        self.recorded_window
     }
     pub fn has_deferred_paint(&self) -> bool {
         self.deferred_paint
@@ -126,6 +143,7 @@ impl RetainedPaint {
             Point::ZERO,
             defer_outside,
         );
+        self.removed.clear();
         self.nodes
             .retain(|_, node| node.generation == self.generation);
         // Virtualization and root replacement must release a formerly large
@@ -155,11 +173,18 @@ impl RetainedPaint {
         path.first().copied() == self.root
     }
 
-    /// Paint-only leaf changes cannot move descendants or remove nodes. The
-    /// caller must exclude layout, topology, composite and full invalidations.
-    /// Validate every cached route before changing any recording; otherwise the
-    /// ordinary tree reconciliation remains the authority.
-    pub fn try_sync_leaf_paint(&mut self, tree: &ElementTree, ids: &[ElementId]) -> bool {
+    /// Update the recordings of the changed branches and of what encloses them,
+    /// without looking at the rest of the tree. The caller must exclude
+    /// composite and full invalidations, and layouts that can have moved
+    /// something outside these branches. Every cached route is validated before
+    /// any recording changes; otherwise the ordinary tree reconciliation
+    /// remains the authority.
+    pub fn try_sync_branches(
+        &mut self,
+        tree: &ElementTree,
+        ids: &[ElementId],
+        self_ids: &[ElementId],
+    ) -> bool {
         if self.deferred_paint || tree.root().map(|r| r.id()) != self.root {
             return false;
         }
@@ -176,65 +201,169 @@ impl RetainedPaint {
                 self.sync_visits += path.len();
             }
             let node = &self.nodes[id];
-            node.children.is_empty()
-                && element.children().is_empty()
-                && node.position == element.position()
-                && node.reads_backdrop
-                    == element.render_object().is_some_and(|r| r.reads_backdrop())
+            let leaf = node.children.is_empty() && element.children().is_empty();
+            // The paint of a branch covers its descendants, but not that of
+            // an element which only marked itself.
+            if leaf {
+                node.reads_backdrop == element.render_object().is_some_and(|r| r.reads_backdrop())
+            } else {
+                path.len() > 1 && !self_ids.contains(id)
+            }
         });
-        if valid {
-            self.generation = self.generation.wrapping_add(1);
-            for id in ids {
-                self.path_into(*id, &mut path);
-                let (element, _) = tree.element_and_absolute_origin_for_path(&path).unwrap();
+        let synced = valid && self.sync_branches(tree, ids, &mut path);
+        self.path_scratch = path;
+        synced
+    }
+
+    fn sync_branches(
+        &mut self,
+        tree: &ElementTree,
+        ids: &[ElementId],
+        path: &mut Vec<ElementId>,
+    ) -> bool {
+        self.generation = self.generation.wrapping_add(1);
+        let mut enclosing = core::mem::take(&mut self.enclosing_scratch);
+        enclosing.clear();
+        let mut any_bounds_changed = false;
+        self.recorded_window = false;
+        let mut complete = true;
+        for id in ids {
+            if self
+                .nodes
+                .get(id)
+                .is_some_and(|n| n.generation == self.generation)
+            {
+                // Recorded as part of a branch around it.
+                continue;
+            }
+            // A branch around it can also have dropped it by now.
+            if !self.path_into(*id, path) {
+                continue;
+            }
+            let Some((element, _)) = tree.element_and_absolute_origin_for_path(path) else {
+                complete = false;
+                break;
+            };
+            let place = |node: &Node| (node.position, node.subtree_bounds);
+            let old_place = place(&self.nodes[id]);
+            let changed = if element.children().is_empty() && self.nodes[id].children.is_empty() {
+                self.sync_leaf(element)
+            } else {
+                let old_backdrop = self.nodes[id].reads_backdrop;
+                let parent = path[path.len() - 2];
+                let group = tree
+                    .element_and_absolute_origin_for_path(&path[..path.len() - 1])
+                    .is_some_and(|(parent, _)| groups_children(parent));
+                let empty = HashSet::new();
+                self.sync(
+                    element,
+                    &empty,
+                    &empty,
+                    &empty,
+                    true,
+                    group,
+                    Some(parent),
+                    Point::ZERO,
+                    None,
+                );
+                self.drop_removed();
+                if self.nodes[id].reads_backdrop != old_backdrop {
+                    complete = false;
+                    break;
+                }
+                self.nodes[id].subtree_stamp == self.generation
+            };
+            any_bounds_changed |= place(&self.nodes[id]) != old_place;
+            if changed {
+                let depth = path.len() - 1;
+                enclosing.extend(path[..depth].iter().copied().enumerate());
+            }
+        }
+        if complete {
+            // Refresh enclosing retained pictures bottom-up, each once.
+            // Unchanged sibling records remain shared, including nested groups.
+            enclosing.sort_unstable_by(|a, b| b.cmp(a));
+            enclosing.dedup();
+            for (_, id) in &enclosing {
+                if any_bounds_changed {
+                    self.refresh_bounds(*id);
+                }
                 let node = self.nodes.get_mut(id).unwrap();
-                let bounds = RenderingPipeline::element_paint_bounds(element, Point::ZERO);
-                let clip = RenderingPipeline::clip_for_element(element, Point::ZERO);
-                let opacity = element.render_object().map_or(1., |r| r.subtree_opacity());
-                let mut bounds_changed = node.bounds != bounds;
-                let mut changed = bounds_changed || node.clip != clip || node.opacity != opacity;
-                node.bounds = bounds;
-                node.clip = clip;
-                node.opacity = opacity;
-                let mut paint = PaintContext::new();
-                RenderingPipeline::paint_element_self(&mut paint, element, Point::ZERO);
-                let same = node
-                    .paint
-                    .as_ref()
-                    .map_or_else(|| paint.is_empty(), |old| paint.same_recording(old));
-                if !same {
-                    node.paint = (!paint.is_empty()).then(|| paint.into_display_list());
-                    changed = true;
-                }
-                let mut overlay = PaintContext::new();
-                RenderingPipeline::paint_element_overlay(&mut overlay, element, Point::ZERO);
-                let same = node
-                    .overlay
-                    .as_ref()
-                    .map_or_else(|| overlay.is_empty(), |old| overlay.same_recording(old));
-                if !same {
-                    node.overlay = (!overlay.is_empty()).then(|| overlay.into_display_list());
-                    changed = true;
-                }
-                if changed {
-                    // Refresh enclosing retained pictures bottom-up. Unchanged
-                    // sibling records remain shared, including nested groups.
-                    for ancestor in path.iter().rev() {
-                        if bounds_changed {
-                            bounds_changed = self.refresh_bounds(*ancestor);
-                        }
-                        let node = self.nodes.get_mut(ancestor).unwrap();
-                        node.content_stamp = self.generation;
-                        node.subtree_stamp = self.generation;
-                        if node.group.is_some() {
-                            self.cache_static_subtrees(*ancestor);
-                        }
-                    }
+                node.content_stamp = self.generation;
+                node.subtree_stamp = self.generation;
+                if node.group.is_some() {
+                    self.cache_static_subtrees(*id);
                 }
             }
         }
-        self.path_scratch = path;
-        valid
+        self.enclosing_scratch = enclosing;
+        complete
+    }
+
+    /// Record an element without children again. Return whether it changed.
+    fn sync_leaf(&mut self, element: &dyn Element) -> bool {
+        let id = element.id();
+        self.recorded_window |= is_window(element);
+        let node = self.nodes.get_mut(&id).unwrap();
+        node.generation = self.generation;
+        let bounds = RenderingPipeline::element_paint_bounds(element, Point::ZERO);
+        let clip = RenderingPipeline::clip_for_element(element, Point::ZERO);
+        let opacity = element.render_object().map_or(1., |r| r.subtree_opacity());
+        let bounds_changed = node.bounds != bounds;
+        let moved = node.position != element.position();
+        node.position = element.position();
+        let mut changed = bounds_changed || node.clip != clip || node.opacity != opacity;
+        node.bounds = bounds;
+        node.clip = clip;
+        node.opacity = opacity;
+        let mut paint = PaintContext::new();
+        RenderingPipeline::paint_element_self(&mut paint, element, Point::ZERO);
+        let same = node
+            .paint
+            .as_ref()
+            .map_or_else(|| paint.is_empty(), |old| paint.same_recording(old));
+        if !same {
+            node.paint = (!paint.is_empty()).then(|| paint.into_display_list());
+            changed = true;
+        }
+        let mut overlay = PaintContext::new();
+        RenderingPipeline::paint_element_overlay(&mut overlay, element, Point::ZERO);
+        let same = node
+            .overlay
+            .as_ref()
+            .map_or_else(|| overlay.is_empty(), |old| overlay.same_recording(old));
+        if !same {
+            node.overlay = (!overlay.is_empty()).then(|| overlay.into_display_list());
+            changed = true;
+        }
+        if changed || moved {
+            node.subtree_stamp = self.generation;
+        }
+        if changed {
+            node.content_stamp = self.generation;
+            let grouped = node.group.is_some();
+            if bounds_changed {
+                self.refresh_bounds(id);
+            }
+            if grouped {
+                self.cache_static_subtrees(id);
+            }
+        }
+        changed || moved
+    }
+
+    /// Release the records of former children that are not in the tree any more.
+    fn drop_removed(&mut self) {
+        while let Some((parent, id)) = self.removed.pop() {
+            let gone = self
+                .nodes
+                .get(&id)
+                .is_some_and(|n| n.generation != self.generation && n.parent == Some(parent));
+            if gone && let Some(node) = self.nodes.remove(&id) {
+                self.removed
+                    .extend(node.children.into_iter().map(|child| (id, child)));
+            }
+        }
     }
     fn sync(
         &mut self,
@@ -253,6 +382,7 @@ impl RetainedPaint {
             self.sync_visits += 1;
         }
         let id = element.id();
+        self.recorded_window |= is_window(element);
         let subtree_dirty = inherited
             || (paint_ids.contains(&id)
                 && !self_ids.contains(&id)
@@ -275,6 +405,7 @@ impl RetainedPaint {
             paint: None,
             overlay: None,
             group: None,
+            item: RefCell::new(None),
             reads_backdrop: false,
             deferred_paint: false,
         });
@@ -309,7 +440,8 @@ impl RetainedPaint {
             if let Some(transform) = &node.transform {
                 transform.layer.replace(None);
             }
-            node.children.clear();
+            self.removed
+                .extend(node.children.drain(..).map(|child| (id, child)));
             node.children
                 .extend(element.children().iter().map(|child| child.id()));
         }
@@ -378,10 +510,7 @@ impl RetainedPaint {
         // again in the node map adds several tree searches per element.
         let mut stamp = node.content_stamp;
         let mut reads_backdrop = element.render_object().is_some_and(|r| r.reads_backdrop());
-        let group_children = element.retains_virtual_items()
-            || element
-                .render_object()
-                .is_some_and(|r| r.owns_child_viewport());
+        let group_children = groups_children(element);
         // Offsets below a transform are not window offsets.
         let defer_outside = defer_outside.filter(|_| transform.is_none());
         for child in element.children() {
@@ -614,6 +743,31 @@ impl RetainedPaint {
         list
     }
 
+    /// The recording of a child of a long list with where it is, so that the
+    /// list can be put together without going through every unchanged child.
+    fn item(&self, id: ElementId) -> Option<(Point, Arc<DisplayList>)> {
+        let node = self.nodes.get(&id)?;
+        if node.children.is_empty() || node.group.is_some() || node.reads_backdrop {
+            return None;
+        }
+        let mut item = node.item.borrow_mut();
+        if item
+            .as_ref()
+            .is_none_or(|(old, _)| *old != node.content_stamp)
+        {
+            let mut context = PaintContext::new();
+            let origin = Point::new(-node.position.x, -node.position.y);
+            self.replay_node(id, &mut context, origin, None, None, true);
+            let list = (!context.is_empty()).then(|| context.into_display_list());
+            *item = Some((
+                node.content_stamp,
+                list.filter(|list| list.is_self_contained()),
+            ));
+        }
+        let (_, list) = item.as_ref()?;
+        Some((node.position, Arc::clone(list.as_ref()?)))
+    }
+
     pub fn replay(&self, context: &mut PaintContext<'_>, damage: Option<&[Rect]>) {
         if let Some(root) = self.root {
             self.replay_node(root, context, Point::ZERO, None, damage, true);
@@ -699,7 +853,16 @@ impl RetainedPaint {
                     );
                 }
             }
+            let items = node.children.len() >= LONG_LIST
+                && active_clip.is_none()
+                && damage.is_none()
+                && context.subtree_opacity() == 1.0;
             for child in node.children.iter().filter(|_| node.transform.is_none()) {
+                if items && let Some((position, list)) = self.item(*child) {
+                    let origin = Point::new(abs.x + position.x, abs.y + position.y);
+                    context.draw_display_list(origin, list);
+                    continue;
+                }
                 // Suppress only the group being recorded, not independently
                 // retained descendants such as nested scrolling content.
                 self.replay_node(*child, context, abs, next_clip, damage, true);
@@ -713,6 +876,20 @@ impl RetainedPaint {
         }
         context.restore_subtree_opacity(previous_opacity);
     }
+}
+
+fn is_window(element: &dyn Element) -> bool {
+    element
+        .render_object()
+        .is_some_and(|r| r.as_any().is::<crate::views::WindowRenderObject>())
+}
+
+/// Whether each child of this element is recorded as one picture.
+fn groups_children(element: &dyn Element) -> bool {
+    element.retains_virtual_items()
+        || element
+            .render_object()
+            .is_some_and(|r| r.owns_child_viewport())
 }
 
 fn intersect(a: Rect, b: Rect) -> Option<Rect> {
@@ -749,12 +926,12 @@ mod tests {
         let mut scene = RetainedPaint::default();
         scene.sync_tree(root, &[], &[], &[], true, None);
         assert!(scene.nodes.len() > 20);
-        assert!(scene.try_sync_leaf_paint(&tree, &[id]));
+        assert!(scene.try_sync_branches(&tree, &[id], &[]));
         scene.sync_visits = 0;
         scene.indexed_syncs = 0;
         let allocations = measure_allocations(|| {
             for _ in 0..64 {
-                assert!(scene.try_sync_leaf_paint(&tree, &[id]));
+                assert!(scene.try_sync_branches(&tree, &[id], &[]));
             }
         });
         assert_eq!(scene.sync_visits, 64 * 2);
@@ -762,11 +939,11 @@ mod tests {
         assert_eq!(allocations.allocations, 0);
         assert_eq!(allocations.allocated_bytes, 0);
         // A subtree paint is deliberately handled by the full reconciler.
-        assert!(!scene.try_sync_leaf_paint(&tree, &[root.id()]));
+        assert!(!scene.try_sync_branches(&tree, &[root.id()], &[]));
     }
 
     #[test]
-    fn leaf_sync_refreshes_enclosing_groups_and_rejects_geometry_or_missing_routes() {
+    fn leaf_sync_refreshes_enclosing_groups_and_rejects_missing_routes() {
         fn rectangle(element: &dyn Element) -> Option<ElementId> {
             if element
                 .render_object()
@@ -806,7 +983,7 @@ mod tests {
             tree.find_element_mut(id)
                 .unwrap()
                 .update(&Rectangle::new().fill(color));
-            assert!(scene.try_sync_leaf_paint(&tree, &[id]));
+            assert!(scene.try_sync_branches(&tree, &[id], &[]));
             assert_eq!(
                 scene.bounds_refreshes, 0,
                 "paint-only revisions must reuse aggregate ink bounds"
@@ -818,9 +995,12 @@ mod tests {
         tree.find_element_mut(id)
             .unwrap()
             .set_position(Point::new(3., 4.));
-        assert!(!scene.try_sync_leaf_paint(&tree, &[id]));
+        assert!(scene.try_sync_branches(&tree, &[id], &[]));
+        let mut fresh = RetainedPaint::default();
+        fresh.sync_tree(tree.root().unwrap(), &[], &[], &[], true, None);
+        assert_eq!(pixels(&scene), pixels(&fresh));
         tree.clear_root();
-        assert!(!scene.try_sync_leaf_paint(&tree, &[id]));
+        assert!(!scene.try_sync_branches(&tree, &[id], &[]));
     }
 
     #[test]
@@ -899,7 +1079,7 @@ mod tests {
         let baseline = scene.group_bounds(root);
         for pad in [12., 3., 0.] {
             tree.find_element_mut(id).unwrap().update(&ink(pad));
-            assert!(scene.try_sync_leaf_paint(&tree, &[id]));
+            assert!(scene.try_sync_branches(&tree, &[id], &[]));
             let mut fresh = RetainedPaint::default();
             fresh.sync_tree(tree.root().unwrap(), &[], &[], &[], true, None);
             assert_eq!(scene.group_bounds(root), fresh.group_bounds(root));
@@ -1033,6 +1213,7 @@ mod tests {
             paint,
             overlay,
             group: None,
+            item: RefCell::new(None),
             reads_backdrop: false,
             deferred_paint: false,
         };

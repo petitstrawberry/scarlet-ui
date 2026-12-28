@@ -296,6 +296,7 @@ impl LazyVStackElement {
             .zip(self.child_indices.iter().copied())
         {
             if !only_new || self.children_needing_layout.binary_search(&index).is_ok() {
+                child.begin_layout();
                 child.layout(LayoutConstraints::tight(width, self.view.item_height));
             }
             child.set_position(Point::new(0.0, index as f32 * self.view.stride()));

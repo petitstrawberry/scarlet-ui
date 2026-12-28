@@ -5,6 +5,7 @@
 
 mod damage;
 pub(crate) mod layers;
+mod local_layout;
 mod owner;
 mod registry;
 mod rendering;

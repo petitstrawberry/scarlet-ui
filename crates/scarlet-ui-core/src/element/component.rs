@@ -8,7 +8,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
-use crate::element::{ChildSlot, Element, ElementId, LayoutConstraints, UpdateResult};
+use crate::element::{ChildSlot, Element, ElementId, LayoutConstraints, Offers, UpdateResult};
 use crate::environment::{self, Scope, Values};
 use crate::geometry::{EdgeInsets, Point, Size};
 use crate::pipeline::{MountContext, PipelineId};
@@ -50,6 +50,7 @@ pub struct ComponentElement<V: View + Clone> {
     size: Size,
     position: Point,
     last_constraints: Option<LayoutConstraints>,
+    offers: Offers,
     safe_area_insets: EdgeInsets,
     subscriptions: Vec<SubscriptionId>,
     pipeline_id: PipelineId,
@@ -116,6 +117,7 @@ impl<V: View + Clone> ComponentElement<V> {
             size: Size::ZERO,
             position: Point::ZERO,
             last_constraints: None,
+            offers: Offers::None,
             safe_area_insets: EdgeInsets::ZERO,
             subscriptions: Vec::new(),
             pipeline_id: PipelineId::default(),
@@ -337,7 +339,9 @@ impl<V: View + Clone> Element for ComponentElement<V> {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         if let Some(child) = self.child.current_mut() {
             child.set_safe_area_insets(self.safe_area_insets);
+            child.begin_layout();
         }
+        self.offers = self.offers.with(self.last_constraints, constraints);
         self.last_constraints = Some(constraints);
         self.placed = true;
         // Delegate layout to the child
@@ -347,6 +351,14 @@ impl<V: View + Clone> Element for ComponentElement<V> {
             self.size = Size::ZERO;
         }
         self.size
+    }
+
+    fn begin_layout(&mut self) {
+        self.offers = Offers::None;
+    }
+
+    fn was_offered_repeatedly(&self) -> bool {
+        self.offers == Offers::Several
     }
 
     fn last_layout_constraints(&self) -> Option<LayoutConstraints> {
