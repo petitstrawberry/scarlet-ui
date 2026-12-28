@@ -40,7 +40,7 @@ use sgfx::ir::{
 use crate::canvas::{
     SgfxCanvasFrame, SgfxCanvasPaint, SgfxCanvasVertex, SgfxMesh, SgfxTexture, SgfxTextureSource,
 };
-use crate::error::{Error, FrameError, Result, Stage};
+use crate::error::{Error, ExceededLimit, FrameError, Result, Stage};
 use crate::external_surface::{ExternalGpuSurfacePaint, SgfxFrameLease};
 use crate::geometry::{
     FloatRect, GeometryRange, MAX_FRAME_VERTICES, PixelBounds, Tessellator, Vertex,
@@ -484,6 +484,8 @@ pub struct SgfxPaintEncoder {
     buffer_textures: Vec<BufferTexture>,
     glyph_atlases: Vec<GlyphAtlas>,
     glyph_atlas_rebuild_required: bool,
+    /// What the last [`Error::FrameTooComplex`] was about, where known.
+    exceeded: core::cell::Cell<Option<ExceededLimit>>,
     canvas_pipeline: RenderPipelineId,
     canvas_texture_pipeline: RenderPipelineId,
     canvas_depth_pipeline: Option<RenderPipelineId>,
@@ -689,6 +691,7 @@ impl SgfxPaintEncoder {
             buffer_textures: Vec::new(),
             glyph_atlases,
             glyph_atlas_rebuild_required: false,
+            exceeded: core::cell::Cell::new(None),
             canvas_pipeline,
             canvas_texture_pipeline,
             canvas_depth_pipeline: None,
@@ -870,6 +873,38 @@ impl SgfxPaintEncoder {
         }
     }
 
+    /// Describe why [`Self::encode_frame`] failed, for a log or a failure report.
+    ///
+    /// # Arguments
+    ///
+    /// * `error` - The error that the last call returned.
+    ///
+    /// # Returns
+    ///
+    /// The error's message. For a frame that was too complex it also names the
+    /// limit, where known, and how much was needed when encoding stopped.
+    pub fn failure_reason<E: core::fmt::Display>(
+        &self,
+        error: &FrameError<E>,
+    ) -> alloc::string::String {
+        match (error, self.exceeded.get()) {
+            (FrameError::Lowering(Error::FrameTooComplex), Some(exceeded)) => {
+                alloc::format!("{error} ({exceeded})")
+            }
+            _ => alloc::format!("{error}"),
+        }
+    }
+
+    /// Note a limit that the frame does not fit in.
+    fn too_complex(&self, name: &'static str, limit: usize, needed: usize) -> Error {
+        self.exceeded.set(Some(ExceededLimit {
+            name,
+            limit,
+            needed,
+        }));
+        Error::FrameTooComplex
+    }
+
     /// Return the logical presentation texture for a target slot.
     ///
     /// # Arguments
@@ -937,6 +972,7 @@ impl SgfxPaintEncoder {
     ) -> core::result::Result<(), FrameError<E::Error>> {
         #[cfg(feature = "std")]
         let started = scarlet_ui_core::debug::frame_log_enabled().then(Instant::now);
+        self.exceeded.set(None);
         let render_areas = self.validate_render_areas(render_areas)?;
         let factor = scale_milli.max(1) as f32 / 1000.;
         let full = PixelBounds {
@@ -1275,13 +1311,16 @@ impl SgfxPaintEncoder {
             &mut draws,
             &mut uploads,
             &mut buffer_mappings,
-        )?;
+        )
+        .map_err(|error| self.note_vertices(&tessellator, error))?;
 
         // SGFX requires every render pass to contain at least one draw. Keep a
         // separate placeholder for damage that only clears removed content.
         // Never merge its degenerate triangle into visible geometry: software
         // Vulkan rasterizers can drop the preceding primitives in that draw.
-        let geometry = tessellator.dummy_draw()?;
+        let geometry = tessellator
+            .dummy_draw()
+            .map_err(|error| self.note_vertices(&tessellator, error))?;
         push_draw(
             &mut draws,
             &mut tessellator,
@@ -1297,6 +1336,13 @@ impl SgfxPaintEncoder {
             uploads,
             transformed_meshes: self.transformed_meshes.take_recorded(),
         })
+    }
+
+    fn note_vertices(&self, tessellator: &Tessellator, error: Error) -> Error {
+        match tessellator.vertices_needed {
+            Some(needed) => self.too_complex("vertices", MAX_FRAME_VERTICES, needed),
+            None => error,
+        }
     }
 
     /// Lower a flat recording at the tessellator's current transform.
@@ -2072,7 +2118,7 @@ impl SgfxPaintEncoder {
         }
         validate_depth_support(depth_test, self.supports_depth)?;
         if existing.is_none() && self.canvas_targets.len() >= MAX_CANVASES {
-            return Err(Error::FrameTooComplex);
+            return Err(self.too_complex("canvases", MAX_CANVASES, MAX_CANVASES + 1));
         }
         // Keep one cache entry per concurrent canvas size. Capacity growth bounds
         // immutable texture definitions during arbitrarily many resize steps.
@@ -2243,7 +2289,11 @@ impl SgfxPaintEncoder {
             return Ok(index);
         }
         if self.canvas_meshes.len() >= MAX_CANVAS_MESHES {
-            return Err(Error::FrameTooComplex);
+            return Err(self.too_complex(
+                "canvas meshes",
+                MAX_CANVAS_MESHES,
+                MAX_CANVAS_MESHES + 1,
+            ));
         }
         let capacity_vertices = vertex_count;
         let byte_size = u64::from(capacity_vertices)
@@ -2360,7 +2410,9 @@ impl SgfxPaintEncoder {
         frame: &SgfxCanvasFrame,
     ) -> core::result::Result<(), FrameError<E::Error>> {
         if frame.draws.len() > MAX_CANVAS_DRAWS {
-            return Err(FrameError::Lowering(Error::FrameTooComplex));
+            return Err(self
+                .too_complex("draws in a canvas", MAX_CANVAS_DRAWS, frame.draws.len())
+                .into());
         }
         if canvas_frame_has_revision_conflict(frame) {
             return Err(FrameError::Lowering(Error::InvalidFrame));
@@ -2865,7 +2917,7 @@ impl SgfxPaintEncoder {
             return Ok((texture.texture, upload_required));
         }
         if self.buffer_textures.len() >= MAX_BUFFER_TEXTURES {
-            return Err(Error::FrameTooComplex);
+            return Err(self.too_complex("images", MAX_BUFFER_TEXTURES, MAX_BUFFER_TEXTURES + 1));
         }
         let (capacity_width, capacity_height) = buffer_texture_capacity(width, height)?;
         let texture = define_sampled_texture(
@@ -4665,6 +4717,70 @@ mod tests {
             Err(FrameError::Lowering(Error::FrameTooComplex))
         ));
         assert!(rejected.command_kinds.is_empty());
+        let reason = |encoder: &SgfxPaintEncoder, error| {
+            encoder.failure_reason(&FrameError::<Error>::Lowering(error))
+        };
+        let message = reason(&encoder, Error::FrameTooComplex);
+        assert!(message.contains("vertices, limit 196608"), "{message}");
+        assert!(!reason(&encoder, Error::InvalidFrame).contains("limit"));
+
+        // A lighter frame is fine again, text of the rejected one included.
+        paint.clear();
+        paint.fill_rect(Rect::from_xywh(0., 0., 8., 8.), UiColor::WHITE);
+        encoder.discard_frame();
+        let mut next = RecordingExecutor::default();
+        encoder
+            .encode_frame(
+                &mut next,
+                0,
+                None,
+                &paint,
+                UiColor::BLACK,
+                1_000,
+                &[(0, 0, 8, 8)],
+            )
+            .unwrap();
+        assert_eq!(next.draw_vertices, [6]);
+        assert!(!reason(&encoder, Error::FrameTooComplex).contains("limit 196608"));
+    }
+
+    #[test]
+    fn text_of_a_rejected_frame_is_uploaded_by_the_next_one() {
+        let text = |paint: &mut PaintContext<'_>| {
+            let origin = scarlet_ui_core::geometry::Point::new(2., 20.);
+            paint.draw_text(origin, "Text", UiColor::BLACK, 14.);
+        };
+        let encode = |encoder: &mut SgfxPaintEncoder, paint: &PaintContext<'_>| {
+            let mut executor = FailOnceExecutor {
+                fail_next: false,
+                texture_write_counts: Vec::new(),
+            };
+            let result = encoder.encode_frame(
+                &mut executor,
+                0,
+                None,
+                paint,
+                UiColor::WHITE,
+                1_000,
+                &[(0, 0, 64, 32)],
+            );
+            (result.is_ok(), executor.texture_write_counts)
+        };
+        let mut encoder = SgfxPaintEncoder::new(64, 32, false).unwrap();
+        let mut heavy = PaintContext::new();
+        text(&mut heavy);
+        for _ in 0..=MAX_FRAME_VERTICES / 6 {
+            heavy.fill_rect(Rect::from_xywh(0., 0., 8., 8.), UiColor::WHITE);
+        }
+        assert!(!encode(&mut encoder, &heavy).0);
+        encoder.discard_frame();
+
+        let mut light = PaintContext::new();
+        text(&mut light);
+        let mut fresh = SgfxPaintEncoder::new(64, 32, false).unwrap();
+        let expected = encode(&mut fresh, &light);
+        assert!(expected.1.iter().sum::<usize>() > 0);
+        assert_eq!(encode(&mut encoder, &light), expected);
     }
 
     #[test]

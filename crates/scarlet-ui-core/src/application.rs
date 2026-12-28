@@ -355,8 +355,12 @@ pub trait Application: Clone + 'static {
     ///
     /// Nothing. This is not a GPU completion or permission to replay commands.
     /// The default logs non-transient failures and never calls on_frame_presented.
+    /// It logs the first of several rejections in a row, so that an animated scene
+    /// does not repeat the message with each frame.
     fn on_render_error(&mut self, _ctx: &WindowContext, failure: &RenderFailure) {
-        if failure.kind != RenderFailureKind::Busy {
+        if failure.kind != RenderFailureKind::Busy
+            && !REPEATED_REJECTION.load(core::sync::atomic::Ordering::Relaxed)
+        {
             crate::logln!("[ScarletUI] {failure}");
         }
     }
@@ -587,6 +591,7 @@ impl ApplicationRunner {
             frame_request_outstanding: frame_pacing_enabled,
             suspended: false,
             retry_render: false,
+            rejected: false,
             accessibility_stale: true,
             animation_tick: Instant::now(),
             visual_animation_tick: Instant::now(),
@@ -982,6 +987,8 @@ struct WindowSlot<A: Application> {
     frame_request_outstanding: bool,
     suspended: bool,
     retry_render: bool,
+    // The last frame was rejected and none was shown since.
+    rejected: bool,
     // The published accessibility tree may differ from the content.
     accessibility_stale: bool,
     animation_tick: Instant,
@@ -1146,6 +1153,11 @@ enum Presentation {
     Idle,
 }
 
+/// Whether the failure being reported follows another rejected frame of the same
+/// window, for the default of [`Application::on_render_error`].
+static REPEATED_REJECTION: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+
 fn present_window<A: Application>(app: &mut A, slot: &mut WindowSlot<A>) -> Result<Presentation> {
     slot.retry_render = false;
     slot.accessibility_stale = true;
@@ -1166,7 +1178,10 @@ fn present_window<A: Application>(app: &mut A, slot: &mut WindowSlot<A>) -> Resu
         info.as_ref().and_then(|info| info.menu_bar.as_ref()),
     );
     match result {
-        Ok(presentation) => Ok(presentation),
+        Ok(presentation) => {
+            slot.rejected &= presentation == Presentation::Idle;
+            Ok(presentation)
+        }
         Err(Error::RenderDeferred) => {
             slot.retry_render = true;
             // Consume this opportunity; the occupied pool needs a later credit,
@@ -1175,7 +1190,14 @@ fn present_window<A: Application>(app: &mut A, slot: &mut WindowSlot<A>) -> Resu
             Ok(Presentation::Idle)
         }
         Err(Error::RenderFailure(failure)) => {
+            let rejected = failure.kind == RenderFailureKind::Rejected;
+            REPEATED_REJECTION.store(
+                slot.rejected && rejected,
+                core::sync::atomic::Ordering::Relaxed,
+            );
             app.on_render_error(&slot.context, &failure);
+            REPEATED_REJECTION.store(false, core::sync::atomic::Ordering::Relaxed);
+            slot.rejected |= rejected;
             crate::activity::wake_application();
             match failure.kind {
                 RenderFailureKind::Busy => slot.retry_render = true,
@@ -2346,6 +2368,32 @@ mod tests {
     #[test]
     fn render_rejection_preserves_display_and_requires_a_new_invalidation() {
         assert_render_failure_policy(RenderFailureKind::Rejected);
+    }
+
+    #[test]
+    fn repeated_rejections_are_told_apart_until_a_frame_is_shown() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut app = RenderFailureApp(Rc::new(RefCell::new(Vec::new())));
+        let mut runner = ApplicationRunner::new(Box::new(EnvironmentTestBackend {
+            probe: Rc::new(RefCell::new(EnvironmentRunnerProbe::default())),
+            next_window: 0,
+            negotiated_size: None,
+        }));
+        let declaration = collect_scene_declarations(&app).unwrap().remove(0);
+        let mut slot = runner.create_slot(&mut app, declaration, true).unwrap();
+        let probe = Rc::new(RefCell::new(RenderProbe::default()));
+        slot.pipeline
+            .set_paint_backend(Box::new(FailingPaintBackend(probe.clone())));
+        let mut rejected = Vec::new();
+        for fail in [true, true, false, true] {
+            let root = slot.pipeline.element_tree().root().unwrap().id();
+            slot.pipeline.pipeline_owner_mut().mark_needs_paint(root);
+            probe.borrow_mut().fail_next = fail.then_some(RenderFailureKind::Rejected);
+            present_window(&mut app, &mut slot).unwrap();
+            rejected.push(slot.rejected);
+        }
+        assert_eq!(rejected, [true, true, false, true]);
+        assert_eq!(app.0.borrow().len(), 3, "the hook hears of each");
     }
 
     #[test]

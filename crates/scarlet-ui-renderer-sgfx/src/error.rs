@@ -50,6 +50,26 @@ impl fmt::Display for Error {
     }
 }
 
+/// The limit that made a frame too complex.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ExceededLimit {
+    pub name: &'static str,
+    pub limit: usize,
+    /// How much was needed when lowering stopped. The whole frame can need more.
+    pub needed: usize,
+}
+
+impl fmt::Display for ExceededLimit {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            name,
+            limit,
+            needed,
+        } = self;
+        write!(formatter, "at least {needed} {name}, limit {limit}")
+    }
+}
+
 /// Error returned while encoding and synchronously executing a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError<E> {

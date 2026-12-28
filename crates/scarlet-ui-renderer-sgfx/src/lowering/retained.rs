@@ -82,10 +82,7 @@ impl SgfxPaintEncoder {
         })
     }
     /// Textures and atlas generations that `draws` sample.
-    pub(super) fn draw_resources(
-        &self,
-        draws: &[Draw],
-    ) -> DrawResources {
+    pub(super) fn draw_resources(&self, draws: &[Draw]) -> DrawResources {
         let mut textures = Vec::new();
         let mut atlases = Vec::new();
         for draw in draws {
@@ -269,7 +266,7 @@ impl SgfxPaintEncoder {
                     if let Some(layer) =
                         self.lower_cached_layer(executor, list, *origin, scale, &clips, full)?
                     {
-                        append_frame(&mut frame, layer)?;
+                        append_frame(self, &mut frame, layer)?;
                         continue;
                     }
                 }
@@ -429,14 +426,13 @@ impl SgfxPaintEncoder {
                 context.pop_clip();
             }
             let lowered = self.lower_once(&context, scale, area)?;
-            append_frame(&mut frame, lowered)?;
+            append_frame(self, &mut frame, lowered)?;
         }
         // Ensure an empty scene still clears removed content through a valid pass.
         if frame.draws.is_empty() {
-            append_frame(
-                &mut frame,
-                self.lower_once(&PaintContext::new(), scale, area)?,
-            )?;
+            let empty = PaintContext::new();
+            let empty = self.lower_once(&empty, scale, area)?;
+            append_frame(self, &mut frame, empty)?;
         }
         Ok(frame)
     }
@@ -656,14 +652,18 @@ pub(super) fn owned_frame(frame: LoweredFrame<'_>) -> LoweredFrame<'static> {
             .collect(),
     }
 }
-pub(super) fn append_frame(target: &mut LoweredFrame<'_>, frame: LoweredFrame<'_>) -> Result<()> {
+pub(super) fn append_frame(
+    encoder: &SgfxPaintEncoder,
+    target: &mut LoweredFrame<'_>,
+    frame: LoweredFrame<'_>,
+) -> Result<()> {
     let mut frame = owned_frame(frame);
     let first = u32::try_from(target.vertex_bytes.len() / PAINT_VERTEX_STRIDE as usize)
         .map_err(|_| Error::FrameTooComplex)?;
-    if target.vertex_bytes.len() + frame.vertex_bytes.len()
-        > MAX_FRAME_VERTICES * PAINT_VERTEX_STRIDE as usize
-    {
-        return Err(Error::FrameTooComplex);
+    let needed =
+        (target.vertex_bytes.len() + frame.vertex_bytes.len()) / PAINT_VERTEX_STRIDE as usize;
+    if needed > MAX_FRAME_VERTICES {
+        return Err(encoder.too_complex("vertices", MAX_FRAME_VERTICES, needed));
     }
     for draw in &mut frame.draws {
         if draw.vertex_buffer.is_some() {

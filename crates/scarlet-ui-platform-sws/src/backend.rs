@@ -575,7 +575,10 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
                     };
                     return Err(Error::FrameNotPresented(RenderFailure {
                         kind,
-                        reason: format!("{error}; discarded-prefix retirement: {retirement:?}"),
+                        reason: format!(
+                            "{}; discarded-prefix retirement: {retirement:?}",
+                            encoder.failure_reason(&error),
+                        ),
                     }));
                 }
                 #[cfg(feature = "std")]

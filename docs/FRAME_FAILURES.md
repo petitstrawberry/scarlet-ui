@@ -19,7 +19,8 @@ classification and diagnostic cause through the paint backend and pipeline.
 | `RecoveryRequired` | Retirement is failed or uncertain; no resource-reuse guarantee. | Notify the application, then return the error from the runner. Do not render into or publish the uncertain target. Recreate the backend/window through a new runner invocation before retrying. Device loss may require recovery outside the application. |
 
 Unknown/unclassified backend errors remain fatal; they must not be downgraded to
-recoverable rejection. The default hook logs non-transient failures. Failed
+recoverable rejection. The default hook logs non-transient failures, but of
+several rejections in a row only the first, until a frame is shown again. Failed
 frames never call `on_frame_presented`, consume a successful presentation slot,
 or acknowledge a new displayed frame. Busy retries still honor suspension and
 frame grants. A continually changing scene may produce repeated rejections;
@@ -57,12 +58,22 @@ invalidates the native paint backend; it retains its session and images while
 alive, and backend/kernel-owned work retention remains responsible for safe
 teardown. Dropping a receipt is neither cancellation nor completion.
 
+The Winit and browser backends submit synchronously to WGPU. They report a frame
+that fails in lowering (one that is too complex, for example) as `Rejected`, once
+the uploads recorded for it are submitted. Failures of submission and presentation
+are still fatal there.
+
 The legacy synchronous Adreno path has no tracked retirement contract. Its
 execution failures remain recovery-required, not recoverable rejections. Other
 paint backends may report classified failures only when they satisfy the same
 guarantees; the older generic RenderError continues to be fatal.
 
 ## Limits
+
+A frame holds 196,608 vertices, 128 images, 32 canvases of 240 draws each, and 256
+canvas meshes. `reason` names the limit that was passed and how much was needed
+when lowering stopped; the whole frame can need more. The number of vertices of a
+filled path grows with its points and the crossings of its edges.
 
 VirGL currently bounds a logical submission to 64 MiB of lowered command bytes.
 An individual stream exceeding that size is permanently rejected; waiting cannot

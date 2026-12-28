@@ -895,7 +895,7 @@ impl SgfxPaintEncoder {
             }
             let flat = context.flattened();
             let live_frame = self.lower_once(&flat, scale, full)?;
-            retained::append_frame(&mut frame, live_frame)?;
+            retained::append_frame(self, &mut frame, live_frame)?;
         }
         Ok(Some(frame))
     }
