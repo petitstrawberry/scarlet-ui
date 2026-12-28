@@ -500,22 +500,38 @@ impl RenderingPipeline {
     fn find_deferred_window_backdrop(
         element: &dyn Element,
         origin: Point,
+        // How many windows there are left to look at.
+        windows: &mut usize,
     ) -> Option<(WindowBackdrop, Point)> {
+        if *windows == 0 {
+            return None;
+        }
         let absolute_origin = Point::new(
             origin.x + element.position().x,
             origin.y + element.position().y,
         );
-        if let Some(backdrop) = element
+        let window = element
             .render_object()
-            .and_then(|render_object| render_object.as_any().downcast_ref::<WindowRenderObject>())
-            .and_then(WindowRenderObject::deferred_backdrop)
-        {
-            return Some((backdrop, absolute_origin));
+            .and_then(|render_object| render_object.as_any().downcast_ref::<WindowRenderObject>());
+        if let Some(window) = window {
+            *windows -= 1;
+            if let Some(backdrop) = window.deferred_backdrop() {
+                return Some((backdrop, absolute_origin));
+            }
         }
         element
             .children()
             .iter()
-            .find_map(|child| Self::find_deferred_window_backdrop(child.as_ref(), absolute_origin))
+            .find_map(|child| {
+                Self::find_deferred_window_backdrop(child.as_ref(), absolute_origin, windows)
+            })
+    }
+
+    fn deferred_window_backdrop(&self) -> Option<(WindowBackdrop, Point)> {
+        let known = self.scene_metadata.selects_and_windows(&self.element_tree);
+        let mut windows = known.map_or(usize::MAX, |(_, windows)| windows);
+        let root = self.element_tree.root()?;
+        Self::find_deferred_window_backdrop(root, Point::ZERO, &mut windows)
     }
 
     fn paint_deferred_window_backdrop<'a>(
@@ -726,13 +742,21 @@ impl RenderingPipeline {
                 }
             }
             let around = space.children_of(element);
-            for child in element.children_mut() {
+            for child in element.visit_children_mut() {
                 changed |= visit(child.as_mut(), around, viewport, legacy, active);
             }
             changed
         }
-        let viewport = crate::geometry::safe_area_rect(self.window_size, self.safe_area_insets());
         self.select_overlay_active = false;
+        if self
+            .scene_metadata
+            .selects_and_windows(&self.element_tree)
+            .is_some_and(|(selects, _)| selects == 0)
+        {
+            self.select_popup_input_synced = true;
+            return false;
+        }
+        let viewport = crate::geometry::safe_area_rect(self.window_size, self.safe_area_insets());
         let changed = self.element_tree.root_mut().is_some_and(|root| {
             visit(
                 root.as_mut(),
@@ -762,9 +786,7 @@ impl RenderingPipeline {
             !self.paint_enabled,
             |tree, scope| {
                 let changes = self.scene_metadata.sync(tree, scope);
-                if changes.topology || changes.scroll {
-                    crate::element::invalidate_scroll_structure();
-                }
+                changes.note();
                 if scope.geometry || changes.topology || changes.popup {
                     self.select_popup_input_synced = false;
                 }
@@ -773,7 +795,8 @@ impl RenderingPipeline {
                     {
                         self.paint_test_counters.focus_reconciliations += 1;
                     }
-                    self.event_dispatcher.reconcile_keyboard_focus(tree);
+                    self.event_dispatcher
+                        .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
                 }
                 self.overlays.apply(tree);
             },
@@ -837,10 +860,7 @@ impl RenderingPipeline {
         let scale = self.scale_milli;
         let creating_renderer = self.paint_renderer.is_none();
         let has_paint_extensions = self.scene_has_extensions;
-        let deferred_window_backdrop = self
-            .element_tree
-            .root()
-            .and_then(|root| Self::find_deferred_window_backdrop(root, Point::ZERO));
+        let deferred_window_backdrop = self.deferred_window_backdrop();
         let window_backdrop_retained =
             deferred_window_backdrop.is_some_and(|(backdrop, origin)| {
                 self.window_backdrop_cache.as_ref().is_some_and(|cached| {
@@ -1120,9 +1140,7 @@ impl RenderingPipeline {
         scope.geometry = false;
         let changes = self.scene_metadata.sync(&self.element_tree, &scope);
         self.metadata_changes = scope;
-        if changes.topology || changes.scroll {
-            crate::element::invalidate_scroll_structure();
-        }
+        changes.note();
         if changes.topology || changes.popup {
             self.select_popup_input_synced = false;
         }
@@ -1274,10 +1292,7 @@ impl RenderingPipeline {
         let deferred_backdrop = if self.direct_backdrop_absent {
             None
         } else {
-            let backdrop = self
-                .element_tree
-                .root()
-                .and_then(|root| Self::find_deferred_window_backdrop(root, Point::ZERO));
+            let backdrop = self.deferred_window_backdrop();
             self.direct_backdrop_absent = backdrop.is_none();
             backdrop
         };
@@ -3802,9 +3817,7 @@ impl RenderingPipeline {
             |tree, scope| {
                 let input_started = started.map(|_| crate::clock::Instant::now());
                 let changes = self.scene_metadata.sync(tree, scope);
-                if changes.topology || changes.scroll {
-                    crate::element::invalidate_scroll_structure();
-                }
+                changes.note();
                 if scope.geometry || changes.topology || changes.popup {
                     self.select_popup_input_synced = false;
                 }
@@ -3813,7 +3826,8 @@ impl RenderingPipeline {
                     {
                         self.paint_test_counters.focus_reconciliations += 1;
                     }
-                    self.event_dispatcher.reconcile_keyboard_focus(tree);
+                    self.event_dispatcher
+                        .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
                 }
                 focus_us = input_started.map_or(0, |start| start.elapsed().as_micros());
                 self.overlays.apply(tree);

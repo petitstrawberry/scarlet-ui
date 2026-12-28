@@ -169,6 +169,10 @@ impl View for Material {
             MaterialObject(self.0.clone()),
         ))
     }
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        (previous.as_any().downcast_ref::<Self>())
+            .is_some_and(|previous| self.0.id() == previous.0.id())
+    }
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -187,6 +191,9 @@ impl ElementRenderObject for MaterialObject {
     }
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
+    }
+    fn depends_only_on_children(&self) -> bool {
+        true
     }
     fn reads_backdrop(&self) -> bool {
         self.0.get()[0]
@@ -319,5 +326,209 @@ fn structural_rebuild_adopts_autofocus_and_removes_retired_dependency_flags() {
     p.render_for_present().unwrap();
     assert!(p.focused_text_input_state().is_none());
     assert_eq!(p.scene_metadata.dependencies(), (false, false, false));
+    p.teardown();
+}
+
+/// Counts how often its paint is prepared.
+#[derive(Clone)]
+struct Prepared(alloc::rc::Rc<core::cell::Cell<u32>>);
+impl View for Prepared {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(RenderElement::new(
+            self.clone(),
+            PreparedObject(self.0.clone()),
+        ))
+    }
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        (previous.as_any().downcast_ref::<Self>())
+            .is_some_and(|previous| alloc::rc::Rc::ptr_eq(&self.0, &previous.0))
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+struct PreparedObject(alloc::rc::Rc<core::cell::Cell<u32>>);
+impl ElementRenderObject for PreparedObject {
+    fn layout(&mut self, _: LayoutConstraints) -> Size {
+        Size::new(10., 10.)
+    }
+    fn size(&self) -> Size {
+        Size::new(10., 10.)
+    }
+    fn render(&mut self) {}
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+    fn prepare_paint(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+#[derive(Clone)]
+struct Lines {
+    shown: State<Vec<usize>>,
+    prepared: Vec<Prepared>,
+}
+impl View for Lines {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
+            let lines = view.shown.get().into_iter();
+            Box::new(VStack::new(
+                lines
+                    .map(|line| view.prepared[line].clone().key(line))
+                    .collect::<Vec<_>>(),
+            ))
+        }))
+    }
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        vec![&self.shown]
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+#[test]
+fn a_layout_prepares_only_what_it_reached_and_what_asked_for_paint() {
+    let shown = State::new(generate_state_id(), vec![1, 2, 3]);
+    let prepared: Vec<_> = (0..4).map(|_| Prepared(Default::default())).collect();
+    let mut p = pipeline(ScrollView::new(Lines {
+        shown: shown.clone(),
+        prepared: prepared.clone(),
+    }));
+    p.render_for_present().unwrap();
+    let asking = find_id(p.element_tree.root().unwrap(), &|element| {
+        element
+            .render_object()
+            .and_then(|object| object.as_any().downcast_ref::<PreparedObject>())
+            .is_some_and(|object| alloc::rc::Rc::ptr_eq(&object.0, &prepared[2].0))
+    })
+    .unwrap();
+    let counts = |p: &mut RenderingPipeline| {
+        prepared.iter().for_each(|line| line.0.set(0));
+        p.render_for_present().unwrap();
+        prepared.iter().map(|line| line.0.get()).collect::<Vec<_>>()
+    };
+    // Only a layout after the first one can be passed over.
+    for lines in [vec![0, 1, 2, 3], vec![1, 2, 3]] {
+        shown.set(lines);
+        p.render_for_present().unwrap();
+    }
+    shown.set(vec![0, 1, 2, 3]);
+    p.pipeline_owner.mark_needs_self_paint(asking);
+    assert_eq!(counts(&mut p), [1, 0, 1, 0]);
+    // Asked for as a whole, all of it is prepared again.
+    shown.set(vec![1, 2, 3]);
+    let root = p.element_tree.root().unwrap().id();
+    p.pipeline_owner.mark_needs_paint(root);
+    assert_eq!(counts(&mut p), [0, 1, 1, 1]);
+    p.teardown();
+}
+
+#[derive(Clone)]
+struct Choice {
+    show: State<bool>,
+    index: State<usize>,
+}
+impl View for Choice {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
+            if view.show.get() {
+                let options = vec!["one".into(), "two".into()];
+                Box::new(Select::new(options, view.index.clone()))
+            } else {
+                Box::new(Rectangle::new())
+            }
+        }))
+    }
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        vec![&self.show]
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+#[test]
+fn a_select_that_appears_later_learns_where_its_popup_fits() {
+    let show = State::new(generate_state_id(), false);
+    let mut p = pipeline(Choice {
+        show: show.clone(),
+        index: State::new(generate_state_id(), 0),
+    });
+    p.render_for_present().unwrap();
+    show.set(true);
+    p.render_for_present().unwrap();
+    let is_select = |element: &dyn Element| {
+        element
+            .render_object()
+            .and_then(|object| object.as_any().downcast_ref())
+            .is_some_and(|select: &crate::views::SelectRenderObject| {
+                select.popup_viewport().is_some()
+            })
+    };
+    assert!(find_id(p.element_tree.root().unwrap(), &is_select).is_some());
+    p.teardown();
+}
+
+#[derive(Clone)]
+struct Materials {
+    shown: State<Vec<usize>>,
+    materials: Vec<State<[bool; 3]>>,
+}
+impl View for Materials {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
+            let shown = view.shown.get().into_iter();
+            Box::new(VStack::new(
+                shown
+                    .map(|index| Material(view.materials[index].clone()).key(index))
+                    .collect::<Vec<_>>(),
+            ))
+        }))
+    }
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        vec![&self.shown]
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+#[test]
+fn a_child_that_repaints_is_looked_at_while_its_siblings_change() {
+    let shown = State::new(generate_state_id(), vec![1, 2]);
+    let materials: Vec<_> = (0..3)
+        .map(|_| State::new(generate_state_id(), [false; 3]))
+        .collect();
+    let mut p = pipeline(Materials {
+        shown: shown.clone(),
+        materials: materials.clone(),
+    });
+    let asking = find_id(p.element_tree.root().unwrap(), &|element| {
+        element
+            .render_object()
+            .and_then(|object| object.as_any().downcast_ref::<MaterialObject>())
+            .is_some_and(|object| object.0.id() == materials[2].id())
+    })
+    .unwrap();
+    for (lines, flags) in [
+        (vec![0, 1, 2], [false; 3]),
+        (vec![1, 2], [true, false, true]),
+        (vec![0, 1, 2], [false, true, false]),
+        (vec![1], [false; 3]),
+    ] {
+        materials[2].set(flags);
+        p.pipeline_owner.mark_needs_self_paint(asking);
+        shown.set(lines);
+        p.render_for_present().unwrap();
+        assert_eq!(p.scene_metadata.dependencies(), flags.into());
+    }
     p.teardown();
 }
