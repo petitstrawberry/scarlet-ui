@@ -156,9 +156,14 @@ impl TextViewLayout {
                     )
                 })
                 .collect();
-            for (byte, _) in &mut line.caret_stops {
-                *byte = to_source[*byte];
-            }
+            line.caret_stops = line
+                .caret_stops
+                .iter()
+                .map(|(byte, advance)| {
+                    let source = to_source[projected_range.start + byte];
+                    (source - source_range.start, *advance)
+                })
+                .collect();
             line.text_range = source_range;
             line.document_to_display_offsets = offsets;
         }

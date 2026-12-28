@@ -257,6 +257,46 @@ impl TextDocument {
         visit(line_start..len, &carried);
     }
 
+    /// How many bytes are the same at the start and, after those, at the end of
+    /// both documents. Chunks that they share are not compared.
+    pub(crate) fn common_ends(&self, other: &Self) -> (usize, usize) {
+        let shorter = self.len().min(other.len());
+        let mut prefix = 0;
+        while prefix < shorter {
+            let (a, a_start) = self.chunk_at(prefix);
+            let (b, b_start) = other.chunk_at(prefix);
+            let a = &a.as_bytes()[prefix - a_start..];
+            let b = &b.as_bytes()[prefix - b_start..];
+            let len = a.len().min(b.len());
+            let (a, b) = (&a[..len], &b[..len]);
+            if core::ptr::eq(a, b) || a == b {
+                prefix += len;
+                continue;
+            }
+            prefix += a.iter().zip(b).take_while(|(a, b)| a == b).count();
+            break;
+        }
+        let limit = shorter - prefix;
+        let mut suffix = 0;
+        while suffix < limit {
+            let (a_end, b_end) = (self.len() - suffix, other.len() - suffix);
+            let (a, a_start) = self.chunk_at(a_end - 1);
+            let (b, b_start) = other.chunk_at(b_end - 1);
+            let a = &a.as_bytes()[..a_end - a_start];
+            let b = &b.as_bytes()[..b_end - b_start];
+            let len = a.len().min(b.len()).min(limit - suffix);
+            let (a, b) = (&a[a.len() - len..], &b[b.len() - len..]);
+            if core::ptr::eq(a, b) || a == b {
+                suffix += len;
+                continue;
+            }
+            let same = a.iter().rev().zip(b.iter().rev());
+            suffix += same.take_while(|(a, b)| a == b).count();
+            break;
+        }
+        (prefix, suffix)
+    }
+
     /// Insert at a byte offset, clamped down to a Unicode scalar boundary.
     pub fn insert(&self, at: TextPosition, text: &str) -> (Self, EditDelta) {
         self.replace(at.byte..at.byte, text)

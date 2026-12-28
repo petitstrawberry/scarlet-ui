@@ -17,6 +17,8 @@ use crate::renderer::PaintContext;
 const GUTTER_PADDING: f32 = 12.0;
 const MIN_LINE_NUMBER_DIGITS: usize = 4;
 const DEFAULT_TAB_WIDTH: usize = 4;
+/// Edits of more lines than this are laid out with the whole document.
+const MAX_EDITED_LINES: usize = 256;
 
 /// Computed layout for a TextView render object.
 #[derive(Clone, Debug)]
@@ -54,7 +56,14 @@ pub struct TextViewLayout {
     measured_lines: MeasuredLines,
 }
 
-type MeasuredLines = HashMap<Arc<str>, Arc<Vec<VisualLine>>>;
+type MeasuredLines = HashMap<Arc<str>, MeasuredLine>;
+
+/// The fragments of a line, and how many lines of the document are like it.
+#[derive(Clone, Debug)]
+struct MeasuredLine {
+    fragments: Arc<Vec<VisualLine>>,
+    uses: usize,
+}
 
 /// Where the measurements of one logical line, without its ending, come from.
 enum LineSource {
@@ -74,7 +83,7 @@ fn line_sources(
         let display = strip_line_ending(line);
         let source = match previous.and_then(|old| old.measured_lines.get_key_value(display)) {
             Some((display, measured)) => {
-                LineSource::Measured(Arc::clone(display), Arc::clone(measured))
+                LineSource::Measured(Arc::clone(display), Arc::clone(&measured.fragments))
             }
             None => {
                 unmeasured.push_str(display);
@@ -106,7 +115,8 @@ pub struct VisualLine {
     text: Arc<str>,
     pub(super) document_to_display_offsets: Arc<[usize]>,
     prefix_widths: Arc<[f32]>,
-    pub(super) caret_stops: Vec<(usize, f32)>,
+    /// Bytes from the start of `text_range` with their advances.
+    pub(super) caret_stops: Arc<[(usize, f32)]>,
     pub(super) inlay_spans: Vec<(Range<usize>, Color)>,
 }
 
@@ -192,12 +202,7 @@ impl TextViewLayout {
         }
         .max(1) as f32;
         let gutter_width = if show_line_numbers {
-            let digits = document
-                .line_count()
-                .max(1)
-                .to_string()
-                .len()
-                .max(MIN_LINE_NUMBER_DIGITS);
+            let digits = line_number_digits(document);
             // Reserve a stable column before editing begins. Measuring the
             // current line count also jitters with proportional digits (11/88).
             let digit_width = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
@@ -259,49 +264,17 @@ impl TextViewLayout {
             let (display, measured) = match source {
                 LineSource::Measured(display, measured) => (display, measured),
                 LineSource::New(display) => {
-                    let measured = measured_lines.get(&display).cloned().unwrap_or_else(|| {
-                        let mut fragments = Vec::new();
-                        match wrap_mode {
-                            WrapMode::None => push_visual_line(
-                                &mut fragments,
-                                0,
-                                0..display.len(),
-                                display.to_string(),
-                                0.0,
-                                padding,
-                                &measure,
-                            ),
-                            WrapMode::Soft | WrapMode::Code | WrapMode::CodeAnywhere => {
-                                push_wrapped_lines(
-                                    &mut fragments,
-                                    0,
-                                    0,
-                                    &display,
-                                    0.0,
-                                    padding,
-                                    viewport_width,
-                                    matches!(wrap_mode, WrapMode::Code | WrapMode::CodeAnywhere),
-                                    wrap_mode != WrapMode::CodeAnywhere,
-                                    &measure,
-                                )
-                            }
-                        }
-                        Arc::new(fragments)
-                    });
+                    let measured = measured_lines.get(&display).map_or_else(
+                        || measure_line(&display, wrap_mode, padding, viewport_width, &measure),
+                        |line| Arc::clone(&line.fragments),
+                    );
                     (display, measured)
                 }
             };
             for fragment in measured.iter() {
-                let mut line = fragment.clone();
-                line.logical_line = logical_line;
-                line.text_range = line.text_range.start + start..line.text_range.end + start;
-                for (byte, _) in &mut line.caret_stops {
-                    *byte += start;
-                }
-                line.x += text_origin_x - scroll.x;
-                visual_lines.push(line);
+                visual_lines.push(fragment.placed(logical_line, start, text_origin_x - scroll.x));
             }
-            measured_lines.insert(display, measured);
+            keep_measured(&mut measured_lines, display, measured);
         }
 
         for (index, line) in visual_lines.iter_mut().enumerate() {
@@ -346,6 +319,117 @@ impl TextViewLayout {
             font_revision: measure.font_revision(),
             font_stack: font_stack.cloned(),
         }
+    }
+
+    /// Take over an edit of the document by laying out only the lines that it
+    /// touches. Everything else about the layout has to be as before. Return
+    /// `false`, with nothing changed, if all lines have to be looked at.
+    pub(super) fn apply_edit(&mut self, document: &TextDocument) -> bool {
+        if document.is_empty()
+            || self.document.is_empty()
+            || !self.inlay_hints.is_empty()
+            || (self.show_line_numbers
+                && line_number_digits(document) != line_number_digits(&self.document))
+        {
+            return false;
+        }
+        let (prefix, suffix) = self.document.common_ends(document);
+        let first = document.line_index_at_byte(prefix);
+        let old_last = self
+            .document
+            .line_index_at_byte(self.document.len() - suffix);
+        let new_last = document.line_index_at_byte(document.len() - suffix);
+        if (old_last - first).max(new_last - first) >= MAX_EDITED_LINES {
+            return false;
+        }
+
+        let mut unmeasured = String::new();
+        let mut sources = Vec::with_capacity(new_last - first + 1);
+        for index in first..=new_last {
+            let text = document.line_text(index).unwrap_or_default();
+            let display = strip_line_ending(&text);
+            if !self.measured_lines.contains_key(display) {
+                unmeasured.push_str(display);
+            }
+            let start = document.line_range(index).map_or(0, |range| range.start);
+            sources.push((start, Arc::<str>::from(display)));
+        }
+        let measure = match &self.font_stack {
+            Some(stack) => graphics::TextMeasure::with_font_stack(self.font_size, stack),
+            None => graphics::TextMeasure::new(&unmeasured, self.font_size),
+        };
+        if measure.font_revision() != self.font_revision {
+            return false;
+        }
+
+        let mut added = Vec::with_capacity(sources.len());
+        for (index, (start, display)) in sources.into_iter().enumerate() {
+            let fragments = self.measured_lines.get(&display).map_or_else(
+                || {
+                    measure_line(
+                        &display,
+                        self.wrap_mode,
+                        self.padding,
+                        self.viewport_width,
+                        &measure,
+                    )
+                },
+                |line| Arc::clone(&line.fragments),
+            );
+            let x = self.text_origin_x - self.scroll.x;
+            added.extend(
+                fragments
+                    .iter()
+                    .map(|fragment| fragment.placed(first + index, start, x)),
+            );
+            keep_measured(&mut self.measured_lines, display, fragments);
+        }
+        for index in first..=old_last {
+            let text = self.document.line_text(index).unwrap_or_default();
+            let display = strip_line_ending(&text);
+            if let Some(line) = self.measured_lines.get_mut(display) {
+                line.uses -= 1;
+                if line.uses == 0 {
+                    self.measured_lines.remove(display);
+                }
+            }
+        }
+
+        let lines = &mut self.visual_lines;
+        let rows = lines.partition_point(|line| line.logical_line < first)
+            ..lines.partition_point(|line| line.logical_line <= old_last);
+        let widest = |lines: &[VisualLine]| lines.iter().map(|line| line.width).fold(0.0, f32::max);
+        let (removed_width, added_width) = (widest(&lines[rows.clone()]), widest(&added));
+        let added_end = rows.start + added.len();
+        lines.splice(rows.clone(), added);
+        for (index, line) in lines.iter_mut().enumerate().skip(rows.start) {
+            line.y = self.padding + index as f32 * self.line_height - self.scroll.y;
+        }
+        let (old_len, new_len) = (self.document.len(), document.len());
+        for line in &mut lines[added_end..] {
+            line.logical_line = line.logical_line - old_last + new_last;
+            line.text_range =
+                line.text_range.start + new_len - old_len..line.text_range.end + new_len - old_len;
+        }
+        self.max_line_width = if added_width >= self.max_line_width {
+            added_width
+        } else if removed_width >= self.max_line_width {
+            widest(lines)
+        } else {
+            self.max_line_width
+        };
+        if self.wrap_mode == WrapMode::None {
+            self.content_width = self.max_line_width;
+        }
+        self.content_height = lines.len() as f32 * self.line_height;
+        self.visible_lines = visible_range(
+            self.scroll.y - self.padding + BORDER_WIDTH,
+            (self.size.height - BORDER_WIDTH * 2.0).max(1.0),
+            self.line_height,
+            lines.len(),
+        );
+        self.document = document.clone();
+        true
     }
 
     pub(crate) fn measure_text(&self, text: &str) -> (u32, u32) {
@@ -621,18 +705,28 @@ impl VisualLine {
             text: text.into(),
             document_to_display_offsets: document_to_display_offsets.into(),
             prefix_widths,
-            caret_stops: Vec::new(),
+            caret_stops: Arc::from([]),
             inlay_spans: Vec::new(),
         };
         line.width = *line.prefix_widths.last().unwrap_or(&0.0);
-        line.caret_stops.push((line.text_range.start, 0.0));
-        for (offset, grapheme) in line.text.grapheme_indices(true) {
-            let end = offset + grapheme.len();
-            line.caret_stops.push((
-                line.document_byte_for_display_byte(end),
-                line.prefix_widths[end],
-            ));
-        }
+        line.caret_stops = core::iter::once((0, 0.0))
+            .chain(line.text.grapheme_indices(true).map(|(offset, grapheme)| {
+                let end = offset + grapheme.len();
+                (
+                    line.document_byte_for_display_byte(end) - line.text_range.start,
+                    line.prefix_widths[end],
+                )
+            }))
+            .collect();
+        line
+    }
+
+    /// A measured fragment as a part of the given logical line.
+    fn placed(&self, logical_line: usize, start: usize, x: f32) -> Self {
+        let mut line = self.clone();
+        line.logical_line = logical_line;
+        line.text_range = line.text_range.start + start..line.text_range.end + start;
+        line.x += x;
         line
     }
 
@@ -720,6 +814,53 @@ impl VisualLine {
             .partition_point(|offset| *offset < display_byte);
         self.text_range.start + local.min(self.text_range.end.saturating_sub(self.text_range.start))
     }
+}
+
+fn line_number_digits(document: &TextDocument) -> usize {
+    let count = document.line_count().max(1);
+    count.to_string().len().max(MIN_LINE_NUMBER_DIGITS)
+}
+
+fn keep_measured(lines: &mut MeasuredLines, text: Arc<str>, fragments: Arc<Vec<VisualLine>>) {
+    let line = lines
+        .entry(text)
+        .or_insert(MeasuredLine { fragments, uses: 0 });
+    line.uses += 1;
+}
+
+/// The fragments of a line, as if it were the first one of an unscrolled view.
+fn measure_line(
+    display: &str,
+    wrap_mode: WrapMode,
+    padding: f32,
+    viewport_width: f32,
+    measure: &graphics::TextMeasure,
+) -> Arc<Vec<VisualLine>> {
+    let mut fragments = Vec::new();
+    match wrap_mode {
+        WrapMode::None => push_visual_line(
+            &mut fragments,
+            0,
+            0..display.len(),
+            display.to_string(),
+            0.0,
+            padding,
+            measure,
+        ),
+        WrapMode::Soft | WrapMode::Code | WrapMode::CodeAnywhere => push_wrapped_lines(
+            &mut fragments,
+            0,
+            0,
+            display,
+            0.0,
+            padding,
+            viewport_width,
+            matches!(wrap_mode, WrapMode::Code | WrapMode::CodeAnywhere),
+            wrap_mode != WrapMode::CodeAnywhere,
+            measure,
+        ),
+    }
+    Arc::new(fragments)
 }
 
 fn push_visual_line(
@@ -852,7 +993,7 @@ fn byte_for_x(line: &VisualLine, x: f32) -> usize {
             right = middle;
         }
     }
-    line.caret_stops[left].0
+    line.text_range.start + line.caret_stops[left].0
 }
 
 fn expand_tabs_with_offsets(text: &str, width: usize) -> (String, Vec<usize>) {
@@ -1018,9 +1159,95 @@ mod reuse_tests {
             Some(&old),
         );
         assert!(Arc::ptr_eq(
-            &old.measured_lines["unchanged"],
-            &new.measured_lines["unchanged"]
+            &old.measured_lines["unchanged"].fragments,
+            &new.measured_lines["unchanged"].fragments
         ));
         assert!(!new.measured_lines.contains_key("removed"));
+    }
+
+    #[test]
+    fn edits_in_place_match_a_fresh_layout() {
+        let pieces = [
+            "a",
+            "wider words",
+            "\n",
+            "\r\n",
+            "\r",
+            "\n\n",
+            "\t",
+            "語",
+            "👩\u{200d}💻",
+            "\u{301}",
+            "",
+            " ",
+            "one\ntwo\nthree\n",
+        ];
+        let mut seed = 11u32;
+        let mut next = |limit: usize| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 16) as usize % limit
+        };
+        for (round, mode) in [
+            WrapMode::None,
+            WrapMode::Soft,
+            WrapMode::Code,
+            WrapMode::CodeAnywhere,
+        ]
+        .into_iter()
+        .cycle()
+        .take(8)
+        .enumerate()
+        {
+            let compute = |document: &TextDocument| {
+                TextViewLayout::compute(
+                    document,
+                    14.0,
+                    8.0,
+                    mode,
+                    Size::new(130.0, 80.0),
+                    TextViewScroll { x: 3.0, y: 12.0 },
+                    round % 2 == 0,
+                )
+            };
+            // Long enough for several chunks.
+            let mut document =
+                TextDocument::from_str(&"first line\n\tand another\r\n".repeat(round * 30 + 1));
+            let mut layout = compute(&document);
+            let mut in_place = 0;
+            for step in 0..80 {
+                let start = next(document.len() + 1);
+                let end = start + if next(3) == 0 { next(40) } else { next(3) };
+                let edited = document.replace(start..end, pieces[next(pieces.len())]).0;
+                let fresh = compute(&edited);
+                if layout.apply_edit(&edited) {
+                    in_place += 1;
+                } else {
+                    layout = fresh.clone();
+                }
+                let state = |layout: &TextViewLayout| {
+                    let mut measured: Vec<_> = layout
+                        .measured_lines
+                        .iter()
+                        .map(|(text, line)| (text.clone(), line.uses))
+                        .collect();
+                    measured.sort();
+                    alloc::format!(
+                        "{:?} {:?} {:?} {:?} {:?}",
+                        layout.visual_lines,
+                        layout.visible_lines,
+                        layout.max_line_width,
+                        (layout.content_width, layout.content_height),
+                        measured
+                    )
+                };
+                assert!(
+                    state(&layout) == state(&fresh),
+                    "{mode:?}, step {step}: {:?}",
+                    edited.as_str()
+                );
+                document = edited;
+            }
+            assert!(in_place > 60, "{in_place}");
+        }
     }
 }
