@@ -119,6 +119,14 @@ impl TransitionRenderObject {
 }
 
 impl ElementRenderObject for TransitionRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     // Descendants keep their own hit regions, as with offset and opacity.
     fn hit_test(&self, _point: Point) -> bool {
         false

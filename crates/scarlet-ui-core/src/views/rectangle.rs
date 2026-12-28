@@ -174,6 +174,10 @@ impl RectangleRenderObject {
 }
 
 impl ElementRenderObject for RectangleRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         if crate::debug::is_enabled() {
             crate::logln!(
@@ -380,6 +384,13 @@ impl ElementRenderObject for RectangleRenderObject {
         let Some(rectangle) = new_view.as_any().downcast_ref::<Rectangle>() else {
             return crate::element::UpdateResult::Replaced;
         };
+        if self.color == rectangle.color
+            && self.corner_radius == rectangle.corner_radius
+            && self.border_width == rectangle.border_width
+            && self.border_color == rectangle.border_color
+        {
+            return crate::element::UpdateResult::NoChange;
+        }
         self.color = rectangle.color;
         self.corner_radius = rectangle.corner_radius;
         self.border_width = rectangle.border_width;

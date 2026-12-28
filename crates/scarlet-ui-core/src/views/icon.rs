@@ -178,6 +178,10 @@ pub(crate) fn paint_icon(
 }
 
 impl ElementRenderObject for IconRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let preferred = self.preferred_size.logical_pixels() as f32;
         let maximum_width = if constraints.max_width.is_finite() {

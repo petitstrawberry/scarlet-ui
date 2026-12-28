@@ -95,6 +95,14 @@ impl Default for RepaintBoundaryRenderObject {
 }
 
 impl ElementRenderObject for RepaintBoundaryRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::ZERO);
         self.size

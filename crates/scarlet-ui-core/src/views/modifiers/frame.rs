@@ -529,6 +529,15 @@ impl FrameRenderObject {
 }
 
 impl ElementRenderObject for FrameRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn decides_size(&self) -> (bool, bool) {
+        let decided = |value: Option<f32>| value.is_some_and(f32::is_finite);
+        (decided(self.width_value()), decided(self.height_value()))
+    }
+
     fn animates_child_positions(&self) -> bool {
         true
     }

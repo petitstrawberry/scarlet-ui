@@ -1684,6 +1684,7 @@ struct SceneWindowRootElement<A: Application + View> {
     pipeline_id: PipelineId,
     child: Option<Box<dyn Element>>,
     size: Size,
+    layout_reuse: bool,
     position: Point,
     subscriptions: Vec<SubscriptionId>,
 }
@@ -1707,6 +1708,7 @@ impl<A: Application + View> SceneWindowRootElement<A> {
             pipeline_id,
             child,
             size: Size::ZERO,
+            layout_reuse: false,
             position: Point::ZERO,
             subscriptions: Vec::new(),
         }
@@ -1804,8 +1806,14 @@ impl<A: Application + View> Element for SceneWindowRootElement<A> {
         self.subscriptions.clear();
     }
 
+    fn set_layout_reuse(&mut self, reuse: bool) {
+        self.layout_reuse = reuse;
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         if let Some(ref mut child) = self.child {
+            child.set_layout_reuse(self.layout_reuse);
+            child.begin_layout();
             self.size = child.layout(constraints);
         } else {
             self.size = Size::ZERO;

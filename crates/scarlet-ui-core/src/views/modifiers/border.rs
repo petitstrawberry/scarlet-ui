@@ -115,6 +115,14 @@ impl BorderRenderObject {
 }
 
 impl ElementRenderObject for BorderRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn update_needs_subtree_paint(&self) -> bool {
         false
     }

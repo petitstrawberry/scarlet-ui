@@ -6,7 +6,9 @@ use crate::geometry::{Alignment, Size};
 use crate::renderer::{BackendFrame, PaintBackend};
 use crate::state::{State, generate_state_id};
 use crate::view::{View, ViewExt};
-use crate::views::{HStack, Rectangle, ScrollView, Spacer, Text, VStack, Window, ZStack};
+use crate::views::{
+    HStack, Rectangle, ScrollView, Spacer, Surface, SurfaceRole, Text, VStack, Window, ZStack,
+};
 use alloc::rc::Rc;
 use core::cell::RefCell;
 
@@ -256,5 +258,224 @@ fn a_change_in_a_list_leaves_the_other_rows_alone() {
             pipeline.retained_paint.sync_visits,
         );
         assert!(visits.0 < 40 && visits.1 < 40, "{visits:?} of {count}");
+    }
+}
+
+/// A list whose rows follow a state, each with a view of its own.
+#[derive(Clone)]
+struct Ordered {
+    order: State<Vec<usize>>,
+    cells: Vec<Cell>,
+    /// A scrolled list stays at the row that it showed first. One of a given
+    /// size offers its rows another height whenever their number changes.
+    scrolls: Option<bool>,
+}
+
+#[derive(Clone)]
+struct Line {
+    key: crate::view::ViewKey,
+    cell: Cell,
+}
+
+impl View for Line {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), |line| {
+            let content = Changing(line.cell.clone())
+                .padding(1.0)
+                .alignment(Alignment::Leading)
+                .frame_height(14.0);
+            Box::new(Surface::new(content, SurfaceRole::Structural).fill(Color::WHITE))
+        }))
+    }
+    fn key(&self) -> Option<&crate::view::ViewKey> {
+        Some(&self.key)
+    }
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+}
+
+impl View for Ordered {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
+            let lines: Vec<_> = (view.order.get().iter())
+                .map(|&index| Line {
+                    key: index.into(),
+                    cell: view.cells[index].clone(),
+                })
+                .collect();
+            let lines = VStack::new(lines).alignment(Alignment::Leading);
+            let height = view.order.get().len() as f32 * 14.0;
+            if let Some(sized) = view.scrolls {
+                let scroll = ScrollView::new(lines).vertical();
+                Box::new(if sized {
+                    scroll.content_size(0.0, height)
+                } else {
+                    scroll
+                }) as Box<dyn View>
+            } else {
+                Box::new(lines)
+            }
+        }))
+    }
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        vec![&self.order]
+    }
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+}
+
+fn cells(count: usize) -> Vec<Cell> {
+    (0..count)
+        .map(|index| State::new(generate_state_id(), index as u32 % 36))
+        .collect()
+}
+
+#[test]
+fn rows_in_another_order_end_like_a_fresh_layout() {
+    let list = Ordered {
+        order: State::new(generate_state_id(), (0..30).collect()),
+        cells: cells(60),
+        scrolls: None,
+    };
+    let (mut pipeline, pixels) = mount(list.clone());
+    let mut seed = 5u32;
+    let mut next = |limit: usize| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 16) as usize % limit
+    };
+    for step in 0..200 {
+        for _ in 0..next(3) {
+            list.cells[next(60)].set(next(36) as u32);
+        }
+        list.order.update(|order| {
+            for _ in 0..next(3) {
+                let row = next(60);
+                let old = order.iter().position(|other| *other == row);
+                if let Some(old) = old {
+                    order.remove(old);
+                }
+                // Rows that were there move, or leave.
+                if old.is_none() || next(2) == 0 {
+                    order.insert(next(order.len().min(12) + 1), row);
+                }
+            }
+        });
+        if next(8) == 0 {
+            pipeline.resize(SIZE);
+        }
+        pipeline.render_for_present().unwrap();
+        let (fresh, expected) = mount(list.clone());
+        assert_eq!(places(&pipeline), places(&fresh), "step {step}");
+        assert!(
+            pixels.borrow().buffer().data() == expected.borrow().buffer().data(),
+            "step {step}"
+        );
+    }
+}
+
+/// Rows that enter, leave or move do not make the others lay out or paint.
+#[test]
+fn rows_that_only_move_are_passed_over() {
+    for sized in [false, true] {
+        let order = State::new(generate_state_id(), (0..399).collect::<Vec<_>>());
+        let (mut pipeline, _) = mount(Ordered {
+            order: order.clone(),
+            cells: cells(400),
+            scrolls: Some(sized),
+        });
+        let count = places(&pipeline).len();
+        pipeline.render_for_present().unwrap();
+        order.update(|order| order.insert(0, 399));
+        pipeline.render_for_present().unwrap();
+        for insert in [false, true] {
+            pipeline.scene_metadata.visits = 0;
+            pipeline.retained_paint.sync_visits = 0;
+            order.update(|order| {
+                if insert {
+                    order.insert(0, 399)
+                } else {
+                    order.remove(0);
+                }
+            });
+            pipeline.render_for_present().unwrap();
+            let visits = (
+                pipeline.scene_metadata.visits,
+                pipeline.retained_paint.sync_visits,
+            );
+            assert!(visits.0 < 450 && visits.1 < 450, "{visits:?} of {count}");
+        }
+    }
+}
+
+/// A view that offers what a state says to rows of a fixed and of any height.
+#[derive(Clone)]
+struct Offered {
+    space: State<(f32, f32)>,
+    cells: Vec<Cell>,
+}
+
+impl View for Offered {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
+            let (width, height) = view.space.get();
+            let cell = |index: usize| cell(&view.cells[index]);
+            let fixed = |index| {
+                cell(index)
+                    .alignment(Alignment::Trailing)
+                    .frame_height(22.0)
+                    .on_click(|| {})
+                    .background(Color::rgb(210, 220, 230))
+            };
+            let wide = cell(2)
+                .padding(2.0)
+                .frame_width(60.0)
+                .border(Color::BLACK, 1.0);
+            let exact = cell(3).frame(40.0, 18.0).clip_radius(4.0).opacity(0.8);
+            Box::new(
+                VStack::new((fixed(0), fixed(1), wide, exact, cell(4)))
+                    .alignment(Alignment::Leading)
+                    .frame(width, height),
+            )
+        }))
+    }
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        vec![&self.space]
+    }
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+}
+
+/// A layout that is kept for another offer is the one that offer leads to.
+#[test]
+fn other_offers_end_like_a_fresh_layout() {
+    let view = Offered {
+        space: State::new(generate_state_id(), (200.0, 200.0)),
+        cells: cells(5),
+    };
+    let (mut pipeline, pixels) = mount(view.clone());
+    let mut seed = 11u32;
+    let mut next = |limit: usize| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 16) as usize % limit
+    };
+    for step in 0..400 {
+        if next(3) > 0 {
+            // Down to less than a row needs.
+            let space = (next(12) as f32 * 20.0, next(12) as f32 * 18.0);
+            view.space.set(space);
+        }
+        if next(3) == 0 {
+            view.cells[next(5)].set(next(36) as u32);
+        }
+        pipeline.render_for_present().unwrap();
+        let (fresh, expected) = mount(view.clone());
+        assert_eq!(places(&pipeline), places(&fresh), "step {step}");
+        assert!(
+            pixels.borrow().buffer().data() == expected.borrow().buffer().data(),
+            "step {step}"
+        );
     }
 }

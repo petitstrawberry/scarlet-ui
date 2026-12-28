@@ -7,10 +7,11 @@
 #![allow(deprecated)]
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use crate::element::{Element, ElementId, Space, TextInputElementState};
+use crate::element::{Element, ElementId, Space, TextInputElementState, layout_state};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::pipeline::{MountContext, PipelineId};
 
@@ -96,13 +97,76 @@ impl ElementTree {
     ///
     /// This performs a layout pass starting from the root.
     pub fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
+        let pass = layout_state::begin_pass();
+        self.layout_reusing(constraints, false, pass)
+    }
+
+    /// Layout the tree again, except where the last layout still holds. All
+    /// changes since then must have been passed to `invalidate_layouts`.
+    pub(crate) fn relayout(
+        &mut self,
+        constraints: crate::element::LayoutConstraints,
+        pass: u32,
+    ) -> Size {
+        self.layout_reusing(constraints, true, pass)
+    }
+
+    fn layout_reusing(
+        &mut self,
+        constraints: crate::element::LayoutConstraints,
+        reuse: bool,
+        pass: u32,
+    ) -> Size {
         self.apply_safe_area_insets();
         if let Some(ref mut root) = self.root {
+            root.set_layout_reuse(reuse);
+            root.begin_layout();
             let size = root.layout(constraints);
-            self.flush_layout_notifications();
+            Self::flush_layout_notifications_in(root.as_mut(), pass);
             size
         } else {
             Size::ZERO
+        }
+    }
+
+    /// Note that these elements need a layout, and with them what encloses
+    /// them. `found` receives the path to each one that is in the tree.
+    pub(crate) fn invalidate_layouts(
+        &mut self,
+        ids: &BTreeSet<ElementId>,
+        found: &mut dyn FnMut(&[ElementId]),
+    ) {
+        fn visit(
+            element: &mut dyn Element,
+            ids: &BTreeSet<ElementId>,
+            remaining: &mut usize,
+            path: &mut Vec<ElementId>,
+            found: &mut dyn FnMut(&[ElementId]),
+        ) -> bool {
+            let id = element.id();
+            path.push(id);
+            let mut changed = ids.contains(&id);
+            if changed {
+                *remaining -= 1;
+                found(path);
+            }
+            for child in element.children_mut() {
+                if *remaining == 0 {
+                    break;
+                }
+                changed |= visit(child.as_mut(), ids, remaining, path, found);
+            }
+            if changed {
+                element.invalidate_layout();
+            }
+            path.pop();
+            changed
+        }
+        let mut remaining = ids.len();
+        if remaining > 0
+            && let Some(root) = self.root.as_deref_mut()
+        {
+            visit(root, ids, &mut remaining, &mut Vec::new(), found);
         }
     }
 
@@ -123,26 +187,22 @@ impl ElementTree {
         }
     }
 
-    /// Deliver geometry changes after all elements have finished layout.
-    pub(crate) fn flush_layout_notifications(&mut self) {
-        if let Some(root) = self.root.as_deref_mut() {
-            Self::flush_layout_notifications_in(root);
-        }
-    }
-
-    /// Deliver pending changes only in a subtree that was laid out.
-    pub(crate) fn flush_layout_notifications_for(&mut self, id: ElementId) {
+    /// Deliver geometry changes in a subtree after a layout pass.
+    pub(crate) fn flush_layout_notifications_for(&mut self, id: ElementId, pass: u32) {
         if let Some(element) = self.find_element_mut(id) {
-            Self::flush_layout_notifications_in(element.as_mut());
+            Self::flush_layout_notifications_in(element.as_mut(), pass);
         }
     }
 
-    fn flush_layout_notifications_in(element: &mut dyn Element) {
+    fn flush_layout_notifications_in(element: &mut dyn Element, pass: u32) {
+        if layout_state::unchanged_since(element, pass) {
+            return;
+        }
         if let Some(render_object) = element.render_object_mut() {
             render_object.flush_layout_notifications();
         }
         for child in element.children_mut() {
-            Self::flush_layout_notifications_in(child.as_mut());
+            Self::flush_layout_notifications_in(child.as_mut(), pass);
         }
     }
 

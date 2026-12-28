@@ -94,6 +94,13 @@ impl WindowSizeLimits {
 }
 
 impl LayoutConstraints {
+    /// Whether these differ at most in width, height or both.
+    pub(crate) fn is_same_except(self, other: Self, (width, height): (bool, bool)) -> bool {
+        (width || (self.min_width, self.max_width) == (other.min_width, other.max_width))
+            && (height
+                || (self.min_height, self.max_height) == (other.min_height, other.max_height))
+    }
+
     pub const fn new(min_width: f32, max_width: f32, min_height: f32, max_height: f32) -> Self {
         Self {
             min_width,
@@ -414,6 +421,30 @@ pub trait Element {
     /// offering it different spaces in turn.
     #[doc(hidden)]
     fn begin_layout(&mut self) {}
+
+    /// Tell whether every change below is reported by [`Self::invalidate_layout`]
+    /// before a layout. If so, the last one can be kept.
+    #[doc(hidden)]
+    fn set_layout_reuse(&mut self, _reuse: bool) {}
+
+    /// Something in this element or below it needs a layout.
+    #[doc(hidden)]
+    fn invalidate_layout(&mut self) {}
+
+    /// Whether the last layout is also the one for these constraints, which
+    /// are then taken over. Without certainty, nothing changes.
+    #[doc(hidden)]
+    fn keeps_layout(&mut self, _constraints: LayoutConstraints) -> bool {
+        false
+    }
+
+    /// The pass of the last layout that was not answered by an earlier one.
+    /// Without layouts since then and other reports, everything below is as it
+    /// was. `None` if that is unknown, or if a layout is due.
+    #[doc(hidden)]
+    fn layout_pass(&self) -> Option<u32> {
+        None
+    }
 
     /// Whether the last layout offered different spaces in turn. The last of
     /// them can then follow from the size chosen for an earlier one.

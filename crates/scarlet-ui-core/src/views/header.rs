@@ -204,6 +204,10 @@ impl HeaderBarRenderObject {
 }
 
 impl ElementRenderObject for HeaderBarRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn update_needs_layout(&self) -> bool {
         true
     }

@@ -43,6 +43,14 @@ pub(crate) struct ContextMenuRenderObject {
     size: Size,
 }
 impl ElementRenderObject for ContextMenuRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     fn context_menu(&self) -> Option<Menu> {
         Some(self.menu.clone())
     }

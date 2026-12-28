@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use core::any::Any;
 
 use super::update_children;
-use crate::element::{Element, ElementId, LayoutConstraints, Offers, UpdateResult};
+use crate::element::{Element, ElementId, LayoutConstraints, LayoutState, UpdateResult};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive};
 use crate::pipeline::{MountContext, PipelineId};
@@ -196,6 +196,28 @@ pub trait RenderObject: Any {
     fn is_leaving(&self) -> bool {
         false
     }
+    /// Whether size, paint and state of this object follow only from its own
+    /// view, the constraints and the children. Changes of anything else, such
+    /// as data shared with another object, must then be reported by marking the
+    /// element. Layout and paint pass over such objects while nothing changes.
+    fn depends_only_on_children(&self) -> bool {
+        false
+    }
+    /// Whether width and height are the same whatever space is offered on that
+    /// axis, with the same offer to the children.
+    #[doc(hidden)]
+    fn decides_size(&self) -> (bool, bool) {
+        (false, false)
+    }
+    /// Whether this offers its only child the space that it is offered, and
+    /// takes the size of the child, limited to that space.
+    #[doc(hidden)]
+    fn takes_layout_of_child(&self) -> bool {
+        false
+    }
+    /// Other constraints were offered that lead to the same layout.
+    #[doc(hidden)]
+    fn keep_layout(&mut self, _constraints: LayoutConstraints) {}
     /// Whether insertion and removal transitions belong to the single child.
     fn forwards_transitions(&self) -> bool {
         false
@@ -747,8 +769,7 @@ pub struct RenderElement<V: View + Clone, R: RenderObject> {
     children: Vec<Box<dyn Element>>,
     scroll_dependencies: core::cell::Cell<Option<(usize, bool)>>,
     position: Point,
-    last_constraints: Option<LayoutConstraints>,
-    offers: Offers,
+    layout_state: LayoutState,
     safe_area_insets: EdgeInsets,
     pipeline_id: PipelineId,
     subscriptions: Vec<SubscriptionId>,
@@ -867,8 +888,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             children: Vec::new(),
             scroll_dependencies: core::cell::Cell::new(None),
             position: Point::ZERO,
-            last_constraints: None,
-            offers: Offers::None,
+            layout_state: LayoutState::new(),
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
@@ -901,8 +921,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             children: Vec::new(),
             scroll_dependencies: core::cell::Cell::new(None),
             position: Point::ZERO,
-            last_constraints: None,
-            offers: Offers::None,
+            layout_state: LayoutState::new(),
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
@@ -926,8 +945,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             children,
             scroll_dependencies: core::cell::Cell::new(None),
             position: Point::ZERO,
-            last_constraints: None,
-            offers: Offers::None,
+            layout_state: LayoutState::new(),
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
@@ -1030,8 +1048,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             children,
             scroll_dependencies: core::cell::Cell::new(None),
             position: Point::ZERO,
-            last_constraints: None,
-            offers: Offers::None,
+            layout_state: LayoutState::new(),
             safe_area_insets: EdgeInsets::ZERO,
             pipeline_id: PipelineId::default(),
             subscriptions: Vec::new(),
@@ -1499,6 +1516,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
 
         let needs_layout = matches!(child_result, UpdateResult::Updated)
             || (matches!(render_result, UpdateResult::Updated) && render_needs_layout);
+        if needs_layout {
+            self.layout_state.invalidate();
+        }
         let scroll_update = if !needs_layout {
             self.render_object
                 .apply_view_scroll_offset(&mut self.children)
@@ -1549,6 +1569,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
 
         let needs_layout = matches!(child_result, UpdateResult::Updated)
             || (matches!(render_result, UpdateResult::Updated) && render_needs_layout);
+        if needs_layout {
+            self.layout_state.invalidate();
+        }
         let scroll_update = if !needs_layout {
             self.render_object
                 .apply_view_scroll_offset(&mut self.children)
@@ -1815,9 +1838,13 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+        self.layout_state.offer(constraints);
+        if self.keeps_layout(constraints) {
+            return self.render_object.size();
+        }
+        self.layout_state.start(constraints);
         crate::element::invalidate_scroll_structure();
-        self.offers = self.offers.with(self.last_constraints, constraints);
-        self.last_constraints = Some(constraints);
+        let reuse = self.layout_state.reports_changes();
         self.render_object
             .set_safe_area_insets(self.safe_area_insets);
         let child_insets = self
@@ -1825,6 +1852,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             .child_safe_area_insets(self.safe_area_insets);
         for child in &mut self.children {
             child.set_safe_area_insets(child_insets);
+            child.set_layout_reuse(reuse);
             child.begin_layout();
         }
         // Delegate layout to the RenderObject (which may layout children)
@@ -1886,16 +1914,60 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 size.height
             );
         }
-
+        if size == self.render_object.size()
+            && self.render_object.depends_only_on_children()
+            && self.children.iter().all(|c| c.layout_pass().is_some())
+        {
+            self.layout_state.finish();
+        }
         size
     }
 
     fn begin_layout(&mut self) {
-        self.offers = Offers::None;
+        self.layout_state.begin();
+    }
+
+    fn set_layout_reuse(&mut self, reuse: bool) {
+        self.layout_state.set_reports_changes(reuse && self.mounted);
+    }
+
+    fn invalidate_layout(&mut self) {
+        self.layout_state.invalidate();
+    }
+
+    fn keeps_layout(&mut self, constraints: LayoutConstraints) -> bool {
+        let Some(last) = self.layout_state.reusable() else {
+            return false;
+        };
+        if last == constraints {
+            return true;
+        }
+        let decided = self.render_object.decides_size();
+        let same = if last.is_same_except(constraints, decided) {
+            true
+        } else if let [child] = &mut self.children[..] {
+            let size = child.bounds().size;
+            self.render_object.takes_layout_of_child()
+                && child.occupies_layout()
+                && self.render_object.size() == size
+                && constraints.constrain(size) == size
+                && child.keeps_layout(constraints)
+        } else {
+            false
+        };
+        if same {
+            self.layout_state.keep(constraints);
+            self.render_object.keep_layout(constraints);
+        }
+        same
+    }
+
+    fn layout_pass(&self) -> Option<u32> {
+        self.layout_state.valid_pass()
     }
 
     fn was_offered_repeatedly(&self) -> bool {
-        self.offers == Offers::Several
+        self.layout_state.was_offered_repeatedly()
     }
 
     fn relayout_child(&mut self, index: usize) -> Option<bool> {
@@ -1910,16 +1982,19 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn last_layout_constraints(&self) -> Option<LayoutConstraints> {
-        self.last_constraints
+        self.layout_state.constraints
     }
 
     fn set_safe_area_insets(&mut self, insets: EdgeInsets) {
+        if self.safe_area_insets != insets {
+            self.layout_state.invalidate();
+        }
         self.safe_area_insets = insets;
         self.render_object.set_safe_area_insets(insets);
     }
 
     fn set_last_layout_constraints(&mut self, constraints: LayoutConstraints) {
-        self.last_constraints = Some(constraints);
+        self.layout_state.constraints = Some(constraints);
     }
 
     fn position(&self) -> Point {
@@ -2017,6 +2092,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn clear_buffers(&mut self) {
+        self.layout_state.invalidate();
         self.render_object.clear_buffer();
         for child in self.children.iter_mut() {
             child.clear_buffers();

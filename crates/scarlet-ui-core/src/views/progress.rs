@@ -137,6 +137,10 @@ impl ProgressViewRenderObject {
 }
 
 impl ElementRenderObject for ProgressViewRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         // ProgressView has fixed height (4px), flexible width
         let width = if constraints.max_width.is_finite() && constraints.max_width > 0.0 {

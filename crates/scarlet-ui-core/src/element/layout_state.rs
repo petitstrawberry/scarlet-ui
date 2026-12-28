@@ -1,0 +1,100 @@
+//! What an element remembers about its last layout, so that later phases of a
+//! frame and later layouts can pass over what did not change.
+
+use super::{Element, LayoutConstraints, Offers};
+use core::sync::atomic::{AtomicU32, Ordering};
+
+static PASS: AtomicU32 = AtomicU32::new(1);
+
+/// Begin a new pass. Every layout from now on reports at least this number.
+pub(crate) fn begin_pass() -> u32 {
+    // Zero stands for elements that have had no layout.
+    PASS.fetch_add(1, Ordering::Relaxed).wrapping_add(1).max(1)
+}
+
+/// Whether a layout happened in or after a pass. Numbers wrap around.
+fn since(layout: u32, pass: u32) -> bool {
+    layout.wrapping_sub(pass) < u32::MAX / 2
+}
+
+/// Whether nothing at or below the element was laid out since a pass began.
+/// Paint and scrolling are reported separately.
+pub(crate) fn unchanged_since(element: &dyn Element, pass: u32) -> bool {
+    element.layout_pass().is_some_and(|last| !since(last, pass))
+}
+
+pub(crate) struct LayoutState {
+    pub constraints: Option<LayoutConstraints>,
+    offers: Offers,
+    /// The pass of the last layout.
+    pass: u32,
+    /// Whether nothing below was reported as changed since that layout.
+    valid: bool,
+    /// Whether all changes are reported, so that a valid layout can be kept.
+    reports: bool,
+}
+
+impl LayoutState {
+    pub const fn new() -> Self {
+        Self {
+            constraints: None,
+            offers: Offers::None,
+            pass: 0,
+            valid: false,
+            reports: false,
+        }
+    }
+
+    /// The parent is about to lay this element out.
+    pub fn begin(&mut self) {
+        self.offers = Offers::None;
+    }
+
+    pub fn was_offered_repeatedly(&self) -> bool {
+        self.offers == Offers::Several
+    }
+
+    pub fn invalidate(&mut self) {
+        self.valid = false;
+    }
+
+    pub fn set_reports_changes(&mut self, reports: bool) {
+        self.reports = reports;
+    }
+
+    pub fn reports_changes(&self) -> bool {
+        self.reports
+    }
+
+    /// The pass of the last layout while it is valid.
+    pub fn valid_pass(&self) -> Option<u32> {
+        self.valid.then_some(self.pass)
+    }
+
+    /// The constraints of the last layout, if it can be kept for them.
+    pub fn reusable(&self) -> Option<LayoutConstraints> {
+        self.constraints.filter(|_| self.valid && self.reports)
+    }
+
+    /// The last layout is also the one for these constraints.
+    pub fn keep(&mut self, constraints: LayoutConstraints) {
+        self.constraints = Some(constraints);
+    }
+
+    /// Note an offer, before it is answered.
+    pub fn offer(&mut self, constraints: LayoutConstraints) {
+        self.offers = self.offers.with(self.constraints, constraints);
+    }
+
+    /// A layout begins.
+    pub fn start(&mut self, constraints: LayoutConstraints) {
+        self.constraints = Some(constraints);
+        self.pass = PASS.load(Ordering::Relaxed);
+        self.valid = false;
+    }
+
+    /// The layout is done, and asking again would give the same.
+    pub fn finish(&mut self) {
+        self.valid = true;
+    }
+}

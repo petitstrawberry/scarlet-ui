@@ -116,6 +116,14 @@ impl OffsetRenderObject {
 }
 
 impl ElementRenderObject for OffsetRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     // Only translated descendants own a hit region. The unchanged layout
     // footprint must not intercept controls behind the child's old position.
     fn hit_test(&self, _point: Point) -> bool {
@@ -281,6 +289,14 @@ impl OpacityRenderObject {
 }
 
 impl ElementRenderObject for OpacityRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     // Descendants keep their hit behavior, including offsets outside this box.
     fn hit_test(&self, _point: Point) -> bool {
         false
@@ -425,6 +441,14 @@ pub struct TransformRenderObject {
 }
 
 impl ElementRenderObject for TransformRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn takes_layout_of_child(&self) -> bool {
+        true
+    }
+
     // Only transformed descendants own a hit region, as with an offset.
     fn hit_test(&self, _point: Point) -> bool {
         false

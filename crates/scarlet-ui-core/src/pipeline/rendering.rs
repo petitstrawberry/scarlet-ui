@@ -1082,8 +1082,14 @@ impl RenderingPipeline {
                 .last_paint_ids()
                 .iter()
                 .copied()
-                .filter(|id| !self_ids.contains(id)),
+                .filter(|id| !self_ids.contains(id))
+                // Nothing was laid out since these were looked at.
+                .filter(|id| {
+                    let laid_out = self.pipeline_owner.last_layout_ids();
+                    laid_out.binary_search(id).is_err()
+                }),
         );
+        scope.laid_out.clear();
         scope
             .branches
             .extend_from_slice(self.pipeline_owner.last_children_ids());
@@ -1216,6 +1222,7 @@ impl RenderingPipeline {
                             self.pipeline_owner.last_paint_ids(),
                             self.pipeline_owner.last_self_paint_ids(),
                             self.pipeline_owner.last_children_ids(),
+                            self.pipeline_owner.last_layout_ids(),
                             force_recording_rebuild,
                             defer.then_some(Rect::from_xywh(
                                 0.,

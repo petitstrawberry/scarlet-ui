@@ -1,9 +1,11 @@
 //! Cached scene/input facts. Paint invalidations refresh only their live branch;
 //! layout and external tree access retain a conservative full-tree fallback.
 use super::owner::PrepaintChanges;
+use crate::element::layout_state;
 use crate::element::{Element, ElementId, ElementTree};
+use alloc::boxed::Box;
 use alloc::vec::Vec;
-use hashbrown::HashMap;
+use hashbrown::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Facts {
@@ -38,6 +40,33 @@ impl Facts {
         }
     }
 }
+/// What to look at below an element.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Below {
+    /// Only children that it did not have.
+    New,
+    /// What was laid out or reported since the last look at the whole tree.
+    Changed,
+    All,
+}
+
+/// The former children that are not among the current ones.
+fn absent(old: &[ElementId], new: &[Box<dyn Element>]) -> Vec<ElementId> {
+    // Most changes are in one place, with the same children around it.
+    let same = |(old, new): &(&ElementId, &Box<dyn Element>)| **old == new.id();
+    let before = old.iter().zip(new).take_while(same).count();
+    let (old, new) = (&old[before..], &new[before..]);
+    let after = (old.iter().rev().zip(new.iter().rev()))
+        .take_while(same)
+        .count();
+    let old = &old[..old.len() - after];
+    if old.is_empty() {
+        return Vec::new();
+    }
+    let new: HashSet<_> = new[..new.len() - after].iter().map(|c| c.id()).collect();
+    old.iter().copied().filter(|id| !new.contains(id)).collect()
+}
+
 struct Node {
     parent: Option<ElementId>,
     children: Vec<ElementId>,
@@ -51,6 +80,12 @@ pub(super) struct TreeMetadata {
     path_scratch: Vec<ElementId>,
     branch_scratch: Vec<ElementId>,
     refreshed_scratch: Vec<ElementId>,
+    /// The layout pass that began after the last look at the whole tree.
+    synced: u32,
+    /// What was reported as changed, and everything around it.
+    open: HashSet<ElementId>,
+    /// Those reported with everything below them.
+    subtrees: HashSet<ElementId>,
     #[cfg(test)]
     pub visits: usize,
 }
@@ -110,7 +145,7 @@ impl TreeMetadata {
         &mut self,
         element: &dyn Element,
         parent: Option<ElementId>,
-        descend: bool,
+        below: Below,
         changes: &mut Changes,
     ) {
         #[cfg(test)]
@@ -118,6 +153,13 @@ impl TreeMetadata {
             self.visits += 1;
         }
         let id = element.id();
+        if below == Below::Changed
+            && self.nodes.get(&id).is_some_and(|n| n.parent == parent)
+            && !self.open.contains(&id)
+            && layout_state::unchanged_since(element, self.synced)
+        {
+            return;
+        }
         let facts = Facts::read(element);
         let mut previous = self.nodes.remove(&id);
         let mut topology = previous.as_ref().is_none_or(|node| {
@@ -135,17 +177,10 @@ impl TreeMetadata {
             changes.popup |= old.facts.popup != facts.popup;
             changes.scroll |= old.facts.scroll != facts.scroll;
             if topology {
-                for old_child in &old.children {
-                    if !element
-                        .children()
-                        .iter()
-                        .any(|child| child.id() == *old_child)
-                        && self
-                            .nodes
-                            .get(old_child)
-                            .is_some_and(|node| node.parent == Some(id))
-                    {
-                        self.remove(*old_child, changes);
+                for old_child in absent(&old.children, element.children()) {
+                    let node = self.nodes.get(&old_child);
+                    if node.is_some_and(|node| node.parent == Some(id)) {
+                        self.remove(old_child, changes);
                     }
                 }
             }
@@ -173,10 +208,15 @@ impl TreeMetadata {
                 facts,
             },
         );
-        if descend || topology {
-            for child in element.children() {
-                self.sync_branch(child.as_ref(), Some(id), true, changes);
-            }
+        let below = match below {
+            Below::New if topology => Below::All,
+            Below::New => return,
+            below => below,
+        };
+        for child in element.children() {
+            let all = below == Below::All || self.subtrees.contains(&id);
+            let below = if all { Below::All } else { below };
+            self.sync_branch(child.as_ref(), Some(id), below, changes);
         }
     }
     fn depth(&self, id: ElementId) -> usize {
@@ -204,7 +244,9 @@ impl TreeMetadata {
         path.reverse();
         true
     }
-    fn rebuild(&mut self, root: &dyn Element) -> Changes {
+    /// Compare the tree, passing over what `scope` rules out as unchanged. Look
+    /// at all of it without one.
+    fn rebuild(&mut self, root: &dyn Element, scope: Option<&PrepaintChanges>) -> Changes {
         if self.root != Some(root.id()) {
             self.clear();
         }
@@ -212,7 +254,29 @@ impl TreeMetadata {
         let mut changes = Changes::default();
         // A conservative metadata refresh is not itself a structural change.
         // Compare existing facts even on dense paint and ancestry recovery.
-        self.sync_branch(root, None, true, &mut changes);
+        self.open.clear();
+        self.subtrees.clear();
+        if let Some(scope) = scope {
+            for id in scope.branches.iter().chain(&scope.self_paint) {
+                let mut next = Some(*id);
+                while let Some(id) = next.filter(|id| self.open.insert(*id)) {
+                    next = self.nodes.get(&id).and_then(|node| node.parent);
+                }
+            }
+            self.subtrees.extend(
+                scope
+                    .branches
+                    .iter()
+                    .filter(|id| scope.laid_out.binary_search(id).is_err()),
+            );
+        }
+        let below = if scope.is_some() {
+            Below::Changed
+        } else {
+            Below::All
+        };
+        self.sync_branch(root, None, below, &mut changes);
+        self.synced = layout_state::begin_pass();
         changes.input |= changes.topology;
         // Do not retain a formerly large virtual page indefinitely after removal.
         if self.nodes.capacity() > self.nodes.len().saturating_mul(4).max(256) {
@@ -229,7 +293,7 @@ impl TreeMetadata {
             return changes;
         };
         if self.root != Some(root.id()) || scope.geometry || scope.branches.len() > 64 {
-            return self.rebuild(root);
+            return self.rebuild(root, Some(scope));
         }
         // Shallow branches first coalesce parent/child invalidations. Reuse
         // scratch even for ordinary paint, so a motion burst does not replace
@@ -253,7 +317,7 @@ impl TreeMetadata {
                 self.sync_branch(
                     element,
                     path.iter().rev().nth(1).copied(),
-                    true,
+                    Below::All,
                     &mut changes,
                 );
                 refreshed.push(*id);
@@ -274,7 +338,7 @@ impl TreeMetadata {
                     self.sync_branch(
                         element,
                         path.iter().rev().nth(1).copied(),
-                        false,
+                        Below::New,
                         &mut changes,
                     );
                 } else {
@@ -289,7 +353,7 @@ impl TreeMetadata {
         // Reparenting/custom reconciliation invalidates cached ancestry. Do one
         // conservative refresh rather than silently trusting an obsolete route.
         if invalid {
-            return self.rebuild(root);
+            return self.rebuild(root, None);
         }
         changes.input |= changes.topology;
         changes

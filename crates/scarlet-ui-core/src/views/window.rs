@@ -1197,6 +1197,7 @@ pub struct WindowRenderElement<C: View + Clone + WindowViewInfo> {
     // The drawn title bar if there is one, the content, then the modal layers.
     children: Vec<Box<dyn Element>>,
     modal_layers: usize,
+    layout_reuse: bool,
     position: Point,
     pending_window_action: Option<crate::event::WindowEvent>,
     // Track which button is currently pressed (0=none, 1=close, 2=maximize, 3=minimize, 4=titlebar)
@@ -1229,6 +1230,7 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
             render_object,
             children,
             modal_layers: 0,
+            layout_reuse: false,
             position: Point::ZERO,
             pending_window_action: None,
             pressed_button: 0,
@@ -1679,7 +1681,15 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
         self.mounted = false;
     }
 
+    fn set_layout_reuse(&mut self, reuse: bool) {
+        self.layout_reuse = reuse && self.mounted;
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+        for child in &mut self.children {
+            child.set_layout_reuse(self.layout_reuse);
+            child.begin_layout();
+        }
         let size = self
             .render_object
             .layout_with_children(constraints, &mut self.children);

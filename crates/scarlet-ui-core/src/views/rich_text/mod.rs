@@ -440,6 +440,10 @@ impl RichTextRenderObject {
 }
 
 impl ElementRenderObject for RichTextRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let size = self.layout.fit(&self.text, constraints.max_width.max(0.0));
         if let Some(selecting) = &mut self.selecting {

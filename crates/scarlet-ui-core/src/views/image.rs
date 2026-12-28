@@ -609,6 +609,10 @@ impl ImageRenderObject {
 }
 
 impl ElementRenderObject for ImageRenderObject {
+    fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         let intrinsic = self.intrinsic_size();
         #[cfg(feature = "svg")]
