@@ -925,7 +925,7 @@ pub trait ViewExt: View {
     ///
     /// Menus, sheets, alerts, popovers and tooltips that open from inside
     /// follow, and so do the default colors of every control. A plain
-    /// [`Color`] stays as it is; use a [`SystemColor`](crate::SystemColor) or
+    /// [`Color`](crate::Color) stays as it is; use a [`SystemColor`](crate::SystemColor) or
     /// an [`AdaptiveColor`](crate::AdaptiveColor) for one that changes too.
     ///
     /// The view gets no background. For a whole window use
