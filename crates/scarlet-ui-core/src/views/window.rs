@@ -1117,9 +1117,9 @@ impl ElementRenderObject for WindowTitleBarRenderObject {
         let close_rect = WindowRenderObject::control_button_rect_static(width_px, 0);
         let maximize_rect = WindowRenderObject::control_button_rect_static(width_px, 1);
         let minimize_rect = WindowRenderObject::control_button_rect_static(width_px, 2);
-        let close_color = WindowRenderObject::get_button_color(self.close_button_state);
-        let maximize_color = WindowRenderObject::get_button_color(self.maximize_button_state);
-        let minimize_color = WindowRenderObject::get_button_color(self.minimize_button_state);
+        let close_color = WindowRenderObject::button_color(&palette, self.close_button_state);
+        let maximize_color = WindowRenderObject::button_color(&palette, self.maximize_button_state);
+        let minimize_color = WindowRenderObject::button_color(&palette, self.minimize_button_state);
 
         for (rect, color) in [
             (close_rect, close_color),
@@ -1187,7 +1187,7 @@ impl ElementRenderObject for WindowTitleBarRenderObject {
             title_font_size,
         );
 
-        let icon_color = Color::rgb(30u8, 30u8, 34u8);
+        let icon_color = WindowRenderObject::button_icon_color(&palette);
         let cx = origin.x + close_rect.origin.x + close_rect.size.width / 2.0;
         let cy = origin.y + close_rect.origin.y + close_rect.size.height / 2.0;
         ctx.draw_line(
@@ -2553,14 +2553,27 @@ impl WindowRenderObject {
         Rect::from_xywh(x as f32, 0.0, seg_w as f32, titlebar_height() as f32)
     }
 
-    /// Get button color based on state
-    fn get_button_color(state: u8) -> Color {
-        match state {
-            0 => Color::rgb(235u8, 235u8, 238u8), // normal
-            1 => Color::rgb(210u8, 210u8, 213u8), // hover
-            2 => Color::rgb(190u8, 190u8, 193u8), // pressed
-            _ => Color::rgb(235u8, 235u8, 238u8),
-        }
+    /// Fill of a titlebar button: that of the titlebar, with some of its text
+    /// color while the pointer is over the button or presses it.
+    fn button_color(palette: &ColorPalette, state: u8) -> Color {
+        let opacity = match state {
+            1 => 0.11,
+            2 => 0.19,
+            _ => 0.0,
+        };
+        Self::over_titlebar(palette, opacity)
+    }
+
+    fn button_icon_color(palette: &ColorPalette) -> Color {
+        Self::over_titlebar(palette, 0.88)
+    }
+
+    /// The titlebar with its text color above it.
+    fn over_titlebar(palette: &ColorPalette, opacity: f32) -> Color {
+        palette
+            .window_titlebar_text_active()
+            .with_opacity(opacity)
+            .blend_over(palette.window_titlebar_background())
     }
 
     /// Draw the window background and titlebar using Canvas
@@ -2654,9 +2667,9 @@ impl WindowRenderObject {
         }
 
         // Button colors based on hover/pressed state
-        let close_color = Self::get_button_color(close_button_state);
-        let maximize_color = Self::get_button_color(maximize_button_state);
-        let minimize_color = Self::get_button_color(minimize_button_state);
+        let close_color = Self::button_color(&palette, close_button_state);
+        let maximize_color = Self::button_color(&palette, maximize_button_state);
+        let minimize_color = Self::button_color(&palette, minimize_button_state);
 
         // Draw titlebar with button colors
         for y in 0..titlebar_height() {
@@ -2745,7 +2758,7 @@ impl WindowRenderObject {
         );
 
         // Draw button icons (exact Scarlet_old design)
-        let icon_color = Color::rgb(30u8, 30u8, 34u8);
+        let icon_color = Self::button_icon_color(&palette);
 
         // Close button: X mark (double-stroke lines)
         let cx = close_rect.origin.x + close_rect.size.width / 2.0;

@@ -565,6 +565,16 @@ fn a_window_colors_its_own_frame() {
     );
     assert_eq!(dark.at(160, 150), palette.window_background().to_bgra());
     assert_ne!(light.at(6, 8), dark.at(6, 8));
+    // The buttons are part of the title bar, with icons that stand out from it.
+    for host in [&light, &dark] {
+        let bar = host.at(6, 8);
+        assert_eq!(host.at(WIDTH - 4, 8), bar);
+        let contrast = (WIDTH - 60..WIDTH - 4)
+            .flat_map(|x| (4..24).map(move |y| (x, y)))
+            .map(|(x, y)| (brightness(host.at(x, y)) - brightness(bar)).abs())
+            .fold(0.0, f32::max);
+        assert!(contrast > 0.5, "{contrast}");
+    }
 
     let scheme = state(ColorScheme::Light);
     let mut host = Host::new(Following(scheme.clone(), |scheme| {
