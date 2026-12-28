@@ -3676,16 +3676,16 @@ fn encode_paint_vertices(vertices: &[Vertex]) -> Result<Vec<u8>> {
     bytes
         .try_reserve_exact(capacity)
         .map_err(|_| Error::FrameTooComplex)?;
+    // One copy of known size for each vertex costs far less than one per number.
     for vertex in vertices {
-        bytes.extend_from_slice(&vertex.position[0].to_le_bytes());
-        bytes.extend_from_slice(&vertex.position[1].to_le_bytes());
-        bytes.extend_from_slice(&0.0f32.to_le_bytes());
-        bytes.extend_from_slice(&1.0f32.to_le_bytes());
-        for component in vertex.color {
-            bytes.extend_from_slice(&component.clamp(0.0, 1.0).to_le_bytes());
+        let ([x, y], [u, v]) = (vertex.position, vertex.tex_coord);
+        let [r, g, b, a] = vertex.color.map(|component| component.clamp(0.0, 1.0));
+        let mut encoded = [0; PAINT_VERTEX_STRIDE as usize];
+        let numbers = [x, y, 0.0, 1.0, r, g, b, a, u, v];
+        for (bytes, number) in encoded.chunks_exact_mut(4).zip(numbers) {
+            bytes.copy_from_slice(&number.to_le_bytes());
         }
-        bytes.extend_from_slice(&vertex.tex_coord[0].to_le_bytes());
-        bytes.extend_from_slice(&vertex.tex_coord[1].to_le_bytes());
+        bytes.extend_from_slice(&encoded);
     }
     debug_assert_eq!(bytes.len(), capacity);
     Ok(bytes)

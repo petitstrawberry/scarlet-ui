@@ -842,6 +842,9 @@ impl Tessellator {
         let start = self.vertices.len();
         let x = rect.left() * self.scale;
         let y = rect.top() * self.scale;
+        let [left, top, right, bottom] =
+            polygon_bounds(vertices.iter().map(|vertex| vertex.point()));
+        let uncut = self.leaves_uncut([left + x, top + y, right + x, bottom + y]);
         for triangle in vertices.chunks_exact(3) {
             let mut transformed = [triangle[0], triangle[1], triangle[2]];
             for v in &mut transformed {
@@ -856,7 +859,11 @@ impl Tessellator {
                         / source.height;
                 }
             }
-            self.push_triangle(transformed)?;
+            if uncut {
+                self.append_triangles([transformed].into_iter())?;
+            } else {
+                self.push_triangle(transformed)?;
+            }
         }
         self.finish_range(start)
     }
@@ -1223,16 +1230,19 @@ impl Tessellator {
             Point2::new(destination.x, destination.bottom()),
         ];
         let start = self.vertices.len();
-        self.push_triangle([
-            Vertex::textured(points[0], tex_coords[0]),
-            Vertex::textured(points[1], tex_coords[1]),
-            Vertex::textured(points[2], tex_coords[2]),
-        ])?;
-        self.push_triangle([
-            Vertex::textured(points[0], tex_coords[0]),
-            Vertex::textured(points[2], tex_coords[2]),
-            Vertex::textured(points[3], tex_coords[3]),
-        ])?;
+        let corner = |index: usize| Vertex::textured(points[index], tex_coords[index]);
+        let triangles = [
+            [corner(0), corner(1), corner(2)],
+            [corner(0), corner(2), corner(3)],
+        ];
+        let bounds = [points[0].x, points[0].y, points[2].x, points[2].y];
+        if self.leaves_uncut(bounds) {
+            self.append_triangles(triangles.into_iter())?;
+        } else {
+            for triangle in triangles {
+                self.push_triangle(triangle)?;
+            }
+        }
         self.finish_range(start)
     }
 
@@ -1672,6 +1682,24 @@ impl Tessellator {
         self.push_triangle([Vertex::solid(a), Vertex::solid(c), Vertex::solid(d)])
     }
 
+    /// Whether geometry within `bounds` (left, top, right, bottom) reaches the
+    /// frame as it is, so that its triangles need no look at the clips.
+    fn leaves_uncut(&self, [left, top, right, bottom]: [f32; 4]) -> bool {
+        self.scopes.is_empty()
+            && self.clip_stack.iter().enumerate().all(|(index, clip)| {
+                self.redundant_clip == Some(index)
+                    || if clip.contours.is_none() {
+                        left >= clip.bounds.x
+                            && top >= clip.bounds.y
+                            && right <= clip.bounds.right()
+                            && bottom <= clip.bounds.bottom()
+                    } else {
+                        let corners = [Point2::new(left, top), Point2::new(right, bottom)];
+                        clip.contains_in_rounded_core(&corners.map(Vertex::solid))
+                    }
+            })
+    }
+
     fn push_triangle(&mut self, mut triangle: [Vertex; 3]) -> Result<()> {
         if !triangle_has_area(&triangle) {
             return Ok(());
@@ -2060,6 +2088,66 @@ fn cosine(angle: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_shapes_end_like_shapes_checked_triangle_by_triangle() {
+        let frame = FloatRect::new(0., 0., 200., 200.);
+        let tex = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]];
+        let numbers = |vertices: &[Vertex]| {
+            (vertices.iter())
+                .flat_map(|v| [&v.position[..], &v.color, &v.tex_coord].concat())
+                .map(f32::to_bits)
+                .collect::<Vec<_>>()
+        };
+        let (mut whole, mut checked) = (0, 0);
+        for clip in [0., 12.] {
+            for x in 0..24 {
+                for y in [2., 11.5, 30., 58., 90., 130.] {
+                    let mut tess = Tessellator::new(1000, 200, 200, frame).unwrap();
+                    tess.push_clip(Rect::from_xywh(0., 0., 150., 150.), 0.)
+                        .unwrap();
+                    tess.push_clip(Rect::from_xywh(10., 10., 100., 60.), clip)
+                        .unwrap();
+                    let rect = Rect::from_xywh(x as f32 * 5.5, y, 22., 9.);
+                    let bounds = FloatRect::from_logical(rect, 1.);
+                    let at = [bounds.x, bounds.y, bounds.right(), bounds.bottom()];
+                    if tess.leaves_uncut(at) {
+                        whole += 1;
+                    } else {
+                        checked += 1;
+                    }
+                    let shape = tess.shape(rect, 4., 0, 0.).unwrap();
+                    let mut expected = Tessellator::new(1000, 200, 200, frame).unwrap();
+                    expected.clip_stack = core::mem::take(&mut tess.clip_stack);
+                    for triangle in shape.chunks_exact(3) {
+                        let mut triangle = [triangle[0], triangle[1], triangle[2]];
+                        for vertex in &mut triangle {
+                            vertex.position[0] += rect.left();
+                            vertex.position[1] += rect.top();
+                        }
+                        expected.push_triangle(triangle).unwrap();
+                    }
+                    let corners = [
+                        (at[0], at[1]),
+                        (at[2], at[1]),
+                        (at[2], at[3]),
+                        (at[0], at[3]),
+                    ];
+                    let corner = |i: usize| {
+                        Vertex::textured(Point2::new(corners[i].0, corners[i].1), tex[i])
+                    };
+                    for triangle in [[0, 1, 2], [0, 2, 3]] {
+                        expected.push_triangle(triangle.map(corner)).unwrap();
+                    }
+                    tess.clip_stack = core::mem::take(&mut expected.clip_stack);
+                    tess.fill_rounded_rect(rect, 4.).unwrap();
+                    tess.textured_rect(bounds, tex).unwrap();
+                    assert_eq!(numbers(&tess.vertices), numbers(&expected.vertices));
+                }
+            }
+        }
+        assert!(whole > 20 && checked > 20, "{whole} {checked}");
+    }
 
     // Frozen pre-sweep implementation: an independent oracle for band boundaries,
     // edge tie ordering, and the resulting clipped triangles.
