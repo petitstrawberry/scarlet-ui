@@ -137,6 +137,10 @@ pub struct Model {
     world: Arc<Mutex<World>>,
     pub hud: State<Arc<Hud>>,
     pub size: State<Size>,
+    /// How high the panel about a body turned out to be, with everything in it
+    /// and in its compact form.
+    pub full_height: State<f32>,
+    pub compact_height: State<f32>,
 
     pub selected: State<Option<BodyId>>,
     /// How many rows of the panel about the body have come in.
@@ -185,6 +189,8 @@ impl Model {
             world: Arc::new(Mutex::new(world)),
             hud: state(hud),
             size: state(WINDOW),
+            full_height: state(0.0),
+            compact_height: state(326.0),
             selected: state(None),
             rows: state(0),
             controls: state(false),
@@ -240,6 +246,14 @@ impl Model {
             self.world().resize(size);
             self.size.set(size);
             self.aim();
+        }
+    }
+
+    /// Take note of the height of the panel about a body.
+    pub fn measured(&self, compact: bool, height: f32) {
+        let known = if compact { &self.compact_height } else { &self.full_height };
+        if known.get() != height {
+            known.set(height);
         }
     }
 

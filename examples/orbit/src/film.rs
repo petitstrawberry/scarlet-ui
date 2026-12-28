@@ -274,6 +274,10 @@ fn film() {
         .collect();
     let folder = std::env::var("ORBIT_SHOTS").unwrap_or_else(|_| ".".into());
 
+    if let Ok(font) = std::env::var("ORBIT_FONT") {
+        scarlet_ui::graphics::set_default_font(std::fs::read(font).unwrap().leak()).unwrap();
+    }
+
     let studio = Rc::new(Studio::default());
     let size = Size::new(number("ORBIT_WIDTH", 1360.0), number("ORBIT_HEIGHT", 860.0));
     let set = Set { size, scale: number("ORBIT_SCALE", 1000.0) as u32, studio: studio.clone() };
