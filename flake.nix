@@ -84,6 +84,8 @@
       #                                  rendered content, lib/libscarlet_ui_window.so
       #   scarlet-<arch>-widget-factory  the widget gallery,
       #                                  bin/scarlet-ui-widget-factory
+      #   scarlet-<arch>-orbit           the 3D solar system demo,
+      #                                  bin/scarlet-ui-orbit
       packages = forAllSystems (
         system:
         let
@@ -104,7 +106,7 @@
             inherit pkgs;
             name = "scarlet-ui";
             lockFile = "${src}/Cargo.lock";
-            hash = "sha256-bPq066WXTSgfoC8f2yOUMx7QesDApbslLd14dRsSB1I=";
+            hash = "sha256-6jbACqVFtEiKdlqXpj3s9OwJbVWlcKCQlx5PnGfMOzc=";
           };
           build =
             arch: args:
@@ -134,12 +136,22 @@
               package = "scarlet-ui-widget-factory";
               bins = [ "scarlet-ui-widget-factory" ];
             };
+
+          orbit =
+            arch:
+            build arch {
+              name = "scarlet-ui-scarlet-${arch}-orbit";
+              package = "scarlet-ui-orbit";
+              bins = [ "scarlet-ui-orbit" ];
+            };
         in
         {
           scarlet-aarch64-window = window "aarch64";
           scarlet-aarch64-widget-factory = widgetFactory "aarch64";
+          scarlet-aarch64-orbit = orbit "aarch64";
           scarlet-riscv64-window = window "riscv64";
           scarlet-riscv64-widget-factory = widgetFactory "riscv64";
+          scarlet-riscv64-orbit = orbit "riscv64";
         }
       );
     };

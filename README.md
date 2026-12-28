@@ -91,8 +91,9 @@ for build requirements, or [try the browser samples](https://ui.scarlet-os.org/t
 with an available WebGPU adapter.
 
 The flake publishes Scarlet builds for Scarlet images to compose:
-`scarlet-aarch64-window` (`lib/libscarlet_ui_window.so`) and
-`scarlet-aarch64-widget-factory` (`bin/scarlet-ui-widget-factory`).
+`scarlet-aarch64-window` (`lib/libscarlet_ui_window.so`),
+`scarlet-aarch64-widget-factory` (`bin/scarlet-ui-widget-factory`) and
+`scarlet-aarch64-orbit` (`bin/scarlet-ui-orbit`).
 
 ```sh
 nix build .#scarlet-aarch64-window
