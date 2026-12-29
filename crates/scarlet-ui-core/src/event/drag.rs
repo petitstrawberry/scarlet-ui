@@ -13,6 +13,7 @@ use crate::geometry::{Point, Rect};
 use crate::views::drag_drop::{
     Destination, DragPreview, DraggableRenderObject, DropDestinationRenderObject,
 };
+use crate::views::controls::ControlRenderObject;
 use crate::views::modal::Follow;
 use alloc::rc::Rc;
 use core::time::Duration;
@@ -81,6 +82,9 @@ fn only_clicks(element: &dyn Element) -> bool {
         object.is::<crate::views::ButtonRenderObject>()
             || object.is::<crate::views::ToggleRenderObject>()
             || object.is::<crate::views::LinkRenderObject>()
+            || object
+                .downcast_ref::<ControlRenderObject>()
+                .is_some_and(|control| !control.needs_press_ticks())
             || object.is::<crate::views::modifiers::OnClickRenderObject>()
     })
 }

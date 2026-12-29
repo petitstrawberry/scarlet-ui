@@ -7,6 +7,7 @@ mod button;
 mod canvas;
 pub mod containers;
 mod content_shell;
+pub(crate) mod controls;
 mod divider;
 mod either;
 mod grid;
@@ -54,6 +55,9 @@ pub use adaptive::{HorizontalSizeClass, VerticalSizeClass, WindowSizeClass};
 pub use button::{Button, ButtonCallback, ButtonRenderObject};
 pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, CanvasView};
 pub use content_shell::ContentShell;
+pub use controls::{
+    Checkbox, DisclosureGroup, Picker, PickerStyle, Spinner, StepValue, Stepper,
+};
 pub use divider::{Divider, DividerOrientation, DividerRenderObject};
 pub use drag_drop::{DraggableView, DropDestinationView};
 pub use either::{Either, Either3, Either4, Either5, Either6};

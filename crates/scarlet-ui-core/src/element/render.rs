@@ -21,6 +21,7 @@ use crate::renderer::PaintContext;
 use crate::state::{InvalidationKind, SubscriptionId};
 use crate::view::View;
 use crate::views::containers::ViewRef;
+use crate::views::controls::ControlRenderObject;
 
 fn update_slider_value(
     render_object: &mut crate::views::SliderRenderObject,
@@ -920,6 +921,16 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 .as_any()
                 .downcast_ref::<crate::views::Slider>()
                 .is_some_and(|view| !view.is_enabled())
+            || self.shared_control().is_some_and(|control| !control.is_enabled())
+    }
+
+    /// One of the controls that take input in the same way.
+    fn shared_control(&self) -> Option<&ControlRenderObject> {
+        self.render_object.as_any().downcast_ref()
+    }
+
+    fn shared_control_mut(&mut self) -> Option<&mut ControlRenderObject> {
+        self.render_object.as_any_mut().downcast_mut()
     }
 
     /// Create a new RenderElement with a View and RenderObject
@@ -1884,6 +1895,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .downcast_ref::<crate::views::LinkRenderObject>()
                 .is_some_and(|link| link.is_focused())
             || self.selectable_text().is_some_and(|text| text.is_focused())
+            || self.shared_control().is_some_and(|control| control.is_focused())
         {
             return true;
         }
@@ -1926,6 +1938,8 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             &mut toggle.focus_ring
         } else if let Some(slider) = object.downcast_mut::<crate::views::SliderRenderObject>() {
             &mut slider.focus_ring
+        } else if let Some(control) = object.downcast_mut::<ControlRenderObject>() {
+            &mut control.focus_ring
         } else {
             // The others show every focus, or leave it to the application.
             return false;
@@ -1950,6 +1964,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .downcast_ref::<crate::views::LinkRenderObject>()
                 .is_some_and(|link| link.is_enabled())
             || self.selectable_text().is_some()
+            || self.shared_control().is_some()
             || self
                 .view
                 .as_any()
@@ -2374,6 +2389,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn pointer_drag_needs_animation(&self) -> bool {
+        if let Some(control) = self.shared_control() {
+            return control.needs_press_ticks();
+        }
         !self.control_is_disabled()
             && self
                 .render_object
@@ -2385,6 +2403,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     fn advance_pointer_drag(&mut self, elapsed: core::time::Duration) -> bool {
         if self.control_is_disabled() {
             return false;
+        }
+        if let Some(control) = self.shared_control_mut() {
+            return control.advance_press(elapsed);
         }
         let Some(view) = self.view.as_any().downcast_ref::<crate::views::TextView>() else {
             return false;
@@ -2552,6 +2573,11 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     .downcast_ref::<crate::views::LinkRenderObject>()
             {
                 return link.handle_keyboard(*key_event);
+            }
+            if _phase == Phase::Target
+                && let Some(control) = self.shared_control_mut()
+            {
+                return control.handle_keyboard(*key_event);
             }
             if _phase == Phase::Target
                 && let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>()
@@ -2881,6 +2907,11 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                     return true;
                 }
+                if let Some(control) = self.shared_control_mut() {
+                    control.set_focused(focused);
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                    return true;
+                }
                 if let Some(object) = self
                     .render_object
                     .as_any_mut()
@@ -3015,6 +3046,10 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                         .downcast_ref::<crate::views::LinkRenderObject>()
                     {
                         link.activate();
+                        return true;
+                    }
+                    if let Some(control) = self.shared_control_mut() {
+                        control.tap(Point::new(*x as f32, *y as f32));
                         return true;
                     }
                     if let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>()
@@ -3209,6 +3244,10 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     toggle.set_touch_pressed(*id, false);
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                 }
+                if let Some(control) = self.shared_control_mut() {
+                    control.set_touch_pressed(*id, Point::ZERO, false);
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                }
                 if let Some(slider) = self.view.as_any().downcast_ref::<crate::views::Slider>()
                     && let Some(render_object) = self
                         .render_object
@@ -3281,6 +3320,12 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                         .downcast_mut::<crate::views::ToggleRenderObject>()
                     {
                         toggle.set_touch_pressed(change.id, pressed);
+                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                        return true;
+                    }
+                    if let Some(control) = self.shared_control_mut() {
+                        let at = Point::new(change.x as f32, change.y as f32);
+                        control.set_touch_pressed(change.id, at, pressed);
                         crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                         return true;
                     }

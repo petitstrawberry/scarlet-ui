@@ -21,7 +21,10 @@ fn role(role: AccessibilityRole) -> Role {
         AccessibilityRole::Link => Role::Link,
         AccessibilityRole::Switch => Role::Switch,
         AccessibilityRole::CheckBox => Role::CheckBox,
+        AccessibilityRole::RadioGroup => Role::RadioGroup,
+        AccessibilityRole::RadioButton => Role::RadioButton,
         AccessibilityRole::Slider => Role::Slider,
+        AccessibilityRole::Stepper => Role::SpinButton,
         AccessibilityRole::ProgressIndicator => Role::ProgressIndicator,
         AccessibilityRole::TextField => Role::TextInput,
         AccessibilityRole::TextArea => Role::MultilineTextInput,
@@ -104,6 +107,8 @@ pub(super) fn node(node: &AccessibilityNode, runs: Option<&TextRuns>, scale: f64
     }
     if let Some(toggled) = properties.toggled {
         out.set_toggled(Toggled::from(toggled));
+    } else if role == Role::CheckBox {
+        out.set_toggled(Toggled::Mixed);
     }
     if let Some(expanded) = properties.expanded {
         out.set_expanded(expanded);

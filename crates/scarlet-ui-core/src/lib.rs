@@ -208,6 +208,7 @@ pub use views::{
 pub use views::{DraggableView, DropDestinationView};
 pub use views::{ImageError, ImagePhase, ImagePhases};
 pub use views::{RichText, TextAlignment, TextSelectionEnabled, TextSpan};
+pub use views::{Checkbox, DisclosureGroup, Picker, PickerStyle, Spinner, StepValue, Stepper};
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
 
 pub use scarlet_ui_macros::preview;
@@ -268,6 +269,7 @@ pub mod prelude {
         OnMouseMove, Padding,
     };
     pub use crate::views::{Alert, AlertButton, ImagePhase, RichText, TextAlignment, TextSpan};
+    pub use crate::views::{Checkbox, DisclosureGroup, Picker, PickerStyle, Spinner, Stepper};
     pub use crate::views::{
         BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
         HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView, ProgressView,
