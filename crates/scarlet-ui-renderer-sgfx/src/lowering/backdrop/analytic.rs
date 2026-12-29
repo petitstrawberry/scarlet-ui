@@ -524,16 +524,17 @@ mod tests {
         }
         let mut renderer = SgfxPaintEncoder::with_target_count(1000, 800, false, 4).unwrap();
         renderer.set_analytic_glass(true);
-        let mut paint = PaintContext::new();
-        paint.refractive_glass_rounded_rect(
-            Rect::from_xywh(100., 100., 600., 400.),
-            12.,
-            32.,
-            UiColor::WHITE,
-            1.,
-        );
         let mut audit = Audit::default();
         for target in 0..4 {
+            // Another tint each time, or the finished pixels would be kept.
+            let mut paint = PaintContext::new();
+            paint.refractive_glass_rounded_rect(
+                Rect::from_xywh(100., 100., 600., 400.),
+                12.,
+                32.,
+                UiColor::WHITE.with_opacity(1. - target as f32 * 0.1),
+                1.,
+            );
             renderer
                 .encode_frame(
                     &mut audit,

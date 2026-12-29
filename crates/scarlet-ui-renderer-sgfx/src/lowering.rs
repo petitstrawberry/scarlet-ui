@@ -5,6 +5,7 @@ mod optical_cache;
 mod retained;
 mod shadow_cache;
 mod stages;
+mod still;
 mod tiles;
 mod transformed;
 
@@ -514,6 +515,7 @@ pub struct SgfxPaintEncoder {
     transformed_meshes: transformed::TransformedMeshes,
     backdrop: Option<backdrop::Resources>,
     repair_target: Option<TextureId>,
+    still: still::Still,
     backdrop_pixels: u64,
     backdrop_filters: u32,
     /// Vertices of the glass without a cached mesh, or of the whole frame.
@@ -680,6 +682,7 @@ impl SgfxPaintEncoder {
             transformed_meshes: transformed::TransformedMeshes::default(),
             backdrop: None,
             repair_target: None,
+            still: still::Still::default(),
             backdrop_pixels: 0,
             backdrop_filters: 0,
             optical_vertices: 0,
@@ -868,6 +871,7 @@ impl SgfxPaintEncoder {
     /// texture uploads remain valid and are not needlessly uploaded again. The
     /// next presentation target must also be fully repainted by the platform.
     pub fn discard_frame(&mut self) {
+        self.still.invalidate();
         for tile in &mut self.raster_tiles {
             tile.invalidate();
         }
@@ -992,63 +996,6 @@ impl SgfxPaintEncoder {
                 .paint_dependencies(scale_milli)
                 .iter()
                 .any(|dep| dep.reads != scarlet_ui_core::renderer::PaintRegion::Empty);
-        let logical = |r: PixelBounds| {
-            scarlet_ui_core::geometry::Rect::from_xywh(
-                r.x as f32 / factor,
-                r.y as f32 / factor,
-                r.width as f32 / factor,
-                r.height as f32 / factor,
-            )
-        };
-        let physical = |r: scarlet_ui_core::geometry::Rect| {
-            // Whole pixels must not grow by the rounding of the division.
-            let x = libm::floorf(r.left() * factor + 0.01).max(0.) as u32;
-            let y = libm::floorf(r.top() * factor + 0.01).max(0.) as u32;
-            let right = (libm::ceilf(r.right() * factor - 0.01) as u32).min(self.width);
-            let bottom = (libm::ceilf(r.bottom() * factor - 0.01) as u32).min(self.height);
-            (right > x && bottom > y).then_some(PixelBounds {
-                x,
-                y,
-                width: right - x,
-                height: bottom - y,
-            })
-        };
-        // Pairs of an area to repair and the one to draw for it.
-        let mut repairs = Vec::new();
-        let render_areas = if !dependency_passes {
-            render_areas
-        } else {
-            let requested = render_areas.iter().map(|r| logical(*r)).collect::<Vec<_>>();
-            let closures = paint
-                .reconstruction_regions(&requested, logical(full), scale_milli)
-                .into_iter()
-                .filter_map(physical)
-                .collect::<Vec<_>>();
-            // Materials around an area show what changed in it, too.
-            let render_areas = paint
-                .dependent_damage(&requested, logical(full), scale_milli)
-                .into_iter()
-                .filter_map(physical)
-                .collect::<Vec<_>>();
-            let requested = render_areas.iter().map(|r| logical(*r)).collect::<Vec<_>>();
-            let local = (requested.iter().zip(&render_areas))
-                .map(|(rect, area)| {
-                    let region =
-                        paint.local_reconstruction_region(*rect, logical(full), scale_milli)?;
-                    Some((*area, bounding_area(&[*area, physical(region)?])?))
-                })
-                .collect::<Option<Vec<_>>>();
-            let pixels = |area: &PixelBounds| u64::from(area.width) * u64::from(area.height);
-            if let Some(local) = local
-                && local.iter().map(|(_, region)| pixels(region)).sum::<u64>()
-                    < closures.iter().map(pixels).sum()
-            {
-                repairs = local;
-                render_areas
-            } else {
-                closures
-            }
-        };
         self.backdrop_pixels = 0;
         self.backdrop_filters = 0;
         self.optical_vertices = 0;
@@ -1057,7 +1004,6 @@ impl SgfxPaintEncoder {
         if let Some(source_slot) = copy_from {
             self.copy_target(executor, source_slot, slot)?;
         }
-        let render_bounds = bounding_area(&render_areas).ok_or(Error::InvalidFrame)?;
         self.advance_frame_serial();
         let retained = paint
             .commands()
@@ -1069,44 +1015,33 @@ impl SgfxPaintEncoder {
         } else {
             self.prepare_canvases(executor, paint, scale_milli)?;
         }
-        if dependency_passes && (render_areas.len() != 1 || render_areas[0] != full) {
-            // Reconstruct disjoint dependency closures separately. Filters cannot
-            // sample last frame's foreground in a gap between damage rectangles.
-            if repairs.is_empty() {
-                repairs.extend(render_areas.iter().map(|area| (*area, *area)));
-            }
-            for (repaired, area) in &repairs {
-                // Each is a picture of its own, as large as the budget is for.
-                self.backdrop_pixels = 0;
-                self.backdrop_filters = 0;
-                self.optical_vertices = 0;
-                let mut clipped = PaintContext::new();
-                clipped.push_clip(scarlet_ui_core::geometry::Rect::from_xywh(
-                    area.x as f32 / factor,
-                    area.y as f32 / factor,
-                    area.width as f32 / factor,
-                    area.height as f32 / factor,
-                ));
-                clipped.append_retained_at(paint, scarlet_ui_core::geometry::Point::ZERO);
-                clipped.pop_clip();
-                let mut frame = if retained {
-                    self.lower_retained(executor, &clipped, scale_milli, *area)?
-                } else {
-                    self.lower(&clipped, scale_milli, *area)?
-                };
-                batching::batch_draws(self, &mut frame)?;
-                if repaired == area {
-                    self.submit(executor, target, background, &[*area], &frame)?;
-                } else {
-                    // The surroundings are only good enough to be read by the
-                    // materials in the repaired part. Keep them off the target.
-                    let scratch = self.repair_target()?;
-                    self.submit(executor, scratch, background, &[*area], &frame)?;
-                    self.copy_texture(executor, scratch, target, *repaired)?;
-                }
-            }
+        if self.draw_on_still(
+            executor,
+            target,
+            paint,
+            background,
+            scale_milli,
+            &render_areas,
+        )? {
             return Ok(());
         }
+        let mut render_areas = render_areas;
+        if dependency_passes {
+            let repairs = self.plan_repairs(paint, scale_milli, &render_areas);
+            if repairs != [(full, full)] {
+                return self.draw_repairs(
+                    executor,
+                    target,
+                    None,
+                    paint,
+                    background,
+                    scale_milli,
+                    &repairs,
+                );
+            }
+            render_areas = alloc::vec![full];
+        }
+        let render_bounds = bounding_area(&render_areas).ok_or(Error::InvalidFrame)?;
         let mut lowered = if retained {
             self.lower_retained(executor, paint, scale_milli, render_bounds)?
         } else {
@@ -1138,6 +1073,133 @@ impl SgfxPaintEncoder {
         result
     }
 
+    fn logical_areas(
+        &self,
+        areas: &[PixelBounds],
+        scale_milli: u32,
+    ) -> Vec<scarlet_ui_core::geometry::Rect> {
+        let factor = scale_milli.max(1) as f32 / 1000.;
+        areas
+            .iter()
+            .map(|r| {
+                scarlet_ui_core::geometry::Rect::from_xywh(
+                    r.x as f32 / factor,
+                    r.y as f32 / factor,
+                    r.width as f32 / factor,
+                    r.height as f32 / factor,
+                )
+            })
+            .collect()
+    }
+
+    /// Pairs of an area to repair and the one to draw for it.
+    fn plan_repairs(
+        &self,
+        paint: &PaintContext<'_>,
+        scale_milli: u32,
+        areas: &[PixelBounds],
+    ) -> Vec<(PixelBounds, PixelBounds)> {
+        let factor = scale_milli.max(1) as f32 / 1000.;
+        let viewport = scarlet_ui_core::geometry::Rect::from_xywh(
+            0.,
+            0.,
+            self.width as f32 / factor,
+            self.height as f32 / factor,
+        );
+        let physical = |r: scarlet_ui_core::geometry::Rect| {
+            // Whole pixels must not grow by the rounding of the division.
+            let x = libm::floorf(r.left() * factor + 0.01).max(0.) as u32;
+            let y = libm::floorf(r.top() * factor + 0.01).max(0.) as u32;
+            let right = (libm::ceilf(r.right() * factor - 0.01) as u32).min(self.width);
+            let bottom = (libm::ceilf(r.bottom() * factor - 0.01) as u32).min(self.height);
+            (right > x && bottom > y).then_some(PixelBounds {
+                x,
+                y,
+                width: right - x,
+                height: bottom - y,
+            })
+        };
+        let requested = self.logical_areas(areas, scale_milli);
+        let closures = paint
+            .reconstruction_regions(&requested, viewport, scale_milli)
+            .into_iter()
+            .filter_map(physical)
+            .collect::<Vec<_>>();
+        // Materials around an area show what changed in it, too.
+        let areas = paint
+            .dependent_damage(&requested, viewport, scale_milli)
+            .into_iter()
+            .filter_map(physical)
+            .collect::<Vec<_>>();
+        let requested = self.logical_areas(&areas, scale_milli);
+        let local = (requested.iter().zip(&areas))
+            .map(|(rect, area)| {
+                let region = paint.local_reconstruction_region(*rect, viewport, scale_milli)?;
+                Some((*area, bounding_area(&[*area, physical(region)?])?))
+            })
+            .collect::<Option<Vec<_>>>();
+        let pixels = |area: &PixelBounds| u64::from(area.width) * u64::from(area.height);
+        if let Some(local) = local
+            && local.iter().map(|(_, region)| pixels(region)).sum::<u64>()
+                < closures.iter().map(pixels).sum()
+        {
+            return local;
+        }
+        // Filters cannot sample last frame's foreground in a gap between these.
+        closures.into_iter().map(|area| (area, area)).collect()
+    }
+
+    /// Draw each area apart from the others, on the pixels of `still` if there
+    /// is one.
+    #[expect(clippy::too_many_arguments, reason = "The parts of one frame")]
+    fn draw_repairs<E: CommandExecutor>(
+        &mut self,
+        executor: &mut E,
+        target: TextureId,
+        still: Option<TextureId>,
+        paint: &PaintContext<'_>,
+        background: UiColor,
+        scale_milli: u32,
+        repairs: &[(PixelBounds, PixelBounds)],
+    ) -> core::result::Result<(), FrameError<E::Error>> {
+        let factor = scale_milli.max(1) as f32 / 1000.;
+        let retained = paint
+            .commands()
+            .iter()
+            .any(|command| matches!(command, PaintCommand::DrawDisplayList { .. }));
+        for (repaired, area) in repairs {
+            // Each is a picture of its own, as large as the budget is for.
+            self.backdrop_pixels = 0;
+            self.backdrop_filters = 0;
+            self.optical_vertices = 0;
+            let mut clipped = PaintContext::new();
+            clipped.push_clip(scarlet_ui_core::geometry::Rect::from_xywh(
+                area.x as f32 / factor,
+                area.y as f32 / factor,
+                area.width as f32 / factor,
+                area.height as f32 / factor,
+            ));
+            clipped.append_retained_at(paint, scarlet_ui_core::geometry::Point::ZERO);
+            clipped.pop_clip();
+            let mut frame = if retained {
+                self.lower_retained(executor, &clipped, scale_milli, *area)?
+            } else {
+                self.lower(&clipped, scale_milli, *area)?
+            };
+            batching::batch_draws(self, &mut frame)?;
+            if repaired == area {
+                self.submit_on(executor, target, still, background, &[*area], &frame)?;
+            } else {
+                // The surroundings are only good enough to be read by the
+                // materials in the repaired part. Keep them off the target.
+                let scratch = self.repair_target()?;
+                self.submit_on(executor, scratch, still, background, &[*area], &frame)?;
+                self.copy_texture(executor, scratch, target, *repaired)?;
+            }
+        }
+        Ok(())
+    }
+
     fn copy_target<E: CommandExecutor>(
         &mut self,
         executor: &mut E,
@@ -1164,7 +1226,8 @@ impl SgfxPaintEncoder {
         if let Some(texture) = self.repair_target {
             return Ok(texture);
         }
-        let usage = TextureUsage::RENDER_ATTACHMENT | TextureUsage::COPY_SRC;
+        let usage =
+            TextureUsage::RENDER_ATTACHMENT | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
         let texture = backdrop::texture(&self.table, self.width, self.height, usage)?;
         self.repair_target = Some(texture);
         Ok(texture)
@@ -3093,7 +3156,20 @@ impl SgfxPaintEncoder {
     fn submit<E: CommandExecutor>(
         &mut self,
         executor: &mut E,
+        target: TextureId,
+        background: UiColor,
+        render_areas: &[PixelBounds],
+        frame: &LoweredFrame<'_>,
+    ) -> core::result::Result<(), FrameError<E::Error>> {
+        self.submit_on(executor, target, None, background, render_areas, frame)
+    }
+
+    /// Draw on the pixels of `still`, or on the background color.
+    fn submit_on<E: CommandExecutor>(
+        &mut self,
+        executor: &mut E,
         target_id: TextureId,
+        still: Option<TextureId>,
         background: UiColor,
         render_areas: &[PixelBounds],
         frame: &LoweredFrame<'_>,
@@ -3177,6 +3253,15 @@ impl SgfxPaintEncoder {
             .map_err(stage_error)?;
             let visible = |draw: &Draw| intersect_bounds(draw.geometry.scissor, *render_area);
             let mut first_pass = true;
+            if let Some(still) = still {
+                reserve!(1);
+                let still = table.texture_ref(still).map_err(stage_error)?;
+                encoder
+                    .copy_texture_to_texture(still, area, target, area)
+                    .map_err(stage_error)?;
+                stream_commands += 1;
+                first_pass = false;
+            }
             for (draws, work) in stages.iter().zip(&work) {
                 let any_visible = draws.iter().any(|draw| visible(draw).is_some());
                 if first_pass && (!any_visible || !work.is_empty()) {
