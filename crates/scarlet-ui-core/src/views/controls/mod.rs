@@ -1,7 +1,9 @@
 //! Controls that draw themselves and share how they take input: a click, a tap,
 //! the keyboard and assistive technology all lead to the same action.
 
+mod calendar;
 mod checkbox;
+mod date;
 mod disclosure;
 mod picker;
 mod spinner;
@@ -9,7 +11,9 @@ mod stepper;
 #[cfg(test)]
 mod tests;
 
+pub use calendar::{Calendar, DatePicker};
 pub use checkbox::Checkbox;
+pub use date::{CalendarFormat, Date};
 pub use disclosure::DisclosureGroup;
 pub use picker::{Picker, PickerStyle};
 pub use spinner::Spinner;
@@ -145,6 +149,9 @@ pub(crate) trait ControlView: View + Clone {
                     .downcast_mut::<Self::Control>()
                     .is_some_and(|control| control.replace(view.control()));
                 let enabled = view.enabled() && IsEnabled::current();
+                if changed {
+                    object.remeasure();
+                }
                 if core::mem::replace(&mut object.enabled, enabled) != enabled {
                     object.release();
                 } else if !changed {
@@ -161,6 +168,9 @@ pub(crate) struct ControlRenderObject {
     control: Box<dyn Control>,
     enabled: bool,
     size: Size,
+    constraints: Option<LayoutConstraints>,
+    /// What it shows now takes more or less room than it has.
+    has_outgrown: bool,
     hovered: Option<Point>,
     /// Where the pointer or a finger was last while the control is held.
     held_at: Point,
@@ -178,6 +188,8 @@ impl ControlRenderObject {
             control: Box::new(control),
             enabled: enabled && IsEnabled::current(),
             size: Size::ZERO,
+            constraints: None,
+            has_outgrown: false,
             hovered: None,
             held_at: Point::ZERO,
             pressed: PressSources::default(),
@@ -213,6 +225,12 @@ impl ControlRenderObject {
     pub(crate) fn set_touch_pressed(&mut self, id: u64, at: Point, pressed: bool) {
         self.held_at = at;
         self.pressed.set_touch(id, pressed && self.enabled);
+    }
+
+    fn remeasure(&mut self) {
+        if let Some(constraints) = self.constraints {
+            self.has_outgrown |= self.control.measure(constraints) != self.size;
+        }
     }
 
     /// Act on a tap.
@@ -351,7 +369,13 @@ impl ElementRenderObject for ControlRenderObject {
         self.control.advance(None)
     }
 
+    fn update_needs_layout(&self) -> bool {
+        self.has_outgrown
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+        self.constraints = Some(constraints);
+        self.has_outgrown = false;
         self.size = self.control.measure(constraints);
         self.size
     }
@@ -391,7 +415,7 @@ impl ElementRenderObject for ControlRenderObject {
         let mut info = self.control.accessibility();
         info.properties.disabled = !self.enabled;
         for part in &mut info.parts {
-            part.properties.disabled = !self.enabled;
+            part.properties.disabled |= !self.enabled;
         }
         info.properties.actions = info.properties.actions.union(AccessibilityActions::FOCUS);
         Some(info)

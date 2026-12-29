@@ -40,6 +40,7 @@ use crate::graphics::FontStack;
 use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
+use crate::views::editing::History;
 use crate::views::style;
 use crate::views::style::Glass;
 
@@ -89,6 +90,7 @@ pub struct TextView {
     border_color: AdaptiveColor,
     focused_border_color: AdaptiveColor,
     borderless: bool,
+    undo: bool,
     on_edit_action: Option<Arc<dyn Fn(crate::clipboard::TextEditAction) + 'static>>,
     on_copy: Option<Arc<dyn for<'a> Fn(Cow<'a, str>) + 'static>>,
     on_paste: Option<Arc<dyn Fn() -> Option<Cow<'static, str>> + 'static>>,
@@ -108,6 +110,18 @@ impl TextView {
         callback: impl Fn(crate::clipboard::TextEditAction) + 'static,
     ) -> Self {
         self.on_edit_action = Some(Arc::new(callback));
+        self
+    }
+
+    fn takes_edits_back(&self) -> bool {
+        self.undo && self.on_edit_action.is_none()
+    }
+
+    /// Whether people can take their edits back with the usual keys, which they
+    /// can unless this is off, [`Self::on_edit_action`] is set or a view has a
+    /// shortcut with these keys. Changing the text otherwise forgets the edits.
+    pub fn undo(mut self, enabled: bool) -> Self {
+        self.undo = enabled;
         self
     }
 
@@ -216,6 +230,7 @@ impl TextView {
             border_color: SystemColor::Divider.into(),
             focused_border_color: SystemColor::Primary.into(),
             borderless: false,
+            undo: true,
             on_edit_action: None,
             on_copy: None,
             on_paste: None,
@@ -637,6 +652,7 @@ pub struct TextViewRenderObject {
     preedit_cursor_byte: u32,
     preedit_anchor_byte: u32,
     preedit_spans: Vec<u8>,
+    history: History,
     focused: bool,
     autofocus: bool,
     automatic_software_keyboard: bool,
@@ -735,6 +751,7 @@ impl TextViewRenderObject {
             preedit_cursor_byte: 0,
             preedit_anchor_byte: 0,
             preedit_spans: Vec::new(),
+            history: History::default(),
             focused: view.autofocus,
             autofocus: view.autofocus,
             automatic_software_keyboard: view.automatic_software_keyboard,
@@ -1175,12 +1192,16 @@ impl ElementRenderObject for TextViewRenderObject {
                 let text = text.get();
                 if self.text_document.as_str().as_ref() != text {
                     self.text_document = TextDocument::from_str(&text);
+                    self.history.clear();
                     changed = true;
                 }
             }
             TextBinding::Document(text) => {
                 let document = text.get();
-                changed |= !self.text_document.same_revision(&document);
+                if !self.text_document.same_revision(&document) {
+                    self.history.clear();
+                    changed = true;
+                }
                 self.text_document = document;
             }
         }

@@ -921,7 +921,9 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 .as_any()
                 .downcast_ref::<crate::views::Slider>()
                 .is_some_and(|view| !view.is_enabled())
-            || self.shared_control().is_some_and(|control| !control.is_enabled())
+            || self
+                .shared_control()
+                .is_some_and(|control| !control.is_enabled())
     }
 
     /// One of the controls that take input in the same way.
@@ -1491,7 +1493,11 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 self.render_object = builder(&self.view);
                 (UpdateResult::Updated, true)
             }
-            UpdateResult::Updated => (UpdateResult::Updated, needs_layout),
+            UpdateResult::Updated => {
+                // The change may have been one that needs it.
+                let needs_layout = needs_layout || self.render_object.update_needs_layout();
+                (UpdateResult::Updated, needs_layout)
+            }
             UpdateResult::NoChange if forced_finish => (UpdateResult::Updated, needs_layout),
             UpdateResult::NoChange => (UpdateResult::NoChange, false),
         }
@@ -1895,7 +1901,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .downcast_ref::<crate::views::LinkRenderObject>()
                 .is_some_and(|link| link.is_focused())
             || self.selectable_text().is_some_and(|text| text.is_focused())
-            || self.shared_control().is_some_and(|control| control.is_focused())
+            || self
+                .shared_control()
+                .is_some_and(|control| control.is_focused())
         {
             return true;
         }
@@ -3128,17 +3136,15 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                     return true;
                 }
-                if self
-                    .view
-                    .as_any()
-                    .downcast_ref::<crate::views::TextField>()
-                    .is_some()
+                if let Some(text_field) =
+                    self.view.as_any().downcast_ref::<crate::views::TextField>()
                     && let Some(render_object) =
                         self.render_object
                             .as_any_mut()
                             .downcast_mut::<crate::views::TextFieldRenderObject>()
                 {
                     let handled = crate::views::text_field::handle_text_field_touch(
+                        text_field,
                         render_object,
                         *x,
                         *y,

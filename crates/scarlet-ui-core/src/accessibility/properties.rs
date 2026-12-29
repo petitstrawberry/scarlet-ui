@@ -37,6 +37,7 @@ pub enum AccessibilityRole {
     TextField,
     /// Single-line text entry that shows dots.
     PasswordField,
+    SearchField,
     /// Multi-line text entry.
     TextArea,
     /// A picture. It is left out of the tree unless it has a label or an action.

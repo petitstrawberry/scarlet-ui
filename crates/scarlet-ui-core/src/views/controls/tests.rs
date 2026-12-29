@@ -454,3 +454,114 @@ fn a_rebuild_that_changes_nothing_does_not_draw() {
         ));
     }
 }
+
+fn day(year: i32, month: u8, day: u8) -> Date {
+    Date::new(year, month, day).unwrap()
+}
+
+#[test]
+fn a_calendar_chooses_days_and_turns_months() {
+    let date = state(day(2028, 2, 29));
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let log = calls.clone();
+    let calendar = Calendar::new(date.clone())
+        .range(day(2028, 1, 10)..=day(2028, 4, 5))
+        .on_change(move |date| log.borrow_mut().push(date));
+    let mut host = Host::new(calendar);
+    let button = AccessibilityRole::Button;
+    // The week begins on Monday, and that month on a Tuesday.
+    let first = host.find(button, "1 Feb 2028").bounds;
+    let monday = host.find(button, "7 Feb 2028").bounds;
+    assert!(monday.left() < first.left() && monday.top() > first.top());
+    host.click(button, "Next month");
+    assert_eq!(date.get(), day(2028, 2, 29), "only turned");
+    host.click(button, "3 Mar 2028");
+    host.click(button, "Next month");
+    assert!(host.find(button, "Next month").properties.disabled);
+    host.click(button, "6 Apr 2028");
+    host.click(button, "Next month");
+    assert_eq!(date.get(), day(2028, 3, 3), "not outside the range");
+    host.key(KeyCode::Tab);
+    for (key, expected) in [
+        (KeyCode::Right, day(2028, 3, 4)),
+        (KeyCode::Down, day(2028, 3, 11)),
+        (KeyCode::PageDown, day(2028, 4, 5)),
+        (KeyCode::Up, day(2028, 3, 29)),
+        (KeyCode::Home, day(2028, 3, 1)),
+        (KeyCode::Left, day(2028, 2, 29)),
+        (KeyCode::End, day(2028, 2, 29)),
+    ] {
+        assert!(host.key(key));
+        assert_eq!(date.get(), expected);
+        let label = alloc::format!("{} ", expected.day());
+        let nodes = host.pipeline.accessibility_tree().nodes;
+        let chosen = nodes
+            .iter()
+            .find(|node| node.properties.selected == Some(true));
+        assert!(chosen.unwrap().properties.label.starts_with(&label));
+    }
+    assert_eq!(calls.borrow().len(), 7);
+}
+
+#[test]
+fn a_date_picker_opens_a_calendar_until_a_day_is_chosen() {
+    use crate::views::rebuilt::Rebuilt;
+    let date = state(day(2028, 2, 29));
+    // Described anew with every change.
+    let bound = date.clone();
+    let view = Rebuilt::new(date.clone(), move |_| {
+        DatePicker::new(bound.clone())
+            .format(CalendarFormat::japanese())
+            .label("Due")
+    });
+    let mut host = Host::new(view);
+    let field = |host: &Host| host.find(AccessibilityRole::Button, "Due").properties.value;
+    let is_open = |host: &Host| {
+        let nodes = host.pipeline.accessibility_tree().nodes;
+        nodes.iter().any(|node| node.properties.label == "次の月")
+    };
+    assert_eq!(field(&host), "2028年2月29日");
+    host.click(AccessibilityRole::Button, "Due");
+    host.tick(1000);
+    assert!(is_open(&host));
+    host.key(KeyCode::Tab);
+    host.key(KeyCode::Left);
+    assert_eq!(date.get(), day(2028, 2, 28));
+    assert!(is_open(&host), "the keys only pass by");
+    host.click(AccessibilityRole::Button, "2028年2月10日");
+    host.tick(1000);
+    assert!(!is_open(&host));
+    assert_eq!(field(&host), "2028年2月10日");
+    let narrow = host
+        .find(AccessibilityRole::Button, "Due")
+        .bounds
+        .size
+        .width;
+    date.set(day(2028, 12, 28));
+    host.tick(16);
+    let wide = host
+        .find(AccessibilityRole::Button, "Due")
+        .bounds
+        .size
+        .width;
+    assert!(wide > narrow, "there is room for longer dates");
+    date.set(day(2028, 2, 10));
+    host.tick(16);
+    host.key(KeyCode::Up);
+    assert_eq!(date.get(), day(2028, 2, 11));
+}
+
+#[test]
+fn a_control_grows_with_its_label() {
+    let count = state(1);
+    let view = Stepper::new(count.clone()).label(|count| alloc::format!("Count: {count}"));
+    let mut host = Host::new(HStack::new((view, Text::new("next"))));
+    let next = |host: &Host| host.find(AccessibilityRole::Text, "next").bounds.left();
+    let before = next(&host);
+    count.set(1_000_000);
+    host.frame();
+    assert!(next(&host) > before);
+    count.set(1);
+    host.frame();
+    assert_eq!(next(&host), before);
+}

@@ -8,7 +8,7 @@ use crate::geometry::{Point, Rect};
 use crate::graphics::TextMeasure;
 use crate::renderer::PaintContext;
 use crate::views::text_fit::ELLIPSIS;
-use crate::views::{TextDocument, TextPosition, TextSelection, style};
+use crate::views::{TextDocument, TextPosition, TextSelection, editing, style};
 use alloc::vec::Vec;
 use core::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -223,14 +223,8 @@ impl Selecting {
             self.lines[index].byte_at(x)
         };
         Some(match keycode {
-            KeyCode::Left if by_word => {
-                let before = text[..caret].trim_end_matches(|c| !is_word_char(c));
-                before.trim_end_matches(is_word_char).len()
-            }
-            KeyCode::Right if by_word => {
-                let after = text[caret..].trim_start_matches(|c| !is_word_char(c));
-                text.len() - after.trim_start_matches(is_word_char).len()
-            }
+            KeyCode::Left if by_word => editing::word_start(&text, caret),
+            KeyCode::Right if by_word => editing::word_end(&text, caret),
             KeyCode::Left => text[..caret]
                 .grapheme_indices(true)
                 .next_back()
@@ -290,21 +284,11 @@ impl Selecting {
     }
 }
 
-fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || unicode_marks(c)
-}
-
-/// Marks that belong to the letter before them.
-fn unicode_marks(c: char) -> bool {
-    matches!(c, '\u{300}'..='\u{36f}' | '\u{3099}' | '\u{309a}')
-}
-
 /// The word around `byte`, or the single character that is not in one.
 fn word_at(text: &str, byte: usize) -> Range<usize> {
-    let before = text[..byte].trim_end_matches(is_word_char).len();
-    let after = text.len() - text[byte..].trim_start_matches(is_word_char).len();
-    if before < after {
-        return before..after;
+    let word = editing::word_at(text, byte);
+    if !word.is_empty() {
+        return word;
     }
     let letter = text[byte..].graphemes(true).next();
     byte..byte + letter.map_or(0, str::len)

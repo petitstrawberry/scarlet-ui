@@ -10,6 +10,7 @@ mod content_shell;
 pub(crate) mod controls;
 mod divider;
 pub(crate) mod drag_drop;
+mod editing;
 mod either;
 mod geometry_reader;
 mod grid;
@@ -24,6 +25,7 @@ pub mod menu;
 pub(crate) mod modal;
 pub mod modifiers;
 pub mod navigation;
+mod number_field;
 mod optional;
 mod press;
 mod progress;
@@ -33,6 +35,7 @@ mod rectangle;
 mod reorder;
 mod rich_text;
 mod scroll;
+mod search_field;
 mod select;
 mod selection_keys;
 mod slider;
@@ -58,7 +61,10 @@ pub use adaptive::{HorizontalSizeClass, VerticalSizeClass, WindowSizeClass};
 pub use button::{Button, ButtonCallback, ButtonRenderObject};
 pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, CanvasView};
 pub use content_shell::ContentShell;
-pub use controls::{Checkbox, DisclosureGroup, Picker, PickerStyle, Spinner, StepValue, Stepper};
+pub use controls::{
+    Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, Picker, PickerStyle,
+    Spinner, StepValue, Stepper,
+};
 pub use divider::{Divider, DividerOrientation, DividerRenderObject};
 pub use drag_drop::{DraggableView, DropDestinationView};
 pub use either::{Either, Either3, Either4, Either5, Either6};
@@ -78,6 +84,7 @@ pub use navigation::{
     NavigationHeader, NavigationLink, NavigationPresentation, NavigationSidebarStyle,
     NavigationView,
 };
+pub use number_field::NumberField;
 pub use progress::{ProgressView, ProgressViewRenderObject};
 pub use rectangle::{Rectangle, RectangleRenderObject};
 pub(crate) use rich_text::{LinkRenderObject, RichTextRenderObject};
@@ -85,6 +92,7 @@ pub use rich_text::{RichText, TextAlignment, TextSpan};
 pub use scroll::{
     ScrollAxis, ScrollView, ScrollViewRenderObject, ScrollWheelDirection, ScrollbarVisibility,
 };
+pub use search_field::SearchField;
 pub use select::{Select, SelectChangeCallback, SelectRenderObject, SelectStyle};
 pub use slider::{Slider, SliderRenderObject};
 pub use spacer::{Spacer, SpacerRenderObject};

@@ -12,6 +12,7 @@ use crate::event::{
     Event, FocusEvent, GesturePhase, KeyCode, KeyEvent, MouseButton, MouseEvent, TouchGesture,
 };
 use crate::geometry::Point;
+use crate::views::editing::{Reach, Revert, difference, word_at, word_end, word_start};
 
 pub(crate) fn text_edit_state(
     view: &TextView,
@@ -64,8 +65,8 @@ pub(crate) fn apply_text_edit(
 }
 
 enum CaretMove {
-    Left,
-    Right,
+    /// Back or on.
+    Sideways(bool, Reach),
     Up,
     Down,
     PageUp,
@@ -107,21 +108,24 @@ pub(crate) fn handle_text_view_keyboard(
         KeyEvent::Pressed {
             keycode: KeyCode::Char(key),
             modifiers,
-        } if modifiers.primary() => handle_primary_shortcut(view, render_object, key),
+        } if modifiers.primary() => match Revert::of(key, modifiers) {
+            Some(revert) => take_back(view, render_object, revert, key, modifiers),
+            None => handle_primary_shortcut(view, render_object, key),
+        },
         KeyEvent::Pressed {
             keycode: KeyCode::Backspace,
-            ..
+            modifiers,
         } => {
             render_object.clear_preedit();
-            delete_backward(view, render_object);
+            delete_from_caret(view, render_object, true, Reach::of(modifiers));
             true
         }
         KeyEvent::Pressed {
             keycode: KeyCode::Delete,
-            ..
+            modifiers,
         } => {
             render_object.clear_preedit();
-            delete_forward(view, render_object);
+            delete_from_caret(view, render_object, false, Reach::of(modifiers));
             true
         }
         KeyEvent::Pressed {
@@ -154,7 +158,8 @@ pub(crate) fn handle_text_view_keyboard(
             keycode: KeyCode::Left,
             modifiers,
         } => {
-            move_caret(render_object, CaretMove::Left, modifiers.shift);
+            let movement = CaretMove::Sideways(true, Reach::of(modifiers));
+            move_caret(render_object, movement, modifiers.shift);
             finish_caret_change(view, render_object);
             true
         }
@@ -162,7 +167,8 @@ pub(crate) fn handle_text_view_keyboard(
             keycode: KeyCode::Right,
             modifiers,
         } => {
-            move_caret(render_object, CaretMove::Right, modifiers.shift);
+            let movement = CaretMove::Sideways(false, Reach::of(modifiers));
+            move_caret(render_object, movement, modifiers.shift);
             finish_caret_change(view, render_object);
             true
         }
@@ -170,7 +176,11 @@ pub(crate) fn handle_text_view_keyboard(
             keycode: KeyCode::Up,
             modifiers,
         } => {
-            move_caret(render_object, CaretMove::Up, modifiers.shift);
+            let movement = match Reach::of(modifiers) {
+                Reach::Line => CaretMove::DocumentStart,
+                _ => CaretMove::Up,
+            };
+            move_caret(render_object, movement, modifiers.shift);
             finish_caret_change(view, render_object);
             true
         }
@@ -178,7 +188,11 @@ pub(crate) fn handle_text_view_keyboard(
             keycode: KeyCode::Down,
             modifiers,
         } => {
-            move_caret(render_object, CaretMove::Down, modifiers.shift);
+            let movement = match Reach::of(modifiers) {
+                Reach::Line => CaretMove::DocumentEnd,
+                _ => CaretMove::Down,
+            };
+            move_caret(render_object, movement, modifiers.shift);
             finish_caret_change(view, render_object);
             true
         }
@@ -462,7 +476,6 @@ fn handle_primary_shortcut(
             }
             true
         }
-        'z' | 'Z' | 'y' | 'Y' => false,
         _ => false,
     }
 }
@@ -693,40 +706,10 @@ fn word_selection(render_object: &TextViewRenderObject, byte: usize) -> TextSele
         return TextSelection::collapsed(0);
     }
 
-    let byte = clamp_byte_boundary(&text, byte.min(text.len()));
-    let mut word_start = byte;
-    let mut word_end = byte;
-
-    for (start, grapheme) in text.grapheme_indices(true) {
-        let end = start + grapheme.len();
-        if byte >= start && byte <= end {
-            if !is_word_grapheme(grapheme) {
-                return TextSelection::collapsed(start);
-            }
-            word_start = start;
-            word_end = end;
-            break;
-        }
-    }
-
-    while let Some(previous) = previous_grapheme(word_start, &text)
-        && is_word_grapheme(previous.1)
-    {
-        word_start = previous.0;
-    }
-    while word_end < text.len() {
-        let Some((_, grapheme)) = next_grapheme(word_end, &text) else {
-            break;
-        };
-        if !is_word_grapheme(grapheme) {
-            break;
-        }
-        word_end += grapheme.len();
-    }
-
+    let word = word_at(&text, clamp_byte_boundary(&text, byte.min(text.len())));
     TextSelection {
-        anchor: TextPosition::new(word_start),
-        caret: TextPosition::new(word_end),
+        anchor: TextPosition::new(word.start),
+        caret: TextPosition::new(word.end),
     }
 }
 
@@ -742,26 +725,6 @@ fn line_selection(render_object: &TextViewRenderObject, byte: usize) -> TextSele
             range,
         )),
     }
-}
-
-fn previous_grapheme(byte: usize, text: &str) -> Option<(usize, &str)> {
-    text[..byte]
-        .grapheme_indices(true)
-        .map(|(offset, grapheme)| (offset, grapheme))
-        .next_back()
-}
-
-fn next_grapheme(byte: usize, text: &str) -> Option<(usize, &str)> {
-    text[byte..]
-        .grapheme_indices(true)
-        .map(|(offset, grapheme)| (byte + offset, grapheme))
-        .next()
-}
-
-fn is_word_grapheme(grapheme: &str) -> bool {
-    grapheme
-        .chars()
-        .any(|character| character.is_alphanumeric() || character == '_')
 }
 
 fn insert_text(view: &TextView, render_object: &mut TextViewRenderObject, text: &str) {
@@ -780,31 +743,68 @@ fn delete_selection(view: &TextView, render_object: &mut TextViewRenderObject) -
     true
 }
 
-fn delete_backward(view: &TextView, render_object: &mut TextViewRenderObject) -> bool {
+fn delete_from_caret(
+    view: &TextView,
+    render_object: &mut TextViewRenderObject,
+    back: bool,
+    reach: Reach,
+) {
     if delete_selection(view, render_object) {
-        return true;
+        return;
     }
-
     let text = render_object.text_document.as_str();
     let caret = render_object.selection.caret.byte.min(text.len());
-    let Some(previous) = previous_grapheme_boundary(&text, caret) else {
-        return false;
-    };
-    apply_replace(view, render_object, previous..caret, "");
-    true
+    let mut end = boundary(render_object, &text, caret, back, reach);
+    if end == caret {
+        // At the end of a line, the line break is next.
+        end = boundary(render_object, &text, caret, back, Reach::Character);
+    }
+    drop(text);
+    if end != caret {
+        apply_replace(view, render_object, caret.min(end)..caret.max(end), "");
+    }
 }
 
-fn delete_forward(view: &TextView, render_object: &mut TextViewRenderObject) -> bool {
-    if delete_selection(view, render_object) {
-        return true;
+/// Where a key goes to from a boundary in the text.
+fn boundary(
+    render_object: &TextViewRenderObject,
+    text: &str,
+    byte: usize,
+    back: bool,
+    reach: Reach,
+) -> usize {
+    match (reach, back) {
+        (Reach::Character, true) => previous_grapheme_boundary(text, byte).unwrap_or(0),
+        (Reach::Character, false) => next_grapheme_boundary(text, byte).unwrap_or(text.len()),
+        (Reach::Word, true) => word_start(text, byte),
+        (Reach::Word, false) => word_end(text, byte),
+        (Reach::Line, _) => line_boundary(render_object, byte, back),
     }
+}
 
-    let text = render_object.text_document.as_str();
-    let caret = render_object.selection.caret.byte.min(text.len());
-    let Some(next) = next_grapheme_boundary(&text, caret) else {
+/// Take the last edit back, or make it again.
+fn take_back(
+    view: &TextView,
+    render_object: &mut TextViewRenderObject,
+    revert: Revert,
+    key: char,
+    modifiers: crate::event::KeyModifiers,
+) -> bool {
+    // An application that has a shortcut for this has a history of its own.
+    if !view.takes_edits_back()
+        || crate::event::shortcut_is_registered(KeyCode::Char(key), modifiers, true)
+    {
+        return false;
+    }
+    let object = &mut *render_object;
+    let Some((document, selection)) =
+        (object.history).revert(revert, &object.text_document, object.selection)
+    else {
         return false;
     };
-    apply_replace(view, render_object, caret..next, "");
+    object.clear_preedit();
+    let delta = difference(&object.text_document, &document);
+    finish_edit(view, object, document, selection, &delta);
     true
 }
 
@@ -833,9 +833,29 @@ fn apply_replace(
 ) {
     let (new_document, delta) = render_object.text_document.replace(range.clone(), text);
     let caret = delta.replaced_range.start + text.len();
+    if view.takes_edits_back() {
+        let object = &mut *render_object;
+        (object.history).record(&object.text_document, object.selection, &delta);
+    }
+    finish_edit(
+        view,
+        render_object,
+        new_document,
+        TextSelection::collapsed(caret),
+        &delta,
+    );
+}
+
+fn finish_edit(
+    view: &TextView,
+    render_object: &mut TextViewRenderObject,
+    new_document: super::TextDocument,
+    selection: TextSelection,
+    delta: &super::EditDelta,
+) {
     render_object.text_document = new_document.clone();
     render_object.inlay_hints.clear();
-    render_object.selection = TextSelection::collapsed(caret);
+    render_object.selection = selection;
     render_object.desired_x = None;
     render_object.compute_layout();
     ensure_caret_visible(view, render_object);
@@ -848,7 +868,7 @@ fn apply_replace(
     }
     view.selection_state().set(render_object.selection);
     if let Some(callback) = view.on_text_change.as_ref() {
-        callback(&delta);
+        callback(delta);
     }
 }
 
@@ -860,8 +880,7 @@ fn move_caret(
     let text = render_object.text_document.as_str();
     let current = render_object.selection.caret.byte.min(text.len());
     let next = match movement {
-        CaretMove::Left => previous_grapheme_boundary(&text, current).unwrap_or(0),
-        CaretMove::Right => next_grapheme_boundary(&text, current).unwrap_or(text.len()),
+        CaretMove::Sideways(back, reach) => boundary(render_object, &text, current, back, reach),
         CaretMove::Up => vertical_position(render_object, -1),
         CaretMove::Down => vertical_position(render_object, 1),
         CaretMove::PageUp => page_position(render_object, -1),
@@ -872,7 +891,7 @@ fn move_caret(
         CaretMove::DocumentEnd => text.len(),
     };
     set_caret(render_object, next, extend_selection);
-    if matches!(movement, CaretMove::Left | CaretMove::Right) {
+    if matches!(movement, CaretMove::Sideways(..)) {
         update_desired_x(render_object);
     }
 }

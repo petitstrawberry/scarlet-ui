@@ -199,7 +199,10 @@ pub use views::{
     SurfaceStyle, Text, TextField, TextStyle, TextTone, VStack, Window, WindowContentLayout,
     WindowShadow, ZStack,
 };
-pub use views::{Checkbox, DisclosureGroup, Picker, PickerStyle, Spinner, StepValue, Stepper};
+pub use views::{
+    Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, NumberField, Picker,
+    PickerStyle, SearchField, Spinner, StepValue, Stepper,
+};
 pub use views::{DraggableView, DropDestinationView};
 pub use views::{
     EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,
@@ -287,7 +290,10 @@ pub mod prelude {
         SplitAxisPolicy, SplitView, Surface, SurfaceRole, SurfaceStyle, Text, TextField, TextStyle,
         TextTone, VStack, Window, WindowContentLayout, WindowShadow, ZStack,
     };
-    pub use crate::views::{Checkbox, DisclosureGroup, Picker, PickerStyle, Spinner, Stepper};
+    pub use crate::views::{
+        Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, NumberField, Picker,
+        PickerStyle, SearchField, Spinner, Stepper,
+    };
     pub use crate::views::{
         EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,
         TextSelection, TextStyleSpan, TextView, TextViewHit, TextViewRenderObject, TextViewScroll,
