@@ -712,7 +712,8 @@ impl Board {
                 let Some(from) = cards.iter().position(|card| card.title == title) else {
                     return;
                 };
-                let to = before.and_then(|before| cards.iter().position(|card| card.title == before));
+                let to =
+                    before.and_then(|before| cards.iter().position(|card| card.title == before));
                 let mut card = cards.remove(from);
                 card.column = column;
                 cards.insert(to.unwrap_or(cards.len()).min(cards.len()), card);
@@ -877,6 +878,76 @@ impl NotificationSettings {
     }
 }
 
+/// What an order form asks for.
+#[derive(Clone)]
+struct Order {
+    size: usize,
+    copies: u8,
+    due: Date,
+    receipt: bool,
+    more: bool,
+    note: String,
+    password: String,
+}
+
+#[derive(View, Clone)]
+#[view(body = content)]
+struct OrderForm {
+    #[view(untracked)]
+    order: State<Order>,
+    #[view(untracked)]
+    toasts: State<Vec<Toast>>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl OrderForm {
+    fn content(&self) -> impl View + Clone + use<> {
+        let copies = self.order.bind(|order| &mut order.copies);
+        let (order, toasts) = (self.order.clone(), self.toasts.clone());
+        vstack![
+            Picker::new(self.order.bind(|order| &mut order.size))
+                .options([(0, "Small"), (1, "Medium"), (2, "Large")])
+                .style(PickerStyle::Segmented)
+                .label("Size"),
+            hstack![
+                NumberField::new(copies.clone())
+                    .range(1..=99)
+                    .frame_width(56.0)
+                    .accessibility_label("Copies"),
+                Stepper::new(copies).range(1..=99),
+                DatePicker::new(self.order.bind(|order| &mut order.due)).label("Due"),
+            ]
+            .spacing(8.0),
+            Checkbox::new(
+                "Send a receipt",
+                self.order.bind(|order| &mut order.receipt)
+            ),
+            DisclosureGroup::new(
+                "More",
+                self.order.bind(|order| &mut order.more),
+                vstack![
+                    TextField::new(self.order.bind(|order| &mut order.note)).placeholder("Note"),
+                    TextField::new(self.order.bind(|order| &mut order.password))
+                        .placeholder("Password")
+                        .secure(true),
+                ]
+                .spacing(8.0)
+                .frame_width((self.width - 24.0).min(240.0)),
+            ),
+            Button::new("Order").on_click(move || {
+                let copies = order.get().copies;
+                toasts.update(|toasts| {
+                    toasts.push(Toast::success(format!("Ordered {copies}")));
+                });
+            }),
+        ]
+        .spacing(10.0)
+        .alignment(Alignment::Leading)
+        .toasts(self.toasts.clone())
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct WidgetFactory {
     viewport: State<Size>,
@@ -892,6 +963,11 @@ pub(crate) struct WidgetFactory {
     notifications: State<Notifications>,
     cards: State<Vec<Card>>,
     dragged_card: State<Option<&'static str>>,
+    order: State<Order>,
+    toasts: State<Vec<Toast>>,
+    query: State<String>,
+    songs: State<Vec<&'static str>>,
+    song: State<Option<usize>>,
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
@@ -935,6 +1011,25 @@ impl WidgetFactory {
             ),
             cards: State::new(StateId::new(42), CARDS.to_vec()),
             dragged_card: State::new(StateId::new(43), None),
+            order: State::new(
+                StateId::new(44),
+                Order {
+                    size: 1,
+                    copies: 2,
+                    due: Date::new(2027, 3, 1).unwrap(),
+                    receipt: true,
+                    more: false,
+                    note: String::new(),
+                    password: String::new(),
+                },
+            ),
+            toasts: State::new(StateId::new(45), Vec::new()),
+            query: State::new(StateId::new(46), String::new()),
+            songs: State::new(
+                StateId::new(47),
+                vec!["Overture", "Nocturne", "Waltz", "Scherzo", "Finale"],
+            ),
+            song: State::new(StateId::new(48), Some(0)),
             text_value: State::new(StateId::new(22), String::from("Factory text field")),
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
@@ -1155,6 +1250,34 @@ impl WidgetFactory {
         .multiple_selection(self.planets_selected.clone())
         .accessibility_label("Planets")
         .frame(self.demo_width(420.0), 170.0)
+    }
+
+    fn song_list(&self) -> impl View + Clone + use<> {
+        let width = self.demo_width(240.0);
+        let choose = self.song.clone();
+        ListView::new(
+            self.songs.clone(),
+            self.song.clone(),
+            30.0,
+            move |index, song, selected| {
+                let choose = choose.clone();
+                let color = if selected == Some(index) {
+                    ColorPalette::current().primary().with_opacity(0.14)
+                } else {
+                    Color::TRANSPARENT
+                };
+                Text::new(song)
+                    .padding(6.0)
+                    .frame(width, 30.0)
+                    .content_alignment(Alignment::Leading)
+                    .background(color)
+                    .clip_radius(6.0)
+                    .on_click(move || choose.set(Some(index)))
+            },
+        )
+        .keyboard_selection(true)
+        .reorderable(true)
+        .frame(width, 150.0)
     }
 
     fn text_field(&self) -> impl View + Clone + use<> {
@@ -1401,9 +1524,7 @@ impl WidgetFactory {
         })
     }
 
-    fn navigation(
-        &self,
-    ) -> NavigationView<[NavigationLink; 5]> {
+    fn navigation(&self) -> NavigationView<[NavigationLink; 5]> {
         let overview = self.clone();
         let sgfx = self.clone();
         let controls = self.clone();
@@ -1606,6 +1727,21 @@ impl WidgetFactory {
             self.row("Slider", self.slider()),
             self.row_top("TextView", self.text_view()),
             self.row_top("Table", self.table()),
+            self.row(
+                "SearchField",
+                SearchField::new(self.query.clone())
+                    .placeholder("Search")
+                    .frame_width(self.demo_width(320.0)),
+            ),
+            self.row_top(
+                "Form",
+                OrderForm {
+                    order: self.order.clone(),
+                    toasts: self.toasts.clone(),
+                    width: self.demo_width(320.0),
+                },
+            ),
+            self.row_top("Order of a list", self.song_list()),
             self.row("Sheet, alert, popover", self.modals()),
             self.row_top(
                 "Drag and drop",

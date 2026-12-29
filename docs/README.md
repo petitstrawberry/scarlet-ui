@@ -9,6 +9,7 @@ The repository files below are the documentation sources; the website imports th
 - [Colors](COLORS.md): light and dark, own palettes, and colors that adapt.
 - [Bindings and the environment](STATE_AND_ENVIRONMENT.md): editing a part of a state, values for a whole subtree, and disabling it.
 - [Rich text](RICH_TEXT.md): pieces with their own look, inline Markdown, links, selecting and copying, and fonts.
+- [Controls for forms](CONTROLS.md): check boxes, pickers, numbers, dates, search, and the keys for editing text.
 - [Accessibility](ACCESSIBILITY.md): screen readers, describing custom views, and testing by role and name.
 - [Animations](ANIMATIONS.md): state-driven transitions, scoped animations, interruption, and immediate updates.
 - [Sheets, alerts, popovers and tooltips](SHEETS_AND_ALERTS.md): content above the window, dismissal, and focus.
@@ -17,7 +18,7 @@ The repository files below are the documentation sources; the website imports th
 - [Drag and drop](DRAG_AND_DROP.md): dragging values between views, reordering, and scrolling while dragging.
 - [Keyboard](KEYBOARD.md): moving with Tab, shortcuts, and selecting in lists with the arrow keys.
 - [Scrolling](SCROLLING.md): content of any height, views that fill space, and a given content size.
-- [Lists and grids](LISTS.md): long collections, loading more at the end, and footers.
+- [Lists and grids](LISTS.md): long collections, loading more at the end, footers, and changing the order.
 - [Tables](TABLES.md): columns, sorting, column widths, and row selection.
 - [Platforms and backends](PLATFORM_GUIDE.md): feature selection, SGFX dependencies, crate layout, and platform integration.
 - [Live preview](LIVE_PREVIEW.md): preview declarations, host commands, state ownership, and reload.

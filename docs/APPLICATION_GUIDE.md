@@ -147,10 +147,7 @@ that delivers the result, and code that compared times into a timer.
 
 - `Text`, [`RichText`](RICH_TEXT.md)
 - `Button`
-- `TextField`
-- `Toggle`
-- `Slider`
-- `Select`
+- `Toggle`, `Slider`, `Select`, and the other [controls for forms](CONTROLS.md)
 - `CanvasView`
 - [`ScrollView`](SCROLLING.md)
 - [`ListView`, `GridView`](LISTS.md), [`Table`](TABLES.md)
@@ -159,5 +156,6 @@ that delivers the result, and code that compared times into a timer.
 - `Spacer`
 - `Divider`
 - `Window`
-- `VStack`, `HStack`, `ZStack`
+- `VStack`, `HStack`, `ZStack`, and `FlowStack`, which begins a new line where the first is full
+- `GeometryReader`, whose content depends on the room there is
 - `NavigationView`, `NavigationLink`
