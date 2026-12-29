@@ -140,7 +140,11 @@ pub(super) fn describe(view: &dyn Any, object: &dyn Any) -> Option<Accessibility
         let (document, selection, placeholder) = object.accessibility_text();
         return Some(
             text_properties(
-                AccessibilityRole::TextField,
+                if field.is_secure() {
+                    AccessibilityRole::PasswordField
+                } else {
+                    AccessibilityRole::TextField
+                },
                 document,
                 selection,
                 placeholder,

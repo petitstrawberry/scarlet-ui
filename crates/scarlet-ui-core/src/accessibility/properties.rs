@@ -35,6 +35,8 @@ pub enum AccessibilityRole {
     ProgressIndicator,
     /// Single-line text entry.
     TextField,
+    /// Single-line text entry that shows dots.
+    PasswordField,
     /// Multi-line text entry.
     TextArea,
     /// A picture. It is left out of the tree unless it has a label or an action.

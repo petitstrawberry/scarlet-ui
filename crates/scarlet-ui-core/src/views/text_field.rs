@@ -52,6 +52,7 @@ pub struct TextField {
     font_size: f32,
     padding: Option<f32>,
     enabled: bool,
+    secure: bool,
 }
 
 impl TextField {
@@ -79,6 +80,7 @@ impl TextField {
             font_size: style::CONTROL_FONT_SIZE,
             padding: None,
             enabled: true,
+            secure: false,
         }
     }
 
@@ -86,6 +88,19 @@ impl TextField {
     pub fn material(mut self, material: style::GlassMaterial) -> Self {
         self.material = Some(material.into());
         self
+    }
+
+    /// Show a dot for every character, for a password.
+    ///
+    /// The text can be pasted, but not copied, and neither input methods nor
+    /// assistive technology get to know it.
+    pub fn secure(mut self, secure: bool) -> Self {
+        self.secure = secure;
+        self
+    }
+
+    pub(crate) fn is_secure(&self) -> bool {
+        self.secure
     }
 
     /// Enable editing, or display a non-interactive disabled field.
@@ -307,6 +322,8 @@ impl View for TextField {
 /// TextField RenderObject.
 pub struct TextFieldRenderObject {
     text_document: TextDocument,
+    /// Shown instead of the text of a secure field: one dot per grapheme.
+    dots: Option<TextDocument>,
     selection: TextSelection,
     layout: TextViewLayout,
     preedit: String,
@@ -334,23 +351,58 @@ pub struct TextFieldRenderObject {
 }
 
 impl TextFieldRenderObject {
-    /// The document, its selection and the placeholder.
+    /// The document as it is shown, its selection and the placeholder.
     pub(crate) fn accessibility_text(&self) -> (&TextDocument, TextSelection, &str) {
-        (&self.text_document, self.selection, &self.placeholder)
+        (self.shown(), self.shown_selection(), &self.placeholder)
+    }
+
+    /// The text or, in a secure field, the dots for it.
+    fn shown(&self) -> &TextDocument {
+        self.dots.as_ref().unwrap_or(&self.text_document)
+    }
+
+    /// Where a position in the text is in what is shown.
+    fn to_shown(&self, position: TextPosition) -> TextPosition {
+        if self.dots.is_none() {
+            return position;
+        }
+        let text = self.text_document.as_str();
+        let before = clamp_byte_boundary_usize(&text, position.byte);
+        TextPosition::new(text[..before].graphemes(true).count() * DOT.len())
+    }
+
+    /// The position in the text that a position in what is shown stands for.
+    fn from_shown(&self, position: TextPosition) -> TextPosition {
+        if self.dots.is_none() {
+            return position;
+        }
+        let text = self.text_document.as_str();
+        let mut graphemes = text.grapheme_indices(true);
+        let found = graphemes.nth(position.byte / DOT.len());
+        TextPosition::new(found.map_or(text.len(), |(start, _)| start))
+    }
+
+    fn shown_selection(&self) -> TextSelection {
+        TextSelection {
+            anchor: self.to_shown(self.selection.anchor),
+            caret: self.to_shown(self.selection.caret),
+        }
     }
 
     /// Create a render object from a TextField view.
     pub fn from_view(view: &TextField) -> Self {
         let text_document = TextDocument::from_str(&view.text.get());
         let selection = TextSelection::collapsed(text_document.len());
+        let dots = view.secure.then(|| dots_for(&text_document.as_str()));
         let layout = text_field_layout(
-            &text_document,
+            dots.as_ref().unwrap_or(&text_document),
             view.font_size,
             style::control_padding(view.padding).left,
             Size::ZERO,
         );
         Self {
             text_document,
+            dots,
             selection,
             layout,
             preedit: String::new(),
@@ -379,8 +431,11 @@ impl TextFieldRenderObject {
     }
 
     fn compute_layout(&mut self) {
+        if self.dots.is_some() {
+            self.dots = Some(dots_for(&self.text_document.as_str()));
+        }
         self.layout = text_field_layout(
-            &self.text_document,
+            self.shown(),
             self.font_size,
             style::control_padding(self.padding).left,
             self.size,
@@ -390,7 +445,7 @@ impl TextFieldRenderObject {
 
 impl ElementRenderObject for TextFieldRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
-        let document_text = self.text_document.as_str();
+        let document_text = self.shown().as_str();
         let visible_text = if self.text_document.is_empty() && self.preedit.is_empty() {
             alloc::borrow::Cow::Borrowed(self.placeholder.as_str())
         } else {
@@ -463,6 +518,7 @@ impl ElementRenderObject for TextFieldRenderObject {
             && self.font_size == view.font_size
             && self.padding == view.padding
             && self.enabled == view.enabled
+            && self.dots.is_some() == view.secure
         {
             return crate::element::UpdateResult::NoChange;
         }
@@ -567,8 +623,8 @@ impl ElementRenderObject for TextFieldRenderObject {
             origin,
             self.size,
             &self.layout,
-            &self.text_document,
-            self.selection,
+            self.shown(),
+            self.shown_selection(),
             self.focused,
             self.font_size,
             style::control_padding(self.padding).left,
@@ -618,11 +674,22 @@ impl TextFieldRenderObject {
         spans: &[u8],
     ) {
         self.preedit.clear();
-        self.preedit.push_str(single_line_text(preedit).as_str());
-        self.preedit_cursor_byte = clamp_byte_boundary(&self.preedit, cursor_byte);
-        self.preedit_anchor_byte = clamp_byte_boundary(&self.preedit, anchor_byte);
+        let preedit = single_line_text(preedit);
         self.preedit_spans.clear();
-        self.preedit_spans.extend_from_slice(spans);
+        if self.dots.is_some() {
+            let dots = |byte: u32| {
+                let before = &preedit[..clamp_byte_boundary(&preedit, byte) as usize];
+                (before.graphemes(true).count() * DOT.len()) as u32
+            };
+            self.preedit_cursor_byte = dots(cursor_byte);
+            self.preedit_anchor_byte = dots(anchor_byte);
+            self.preedit = DOT.repeat(preedit.graphemes(true).count());
+        } else {
+            self.preedit_cursor_byte = clamp_byte_boundary(&preedit, cursor_byte);
+            self.preedit_anchor_byte = clamp_byte_boundary(&preedit, anchor_byte);
+            self.preedit = preedit;
+            self.preedit_spans.extend_from_slice(spans);
+        }
     }
 
     pub(crate) fn clear_preedit(&mut self) {
@@ -633,9 +700,8 @@ impl TextFieldRenderObject {
     }
 
     pub(crate) fn text_input_state(&self) -> TextInputElementState {
-        let mut cursor_rect = self
-            .layout
-            .cursor_rect(self.selection.caret, &self.text_document);
+        let selection = self.shown_selection();
+        let mut cursor_rect = self.layout.cursor_rect(selection.caret, self.shown());
         if !self.preedit.is_empty() {
             let prefix = preedit_prefix(&self.preedit, self.preedit_anchor_byte);
             cursor_rect.origin.x += graphics::measure_text_sized(prefix, self.font_size).0 as f32;
@@ -644,9 +710,9 @@ impl TextFieldRenderObject {
             editor_id: None,
             input_rect: crate::geometry::Rect::new(Point::ZERO, self.size),
             cursor_rect,
-            surrounding_text: self.text_document.as_str().into_owned(),
-            cursor_byte: self.selection.caret.byte as u32,
-            anchor_byte: self.selection.anchor.byte as u32,
+            surrounding_text: self.shown().as_str().into_owned(),
+            cursor_byte: selection.caret.byte as u32,
+            anchor_byte: selection.anchor.byte as u32,
             automatic_software_keyboard: self.automatic_software_keyboard,
         }
     }
@@ -675,7 +741,8 @@ pub(crate) fn text_edit_state(
         document: object.text_document.clone(),
         selection: object.selection,
         composing: !object.preedit.is_empty(),
-        custom_copy: false,
+        // What nobody may see is not for the clipboard either.
+        custom_copy: field.secure,
         custom_paste: false,
     })
 }
@@ -844,19 +911,18 @@ pub(crate) fn handle_text_field_text_input(
             cursor_byte,
             anchor_byte,
         } => {
-            let text = render_object.text_document.as_str();
-            let boundary = |byte: u32| {
-                let mut byte = (byte as usize).min(text.len());
-                while !text.is_char_boundary(byte) {
-                    byte -= 1;
-                }
-                byte
+            // The platform knows only what is shown.
+            let text = render_object.shown().as_str();
+            let position = |byte: u32| {
+                let byte = clamp_byte_boundary_usize(&text, byte as usize);
+                render_object.from_shown(TextPosition::new(byte))
             };
-            render_object.selection = TextSelection {
-                caret: TextPosition::new(boundary(*cursor_byte)),
-                anchor: TextPosition::new(boundary(*anchor_byte)),
+            let selection = TextSelection {
+                caret: position(*cursor_byte),
+                anchor: position(*anchor_byte),
             };
             drop(text);
+            render_object.selection = selection;
             true
         }
         crate::event::Event::TextInputCommit { text, .. } => {
@@ -1003,11 +1069,13 @@ fn delete_surrounding_text(
     before_bytes: u32,
     after_bytes: u32,
 ) {
-    let text = render_object.text_document.as_str();
-    let caret = render_object.selection.caret.byte.min(text.len());
+    let text = render_object.shown().as_str();
+    let caret = (render_object.shown_selection().caret.byte).min(text.len());
     let start = clamp_byte_boundary_usize(&text, caret.saturating_sub(before_bytes as usize));
     let end = clamp_byte_boundary_usize(&text, caret.saturating_add(after_bytes as usize));
     drop(text);
+    let real = |byte| render_object.from_shown(TextPosition::new(byte)).byte;
+    let (start, end) = (real(start), real(end));
     delete_range(field, render_object, start..end);
 }
 
@@ -1074,7 +1142,8 @@ fn handle_primary_click(
             };
             render_object.dragging = true;
         }
-        2 => {
+        // Where words are is a secret, too.
+        2 if render_object.dots.is_none() => {
             render_object.selection = word_selection(render_object, position.byte);
             render_object.dragging = false;
         }
@@ -1105,7 +1174,11 @@ fn hit_test_mouse(render_object: &TextFieldRenderObject, x: i32, _y: i32) -> Opt
     render_object
         .layout
         .hit_test(Point::new(x, y))
-        .map(|position| position.clamp_to_grapheme(&render_object.text_document.as_str()))
+        .map(|position| {
+            render_object
+                .from_shown(position)
+                .clamp_to_grapheme(&render_object.text_document.as_str())
+        })
 }
 
 fn word_selection(render_object: &TextFieldRenderObject, byte: usize) -> TextSelection {
@@ -1185,6 +1258,12 @@ fn text_field_layout(
     }
 
     layout
+}
+
+const DOT: &str = "\u{2022}";
+
+fn dots_for(text: &str) -> TextDocument {
+    TextDocument::from_str(&DOT.repeat(text.graphemes(true).count()))
 }
 
 fn single_line_text(text: &str) -> String {
@@ -1879,5 +1958,74 @@ mod tests {
 
     fn text_x(prefix: &str) -> i32 {
         (8.0 + crate::graphics::measure_text_sized(prefix, 14.0).0 as f32) as i32
+    }
+
+    fn secure_field(text: &str) -> (State<String>, TextField, TextFieldRenderObject) {
+        let state = State::new(crate::state::generate_state_id(), String::from(text));
+        let view = TextField::new(state.clone()).secure(true);
+        let mut object = TextFieldRenderObject::from_view(&view);
+        object.layout(LayoutConstraints::tight(200.0, 40.0));
+        object.set_focused(true);
+        (state, view, object)
+    }
+
+    #[test]
+    fn a_secure_field_shows_only_how_long_the_text_is() {
+        // Three graphemes of different lengths.
+        let (_, view, object) = secure_field("aé👍🏽");
+        assert_eq!(object.accessibility_text().0.as_str(), "•••");
+        let input = object.text_input_state();
+        assert_eq!(input.surrounding_text, "•••");
+        assert_eq!((input.cursor_byte, input.anchor_byte), (9, 9));
+        let mut paint = PaintContext::new();
+        object.paint(&mut paint, Point::ZERO);
+        let shown = alloc::format!("{:?}", paint.commands());
+        assert!(shown.contains("•••") && !shown.contains('é'), "{shown}");
+        assert!(text_edit_state(&view, &object).unwrap().custom_copy);
+    }
+
+    #[test]
+    fn a_secure_field_edits_the_text_behind_its_dots() {
+        use crate::event::Event;
+        let (state, view, mut object) = secure_field("aé👍🏽");
+        let modifiers = KeyModifiers::empty();
+        let mut key = |object: &mut TextFieldRenderObject, keycode| {
+            let event = KeyEvent::Pressed { keycode, modifiers };
+            handle_text_field_keyboard(&view, object, event)
+        };
+        assert!(key(&mut object, KeyCode::Left));
+        assert_eq!(object.text_input_state().cursor_byte, 6);
+        let commit = Event::TextInputCommit {
+            context_id: 0,
+            serial: 0,
+            text: String::from("xy"),
+        };
+        assert!(handle_text_field_text_input(&view, &mut object, &commit));
+        assert_eq!(state.get(), "aéxy👍🏽");
+        assert_eq!(object.accessibility_text().0.as_str(), "•••••");
+        // Positions from outside are among the dots.
+        let selection = Event::TextInputSelection {
+            anchor_byte: 3,
+            cursor_byte: 9,
+        };
+        assert!(handle_text_field_text_input(&view, &mut object, &selection));
+        assert!(key(&mut object, KeyCode::Backspace));
+        assert_eq!(state.get(), "ay👍🏽");
+        delete_surrounding_text(&view, &mut object, 3, 3);
+        assert_eq!(state.get(), "👍🏽");
+        // The pointer, too, and a double click does not show where words end.
+        let x = object.layout.text_origin_x as i32;
+        assert!(handle_primary_click(&mut object, x + 100, 20, 1));
+        assert_eq!(object.selection.caret.byte, state.get().len());
+        assert!(handle_primary_click(&mut object, x, 20, 1));
+        assert_eq!(object.selection.caret.byte, 0);
+        assert!(handle_primary_click(&mut object, x, 20, 2));
+        assert_eq!(object.selection.caret.byte, state.get().len());
+        object.set_preedit_state("ab", 1, 1, &[]);
+        assert_eq!(object.preedit, "••");
+        assert_eq!(object.preedit_cursor_byte, 3);
+        // It can be shown for a while.
+        object.update(&view.clone().secure(false));
+        assert_eq!(object.accessibility_text().0.as_str(), "👍🏽");
     }
 }

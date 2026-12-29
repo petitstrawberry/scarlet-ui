@@ -8,6 +8,7 @@ use crate::event::{Event, KeyCode, KeyEvent, MouseEvent};
 use crate::geometry::Point;
 use crate::os::Mutex;
 use crate::views::{Menu, MenuItemContent};
+use crate::views::{TextField, TextFieldRenderObject};
 use alloc::{string::String, sync::Arc};
 
 struct Request {
@@ -302,6 +303,11 @@ impl RenderingPipeline {
         self.event_dispatcher
             .set_focused_element(&mut self.element_tree, editor, &path);
         let selected = snapshot.selection.normalized_range().is_some();
+        let is_secret = (self.element_tree.find_element(editor)).is_some_and(|element| {
+            (element.as_any())
+                .downcast_ref::<crate::element::RenderElement<TextField, TextFieldRenderObject>>()
+                .is_some_and(|field| field.view().is_secure())
+        });
         let row = |label: &str, key: &str, action, enabled| {
             let queued = self.text_editing.queued.clone();
             let snapshot = snapshot.clone();
@@ -343,13 +349,13 @@ impl RenderingPipeline {
                 "Cut",
                 &alloc::format!("{primary}+X"),
                 TextEditAction::Cut,
-                selected && !snapshot.composing
+                selected && !is_secret && !snapshot.composing
             ),
             row(
                 "Copy",
                 &alloc::format!("{primary}+C"),
                 TextEditAction::Copy,
-                selected && !snapshot.composing
+                selected && !is_secret && !snapshot.composing
             ),
             row(
                 "Paste",
