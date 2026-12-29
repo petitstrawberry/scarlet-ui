@@ -22,20 +22,34 @@ fn clip_position(position: vec2<f32>) -> vec4<f32> {
 @vertex fn blur_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     let corners = array<vec2<f32>, 6>(vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0),
         vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
-    return clip_position(p.capture.xy + corners[index] * p.capture.zw);
+    // The scissor keeps what is needed, whatever the size of the image.
+    return vec4<f32>(corners[index] * 2.0 - 1.0, 0.0, 1.0);
 }
 @vertex fn glass_vertex(@location(0) position: vec4<f32>) -> @builtin(position) vec4<f32> {
     return clip_position(position.xy);
 }
 fn blur(position: vec2<f32>, axis: vec2<f32>) -> vec4<f32> {
     // Keep reciprocal work outside the tap loop on native shader backends.
-    let inverse_extent = 1.0 / p.extent.xy;
+    let inverse_extent = 1.0 / vec2<f32>(textureDimensions(source));
     var result = vec4<f32>(0.0);
     for (var i = 0u; i < u32(p.optics.w); i += 1u) {
         let sample_position = position + axis * p.kernel[i].x;
         result += textureSampleLevel(source, linear_sampler, sample_position * inverse_extent, 0.0) * p.kernel[i].y;
     }
     return result;
+}
+// The mean of the pixels that one of a smaller image stands for.
+@fragment fn reduce(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let inverse_extent = 1.0 / vec2<f32>(textureDimensions(source));
+    let reduction = p.optics.x;
+    let middle = position.xy * reduction;
+    let offset = reduction * 0.25;
+    var result = vec4<f32>(0.0);
+    for (var i = 0u; i < 4u; i += 1u) {
+        let side = vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0;
+        result += textureSampleLevel(source, linear_sampler, (middle + side * offset) * inverse_extent, 0.0);
+    }
+    return result * 0.25;
 }
 @fragment fn horizontal(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     return blur(position.xy, vec2(1.0, 0.0));
@@ -84,7 +98,7 @@ fn specular_lobe(cosine: f32) -> f32 {
         let thickness = min(bezel, 12.0 * scale);
         sample_position += e.yz * min(tangent * thickness * 1.65, thickness * 1.4) * p.optics.y;
     }
-    let background = textureSampleLevel(source, linear_sampler, sample_position / p.extent.xy, 0.0);
+    let background = textureSampleLevel(source, linear_sampler, sample_position / (vec2<f32>(textureDimensions(source)) * p.optics.x), 0.0);
     var material = vec4(p.tint.rgb * p.tint.a, p.tint.a) + background * (1.0 - p.tint.a);
     let reflection_t = clamp(1.0 - max(e.x, 0.0) / max(bezel, 0.0001), 0.0, 1.0);
     let normal_xy = reflection_t * reflection_t;

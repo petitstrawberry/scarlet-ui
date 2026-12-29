@@ -4,8 +4,9 @@
 //!
 //! One full-target snapshot is retained, but only the expanded source rectangle
 //! is copied. Frosted working images use 16..256 power-of-two size classes;
-//! refractive materials keep full-resolution scratch images. Both reuse their
-//! resources, and a frame copies at most 8 Mpixels.
+//! refractive materials keep full-resolution scratch images, or smaller ones for
+//! a wide blur on the per-pixel path. All reuse their resources, and a frame
+//! copies at most 8 Mpixels.
 //! Budget exhaustion or insufficient working resolution uses an explicit
 //! opaque-tint fallback, never a fake or silently over-broad blur.
 use super::*;
@@ -42,6 +43,11 @@ fn blur_kernel(radius: f32) -> Vec<(f32, f32)> {
             variance += weight / 256. * part * (1. - part);
         }
     }
+    gaussian_kernel(variance, support)
+}
+
+/// Taps for a Gaussian that ends this many texels from the middle.
+fn gaussian_kernel(variance: f32, support: usize) -> Vec<(f32, f32)> {
     let weight = |x: usize| libm::expf(-((x * x) as f32) / (2. * variance));
     let mut taps = Vec::with_capacity(MAX_BLUR_TAPS);
     taps.push((0., 1.));
@@ -163,8 +169,6 @@ pub(super) struct Resources {
 impl SgfxPaintEncoder {
     /// Enable per-pixel glass on backends supporting SGFX WGSL pipelines.
     /// Portable fixed-pipeline backends keep the mesh implementation by default.
-    /// The pinned SGFX WebGPU backend does not support programmable pipelines
-    /// on wasm32; Web callers must keep the default even when WebGPU is available.
     pub fn set_analytic_glass(&mut self, enabled: bool) {
         self.analytic_glass = enabled;
     }
@@ -494,6 +498,9 @@ impl SgfxPaintEncoder {
                     self.sampler,
                 )?);
             }
+            if let Some(analytic) = &mut resources.analytic {
+                analytic.prepare(&self.table, self.width, self.height, self.sampler, radius)?;
+            }
             return Ok(None);
         }
         if let Some(index) = resources
@@ -588,7 +595,6 @@ impl SgfxPaintEncoder {
                 table,
                 &work.parameters,
                 resources.snapshot,
-                resources.full_resolution_work.ok_or(Error::InvalidFrame)?,
                 target,
                 &materials,
             )?;
@@ -717,7 +723,8 @@ impl SgfxPaintEncoder {
         let resources = self.backdrop.as_ref().ok_or(Error::InvalidFrame)?;
         if filter.is_analytic() {
             let analytic = resources.analytic.as_ref().ok_or(Error::InvalidFrame)?;
-            return analytic.composite(pass, table, self.vertex_buffer, draw, place, scissor);
+            let vertices = self.vertex_buffer;
+            return analytic.composite(pass, table, vertices, draw, filter, place, scissor);
         }
         let stage = |_| Error::sgfx(Stage::EncodeCommands);
         let blurred = self
@@ -1133,14 +1140,15 @@ mod tests {
         paint.draw_display_list(Point::new(20., 20.), local.into_display_list());
         let mut renderer = SgfxPaintEncoder::new(200, 120, false).unwrap();
         let mut executor = RecordingExecutor::default();
-        for _ in 0..2 {
+        // Another background each time, or the finished pixels would be kept.
+        for background in [UiColor::BLACK, UiColor::BLUE] {
             renderer
                 .encode_frame(
                     &mut executor,
                     0,
                     None,
                     &paint,
-                    UiColor::BLACK,
+                    background,
                     1000,
                     &[(0, 0, 200, 120)],
                 )
