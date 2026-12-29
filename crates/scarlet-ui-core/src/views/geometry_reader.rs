@@ -17,9 +17,9 @@ use crate::view::View;
 ///
 /// let view = GeometryReader::new(|size| {
 ///     if size.width < 600.0 {
-///         Either::First(Text::new("Narrow"))
+///         Either::A(Text::new("Narrow"))
 ///     } else {
-///         Either::Second(Text::new("With room for more"))
+///         Either::B(Text::new("With room for more"))
 ///     }
 /// });
 /// ```
