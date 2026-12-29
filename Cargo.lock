@@ -1229,9 +1229,9 @@ name = "gpu-raw"
 version = "1.0.0"
 source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 dependencies = [
- "scarlet-abi 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
- "scarlet-os 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
- "scarlet-std 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
+ "scarlet-abi",
+ "scarlet-os",
+ "scarlet-std",
 ]
 
 [[package]]
@@ -2513,22 +2513,17 @@ dependencies = [
 [[package]]
 name = "sbus"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392#af372a1a3ab81694e29fbba8a4090eb001737392"
+source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 
 [[package]]
 name = "sbus-client"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392#af372a1a3ab81694e29fbba8a4090eb001737392"
+source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 dependencies = [
  "sbus",
- "scarlet-os 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
- "scarlet-std 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
+ "scarlet-os",
+ "scarlet-std",
 ]
-
-[[package]]
-name = "scarlet-abi"
-version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392#af372a1a3ab81694e29fbba8a4090eb001737392"
 
 [[package]]
 name = "scarlet-abi"
@@ -2538,19 +2533,9 @@ source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a
 [[package]]
 name = "scarlet-desktop-config"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392#af372a1a3ab81694e29fbba8a4090eb001737392"
+source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 dependencies = [
- "scarlet-std 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
-]
-
-[[package]]
-name = "scarlet-os"
-version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392#af372a1a3ab81694e29fbba8a4090eb001737392"
-dependencies = [
- "scarlet-abi 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
- "scarlet-rt 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
- "scarlet-sys 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
+ "scarlet-std",
 ]
 
 [[package]]
@@ -2558,20 +2543,9 @@ name = "scarlet-os"
 version = "1.0.0"
 source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 dependencies = [
- "scarlet-abi 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
- "scarlet-rt 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
- "scarlet-sys 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
-]
-
-[[package]]
-name = "scarlet-rt"
-version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392#af372a1a3ab81694e29fbba8a4090eb001737392"
-dependencies = [
- "lock_api",
- "scarlet-sys 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
- "spin",
- "talc",
+ "scarlet-abi",
+ "scarlet-rt",
+ "scarlet-sys",
 ]
 
 [[package]]
@@ -2580,7 +2554,7 @@ version = "1.0.0"
 source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 dependencies = [
  "lock_api",
- "scarlet-sys 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
+ "scarlet-sys",
  "spin",
  "talc",
 ]
@@ -2595,35 +2569,14 @@ dependencies = [
 [[package]]
 name = "scarlet-std"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392#af372a1a3ab81694e29fbba8a4090eb001737392"
-dependencies = [
- "hashbrown 0.15.5",
- "scarlet-abi 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
- "scarlet-os 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
- "scarlet-rt 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
- "scarlet-sys 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
- "spin",
-]
-
-[[package]]
-name = "scarlet-std"
-version = "1.0.0"
 source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 dependencies = [
  "hashbrown 0.15.5",
- "scarlet-abi 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
- "scarlet-os 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
- "scarlet-rt 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
- "scarlet-sys 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
+ "scarlet-abi",
+ "scarlet-os",
+ "scarlet-rt",
+ "scarlet-sys",
  "spin",
-]
-
-[[package]]
-name = "scarlet-sys"
-version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392#af372a1a3ab81694e29fbba8a4090eb001737392"
-dependencies = [
- "scarlet-abi 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
 ]
 
 [[package]]
@@ -2631,7 +2584,7 @@ name = "scarlet-sys"
 version = "1.0.0"
 source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 dependencies = [
- "scarlet-abi 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
+ "scarlet-abi",
 ]
 
 [[package]]
@@ -2678,7 +2631,7 @@ dependencies = [
  "resvg",
  "rustybuzz",
  "scarlet-scroll-motion",
- "scarlet-std 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
+ "scarlet-std",
  "scarlet-ui-icons-tabler",
  "scarlet-ui-macros",
  "self_cell",
@@ -2737,7 +2690,7 @@ version = "1.0.0"
 dependencies = [
  "sbus-client",
  "scarlet-desktop-config",
- "scarlet-std 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
+ "scarlet-std",
  "scarlet-ui-core",
  "scarlet-ui-renderer-sgfx",
  "sgfx",
@@ -2957,8 +2910,8 @@ dependencies = [
  "gpu-raw",
  "pollster",
  "raw-window-handle",
- "scarlet-os 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
- "scarlet-std 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
+ "scarlet-os",
+ "scarlet-std",
  "sgfx-backend-abi 1.0.0 (git+https://github.com/petitstrawberry/sgfx?rev=03505010fdc6b502b4104d51a2f3962a3462e7d4)",
  "sgfx-backend-loader",
  "sgfx-backend-wgpu",
@@ -2981,7 +2934,7 @@ name = "sgfx-backend-loader"
 version = "1.0.0"
 source = "git+https://github.com/petitstrawberry/sgfx?rev=03505010fdc6b502b4104d51a2f3962a3462e7d4#03505010fdc6b502b4104d51a2f3962a3462e7d4"
 dependencies = [
- "scarlet-std 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a)",
+ "scarlet-std",
  "sgfx-backend-abi 1.0.0 (git+https://github.com/petitstrawberry/sgfx?rev=03505010fdc6b502b4104d51a2f3962a3462e7d4)",
 ]
 
@@ -3232,19 +3185,19 @@ dependencies = [
 [[package]]
 name = "sws-client"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392#af372a1a3ab81694e29fbba8a4090eb001737392"
+source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 dependencies = [
- "scarlet-os 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
- "scarlet-std 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
+ "scarlet-os",
+ "scarlet-std",
  "sws-protocol",
 ]
 
 [[package]]
 name = "sws-protocol"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392#af372a1a3ab81694e29fbba8a4090eb001737392"
+source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 dependencies = [
- "scarlet-std 1.0.0 (git+https://github.com/petitstrawberry/Scarlet?rev=af372a1a3ab81694e29fbba8a4090eb001737392)",
+ "scarlet-std",
 ]
 
 [[package]]
