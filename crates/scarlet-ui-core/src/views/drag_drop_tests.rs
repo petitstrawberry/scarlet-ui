@@ -13,6 +13,9 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::time::Duration;
 
+#[path = "reorder_tests.rs"]
+mod reorder;
+
 const WIDTH: usize = 300;
 const HEIGHT: usize = 200;
 const RED: Color = Color::RED;

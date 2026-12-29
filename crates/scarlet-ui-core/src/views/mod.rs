@@ -30,6 +30,7 @@ mod progress;
 #[cfg(test)]
 pub(crate) mod rebuilt;
 mod rectangle;
+mod reorder;
 mod rich_text;
 mod scroll;
 mod select;

@@ -16,7 +16,7 @@ use crate::event::{Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, Wh
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive, LayerPrimitiveKind};
 use crate::renderer::PaintContext;
-use crate::state::{Listenable, State};
+use crate::state::{Listenable, State, StateId};
 use crate::view::View;
 use crate::views::modifiers::RepaintBoundary;
 use crate::views::style;
@@ -144,6 +144,8 @@ pub struct ScrollView<V: View> {
     scrollbar_visibility: ScrollbarVisibility,
     scrollbar_color: Option<AdaptiveColor>,
     selection_index_state: Option<State<Option<usize>>>,
+    /// A list with movable items, whose selection goes along with them.
+    movable_items: Option<StateId>,
     selection_range_state: Option<State<Option<(f32, f32)>>>,
     selection_item_extent: Option<f32>,
     selection_target: Option<SelectionScrollTarget>,
@@ -177,6 +179,7 @@ impl<V: View> ScrollView<V> {
             scrollbar_visibility: ScrollbarVisibility::default(),
             scrollbar_color: None,
             selection_index_state: None,
+            movable_items: None,
             selection_range_state: None,
             selection_item_extent: None,
             selection_target: None,
@@ -504,6 +507,11 @@ impl<V: View> ScrollView<V> {
             item_extent,
             offset: 0.0,
         });
+        self
+    }
+
+    pub(super) fn movable_items(mut self, items: Option<StateId>) -> Self {
+        self.movable_items = items;
         self
     }
 
@@ -1462,7 +1470,13 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         self.scrollbar_color = scroll_view.scrollbar_color_value();
         self.selection_range_resolver = scroll_view.selection_range_resolver.clone();
         self.selection_target = scroll_view.current_selection_target(self.viewport_size);
-        if (self.selection_target != old_selection_target
+        let followed = scroll_view.movable_items.is_some_and(|items| {
+            super::reorder::selection_followed(
+                items,
+                self.selection_target.map(|target| target.index),
+            )
+        });
+        if ((self.selection_target != old_selection_target && !followed)
             || self.content_bottom_inset != old_bottom_inset)
             && self.selection_target.is_some()
         {
