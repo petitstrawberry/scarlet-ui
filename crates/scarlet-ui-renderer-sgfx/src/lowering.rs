@@ -4142,6 +4142,7 @@ mod tests {
                 let kind = match command {
                     Command::CopyBufferToBuffer { .. } => "copy-buffer",
                     Command::SetProgrammablePipeline(_) => "set-programmable-pipeline",
+                    Command::SetBlendConstant(_) => "set-blend-constant",
                     Command::SetBindGroup { .. } => "set-bind-group",
                     Command::BeginComputePass => "begin-compute-pass",
                     Command::EndComputePass => "end-compute-pass",

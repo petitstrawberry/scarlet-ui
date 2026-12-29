@@ -16,7 +16,7 @@ std = [
 [dependencies]
 libm = { version = "0.2", default-features = false }
 scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false }
-sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "42cae2a18e3af42ba3692cbf89c0af81f8061e31", package = "sgfx-core", default-features = false }
+sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "0ba12371440229ce467ba32c35b3f4b15c2437ee", package = "sgfx-core", default-features = false }
 
 [lib]
 name = "scarlet_ui_renderer_sgfx"
@@ -26,6 +26,6 @@ path = "src/lib.rs"
 web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-sgfx-backend-wgpu = { git = "https://github.com/petitstrawberry/sgfx", rev = "e6d902a30465b040aaa5df525eeb4469a4d8ce00" }
+sgfx-backend-wgpu = { git = "https://github.com/petitstrawberry/sgfx", rev = "03505010fdc6b502b4104d51a2f3962a3462e7d4" }
 wgpu = "24"
 pollster = "0.4"

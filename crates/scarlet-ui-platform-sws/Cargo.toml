@@ -30,13 +30,13 @@ scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false }
 scarlet-ui-renderer-sgfx = { path = "../scarlet-ui-renderer-sgfx", default-features = false }
 
 [target.'cfg(target_os = "scarlet")'.dependencies]
-scarlet-std = { git = "https://github.com/petitstrawberry/Scarlet", rev = "af372a1a3ab81694e29fbba8a4090eb001737392", package = "scarlet-std", optional = true }
-sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "e6d902a30465b040aaa5df525eeb4469a4d8ce00", package = "sgfx", default-features = false, features = ["backend-dynamic"] }
-sws-client = { git = "https://github.com/petitstrawberry/Scarlet", rev = "af372a1a3ab81694e29fbba8a4090eb001737392", package = "sws-client", default-features = false }
-sws-protocol = { git = "https://github.com/petitstrawberry/Scarlet", rev = "af372a1a3ab81694e29fbba8a4090eb001737392", package = "sws-protocol", default-features = false }
+scarlet-std = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", package = "scarlet-std", optional = true }
+sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "03505010fdc6b502b4104d51a2f3962a3462e7d4", package = "sgfx", default-features = false, features = ["backend-dynamic"] }
+sws-client = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", package = "sws-client", default-features = false }
+sws-protocol = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", package = "sws-protocol", default-features = false }
 
-sbus-client = { git = "https://github.com/petitstrawberry/Scarlet", rev = "af372a1a3ab81694e29fbba8a4090eb001737392", default-features = false }
-scarlet-desktop-config = { git = "https://github.com/petitstrawberry/Scarlet", rev = "af372a1a3ab81694e29fbba8a4090eb001737392", default-features = false }
+sbus-client = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", default-features = false }
+scarlet-desktop-config = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", default-features = false }
 
 [lib]
 name = "scarlet_ui_platform_sws"

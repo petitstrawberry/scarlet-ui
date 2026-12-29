@@ -89,7 +89,7 @@ artifact. A local build does not publish the site.
 
 The native toolkit is the primary entry point. Browser requirements and current
 backend limitations belong in the documentation and browser demo entry, not in
-the root homepage. `/widget-factory/` and `/animation-lab/` are the two full demo
+the root homepage. `/widget-factory/`, `/animation-lab/` and `/orbit/` are the full demo
 applications, linked from the homepage, Try page and sidebar. `/counter/` remains
 the small reactive-state example. Animation Lab combines Play, Basics and Layout
 in one canvas application, with its canonical guide at `/reference/animations/`.

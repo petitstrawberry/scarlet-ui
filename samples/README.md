@@ -29,8 +29,8 @@ python3 tools/build-web-samples.py --check target/web-samples
 python3 -m http.server 8765 --bind 127.0.0.1 --directory target/web-samples
 ```
 
-Open `http://localhost:8765/`. The build compiles Widget Factory, Animation Lab
-and Counter with
+Open `http://localhost:8765/`. The build compiles Widget Factory, Animation Lab,
+ORBIT and Counter with
 `--release --locked`, imports the existing reference documentation, builds
 Starlight, generates the native rustdoc API reference and matching JavaScript/Wasm
 bindings, validates local links,
@@ -47,7 +47,7 @@ credentials, backend service or browser security flags are required.
 
 Routes: `/` introduction, `/getting-started/`, `/reference/` guides, `/docs/`
 rustdoc API reference, `/try/`
-browser selection, `/counter/`, `/widget-factory/`, and `/animation-lab/`.
+browser selection, `/counter/`, `/widget-factory/`, `/animation-lab/`, and `/orbit/`.
 The animation guide is imported at `/reference/animations/`.
 `site/README.md` describes the theme and document
 import/update path; original `docs/` files remain authoritative.
@@ -68,6 +68,14 @@ generated JavaScript exports along with the matching Wasm artifact.
 The Animation Lab browser smoke checks actual moving pixels and pause/resume,
 without relying on a fixed animation phase. Read the canonical
 [animation guide](../docs/ANIMATIONS.md) for the API and native launch command.
+
+## ORBIT
+
+Open [ORBIT](https://ui.scarlet-os.org/orbit/) for a live 3D solar system behind
+panels of glass. `examples/orbit` holds the shared native/browser implementation,
+and its [README](../examples/orbit/README.md) lists the controls and keys. The
+package is `scarlet-ui-orbit`. The browser smoke checks that it moves, that
+pause/resume and stop work, and that it fits a narrow window.
 
 ## GitHub Pages
 
@@ -98,7 +106,7 @@ messages and the specimen's asynchronous visibility/disposal races. Browser
 checks additionally inspect real GPU pixels, drawing/color/stroke-width changes,
 independent counter state, full-demo clicks and slider changes,
 pause/resume state, wheel scrolling, narrow layouts, links and Back navigation.
-Animation Lab adds moving-pixel, public pause/resume, narrow-canvas and stop checks.
+Animation Lab and ORBIT add moving-pixel, public pause/resume, narrow-canvas and stop checks.
 The software-Chromium smoke also uses simulated touch to test Factory internal
 scrolling, cancellation/repeated gestures, taps and Slider drags. This is not
 physical iOS/Safari device coverage.
@@ -125,7 +133,7 @@ No security-weakening flags are recommended for normal visitors.
   including preview tooling. The preview demo dylib currently exceeds MSVC's
   export limit; Windows native preview support is not claimed.
 - Web: the platform's pure menu/damage tests run on a Linux host. The combined
-  website package builds Counter, Widget Factory and Animation Lab for
+  website package builds Counter, Widget Factory, Animation Lab and ORBIT for
   `wasm32-unknown-unknown`. Pure logic tests are not browser tests.
   Static packaging has its own path/capability validation.
 - The separate isolated software-WebGPU job renders and clicks actual canvas

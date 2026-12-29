@@ -17,6 +17,14 @@ pub(crate) struct WebPaint {
     resize_failed: bool,
     menus: Rc<RefCell<crate::menu::WebMenu>>,
 }
+
+/// Glass is drawn with shaders, as in native windows.
+fn encoder(width: u32, height: u32) -> Option<SgfxPaintEncoder> {
+    let mut encoder = SgfxPaintEncoder::new(width, height, true).ok()?;
+    encoder.set_analytic_glass(true);
+    Some(encoder)
+}
+
 impl WebPaint {
     pub fn new(
         window: WindowContext,
@@ -24,11 +32,7 @@ impl WebPaint {
         height: u32,
         menus: Rc<RefCell<crate::menu::WebMenu>>,
     ) -> Result<Self> {
-        // The pinned SGFX WebGPU backend rejects programmable pipelines on
-        // wasm32 (ProgrammableOnWeb). Use its supported fixed-pipeline glass,
-        // including after resize; WebGPU availability alone is not sufficient.
-        let encoder = SgfxPaintEncoder::new(width.max(1), height.max(1), true)
-            .map_err(|_| Error::RenderError)?;
+        let encoder = encoder(width.max(1), height.max(1)).ok_or(Error::RenderError)?;
         let target = encoder.target_texture(0).ok_or(Error::RenderError)?;
         let session = window
             .create_mapped_target_session(encoder.resource_table(), &[target])
@@ -63,7 +67,7 @@ impl PaintBackend for WebPaint {
         }
         self.resize_failed = true;
         // Allocate the new targets before replacing the old session.
-        if let Ok(encoder) = SgfxPaintEncoder::new(width, height, true) {
+        if let Some(encoder) = encoder(width, height) {
             if let Some(target) = encoder.target_texture(0) {
                 if let Ok(session) = self
                     .window
