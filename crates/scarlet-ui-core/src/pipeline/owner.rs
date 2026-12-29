@@ -1006,9 +1006,11 @@ impl PipelineOwner {
         element: &mut Box<dyn crate::element::Element>,
         since: Option<u32>,
     ) {
-        if since.is_some_and(|pass| {
-            crate::element::layout_state::unchanged_since(element.as_ref(), pass)
-        }) {
+        if element.has_plain_layout()
+            || since.is_some_and(|pass| {
+                crate::element::layout_state::unchanged_since(element.as_ref(), pass)
+            })
+        {
             return;
         }
         for child in element.visit_children_mut() {

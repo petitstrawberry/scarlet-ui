@@ -9,6 +9,7 @@
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::element::{Element, ElementId, Space, TextInputElementState, layout_state};
@@ -33,6 +34,8 @@ pub struct ElementTree {
     root: Option<Box<dyn Element>>,
     pipeline_id: PipelineId,
     safe_area_insets: EdgeInsets,
+    /// The places of the children that lead to the element found last.
+    found: RefCell<Vec<usize>>,
 }
 
 impl ElementTree {
@@ -47,6 +50,7 @@ impl ElementTree {
             root: None,
             pipeline_id,
             safe_area_insets: EdgeInsets::ZERO,
+            found: RefCell::default(),
         }
     }
 
@@ -195,7 +199,7 @@ impl ElementTree {
     }
 
     fn flush_layout_notifications_in(element: &mut dyn Element, pass: u32) {
-        if layout_state::unchanged_since(element, pass) {
+        if layout_state::unchanged_since(element, pass) || element.has_plain_layout() {
             return;
         }
         if let Some(render_object) = element.render_object_mut() {
@@ -208,13 +212,8 @@ impl ElementTree {
 
     /// Find the path of Element IDs from root to the target element.
     pub fn find_path_ids(&self, target: ElementId) -> Option<Vec<ElementId>> {
-        let root = self.root.as_deref()?;
         let mut path = Vec::new();
-        if Self::find_path_recursive(root, target, &mut path) {
-            Some(path)
-        } else {
-            None
-        }
+        self.find_path_ids_into(target, &mut path).then_some(path)
     }
 
     /// Fill `out` with the path of Element IDs from root to `target`.
@@ -226,12 +225,29 @@ impl ElementTree {
         let Some(root) = self.root.as_deref() else {
             return false;
         };
-        Self::find_path_recursive(root, target, out)
+        let mut found = self.found.borrow_mut();
+        if !Self::locate(root, target, &mut found) {
+            return false;
+        }
+        out.push(root.id());
+        let mut element = root;
+        for &index in found.iter() {
+            element = element.children()[index].as_ref();
+            out.push(element.id());
+        }
+        true
     }
 
     /// Find an element by its ID.
     pub fn find_element(&self, id: ElementId) -> Option<&dyn Element> {
-        Self::find_element_recursive(self.root.as_deref()?, id)
+        let root = self.root.as_deref()?;
+        let mut found = self.found.borrow_mut();
+        if !Self::locate(root, id, &mut found) {
+            return None;
+        }
+        (found.iter()).try_fold(root, |element, index| {
+            element.children().get(*index).map(|child| child.as_ref())
+        })
     }
 
     /// Visit the elements with the given distinct IDs in one walk, in tree
@@ -530,8 +546,15 @@ impl ElementTree {
 
     /// Find an element by its ID
     pub fn find_element_mut(&mut self, id: ElementId) -> Option<&mut Box<dyn Element>> {
-        // Use a helper function that doesn't take self
-        Self::find_element_recursive_helper(self.root.as_mut()?, id)
+        let root = self.root.as_mut()?;
+        let found = self.found.get_mut();
+        if !Self::locate(root.as_ref(), id, found) {
+            return None;
+        }
+        // Only what encloses the target can be changed through it.
+        (found.iter()).try_fold(root, |element, index| {
+            element.children_mut().get_mut(*index)
+        })
     }
 
     /// Find the nearest focusable element in a path, preferring the deepest one.
@@ -553,45 +576,61 @@ impl ElementTree {
             .is_some_and(|element| element.wants_keyboard_focus())
     }
 
-    fn find_element_recursive_helper(
-        element: &mut Box<dyn Element>,
-        target_id: ElementId,
-    ) -> Option<&mut Box<dyn Element>> {
-        /// Collect the places of the children that lead to the target, the
-        /// innermost first.
-        fn locate(element: &dyn Element, target: ElementId, path: &mut Vec<usize>) -> bool {
+    /// Turn the places that lead to one element into those that lead to
+    /// `target`. Returns whether it is there. Elements that are looked up
+    /// one after the other are mostly near each other, so this looks around the
+    /// former one first.
+    fn locate(root: &dyn Element, target: ElementId, path: &mut Vec<usize>) -> bool {
+        fn is_below(element: &dyn Element, target: ElementId, path: &mut Vec<usize>) -> bool {
             element.id() == target
-                || element.children().iter().enumerate().any(|(index, child)| {
-                    let found = locate(child.as_ref(), target, path);
-                    if found {
-                        path.push(index);
+                || (element.children().iter().enumerate()).any(|(index, child)| {
+                    path.push(index);
+                    let found = is_below(child.as_ref(), target, path);
+                    if !found {
+                        path.pop();
                     }
                     found
                 })
         }
 
-        // Only what encloses the target can be changed through it.
-        let mut path = Vec::new();
-        if !locate(element.as_ref(), target_id, &mut path) {
-            return None;
-        }
-        (path.into_iter().rev()).try_fold(element, |element, index| {
-            element.children_mut().get_mut(index)
-        })
-    }
-
-    fn find_element_recursive(element: &dyn Element, target_id: ElementId) -> Option<&dyn Element> {
-        if element.id() == target_id {
-            return Some(element);
-        }
-
-        for child in element.children() {
-            if let Some(found) = Self::find_element_recursive(child.as_ref(), target_id) {
-                return Some(found);
+        /// Returns whether the target is in here, which has the former place at
+        /// `depth` of `path`.
+        fn around(
+            element: &dyn Element,
+            target: ElementId,
+            path: &mut Vec<usize>,
+            depth: usize,
+        ) -> bool {
+            if element.id() == target {
+                path.truncate(depth);
+                return true;
             }
+            let children = element.children();
+            let former = path.get(depth).copied().filter(|at| *at < children.len());
+            if let Some(former) = former
+                && around(children[former].as_ref(), target, path, depth + 1)
+            {
+                return true;
+            }
+            path.truncate(depth);
+            // Outwards from the former one, to both sides in turn.
+            let mut before = 0..former.unwrap_or(0);
+            let mut after = former.map_or(0, |former| former + 1)..children.len();
+            while let (next, previous) = (after.next(), before.next_back())
+                && (next.is_some() || previous.is_some())
+            {
+                for index in next.into_iter().chain(previous) {
+                    path.push(index);
+                    if is_below(children[index].as_ref(), target, path) {
+                        return true;
+                    }
+                    path.pop();
+                }
+            }
+            false
         }
 
-        None
+        around(root, target, path, 0)
     }
 
     fn hit_test_recursive<'a>(
@@ -665,27 +704,6 @@ impl ElementTree {
             return true;
         };
         clip_rect.contains(point)
-    }
-
-    fn find_path_recursive(
-        element: &dyn Element,
-        target: ElementId,
-        path: &mut Vec<ElementId>,
-    ) -> bool {
-        let id = element.id();
-        path.push(id);
-        if id == target {
-            return true;
-        }
-
-        for child in element.children() {
-            if Self::find_path_recursive(child.as_ref(), target, path) {
-                return true;
-            }
-        }
-
-        path.pop();
-        false
     }
 
     fn find_keyboard_focus_recursive(element: &dyn Element, path: &mut Vec<ElementId>) -> bool {

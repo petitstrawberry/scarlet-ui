@@ -204,6 +204,15 @@ pub trait RenderObject: Any {
     fn depends_only_on_children(&self) -> bool {
         false
     }
+    /// Whether a layout gives this object a size, the children their positions,
+    /// and changes nothing else: neither what the children are nor how paint or
+    /// input treat this object. It then also has nothing to do after a layout
+    /// or before paint, such as [`Self::flush_layout_notifications`],
+    /// [`Self::prepare_paint`] or [`Self::render`].
+    #[doc(hidden)]
+    fn has_plain_layout(&self) -> bool {
+        false
+    }
     /// Whether width and height are the same whatever space is offered on that
     /// axis, with the same offer to the children.
     #[doc(hidden)]
@@ -785,6 +794,8 @@ enum Structure {
 struct Known {
     structure: Option<Structure>,
     scrolls: Option<bool>,
+    takes_viewport: Option<bool>,
+    holds_select: Option<bool>,
     fills_width: Option<bool>,
     fills_height: Option<bool>,
 }
@@ -2042,7 +2053,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             && self.render_object.depends_only_on_children()
             && self.children.iter().all(|c| c.layout_pass().is_some())
         {
-            self.layout_state.finish();
+            let is_plain = self.render_object.has_plain_layout()
+                && self.children.iter().all(|c| c.has_plain_layout());
+            self.layout_state.finish(is_plain);
         }
         size
     }
@@ -2092,6 +2105,14 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
 
     fn layout_pass(&self) -> Option<u32> {
         self.layout_state.valid_pass()
+    }
+
+    fn has_plain_layout(&self) -> bool {
+        self.layout_state.is_plain()
+    }
+
+    fn reported_pass(&self) -> Option<u32> {
+        self.layout_state.reported_pass()
     }
 
     fn was_offered_repeatedly(&self) -> bool {
@@ -2153,11 +2174,37 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         )
     }
 
-    fn set_viewport_hint(&mut self, viewport: Rect) -> bool {
-        if !self.has_scroll_dependencies() {
+    fn holds_select(&self) -> bool {
+        let structure =
+            (self.settled()).unwrap_or(Structure::Frame(crate::element::layout_revision()));
+        self.recall(
+            structure,
+            |known| &mut known.holds_select,
+            || {
+                (self.render_object.as_any()).is::<crate::views::SelectRenderObject>()
+                    || self.children.iter().any(|child| child.holds_select())
+            },
+        )
+    }
+
+    fn takes_viewport_hint(&self) -> bool {
+        if self.render_object.owns_child_viewport() {
             return false;
         }
-        if self.render_object.owns_child_viewport() {
+        let structure =
+            (self.settled()).unwrap_or(Structure::Frame(crate::element::layout_revision()));
+        self.recall(
+            structure,
+            |known| &mut known.takes_viewport,
+            || {
+                self.render_object.depends_on_viewport()
+                    || (self.children.iter()).any(|child| child.takes_viewport_hint())
+            },
+        )
+    }
+
+    fn set_viewport_hint(&mut self, viewport: Rect) -> bool {
+        if !self.takes_viewport_hint() {
             return false;
         }
         if self.render_object.set_viewport_hint(viewport) && self.mounted {

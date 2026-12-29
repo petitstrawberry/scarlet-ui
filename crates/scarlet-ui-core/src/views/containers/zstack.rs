@@ -114,6 +114,10 @@ impl ElementRenderObject for ZStackRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn keeps_leaving_children(&self) -> bool {
         true
     }

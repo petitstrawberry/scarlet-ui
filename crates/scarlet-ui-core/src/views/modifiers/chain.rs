@@ -275,6 +275,10 @@ impl ElementRenderObject for ChainRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn hugs_content(&self, children: &[Box<dyn Element>]) -> (bool, bool) {
         hugs(&self.steps, children)
     }

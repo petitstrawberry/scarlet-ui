@@ -584,6 +584,10 @@ impl ElementRenderObject for FrameRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn hugs_content(&self, children: &[Box<dyn Element>]) -> (bool, bool) {
         match children {
             [child] => self.hugs(child.hugs_content()),

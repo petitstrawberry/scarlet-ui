@@ -182,6 +182,10 @@ impl ElementRenderObject for IconRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let preferred = self.preferred_size.logical_pixels() as f32;
         let maximum_width = if constraints.max_width.is_finite() {

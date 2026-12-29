@@ -644,6 +644,10 @@ impl ElementRenderObject for ButtonRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn keeps_touch_press_within_bounds(&self) -> bool {
         self.enabled && !self.repeats_on_press
     }

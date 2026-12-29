@@ -23,6 +23,13 @@ pub(crate) fn unchanged_since(element: &dyn Element, pass: u32) -> bool {
     element.layout_pass().is_some_and(|last| !since(last, pass))
 }
 
+/// Whether at and below the element only sizes and positions can be different
+/// since a pass began.
+pub(crate) fn same_structure_since(element: &dyn Element, pass: u32) -> bool {
+    unchanged_since(element, pass)
+        || (element.reported_pass()).is_some_and(|reported| !since(reported, pass))
+}
+
 pub(crate) struct LayoutState {
     pub constraints: Option<LayoutConstraints>,
     offers: Offers,
@@ -32,7 +39,11 @@ pub(crate) struct LayoutState {
     valid: bool,
     /// Whether all changes are reported, so that a valid layout can be kept.
     reports: bool,
-    /// Changes with each layout and each report.
+    /// Whether the last layout changed nothing but sizes and positions.
+    plain: bool,
+    /// The pass of the last report.
+    reported: u32,
+    /// Changes with each report, and each layout that is not plain.
     serial: u32,
 }
 
@@ -44,6 +55,8 @@ impl LayoutState {
             pass: 0,
             valid: false,
             reports: false,
+            plain: false,
+            reported: 0,
             serial: 0,
         }
     }
@@ -59,6 +72,7 @@ impl LayoutState {
 
     pub fn invalidate(&mut self) {
         self.valid = false;
+        self.reported = PASS.load(Ordering::Relaxed);
         self.serial = self.serial.wrapping_add(1);
     }
 
@@ -75,8 +89,8 @@ impl LayoutState {
         self.valid.then_some(self.pass)
     }
 
-    /// Stays the same as long as nothing below was laid out or reported. `None`
-    /// if that is not certain.
+    /// Stays the same as long as nothing below was reported, or laid out with
+    /// other effects than sizes and positions. `None` if that is not certain.
     pub fn structure(&self) -> Option<u32> {
         (self.valid && self.reports).then_some(self.serial)
     }
@@ -100,11 +114,27 @@ impl LayoutState {
     pub fn start(&mut self, constraints: LayoutConstraints) {
         self.constraints = Some(constraints);
         self.pass = PASS.load(Ordering::Relaxed);
-        self.invalidate();
+        self.valid = false;
+        if !self.plain {
+            self.serial = self.serial.wrapping_add(1);
+        }
     }
 
     /// The layout is done, and asking again would give the same.
-    pub fn finish(&mut self) {
+    pub fn finish(&mut self, plain: bool) {
         self.valid = true;
+        if self.plain != plain {
+            self.plain = plain;
+            self.serial = self.serial.wrapping_add(1);
+        }
+    }
+
+    pub fn is_plain(&self) -> bool {
+        self.valid && self.plain
+    }
+
+    /// The pass of the last report, while layouts are plain.
+    pub fn reported_pass(&self) -> Option<u32> {
+        self.is_plain().then_some(self.reported)
     }
 }

@@ -308,6 +308,10 @@ impl ElementRenderObject for OnClickRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn takes_layout_of_child(&self) -> bool {
         true
     }
@@ -467,6 +471,10 @@ impl OnHoverRenderObject {
 
 impl ElementRenderObject for OnHoverRenderObject {
     fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn has_plain_layout(&self) -> bool {
         true
     }
 
@@ -651,6 +659,10 @@ impl ElementRenderObject for OnMouseDeltaRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn takes_layout_of_child(&self) -> bool {
         true
     }
@@ -761,6 +773,10 @@ pub struct OnMouseButtonRenderObject {
 
 impl ElementRenderObject for OnMouseButtonRenderObject {
     fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn has_plain_layout(&self) -> bool {
         true
     }
 
@@ -883,6 +899,10 @@ impl ElementRenderObject for OnMouseMoveRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn takes_layout_of_child(&self) -> bool {
         true
     }
@@ -976,6 +996,10 @@ impl OnExitRenderObject {
 
 impl ElementRenderObject for OnExitRenderObject {
     fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn has_plain_layout(&self) -> bool {
         true
     }
 
@@ -1125,6 +1149,10 @@ pub struct OnEventRenderObject {
 
 impl ElementRenderObject for OnEventRenderObject {
     fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn has_plain_layout(&self) -> bool {
         true
     }
 
@@ -1290,6 +1318,10 @@ impl OnKeyRenderObject {
 
 impl ElementRenderObject for OnKeyRenderObject {
     fn depends_only_on_children(&self) -> bool {
+        true
+    }
+
+    fn has_plain_layout(&self) -> bool {
         true
     }
 

@@ -74,12 +74,14 @@ fn places(pipeline: &RenderingPipeline) -> Vec<Rect> {
 }
 
 /// What each element says of itself and of what is below it.
-fn answers(pipeline: &RenderingPipeline) -> Vec<[bool; 3]> {
-    fn walk(element: &dyn Element, answers: &mut Vec<[bool; 3]>) {
+fn answers(pipeline: &RenderingPipeline) -> Vec<[bool; 5]> {
+    fn walk(element: &dyn Element, answers: &mut Vec<[bool; 5]>) {
         answers.push([
             element.fill_width(),
             element.fill_height(),
             element.has_scroll_dependencies(),
+            element.takes_viewport_hint(),
+            element.holds_select(),
         ]);
         for child in element.children() {
             walk(child.as_ref(), answers);

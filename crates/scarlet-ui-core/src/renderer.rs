@@ -93,7 +93,8 @@ fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Op
     let arc = |path: &mut Path, origin: Point, distance: f32, from: f32, turn: f32| {
         let count = steps(distance, turn);
         path.extend(
-            (0..=count).map(|step| point(origin, distance, from + turn * step as f32 / count as f32)),
+            (0..=count)
+                .map(|step| point(origin, distance, from + turn * step as f32 / count as f32)),
         );
     };
     let end = start + sweep;
@@ -119,8 +120,20 @@ fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Op
     arc(&mut path, first, half, back + reach, start - back - reach);
     let (bridge, inside) = (path[0], path.len());
     arc(&mut path, center, radius - half, end, -sweep);
-    arc(&mut path, first, half, start + PI, back - reach + TAU - start - PI);
-    arc(&mut path, last, half, toward + reach, end + PI - toward - reach);
+    arc(
+        &mut path,
+        first,
+        half,
+        start + PI,
+        back - reach + TAU - start - PI,
+    );
+    arc(
+        &mut path,
+        last,
+        half,
+        toward + reach,
+        end + PI - toward - reach,
+    );
     path.push(path[inside]);
     path.push(bridge);
     Some(path)
@@ -635,56 +648,69 @@ impl<'a> PaintContext<'a> {
         let mut self_contained = true;
         let mut restores_state = true;
         let mut opacity = 1.0;
+        let mut reads_backdrop = false;
+        let mut has_extensions = false;
+        let mut has_material = false;
+        let mut cached_descendants = false;
+        let mut nested = false;
+        let mut plain = true;
+        // A long list has very many children, so look at each only once.
         for command in &self.commands {
             match command {
-                PaintCommand::SetOpacity { opacity: value } => opacity = *value,
-                PaintCommand::PopClip => restores_state &= depth > 0,
-                // A stateful recording sets the opacity it was recorded for.
-                PaintCommand::DrawDisplayList { list, .. } if !list.self_contained => {
-                    restores_state &= list.restores_state && opacity == 1.0;
+                PaintCommand::SetOpacity { opacity: value } => {
+                    opacity = *value;
+                    self_contained = false;
+                    plain = false;
                 }
-                _ => {}
-            }
-            match command {
                 PaintCommand::PushClip { .. } => depth += 1,
                 PaintCommand::PopClip if depth > 0 => depth -= 1,
-                PaintCommand::PopClip | PaintCommand::SetOpacity { .. } => self_contained = false,
-                PaintCommand::DrawDisplayList { list, .. } if !list.is_self_contained() => {
-                    self_contained = false
+                PaintCommand::PopClip => {
+                    restores_state = false;
+                    self_contained = false;
+                }
+                PaintCommand::DrawDisplayList { list, .. } => {
+                    nested = true;
+                    plain &= list.plain;
+                    reads_backdrop |= list.reads_backdrop();
+                    has_extensions |= list.has_extensions();
+                    has_material |= list.has_material;
+                    cached_descendants |= list.raster_bounds.is_some() || list.cached_descendants;
+                    if !list.self_contained {
+                        // A stateful recording sets the opacity it was recorded for.
+                        restores_state &= list.restores_state && opacity == 1.0;
+                        self_contained = false;
+                    }
+                }
+                PaintCommand::DrawTransformed { list, .. } => {
+                    has_extensions |= list.has_extensions();
+                    plain &= !list.has_extensions();
+                }
+                PaintCommand::BackdropFilterRoundedRect { blur_radius, .. } => {
+                    reads_backdrop |= !blur_radius.is_finite() || *blur_radius > 0.;
+                    has_material = true;
+                    plain = false;
+                }
+                PaintCommand::Extension { .. } => {
+                    has_extensions = true;
+                    plain = false;
                 }
                 _ => {}
             }
         }
         Arc::new(DisplayList {
-            reads_backdrop: self.commands.iter().any(|c| match c {
-                PaintCommand::BackdropFilterRoundedRect { blur_radius, .. } => {
-                    !blur_radius.is_finite() || *blur_radius > 0.
-                }
-                PaintCommand::DrawDisplayList { list, .. } => list.reads_backdrop(),
-                _ => false,
-            }),
-            has_extensions: self.commands.iter().any(|c| match c {
-                PaintCommand::Extension { .. } => true,
-                PaintCommand::DrawDisplayList { list, .. }
-                | PaintCommand::DrawTransformed { list, .. } => list.has_extensions(),
-                _ => false,
-            }),
+            reads_backdrop,
+            has_extensions,
             pieces: core::cell::RefCell::new(None),
-            has_material: self.commands.iter().any(|c| match c {
-                PaintCommand::BackdropFilterRoundedRect { .. } => true,
-                PaintCommand::DrawDisplayList { list, .. } => list.has_material,
-                _ => false,
-            }),
-            plain: self.is_plain(),
-            cached_descendants: self.commands.iter().any(|c| matches!(c,
-                PaintCommand::DrawDisplayList { list, .. } if list.raster_bounds.is_some() || list.cached_descendants)),
+            has_material,
+            plain,
+            cached_descendants,
             write_bounds: core::cell::RefCell::new(Vec::new()),
             raster_bounds: None,
             self_contained: self_contained && depth == 0,
             restores_state: restores_state && depth == 0 && opacity == 1.0,
             identity: NEXT_LIST_ID.allocate(),
             cache_identity: 0,
-            nested: self.commands.iter().any(|c| matches!(c, PaintCommand::DrawDisplayList { .. })),
+            nested,
             replay_indices: core::cell::RefCell::new(Vec::new()),
             flat: core::cell::OnceCell::new(),
             footprints: core::cell::RefCell::new(Vec::new()),
@@ -713,8 +739,8 @@ impl<'a> PaintContext<'a> {
     pub fn into_cached_layer(self, bounds: Rect) -> Arc<DisplayList> {
         // Without a sampling command there is nothing to prove. Do not flatten
         // every unchanged descendant for each revision of an ordinary picture.
-        let isolated = self.is_plain() || self.flattened().backdrop_is_local();
         let mut list = self.into_display_list();
+        let isolated = list.plain || list.context.flattened().backdrop_is_local();
         Arc::get_mut(&mut list).unwrap().raster_bounds = isolated.then_some(bounds);
         list
     }
@@ -768,17 +794,6 @@ impl<'a> PaintContext<'a> {
                 })
                 .collect(),
         }
-    }
-
-    fn is_plain(&self) -> bool {
-        self.commands.iter().all(|command| match command {
-            PaintCommand::DrawDisplayList { list, .. } => list.plain,
-            PaintCommand::DrawTransformed { list, .. } => !list.has_extensions,
-            PaintCommand::BackdropFilterRoundedRect { .. }
-            | PaintCommand::Extension { .. }
-            | PaintCommand::SetOpacity { .. } => false,
-            _ => true,
-        })
     }
 
     // Prove that each filter reads only earlier opaque paint in this recording.
@@ -1573,8 +1588,8 @@ impl<'a> PaintContext<'a> {
                         }
                         let pad = match command {
                             PaintCommand::StrokePath { stroke_width, .. } => {
-                    stroke_width.max(1.0) + 1.0 / scale
-                }
+                                stroke_width.max(1.0) + 1.0 / scale
+                            }
                             _ => 1.0 / scale,
                         };
                         include(Rect::from_xywh(
@@ -1720,7 +1735,8 @@ impl<'a> PaintContext<'a> {
         let mut part = PaintContext::new();
         for (index, command) in self.commands[..range.end].iter().enumerate() {
             if index == range.start {
-                part.commands.extend(clips.iter().map(|&clip| PaintCommand::clone(clip)));
+                part.commands
+                    .extend(clips.iter().map(|&clip| PaintCommand::clone(clip)));
                 part.commands.extend(opacity.cloned());
             }
             match command {

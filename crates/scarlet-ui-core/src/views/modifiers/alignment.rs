@@ -161,6 +161,10 @@ impl ElementRenderObject for AlignmentRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn animates_child_positions(&self) -> bool {
         true
     }

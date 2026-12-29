@@ -141,6 +141,36 @@ impl From<Vec<Footprint>> for Footprints {
 /// How many changes among the commands of a recording are kept apart.
 const MAX_SEPARATE_CHANGES: usize = 16;
 
+/// Whether two commands draw the same at the same place.
+fn draws_same(a: &PaintCommand, b: &PaintCommand) -> bool {
+    match (a, b) {
+        (
+            PaintCommand::DrawDisplayList { origin: p, list: a },
+            PaintCommand::DrawDisplayList { origin: q, list: b },
+        ) => p == q && (Arc::ptr_eq(a, b) || a.identity() == b.identity()),
+        _ => a == b && !a.has_live_content(),
+    }
+}
+
+/// How much later the children that stay are in `new` than in `old`. A list
+/// that shows other rows loses some at one end and gets some at the other.
+fn slide(old: &[PaintCommand], new: &[PaintCommand]) -> Option<isize> {
+    /// The rows at an end may have changed as well.
+    const TRIED: usize = 4;
+    let find = |from: &[PaintCommand], to: &[PaintCommand]| {
+        from.iter()
+            .take(TRIED)
+            .enumerate()
+            .find_map(|(i, command)| {
+                matches!(command, PaintCommand::DrawDisplayList { .. })
+                    .then(|| to.iter().position(|other| draws_same(command, other)))
+                    .flatten()
+                    .map(|j| j as isize - i as isize)
+            })
+    };
+    (find(old, new).or_else(|| find(new, old).map(|shift| -shift))).filter(|shift| *shift != 0)
+}
+
 fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     let (x, y) = (a.left().max(b.left()), a.top().max(b.top()));
     let (r, b) = (a.right().min(b.right()), a.bottom().min(b.bottom()));
@@ -783,6 +813,10 @@ impl DisplayList {
             ) = (a, b)
             {
                 if p == q {
+                    // Without a look into each child of a long list.
+                    if Arc::ptr_eq(a, b) {
+                        continue;
+                    }
                     let Some(changes) = a.damage_shown(b, *p, scale, &clips, area.is_some()) else {
                         return Some(None);
                     };
@@ -860,13 +894,7 @@ impl DisplayList {
         if !self.context.buffers.is_empty() || !previous.context.buffers.is_empty() {
             return None;
         }
-        let same = |(a, b): &(&PaintCommand, &PaintCommand)| match (a, b) {
-            (
-                PaintCommand::DrawDisplayList { origin: p, list: a },
-                PaintCommand::DrawDisplayList { origin: q, list: b },
-            ) => p == q && a.identity() == b.identity(),
-            _ => a == b && !a.has_live_content(),
-        };
+        let same = |(a, b): &(&PaintCommand, &PaintCommand)| draws_same(a, b);
         let (new, old) = (&self.context.commands[..], &previous.context.commands[..]);
         let before = new.iter().zip(old).take_while(same).count();
         let (common, new, old) = (&new[..before], &new[before..], &old[before..]);
@@ -902,24 +930,49 @@ impl DisplayList {
         // children in the same order can be compared with one another.
         let mut replaced: [Vec<usize>; 2] = Default::default();
         let [old, new] = changed;
-        // Among commands that were only replaced, those that stay are skipped.
-        let stays = |i: usize| old.len() == new.len() && same(&(&old[i], &new[i]));
-        let staying = (0..old.len()).filter(|i| stays(*i)).collect::<Vec<_>>();
+        // Among commands that were only replaced, or that others came before or
+        // went from before, those that stay are skipped.
+        let staying_at = |shift: isize| {
+            (0..old.len())
+                .filter(|i| {
+                    i.checked_add_signed(shift)
+                        .and_then(|j| new.get(j))
+                        .is_some_and(|new| same(&(&old[*i], new)))
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut shift = 0;
+        let mut staying = staying_at(0);
+        if staying.len() < old.len() / 2
+            && let Some(found) = slide(old, new)
+        {
+            let moved = staying_at(found);
+            if moved.len() > staying.len() {
+                (shift, staying) = (found, moved);
+            }
+        }
         if old.len().max(new.len()) - staying.len() <= MAX_SEPARATE_CHANGES {
             let mut next = 0;
             for (i, command) in old.iter().enumerate() {
                 if !staying.is_empty() {
-                    next = i;
+                    let Some(place) = i.checked_add_signed(shift).filter(|j| *j < new.len()) else {
+                        continue;
+                    };
+                    next = place;
                 }
                 if staying.binary_search(&i).is_ok() {
                     replaced[0].push(i);
-                    replaced[1].push(i);
+                    replaced[1].push(next);
                     continue;
                 }
                 let PaintCommand::DrawDisplayList { origin, list } = command else {
                     continue;
                 };
-                let last = if staying.is_empty() { new.len() } else { i + 1 };
+                let last = if staying.is_empty() {
+                    new.len()
+                } else {
+                    next + 1
+                };
                 let found = new[next..last]
                     .iter()
                     .enumerate()
@@ -1060,6 +1113,23 @@ impl DisplayList {
         if !self.restores_state || !previous.restores_state {
             return None;
         }
+        // Comparing the first with the first, and so on, would find every row
+        // of a list changed that shows as many as before, but others.
+        let (new, old) = (&self.context.commands, &previous.context.commands);
+        let moved = |(new, old): (&PaintCommand, &PaintCommand)| {
+            matches!((new, old), (
+                PaintCommand::DrawDisplayList { origin: p, .. },
+                PaintCommand::DrawDisplayList { origin: q, .. },
+            ) if p != q)
+        };
+        if new.len() == old.len()
+            && let Some(start) = new.iter().zip(old).position(|(a, b)| !draws_same(a, b))
+            && moved((&new[start], &old[start]))
+            && slide(&old[start..], &new[start..]).is_some()
+            && let Some(damage) = self.sequence_damage(previous, scale, area)
+        {
+            return damage;
+        }
         if let Some(damage) = self.hierarchical_damage(previous, scale, area) {
             return damage;
         }
@@ -1147,6 +1217,43 @@ mod tests {
             damage.iter().all(|rect| rect.size.width < 40.),
             "{damage:?}"
         );
+    }
+    #[test]
+    fn a_list_that_shows_other_rows_damages_only_those_at_its_ends() {
+        let rows = (0..60)
+            .map(|i| block(20. + i as f32, Color::BLUE))
+            .collect::<Vec<_>>();
+        let changed = block(200., Color::GREEN);
+        let show = |shown: core::ops::Range<usize>, change: Option<usize>| {
+            let mut paint = PaintContext::new();
+            paint.push_clip(r(0., 0., 300., 2000.));
+            for i in shown {
+                let row = change.map_or(&rows[i], |at| if at == i { &changed } else { &rows[i] });
+                paint.draw_display_list(Point::new(0., i as f32 * 20.), row.clone());
+            }
+            paint.pop_clip();
+            paint.into_display_list()
+        };
+        for (old, new) in [
+            (0..40, 3..43),
+            (3..43, 0..40),
+            (5..45, 5..50),
+            (5..45, 2..48),
+        ] {
+            for change in [None, Some(20)] {
+                let old_scene = show(old.clone(), None);
+                let damage = show(new.clone(), change)
+                    .damage_since(&old_scene, 1000)
+                    .unwrap();
+                let is_changed =
+                    |i: usize| old.contains(&i) != new.contains(&i) || change == Some(i);
+                for i in 0..60 {
+                    let row = r(0., i as f32 * 20., 20., 14.);
+                    let is_damaged = damage.iter().any(|rect| intersect(*rect, row).is_some());
+                    assert_eq!(is_damaged, is_changed(i), "row {i} of {old:?} -> {new:?}");
+                }
+            }
+        }
     }
     #[test]
     fn damage_covers_every_changed_pixel_of_a_changed_sequence() {

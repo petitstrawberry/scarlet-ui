@@ -236,6 +236,10 @@ impl ElementRenderObject for ToggleRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         // The visible switch geometry is independent from any future expanded
         // touch hit target.

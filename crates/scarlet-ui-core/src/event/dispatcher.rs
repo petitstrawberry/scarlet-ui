@@ -2029,7 +2029,7 @@ impl EventDispatcher {
         element: &'a dyn Element,
         point: Point,
     ) -> Option<(&'a dyn Element, Vec<&'a dyn Element>)> {
-        if element.is_leaving() {
+        if element.is_leaving() || !element.holds_select() {
             return None;
         }
         let local_point = point_for_children(element, point);
@@ -2055,7 +2055,7 @@ impl EventDispatcher {
         element: &dyn Element,
         point: Point,
     ) -> Option<Vec<ElementId>> {
-        if element.is_leaving() {
+        if element.is_leaving() || !element.holds_select() {
             return None;
         }
         let local_point = point_for_children(element, point);

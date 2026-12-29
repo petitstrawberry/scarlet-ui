@@ -114,6 +114,10 @@ impl ElementRenderObject for SizeRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         // Combine the constraints from SetSize with the parent constraints
         let min_width = self.min_width.max(constraints.min_width);

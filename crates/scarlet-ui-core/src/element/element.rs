@@ -264,6 +264,18 @@ pub trait Element {
         true
     }
 
+    /// Whether this or anything below it takes viewport hints. Those with none
+    /// are passed over when their surroundings scroll.
+    fn takes_viewport_hint(&self) -> bool {
+        self.has_scroll_dependencies()
+    }
+
+    /// Whether a select, whose open list lies over everything else, can be this
+    /// or below it.
+    fn holds_select(&self) -> bool {
+        true
+    }
+
     /// Select a keyed visible item. Nested scrolling viewports are isolated.
     fn scroll_anchor(&self, viewport: Rect) -> Option<ScrollAnchor> {
         if !self.has_scroll_dependencies() {
@@ -464,6 +476,21 @@ pub trait Element {
     /// was. `None` if that is unknown, or if a layout is due.
     #[doc(hidden)]
     fn layout_pass(&self) -> Option<u32> {
+        None
+    }
+
+    /// Whether nothing at or below this element did more in its last layout than
+    /// [`RenderObject::has_plain_layout`](crate::element::ElementRenderObject)
+    /// allows. False if a layout is due.
+    #[doc(hidden)]
+    fn has_plain_layout(&self) -> bool {
+        false
+    }
+
+    /// The pass in which something at or below this element was last reported as
+    /// changed. `None` if a layout can have changed more than sizes.
+    #[doc(hidden)]
+    fn reported_pass(&self) -> Option<u32> {
         None
     }
 

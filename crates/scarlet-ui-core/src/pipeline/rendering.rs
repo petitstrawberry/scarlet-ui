@@ -12,14 +12,14 @@ use crate::element::{
 };
 use crate::event::EventDispatcher;
 use crate::geometry::{Point, Rect, Size};
+use crate::pipeline::backing::Ground;
 use crate::pipeline::layers::{
     LayerChild, LayerClip, LayerId, LayerPrimitive, LayerPrimitiveKind, LayerStore, PictureChunk,
 };
-use crate::pipeline::backing::Ground;
 use crate::pipeline::{PipelineId, PipelineOwner, damage};
 use crate::renderer::{
-    BackendFrame, CpuPaintBackend, CpuPaintRenderer, CpuRenderer, FrameSize, PaintBackend,
-    PaintContext, PresentedFrame,
+    BackendFrame, CpuPaintBackend, CpuPaintRenderer, CpuRenderer, PaintBackend, PaintContext,
+    PresentedFrame,
 };
 use crate::views::{WindowBackdrop, WindowInfo, WindowRenderObject};
 use alloc::boxed::Box;
@@ -103,7 +103,9 @@ pub(crate) struct PaintTestCounters {
 pub struct RenderingPipeline {
     element_tree: ElementTree,
     pipeline_owner: PipelineOwner,
-    renderer: Option<Box<dyn crate::renderer::Renderer>>,
+    renderer: core::cell::OnceCell<Box<dyn crate::renderer::Renderer>>,
+    /// Since [`Self::layout_initial`], there is a size to draw at.
+    is_laid_out: bool,
     window_size: Size,
     scale_milli: u32,
     event_dispatcher: EventDispatcher,
@@ -161,7 +163,8 @@ impl RenderingPipeline {
         Self {
             element_tree: ElementTree::with_pipeline_id(pipeline_id),
             pipeline_owner: PipelineOwner::with_pipeline_id(pipeline_id),
-            renderer: None,
+            renderer: core::cell::OnceCell::new(),
+            is_laid_out: false,
             window_size: Size::new(800.0, 600.0),
             scale_milli: 1000,
             event_dispatcher: EventDispatcher::new(),
@@ -276,7 +279,8 @@ impl RenderingPipeline {
         self.element_tree.clear_root();
         self.scene_metadata.clear();
         crate::pipeline::clear_global_dirty(self.pipeline_id());
-        self.renderer = None;
+        self.renderer.take();
+        self.is_laid_out = false;
         self.paint_renderer = None;
         self.last_paint_bounds.clear();
         self.paint_damage = None;
@@ -297,13 +301,7 @@ impl RenderingPipeline {
         self.pipeline_owner.forget_layouts();
         self.scale_milli = scale_milli.max(1);
         crate::graphics::set_current_scale_milli(self.scale_milli);
-        if let Some(ref mut renderer) = self.renderer {
-            renderer.resize(FrameSize {
-                width: self.window_size.width,
-                height: self.window_size.height,
-                scale_milli: self.scale_milli,
-            });
-        }
+        self.renderer.take();
         if let Some(ref mut paint_renderer) = self.paint_renderer {
             paint_renderer.resize(self.window_size, self.scale_milli);
         }
@@ -521,12 +519,9 @@ impl RenderingPipeline {
                 return Some((backdrop, absolute_origin));
             }
         }
-        element
-            .children()
-            .iter()
-            .find_map(|child| {
-                Self::find_deferred_window_backdrop(child.as_ref(), absolute_origin, windows)
-            })
+        element.children().iter().find_map(|child| {
+            Self::find_deferred_window_backdrop(child.as_ref(), absolute_origin, windows)
+        })
     }
 
     fn deferred_window_backdrop(&self) -> Option<(WindowBackdrop, Point)> {
@@ -658,11 +653,8 @@ impl RenderingPipeline {
 
         // Create renderer with the window size
         crate::graphics::set_current_scale_milli(self.scale_milli);
-        self.renderer = Some(Box::new(CpuRenderer::new(
-            window_size,
-            self.scale_milli,
-            window_info.surface_clear_color(),
-        )));
+        self.renderer.take();
+        self.is_laid_out = true;
         self.window_size = window_size;
         self.paint_backend.resize(window_size, self.scale_milli);
         self.paint_needs_full = true;
@@ -684,13 +676,7 @@ impl RenderingPipeline {
         }
         self.window_size = new_size;
         crate::graphics::set_current_scale_milli(self.scale_milli);
-        if let Some(ref mut renderer) = self.renderer {
-            renderer.resize(FrameSize {
-                width: new_size.width,
-                height: new_size.height,
-                scale_milli: self.scale_milli,
-            });
-        }
+        self.renderer.take();
         if let Some(ref mut paint_renderer) = self.paint_renderer {
             paint_renderer.resize(new_size, self.scale_milli);
         }
@@ -823,7 +809,8 @@ impl RenderingPipeline {
             };
         }
 
-        if let Some(ref mut renderer) = self.renderer {
+        self.legacy_renderer();
+        if let Some(renderer) = self.renderer.get_mut() {
             renderer.set_background_color(background_color);
             if let Some(root) = self.element_tree.root() {
                 let dirty_ids = if popup_geometry_changed
@@ -1247,13 +1234,11 @@ impl RenderingPipeline {
                         && !self.pipeline_owner.last_geometry_changed()
                         && self.pipeline_owner.last_children_ids().is_empty()
                         && self.pipeline_owner.last_composite_ids().is_empty()
-                        && self
-                            .retained_paint
-                            .try_sync_branches(
-                                &self.element_tree,
-                                &self.dirty_scratch.ids,
-                                self.pipeline_owner.last_self_paint_ids(),
-                            );
+                        && self.retained_paint.try_sync_branches(
+                            &self.element_tree,
+                            &self.dirty_scratch.ids,
+                            self.pipeline_owner.last_self_paint_ids(),
+                        );
                     window_may_have_changed =
                         !branches_synced || self.retained_paint.recorded_window();
                     if !branches_synced {
@@ -3349,6 +3334,7 @@ impl RenderingPipeline {
             if !self_paint_only
                 && let Some(old_bounds) = last_paint_bounds.get(dirty_id)
                 && !Self::paint_bounds_is_empty(*old_bounds)
+                && current_bounds != Some(*old_bounds)
             {
                 rects.push(*old_bounds);
             }
@@ -3621,22 +3607,37 @@ impl RenderingPipeline {
         // A bounding union can overlap an earlier rectangle that was skipped.
         // Repeat to a fixed point or alpha content is blended twice in that
         // overlap when the CPU backend replays each damage clip.
-        'merge: loop {
+        loop {
+            // From top to bottom, only what reaches down to a rectangle can
+            // overlap it.
+            rects.sort_unstable_by(|a, b| {
+                (a.top().total_cmp(&b.top())).then(a.left().total_cmp(&b.left()))
+            });
+            let mut first = 0;
+            let mut kept = 0;
+            let mut grown = false;
             for index in 0..rects.len() {
-                for other in index + 1..rects.len() {
-                    if !rects[index].overlaps(&rects[other]) {
-                        continue;
-                    }
-                    let left = rects[index].left().min(rects[other].left());
-                    let top = rects[index].top().min(rects[other].top());
-                    let right = rects[index].right().max(rects[other].right());
-                    let bottom = rects[index].bottom().max(rects[other].bottom());
-                    rects[index] = Rect::from_xywh(left, top, right - left, bottom - top);
-                    rects.remove(other);
-                    continue 'merge;
+                let rect = rects[index];
+                while first < kept && rects[first].bottom() <= rect.top() {
+                    first += 1;
+                }
+                if let Some(other) = (first..kept).find(|&other| rects[other].overlaps(&rect)) {
+                    let around = rects[other];
+                    let left = around.left().min(rect.left());
+                    let top = around.top().min(rect.top());
+                    let right = around.right().max(rect.right());
+                    let bottom = around.bottom().max(rect.bottom());
+                    rects[other] = Rect::from_xywh(left, top, right - left, bottom - top);
+                    grown |= rects[other] != around;
+                } else {
+                    rects[kept] = rect;
+                    kept += 1;
                 }
             }
-            break;
+            rects.truncate(kept);
+            if !grown {
+                break;
+            }
         }
     }
 
@@ -3806,7 +3807,7 @@ impl RenderingPipeline {
     pub fn render_for_present(&mut self) -> crate::error::Result<PresentedFrame<'_>> {
         if !self.paint_enabled {
             let _ = self.render();
-            let Some(renderer) = self.renderer.as_ref() else {
+            let Some(renderer) = self.legacy_renderer() else {
                 return Ok(PresentedFrame::Idle);
             };
             return Ok(PresentedFrame::Cpu {
@@ -3880,11 +3881,27 @@ impl RenderingPipeline {
     }
 
     pub fn window_buffer(&self) -> Option<&Buffer> {
-        self.renderer.as_ref().map(|r| r.buffer())
+        self.legacy_renderer().map(|r| r.buffer())
     }
 
     pub fn window_buffer_mut(&mut self) -> Option<&mut Buffer> {
-        self.renderer.as_mut().map(|r| r.buffer_mut())
+        self.legacy_renderer();
+        self.renderer.get_mut().map(|r| r.buffer_mut())
+    }
+
+    /// The renderer for elements that draw into buffers of their own. Its picture
+    /// takes as much memory as the window, so it is made when something asks for
+    /// it. Paint backends do not.
+    fn legacy_renderer(&self) -> Option<&dyn crate::renderer::Renderer> {
+        self.is_laid_out.then(|| {
+            &**self.renderer.get_or_init(|| {
+                Box::new(CpuRenderer::new(
+                    self.window_size,
+                    self.scale_milli,
+                    self.extract_background_color(),
+                ))
+            })
+        })
     }
 
     /// Get the current window size
@@ -7729,5 +7746,87 @@ mod tests {
             .expect("inner boundary should be retained");
         assert_eq!(outer.logical_size, Size::new(100.0, 100.0));
         assert_eq!(inner.logical_size, Size::new(100.0, 300.0));
+    }
+
+    #[test]
+    fn overlapping_rects_merge_until_none_overlap() {
+        let mut seed = 5u32;
+        let mut random = move |n: u32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            ((seed >> 16) % n) as f32
+        };
+        for round in 0..200 {
+            let rects = (0..1 + round % 30)
+                .map(|_| Rect::from_xywh(random(200), random(200), 1. + random(30), random(30)))
+                .collect::<Vec<_>>();
+            // One pair after the other, from the start after each.
+            let mut expected = rects.clone();
+            while let Some((a, b)) = (0..expected.len())
+                .flat_map(|a| (a + 1..expected.len()).map(move |b| (a, b)))
+                .find(|(a, b)| expected[*a].overlaps(&expected[*b]))
+            {
+                let other = expected.remove(b);
+                let rect = &mut expected[a];
+                let (left, top) = (rect.left().min(other.left()), rect.top().min(other.top()));
+                let right = rect.right().max(other.right());
+                let bottom = rect.bottom().max(other.bottom());
+                *rect = Rect::from_xywh(left, top, right - left, bottom - top);
+            }
+            let mut merged = rects;
+            RenderingPipeline::merge_overlapping_rects(&mut merged);
+            let sorted = |mut rects: Vec<Rect>| {
+                rects.sort_by(|a, b| {
+                    let key = |r: &Rect| [r.top(), r.left(), r.size.width, r.size.height];
+                    key(a).partial_cmp(&key(b)).unwrap()
+                });
+                rects
+            };
+            assert_eq!(sorted(merged), sorted(expected), "round {round}");
+        }
+    }
+
+    #[test]
+    fn elements_are_found_from_wherever_the_last_one_was() {
+        use crate::{HStack, VStack, views::Spacer};
+        fn collect(
+            element: &dyn Element,
+            path: &mut Vec<ElementId>,
+            all: &mut Vec<Vec<ElementId>>,
+        ) {
+            path.push(element.id());
+            all.push(path.clone());
+            for child in element.children() {
+                collect(child.as_ref(), path, all);
+            }
+            path.pop();
+        }
+        let row = |i: usize| HStack::new((Text::new(alloc::format!("{i}")), Spacer::new()));
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_root(
+            VStack::new((
+                row(0),
+                VStack::new((row(1), row(2))),
+                Text::new("x"),
+                row(3),
+            ))
+            .create_element(),
+        );
+        pipeline.resize(Size::new(200., 200.));
+        let _ = pipeline.render_for_present();
+        let mut all = Vec::new();
+        let tree = pipeline.element_tree_mut();
+        collect(tree.root().unwrap(), &mut Vec::new(), &mut all);
+        assert!(all.len() > 12);
+        for from in &all {
+            for path in &all {
+                let id = *path.last().unwrap();
+                assert!(tree.find_element(*from.last().unwrap()).is_some());
+                assert_eq!(tree.find_element(id).map(|e| e.id()), Some(id));
+                assert!(tree.find_element(*from.last().unwrap()).is_some());
+                assert_eq!(tree.find_path_ids(id).as_ref(), Some(path));
+                assert!(tree.find_element_mut(ElementId::new(u32::MAX)).is_none());
+                assert_eq!(tree.find_element_mut(id).map(|e| e.id()), Some(id));
+            }
+        }
     }
 }

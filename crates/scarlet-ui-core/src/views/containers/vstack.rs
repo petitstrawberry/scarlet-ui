@@ -134,6 +134,10 @@ impl ElementRenderObject for VStackRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn hugs_content(&self, children: &[Box<dyn Element>]) -> (bool, bool) {
         super::hugs_content(children)
     }

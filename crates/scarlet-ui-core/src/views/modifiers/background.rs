@@ -145,6 +145,10 @@ impl ElementRenderObject for BackgroundRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn takes_layout_of_child(&self) -> bool {
         true
     }

@@ -153,6 +153,10 @@ impl ElementRenderObject for DividerRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         match self.orientation {
             DividerOrientation::Horizontal => {
