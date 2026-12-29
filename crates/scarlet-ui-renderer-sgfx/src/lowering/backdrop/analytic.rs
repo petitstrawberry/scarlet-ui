@@ -5,6 +5,10 @@ use crate::{Error, Result};
 use sgfx::ir::*;
 
 const PARAMETER_BYTES: usize = 80 + MAX_BLUR_TAPS * 16;
+/// Where the parameters of the next material start in the shared buffer.
+const PARAMETER_STRIDE: usize = PARAMETER_BYTES.next_multiple_of(256);
+/// How many materials can be blurred at once.
+pub(super) const SLOTS: usize = 64;
 
 // Work backwards from the final texture samples. Refraction points inward and
 // is capped at 1.4 * min(bezel, 12 * scale); bezel <= 0.35 * min(rect.size),
@@ -43,8 +47,8 @@ fn filter_regions(filter: Backdrop, scissor: PixelBounds) -> Option<[PixelBounds
 
 pub(super) struct Resources {
     uniform: BufferId,
-    snapshot_group: BindGroupId,
-    work_group: BindGroupId,
+    /// For the parameters at each place, to read the snapshot and the scratch.
+    groups: Vec<[BindGroupId; 2]>,
     horizontal: ProgrammableRenderPipelineId,
     vertical: ProgrammableRenderPipelineId,
     erase: ProgrammableRenderPipelineId,
@@ -59,50 +63,45 @@ impl Resources {
         sampler: SamplerId,
     ) -> Result<Self> {
         let stage = |_| Error::sgfx(Stage::DefineResources);
-        let layout = BindGroupLayoutDesc::new(alloc::vec![
-            BindGroupLayoutEntry::new(
-                0,
-                ShaderStages::VERTEX | ShaderStages::FRAGMENT,
-                BindingType::UniformBuffer
-            ),
-            BindGroupLayoutEntry::new(1, ShaderStages::FRAGMENT, BindingType::SampledTexture),
-            BindGroupLayoutEntry::new(2, ShaderStages::FRAGMENT, BindingType::Sampler),
-        ])
-        .map_err(stage)?;
+        let layout = layout()?;
         let uniform = table
             .define_buffer(
                 BufferDesc::new(
-                    PARAMETER_BYTES as u64,
+                    (SLOTS * PARAMETER_STRIDE) as u64,
                     BufferUsage::UNIFORM | BufferUsage::COPY_DST,
                 )
                 .map_err(stage)?,
             )
             .map_err(stage)?
             .id();
-        let group = |texture| -> Result<BindGroupId> {
-            Ok(table
-                .define_bind_group(
-                    BindGroupDesc::new(
-                        table,
-                        layout.clone(),
-                        alloc::vec![
-                            BindGroupEntry::new(
-                                0,
-                                BindingResource::Buffer {
-                                    buffer: uniform,
-                                    offset: 0,
-                                    size: PARAMETER_BYTES as u64
-                                }
-                            ),
-                            BindGroupEntry::new(1, BindingResource::Texture(texture)),
-                            BindGroupEntry::new(2, BindingResource::Sampler(sampler)),
-                        ],
+        let mut groups = Vec::with_capacity(SLOTS);
+        for slot in 0..SLOTS {
+            let group = |texture| -> Result<BindGroupId> {
+                Ok(table
+                    .define_bind_group(
+                        BindGroupDesc::new(
+                            table,
+                            layout.clone(),
+                            alloc::vec![
+                                BindGroupEntry::new(
+                                    0,
+                                    BindingResource::Buffer {
+                                        buffer: uniform,
+                                        offset: (slot * PARAMETER_STRIDE) as u64,
+                                        size: PARAMETER_BYTES as u64
+                                    }
+                                ),
+                                BindGroupEntry::new(1, BindingResource::Texture(texture)),
+                                BindGroupEntry::new(2, BindingResource::Sampler(sampler)),
+                            ],
+                        )
+                        .map_err(stage)?,
                     )
-                    .map_err(stage)?,
-                )
-                .map_err(stage)?
-                .id())
-        };
+                    .map_err(stage)?
+                    .id())
+            };
+            groups.push([group(snapshot)?, group(work)?]);
+        }
         let shader = table
             .define_shader_module(
                 ShaderModuleDesc::wgsl(include_str!("glass.wgsl").into()).map_err(stage)?,
@@ -151,8 +150,7 @@ impl Resources {
         );
         Ok(Self {
             uniform,
-            snapshot_group: group(snapshot)?,
-            work_group: group(work)?,
+            groups,
             horizontal: pipeline("blur_vertex", "horizontal", BlendState::REPLACE, false)?,
             vertical: pipeline("blur_vertex", "vertical", BlendState::REPLACE, false)?,
             erase: pipeline("glass_vertex", "erase", BlendState::new(erase, erase), true)?,
@@ -160,8 +158,9 @@ impl Resources {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn encode<'r, 'data>(
+    /// Blur what is behind the materials, each with the parameters at its slot.
+    /// They read apart from each other, so they share the images and passes.
+    pub fn blur<'r, 'data>(
         &self,
         encoder: &mut CommandEncoder<'r, 'data>,
         table: &'r ResourceTable,
@@ -169,40 +168,44 @@ impl Resources {
         snapshot: TextureId,
         work: TextureId,
         target: TextureId,
-        vertices: BufferId,
-        draw: Draw,
-        filter: Backdrop,
-        width: u32,
-        height: u32,
+        materials: &[(Draw, Backdrop, u32)],
     ) -> Result<()> {
         let stage = |_| Error::sgfx(Stage::EncodeCommands);
         let target = table.texture_ref(target).map_err(stage)?;
         let snapshot = table.texture_ref(snapshot).map_err(stage)?;
         let work = table.texture_ref(work).map_err(stage)?;
-        let Some([copy, horizontal, vertical]) = filter_regions(filter, draw.geometry.scissor)
-        else {
+        let regions = materials
+            .iter()
+            .filter_map(|(draw, filter, slot)| {
+                Some((filter_regions(*filter, draw.geometry.scissor)?, *slot))
+            })
+            .collect::<Vec<_>>();
+        let bounds = materials.iter().map(|(_, filter, _)| filter.bounds);
+        let Some(area) = bounding_area(&bounds.collect::<Vec<_>>()) else {
             return Ok(());
         };
-        let copy = pixel_rect(copy)?;
-        encoder
-            .copy_texture_to_texture(target, copy, snapshot, copy)
-            .map_err(stage)?;
+        if regions.is_empty() {
+            return Ok(());
+        }
+        for ([copy, _, _], _) in &regions {
+            let copy = pixel_rect(*copy)?;
+            encoder
+                .copy_texture_to_texture(target, copy, snapshot, copy)
+                .map_err(stage)?;
+        }
         encoder
             .write_buffer(table.buffer_ref(self.uniform).map_err(stage)?, 0, bytes)
             .map_err(stage)?;
-        for (destination, group, pipeline, scissor) in [
-            (work, self.snapshot_group, self.horizontal, horizontal),
-            (snapshot, self.work_group, self.vertical, vertical),
-        ] {
-            // Keep the original pass coordinates and procedural quad. Only the
-            // samples needed by the next pass are shaded; untouched scratch
-            // pixels are never consumed. Ordered uploads/passes retain the same
-            // resource ownership across materials and in-flight submissions.
+        for (axis, destination, pipeline) in
+            [(0, work, self.horizontal), (1, snapshot, self.vertical)]
+        {
+            // Keep the coordinates of the target and a procedural quad. Only the
+            // samples needed by the next pass are shaded.
             let desc = RenderPassDesc::new(
                 table,
                 destination,
-                pixel_rect(filter.bounds)?,
-                LoadOp::Load,
+                pixel_rect(area)?,
+                LoadOp::Clear(ir_color([0.; 4])?),
                 StoreOp::Store,
             )
             .map_err(stage)?;
@@ -213,25 +216,33 @@ impl Resources {
                     .map_err(stage)?,
             )
             .map_err(stage)?;
-            pass.set_bind_group(0, table.bind_group_ref(group).map_err(stage)?)
-                .map_err(stage)?;
-            pass.set_scissor(Some(pixel_rect(scissor)?))
-                .map_err(stage)?;
-            pass.draw(6, 0).map_err(stage)?;
+            for (regions, slot) in &regions {
+                let group = self.groups[*slot as usize][axis];
+                pass.set_bind_group(0, table.bind_group_ref(group).map_err(stage)?)
+                    .map_err(stage)?;
+                pass.set_scissor(Some(pixel_rect(regions[1 + axis])?))
+                    .map_err(stage)?;
+                pass.draw(6, 0).map_err(stage)?;
+            }
             pass.end().map_err(stage)?;
         }
-        let desc = RenderPassDesc::new(
-            table,
-            target,
-            PixelRect::new(0, 0, width, height).map_err(stage)?,
-            LoadOp::Load,
-            StoreOp::Store,
-        )
-        .map_err(stage)?;
-        let mut pass = encoder.begin_render_pass(desc).map_err(stage)?;
+        Ok(())
+    }
+
+    /// Draw a material on what was blurred for it.
+    pub fn composite<'r>(
+        &self,
+        pass: &mut RenderPassEncoder<'_, 'r, '_>,
+        table: &'r ResourceTable,
+        vertices: BufferId,
+        draw: Draw,
+        slot: u32,
+        scissor: PixelBounds,
+    ) -> Result<()> {
+        let stage = |_| Error::sgfx(Stage::EncodeCommands);
         pass.set_vertex_buffer(table.buffer_ref(vertices).map_err(stage)?, 0)
             .map_err(stage)?;
-        pass.set_scissor(Some(pixel_rect(draw.geometry.scissor)?))
+        pass.set_scissor(Some(pixel_rect(scissor)?))
             .map_err(stage)?;
         for pipeline in [self.erase, self.glass] {
             pass.set_programmable_pipeline(
@@ -240,17 +251,43 @@ impl Resources {
                     .map_err(stage)?,
             )
             .map_err(stage)?;
-            pass.set_bind_group(0, table.bind_group_ref(self.snapshot_group).map_err(stage)?)
+            let group = self.groups[slot as usize][0];
+            pass.set_bind_group(0, table.bind_group_ref(group).map_err(stage)?)
                 .map_err(stage)?;
             pass.draw(draw.geometry.vertex_count, draw.geometry.first_vertex)
                 .map_err(stage)?;
         }
-        pass.end().map_err(stage)?;
         Ok(())
     }
 }
 
-pub(super) fn parameters(filter: Backdrop, width: u32, height: u32) -> Vec<u8> {
+fn layout() -> Result<BindGroupLayoutDesc> {
+    BindGroupLayoutDesc::new(alloc::vec![
+        BindGroupLayoutEntry::new(
+            0,
+            ShaderStages::VERTEX | ShaderStages::FRAGMENT,
+            BindingType::UniformBuffer
+        ),
+        BindGroupLayoutEntry::new(1, ShaderStages::FRAGMENT, BindingType::SampledTexture),
+        BindGroupLayoutEntry::new(2, ShaderStages::FRAGMENT, BindingType::Sampler),
+    ])
+    .map_err(|_| Error::sgfx(Stage::DefineResources))
+}
+
+/// Add the parameters of a material, and return its slot.
+pub(super) fn add_parameters(
+    bytes: &mut Vec<u8>,
+    filter: Backdrop,
+    width: u32,
+    height: u32,
+) -> u32 {
+    let slot = bytes.len().div_ceil(PARAMETER_STRIDE);
+    bytes.resize(slot * PARAMETER_STRIDE, 0);
+    bytes.extend(parameters(filter, width, height));
+    slot as u32
+}
+
+fn parameters(filter: Backdrop, width: u32, height: u32) -> Vec<u8> {
     let o = filter.optics.unwrap();
     let b = filter.bounds;
     let kernel = blur_kernel(filter.radius);

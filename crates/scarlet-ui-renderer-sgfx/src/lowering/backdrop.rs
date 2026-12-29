@@ -31,15 +31,17 @@ pub(super) const COMPOSITE_COMMANDS: usize = 16;
 /// Keeping taps at most two physical texels apart avoids the repeated text/
 /// dot patterns produced by stretching a nine-tap kernel over a wide radius.
 fn blur_kernel(radius: f32) -> Vec<(f32, f32)> {
-    if radius <= 4.0 {
-        return WEIGHTS
-            .iter()
-            .enumerate()
-            .map(|(i, w)| ((i as f32 - 4.) * radius * 0.25, w / 256.))
-            .collect();
-    }
     let support = libm::ceilf(radius.min(MAX_PHYSICAL_RADIUS)) as usize;
-    let variance = radius * radius / 8.;
+    let mut variance = radius * radius / 8.;
+    if radius <= 4.0 {
+        // Small blurs are defined by nine samples a part of a texel apart.
+        // Filtering between texels widens those a little, so do the same.
+        for (index, weight) in WEIGHTS.iter().enumerate() {
+            let offset = libm::fabsf(index as f32 - 4.) * radius * 0.25;
+            let part = offset - libm::floorf(offset);
+            variance += weight / 256. * part * (1. - part);
+        }
+    }
     let weight = |x: usize| libm::expf(-((x * x) as f32) / (2. * variance));
     let mut taps = Vec::with_capacity(MAX_BLUR_TAPS);
     taps.push((0., 1.));
@@ -71,27 +73,21 @@ fn working_radii(filter: Backdrop, working: Option<&WorkingImages>) -> [f32; 2] 
 
 fn portable_blur_kernel(radius: f32) -> Vec<(f32, f32)> {
     let mut taps = blur_kernel(radius);
-    if radius > 4. {
-        // Each fixed-pipeline tap lands in an UNORM8 attachment. Distribute
-        // exactly 255 units, preserving constant color/alpha through both
-        // passes instead of accumulating rounding loss in translucent glass.
-        let mut remaining = 255.;
-        for tap in &mut taps[1..] {
-            let units = libm::roundf(tap.1 * 255.);
-            remaining -= units;
-            tap.1 = units / 255.;
-        }
-        taps[0].1 = remaining / 255.;
+    // Each fixed-pipeline tap lands in an UNORM8 attachment. Distribute
+    // exactly 255 units, preserving constant color/alpha through both
+    // passes instead of accumulating rounding loss in translucent glass.
+    let mut remaining = 255.;
+    for tap in &mut taps[1..] {
+        let units = libm::roundf(tap.1 * 255.);
+        remaining -= units;
+        tap.1 = units / 255.;
     }
+    taps[0].1 = remaining / 255.;
     taps
 }
 
 fn blur_tap_count(radius: f32) -> u32 {
-    if radius <= 4. {
-        9
-    } else {
-        1 + 2 * (libm::ceilf(radius.min(MAX_PHYSICAL_RADIUS)) as u32).div_ceil(2)
-    }
+    1 + 2 * (libm::ceilf(radius.min(MAX_PHYSICAL_RADIUS)) as u32).div_ceil(2)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -122,17 +118,23 @@ impl Backdrop {
 #[derive(Default)]
 pub(super) struct StageWork {
     bytes: Vec<u8>,
-    /// Each filter's draw and where its vertices are.
+    /// The parameters of those with analytic optics.
+    parameters: Vec<u8>,
+    /// Each filter's draw, and where its vertices are or the slot of its
+    /// parameters.
     filters: Vec<(usize, u32)>,
-    analytic: bool,
 }
 
 impl StageWork {
     pub(super) fn is_empty(&self) -> bool {
         self.filters.is_empty()
     }
-    pub(super) fn is_analytic(&self) -> bool {
-        self.analytic
+    /// The slot or the vertices of the filter at this index of the draws.
+    pub(super) fn place(&self, draw: usize) -> Option<u32> {
+        let at = self
+            .filters
+            .binary_search_by_key(&draw, |(index, _)| *index);
+        at.ok().map(|at| self.filters[at].1)
     }
     /// At most this many commands encode it.
     pub(super) fn commands(&self) -> usize {
@@ -519,8 +521,12 @@ impl SgfxPaintEncoder {
         self.backdrop.as_ref()?.working.get(filter.working?)
     }
 
-    /// How many vertices [`work_vertices`] makes.
+    /// How many vertices [`work_vertices`] makes, or what takes as much of the
+    /// capacity as one of the slots for parameters.
     pub(super) fn backdrop_work_vertices(&self, filter: Backdrop) -> u32 {
+        if filter.is_analytic() {
+            return WORK_CAPACITY.div_ceil(analytic::SLOTS as u32);
+        }
         let radii = working_radii(filter, self.working_images(filter));
         QUAD_VERTICES * (1 + blur_tap_count(radii[0]) + blur_tap_count(radii[1]))
     }
@@ -532,12 +538,13 @@ impl SgfxPaintEncoder {
             let DrawSource::Backdrop(filter) = draw.source else {
                 continue;
             };
-            work.filters.push((index, vertices.len() as u32));
             if filter.is_analytic() {
-                work.analytic = true;
-                work.bytes = analytic::parameters(filter, self.width, self.height);
-                return Ok(work);
+                let slot =
+                    analytic::add_parameters(&mut work.parameters, filter, self.width, self.height);
+                work.filters.push((index, slot));
+                continue;
             }
+            work.filters.push((index, vertices.len() as u32));
             let working = self.working_images(filter);
             vertices.extend(work_vertices(filter, working, self.width, self.height));
         }
@@ -559,39 +566,45 @@ impl SgfxPaintEncoder {
         visible: impl Fn(&Draw) -> Option<PixelBounds>,
     ) -> Result<()> {
         let resources = self.backdrop.as_ref().ok_or(Error::InvalidFrame)?;
-        let filters: Vec<(Draw, Backdrop, u32)> = work
+        let (materials, filters): (Vec<_>, Vec<(Draw, Backdrop, u32)>) = work
             .filters
             .iter()
-            .filter_map(|&(index, first)| match draws[index].source {
+            .filter_map(|&(index, place)| match draws[index].source {
                 DrawSource::Backdrop(filter) if visible(&draws[index]).is_some() => {
-                    Some((draws[index], filter, first))
+                    Some((draws[index], filter, place))
                 }
                 _ => None,
             })
-            .collect();
-        if filters.is_empty() {
-            return Ok(());
+            .partition(|(_, filter, _)| filter.is_analytic());
+        if !filters.is_empty() {
+            self.blur_portably(encoder, table, target, &filters, work)?;
         }
-        if work.analytic {
-            let (draw, filter, _) = filters[0];
-            return resources
-                .analytic
-                .as_ref()
-                .ok_or(Error::InvalidFrame)?
-                .encode(
-                    encoder,
-                    table,
-                    &work.bytes,
-                    resources.snapshot,
-                    resources.full_resolution_work.unwrap(),
-                    target,
-                    self.vertex_buffer,
-                    draw,
-                    filter,
-                    self.width,
-                    self.height,
-                );
+        // These use the snapshot until they are drawn. The others are finished
+        // with it here.
+        if !materials.is_empty() {
+            let analytic = resources.analytic.as_ref().ok_or(Error::InvalidFrame)?;
+            analytic.blur(
+                encoder,
+                table,
+                &work.parameters,
+                resources.snapshot,
+                resources.full_resolution_work.ok_or(Error::InvalidFrame)?,
+                target,
+                &materials,
+            )?;
         }
+        Ok(())
+    }
+
+    fn blur_portably<'r, 'data>(
+        &self,
+        encoder: &mut CommandEncoder<'r, 'data>,
+        table: &'r ResourceTable,
+        target: TextureId,
+        filters: &[(Draw, Backdrop, u32)],
+        work: &'data StageWork,
+    ) -> Result<()> {
+        let resources = self.backdrop.as_ref().ok_or(Error::InvalidFrame)?;
         let stage = |_| Error::sgfx(Stage::EncodeCommands);
         let target = table.texture_ref(target).map_err(stage)?;
         let snapshot = table.texture_ref(resources.snapshot).map_err(stage)?;
@@ -600,7 +613,7 @@ impl SgfxPaintEncoder {
         encoder
             .write_buffer(buffer, 0, &work.bytes)
             .map_err(stage)?;
-        for (_, filter, _) in &filters {
+        for (_, filter, _) in filters {
             let copy = pixel_rect(filter.bounds)?;
             encoder
                 .copy_texture_to_texture(target, copy, snapshot, copy)
@@ -645,7 +658,7 @@ impl SgfxPaintEncoder {
             let first = first + QUAD_VERTICES;
             [(first, horizontal), (first + horizontal, vertical)]
         };
-        for (_, filter, first_vertex) in &filters {
+        for (_, filter, first_vertex) in filters {
             let Some(working) = self.working_images(*filter) else {
                 continue;
             };
@@ -698,9 +711,14 @@ impl SgfxPaintEncoder {
         table: &'r ResourceTable,
         draw: Draw,
         filter: Backdrop,
+        place: u32,
         scissor: PixelBounds,
     ) -> Result<()> {
         let resources = self.backdrop.as_ref().ok_or(Error::InvalidFrame)?;
+        if filter.is_analytic() {
+            let analytic = resources.analytic.as_ref().ok_or(Error::InvalidFrame)?;
+            return analytic.composite(pass, table, self.vertex_buffer, draw, place, scissor);
+        }
         let stage = |_| Error::sgfx(Stage::EncodeCommands);
         let blurred = self
             .working_images(filter)

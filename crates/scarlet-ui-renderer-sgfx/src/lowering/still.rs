@@ -82,6 +82,20 @@ fn contains(outer: PixelBounds, inner: PixelBounds) -> bool {
 }
 
 impl SgfxPaintEncoder {
+    fn with_margin(&self, area: PixelBounds) -> PixelBounds {
+        const MARGIN: u32 = 96;
+        let x = area.x.saturating_sub(MARGIN);
+        let y = area.y.saturating_sub(MARGIN);
+        let right = (area.x + area.width).saturating_add(MARGIN);
+        let bottom = (area.y + area.height).saturating_add(MARGIN);
+        PixelBounds {
+            x,
+            y,
+            width: right.min(self.width) - x,
+            height: bottom.min(self.height) - y,
+        }
+    }
+
     /// Draw the areas on kept pixels of what comes first in the frame, if that
     /// spares blurring for glass in there. Returns whether it did.
     #[expect(clippy::too_many_arguments, reason = "The parts of one frame")]
@@ -166,6 +180,8 @@ impl SgfxPaintEncoder {
                 Some(area) => bounding_area(&[area, needed]).ok_or(Error::InvalidFrame)?,
                 None => needed,
             };
+            // What is needed varies with the glass that passes the edges.
+            let area = self.with_margin(area);
             // Not good for anything until it is complete.
             self.still.kept = None;
             let first = paint.part(0..count);

@@ -984,7 +984,6 @@ impl SgfxPaintEncoder {
         let started = scarlet_ui_core::debug::frame_log_enabled().then(Instant::now);
         self.exceeded.set(None);
         let render_areas = self.validate_render_areas(render_areas)?;
-        let factor = scale_milli.max(1) as f32 / 1000.;
         let full = PixelBounds {
             x: 0,
             y: 0,
@@ -1139,9 +1138,12 @@ impl SgfxPaintEncoder {
             })
             .collect::<Option<Vec<_>>>();
         let pixels = |area: &PixelBounds| u64::from(area.width) * u64::from(area.height);
+        // Those are drawn beside the target and then copied.
+        let cost = |(area, region): &(PixelBounds, PixelBounds)| {
+            pixels(region) + if area == region { 0 } else { pixels(area) / 2 }
+        };
         if let Some(local) = local
-            && local.iter().map(|(_, region)| pixels(region)).sum::<u64>()
-                < closures.iter().map(pixels).sum()
+            && local.iter().map(cost).sum::<u64>() < closures.iter().map(pixels).sum()
         {
             return local;
         }
@@ -1624,31 +1626,29 @@ impl SgfxPaintEncoder {
                     {
                         return Err(Error::InvalidFrame);
                     }
-                    let blur = blur_radius.max(0.0);
-                    for (index, weight) in SHADOW_LAYER_WEIGHTS.iter().enumerate() {
-                        let distance = if SHADOW_LAYER_COUNT > 1 {
-                            (SHADOW_LAYER_COUNT - index - 1) as f32
-                                / (SHADOW_LAYER_COUNT - 1) as f32
-                        } else {
-                            0.0
-                        };
-                        let expansion = *spread_radius + blur * distance;
-                        let shadow_rect = scarlet_ui_core::geometry::Rect::from_xywh(
-                            rect.origin.x + offset.dx - expansion,
-                            rect.origin.y + offset.dy - expansion,
-                            rect.size.width + expansion * 2.0,
-                            rect.size.height + expansion * 2.0,
-                        );
-                        let radius = (*corner_radius + expansion).max(0.0);
-                        if let Some(geometry) =
-                            tessellator.fill_rounded_rect(shadow_rect, radius)?
-                        {
-                            let layer_color = color.with_opacity(color.a * *weight);
+                    let shadow = optical_cache::Shadow {
+                        rect: *rect,
+                        radius: *corner_radius,
+                        offset: *offset,
+                        blur: *blur_radius,
+                        spread: *spread_radius,
+                    };
+                    let full = ui_color(*color, opacity)?;
+                    if let Some(draw) =
+                        self.cached_shadow_mesh(tessellator, shadow, full, scale_milli)?
+                    {
+                        draws.try_reserve(1).map_err(|_| Error::FrameTooComplex)?;
+                        draws.push(draw);
+                        continue;
+                    }
+                    for (rect, radius, weight) in shadow.layers() {
+                        if let Some(geometry) = tessellator.fill_rounded_rect(rect, radius)? {
+                            let color = color.with_opacity(color.a * weight);
                             push_draw(
                                 draws,
                                 tessellator,
                                 geometry,
-                                ui_color(layer_color, opacity)?,
+                                ui_color(color, opacity)?,
                                 DrawSource::Solid,
                             )?;
                         }
@@ -3300,9 +3300,6 @@ impl SgfxPaintEncoder {
                     reserve!(work.commands());
                     self.encode_backdrops(&mut encoder, &table, target_id, draws, work, visible)?;
                     stream_commands += work.commands();
-                    if work.is_analytic() {
-                        continue;
-                    }
                 }
                 let mut draw_index = 0usize;
                 while draw_index < draws.len() {
@@ -3343,7 +3340,10 @@ impl SgfxPaintEncoder {
                             if command_count + backdrop::COMPOSITE_COMMANDS > MAX_COMMANDS {
                                 break;
                             }
-                            self.composite_backdrop(&mut pass, &table, draw, filter, scissor)?;
+                            let place = work.place(draw_index).ok_or(Error::InvalidFrame)?;
+                            self.composite_backdrop(
+                                &mut pass, &table, draw, filter, place, scissor,
+                            )?;
                             command_count += backdrop::COMPOSITE_COMMANDS;
                             draw_index += 1;
                             continue;
@@ -4978,7 +4978,7 @@ mod tests {
         assert_eq!(frame.draws.len(), 2);
         assert!(frame.draws[0].source == DrawSource::Solid);
         assert!(frame.draws[1].source == DrawSource::ClearOnly);
-        let alphas = encoded_paint_colors(&frame.vertex_bytes)
+        let alphas = encoded_paint_colors(&encoder.optical_cache.pending_bytes())
             .into_iter()
             .map(|color| color[3])
             .filter(|alpha| *alpha > 0.0)
