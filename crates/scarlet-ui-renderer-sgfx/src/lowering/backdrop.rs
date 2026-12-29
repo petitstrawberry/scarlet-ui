@@ -1,5 +1,6 @@
 //! Destination-dependent glass material, with portable fixed-pipeline and
-//! optional per-pixel WGSL paths. Every filter is an ordered render-pass barrier.
+//! optional per-pixel WGSL paths. A filter reads the finished passes of earlier
+//! stages; those of one stage share theirs, see `stages`.
 //!
 //! One full-target snapshot is retained, but only the expanded source rectangle
 //! is copied. Frosted working images use 16..256 power-of-two size classes;
@@ -15,11 +16,16 @@ mod analytic;
 const MAX_SNAPSHOT_PIXELS: u64 = 16_777_216;
 const MAX_FRAME_COPY_PIXELS: u64 = 8_388_608;
 const MAX_FRAME_FILTERS: u32 = 64;
+/// Room that glass leaves for the rest of a frame, and for its last mesh.
+const OTHER_VERTICES: usize = 81_920;
 const MAX_PHYSICAL_RADIUS: f32 = 64.;
 const WEIGHTS: [f32; 9] = [1., 8., 28., 56., 70., 56., 28., 8., 1.];
 const QUAD_VERTICES: u32 = 6;
 const MAX_BLUR_TAPS: usize = 65;
 const WORK_VERTICES: u32 = QUAD_VERTICES * (1 + 2 * MAX_BLUR_TAPS as u32);
+/// Vertices of the filters that are blurred at once.
+pub(super) const WORK_CAPACITY: u32 = 8 * WORK_VERTICES;
+pub(super) const COMPOSITE_COMMANDS: usize = 16;
 
 /// Dense Gaussian sampling, pairing adjacent texels through linear filtering.
 /// Keeping taps at most two physical texels apart avoids the repeated text/
@@ -98,6 +104,42 @@ pub(super) struct Backdrop {
     working: Option<usize>,
     optics: Option<[f32; 8]>,
 }
+impl Backdrop {
+    /// What it reads.
+    pub(super) fn bounds(&self) -> PixelBounds {
+        self.bounds
+    }
+    /// The small images it is blurred in, if not at full resolution.
+    pub(super) fn working(&self) -> Option<usize> {
+        self.working
+    }
+    pub(super) fn is_analytic(&self) -> bool {
+        self.optics.is_some()
+    }
+}
+
+/// What it takes to blur for all filters of one stage.
+#[derive(Default)]
+pub(super) struct StageWork {
+    bytes: Vec<u8>,
+    /// Each filter's draw and where its vertices are.
+    filters: Vec<(usize, u32)>,
+    analytic: bool,
+}
+
+impl StageWork {
+    pub(super) fn is_empty(&self) -> bool {
+        self.filters.is_empty()
+    }
+    pub(super) fn is_analytic(&self) -> bool {
+        self.analytic
+    }
+    /// At most this many commands encode it.
+    pub(super) fn commands(&self) -> usize {
+        32 + 40 * self.filters.len()
+    }
+}
+
 struct WorkingImages {
     width: u32,
     height: u32,
@@ -241,10 +283,7 @@ impl SgfxPaintEncoder {
         // foreground geometry; degraded glass still uses the ordinary blur.
         let full_resolution = refraction > 0.0;
         let analytic = self.analytic_glass && full_resolution;
-        let refraction = if analytic
-            || (self.backdrop_filters < 16
-                && tessellator.vertices().len() + 32_768 < crate::geometry::MAX_FRAME_VERTICES)
-        {
+        let refraction = if analytic || self.has_room_for_optics(tessellator) {
             refraction.clamp(0.0, 1.0)
         } else {
             0.0
@@ -281,9 +320,13 @@ impl SgfxPaintEncoder {
         let Some(geometry) = geometry? else {
             return Ok(());
         };
+        if refraction > 0.0 && !analytic {
+            self.optical_vertices += geometry.vertex_count as usize;
+        }
         let working = self.prepare_backdrop(bounds, radius, full_resolution)?;
         self.backdrop_pixels += pixels;
         self.backdrop_filters += 1;
+        tessellator.keep_draws_apart();
         // Even a material at the start of the scene must observe the background
         // clear. SGFX does not admit an empty render pass.
         if draws.is_empty() {
@@ -351,8 +394,13 @@ impl SgfxPaintEncoder {
             draws.push(draw);
             return Ok(());
         }
+        // The rim is lost before the rest of the frame is.
+        if !self.has_room_for_optics(tessellator) {
+            return Ok(());
+        }
         let rim = tessellator.glass_rim(rect, corner_radius, opacity * refraction.clamp(0.0, 1.0));
         if let Some(geometry) = rim? {
+            self.optical_vertices += geometry.vertex_count as usize;
             draws.try_reserve(1).map_err(|_| Error::FrameTooComplex)?;
             draws.push(Draw {
                 geometry,
@@ -362,9 +410,23 @@ impl SgfxPaintEncoder {
                 snap_phase: [0.0, 0.0],
                 map: None,
                 opacity: 1.0,
+                stage: 0,
             });
         }
         Ok(())
+    }
+
+    /// Whether glass can take more of the vertices of a frame. The recordings
+    /// of a frame are lowered on their own, but all have to fit in it.
+    fn has_room_for_optics(&self, tessellator: &Tessellator) -> bool {
+        let used = self.optical_vertices.max(tessellator.vertices().len());
+        // A tile is small, so there is less of the rest.
+        let other = if self.tile_depth > 0 {
+            OTHER_VERTICES / 2
+        } else {
+            OTHER_VERTICES
+        };
+        used + other < crate::geometry::MAX_FRAME_VERTICES
     }
 
     fn prepare_backdrop(
@@ -395,7 +457,7 @@ impl SgfxPaintEncoder {
                 vertex_buffer: table
                     .define_buffer(
                         BufferDesc::new(
-                            u64::from(WORK_VERTICES * PAINT_VERTEX_STRIDE),
+                            u64::from(WORK_CAPACITY * PAINT_VERTEX_STRIDE),
                             BufferUsage::VERTEX | BufferUsage::COPY_DST,
                         )
                         .map_err(|_| Error::sgfx(Stage::DefineResources))?,
@@ -453,28 +515,65 @@ impl SgfxPaintEncoder {
         Ok(Some(resources.working.len() - 1))
     }
 
-    pub(super) fn backdrop_work_bytes(&self, filter: Backdrop) -> Result<Vec<u8>> {
-        if filter.optics.is_some() {
-            return Ok(analytic::parameters(filter, self.width, self.height));
-        }
-        let resources = self.backdrop.as_ref().ok_or(Error::InvalidFrame)?;
-        let working = filter.working.map(|index| &resources.working[index]);
-        encode_paint_vertices(&work_vertices(filter, working, self.width, self.height))
+    fn working_images(&self, filter: Backdrop) -> Option<&WorkingImages> {
+        self.backdrop.as_ref()?.working.get(filter.working?)
     }
 
-    /// Append barriers and passes in-order without a queue submission per glass.
-    /// Buffer uploads are ordered copies, so the small work buffer is reusable.
-    pub(super) fn encode_backdrop<'r, 'data>(
+    /// How many vertices [`work_vertices`] makes.
+    pub(super) fn backdrop_work_vertices(&self, filter: Backdrop) -> u32 {
+        let radii = working_radii(filter, self.working_images(filter));
+        QUAD_VERTICES * (1 + blur_tap_count(radii[0]) + blur_tap_count(radii[1]))
+    }
+
+    pub(super) fn backdrop_stage_work(&self, draws: &[Draw]) -> Result<StageWork> {
+        let mut work = StageWork::default();
+        let mut vertices = Vec::new();
+        for (index, draw) in draws.iter().enumerate() {
+            let DrawSource::Backdrop(filter) = draw.source else {
+                continue;
+            };
+            work.filters.push((index, vertices.len() as u32));
+            if filter.is_analytic() {
+                work.analytic = true;
+                work.bytes = analytic::parameters(filter, self.width, self.height);
+                return Ok(work);
+            }
+            let working = self.working_images(filter);
+            vertices.extend(work_vertices(filter, working, self.width, self.height));
+        }
+        if !vertices.is_empty() {
+            work.bytes = encode_paint_vertices(&vertices)?;
+        }
+        Ok(work)
+    }
+
+    /// Append the copies and passes that blur for the visible filters of a
+    /// stage. The buffer is written in order too, so all stages can use it.
+    pub(super) fn encode_backdrops<'r, 'data>(
         &self,
         encoder: &mut CommandEncoder<'r, 'data>,
         table: &'r ResourceTable,
-        bytes: &'data [u8],
         target: TextureId,
-        draw: Draw,
-        filter: Backdrop,
+        draws: &[Draw],
+        work: &'data StageWork,
+        visible: impl Fn(&Draw) -> Option<PixelBounds>,
     ) -> Result<()> {
         let resources = self.backdrop.as_ref().ok_or(Error::InvalidFrame)?;
-        if filter.optics.is_some() {
+        let filters: Vec<(Draw, Backdrop, u32)> = work
+            .filters
+            .iter()
+            .filter_map(|&(index, first)| match draws[index].source {
+                DrawSource::Backdrop(filter) if visible(&draws[index]).is_some() => {
+                    Some((draws[index], filter, first))
+                }
+                _ => None,
+            })
+            .collect();
+        if filters.is_empty() {
+            return Ok(());
+        }
+        if work.analytic {
+            let (draw, filter, _) = filters[0];
             return resources
                 .analytic
                 .as_ref()
@@ -482,7 +581,7 @@ impl SgfxPaintEncoder {
                 .encode(
                     encoder,
                     table,
-                    bytes,
+                    &work.bytes,
                     resources.snapshot,
                     resources.full_resolution_work.unwrap(),
                     target,
@@ -493,61 +592,32 @@ impl SgfxPaintEncoder {
                     self.height,
                 );
         }
-        let working = filter.working.map(|index| &resources.working[index]);
         let stage = |_| Error::sgfx(Stage::EncodeCommands);
         let target = table.texture_ref(target).map_err(stage)?;
         let snapshot = table.texture_ref(resources.snapshot).map_err(stage)?;
-        let first = match working {
-            Some(working) => table.texture_ref(working.first).map_err(stage)?,
-            None => snapshot,
-        };
-        let second = table
-            .texture_ref(match working {
-                Some(working) => working.second,
-                None => resources.full_resolution_work.ok_or(Error::InvalidFrame)?,
-            })
-            .map_err(stage)?;
         let buffer = table.buffer_ref(resources.vertex_buffer).map_err(stage)?;
         let sampler = table.sampler_ref(self.sampler).map_err(stage)?;
-        let (work_width, work_height, area) = match working {
-            Some(working) => (
-                working.width,
-                working.height,
-                PixelRect::new(0, 0, working.width, working.height).map_err(stage)?,
-            ),
-            None => (self.width, self.height, pixel_rect(filter.bounds)?),
-        };
-        let copy = pixel_rect(filter.bounds)?;
         encoder
-            .copy_texture_to_texture(target, copy, snapshot, copy)
+            .write_buffer(buffer, 0, &work.bytes)
             .map_err(stage)?;
-        encoder.write_buffer(buffer, 0, bytes).map_err(stage)?;
-        let transparent = ir_color([0.; 4])?;
-        let white = ir_color([1.; 4])?;
-        let radii = working_radii(filter, working);
-        let horizontal = blur_tap_count(radii[0]) * QUAD_VERTICES;
-        let vertical = blur_tap_count(radii[1]) * QUAD_VERTICES;
-        for (source, destination, pipeline, first_vertex, vertex_count) in [
-            (snapshot, first, resources.replace, 0, 6),
-            (first, second, resources.additive_texture, 6, horizontal),
-            (
-                second,
-                first,
-                resources.additive_texture,
-                6 + horizontal,
-                vertical,
-            ),
-        ] {
-            // Refractive glass keeps source pixels at their original resolution.
-            // Blur directly between snapshot and scratch; no downsample pass.
-            if working.is_none() && first_vertex == 0 {
-                continue;
-            }
+        for (_, filter, _) in &filters {
+            let copy = pixel_rect(filter.bounds)?;
+            encoder
+                .copy_texture_to_texture(target, copy, snapshot, copy)
+                .map_err(stage)?;
+        }
+        let mut blur = |source,
+                        destination,
+                        (width, height): (u32, u32),
+                        area,
+                        pipeline,
+                        quads: &mut dyn Iterator<Item = (u32, u32)>|
+         -> Result<()> {
             let descriptor = RenderPassDesc::new(
                 table,
                 destination,
                 area,
-                LoadOp::Clear(transparent),
+                LoadOp::Clear(ir_color([0.; 4])?),
                 StoreOp::Store,
             )
             .map_err(stage)?;
@@ -558,25 +628,88 @@ impl SgfxPaintEncoder {
             pass.set_texture(source).map_err(stage)?;
             pass.set_sampler(sampler).map_err(stage)?;
             pass.set_uniforms(DrawUniforms::new(
-                pixel_transform(work_width, work_height)?,
-                white,
+                pixel_transform(width, height)?,
+                ir_color([1.; 4])?,
             ))
             .map_err(stage)?;
-            pass.draw(vertex_count, first_vertex).map_err(stage)?;
-            pass.end().map_err(stage)?;
+            for (first, count) in quads {
+                pass.draw(count, first).map_err(stage)?;
+            }
+            pass.end().map_err(stage)
+        };
+        // Behind the quad that reduces the source.
+        let quads = |filter: Backdrop, first: u32| {
+            let radii = working_radii(filter, self.working_images(filter));
+            let horizontal = blur_tap_count(radii[0]) * QUAD_VERTICES;
+            let vertical = blur_tap_count(radii[1]) * QUAD_VERTICES;
+            let first = first + QUAD_VERTICES;
+            [(first, horizontal), (first + horizontal, vertical)]
+        };
+        for (_, filter, first_vertex) in &filters {
+            let Some(working) = self.working_images(*filter) else {
+                continue;
+            };
+            let size = (working.width, working.height);
+            let area = PixelRect::new(0, 0, size.0, size.1).map_err(stage)?;
+            let first = table.texture_ref(working.first).map_err(stage)?;
+            let second = table.texture_ref(working.second).map_err(stage)?;
+            let [horizontal, vertical] = quads(*filter, *first_vertex);
+            for (source, destination, pipeline, quad) in [
+                (
+                    snapshot,
+                    first,
+                    resources.replace,
+                    (*first_vertex, QUAD_VERTICES),
+                ),
+                (first, second, resources.additive_texture, horizontal),
+                (second, first, resources.additive_texture, vertical),
+            ] {
+                let quads = &mut core::iter::once(quad);
+                blur(source, destination, size, area, pipeline, quads)?;
+            }
         }
-        let descriptor = RenderPassDesc::new(
-            table,
-            target,
-            PixelRect::new(0, 0, self.width, self.height).map_err(stage)?,
-            LoadOp::Load,
-            StoreOp::Store,
-        )
-        .map_err(stage)?;
-        let mut pass = encoder.begin_render_pass(descriptor).map_err(stage)?;
+        // Refractive glass keeps source pixels at their original resolution.
+        // Blur directly between snapshot and scratch; no downsample pass.
+        let full: Vec<_> = filters
+            .iter()
+            .filter(|(_, filter, _)| filter.working.is_none())
+            .collect();
+        let bounds: Vec<_> = full.iter().map(|(_, filter, _)| filter.bounds).collect();
+        if let Some(area) = super::bounding_area(&bounds) {
+            let area = pixel_rect(area)?;
+            let scratch = resources.full_resolution_work.ok_or(Error::InvalidFrame)?;
+            let scratch = table.texture_ref(scratch).map_err(stage)?;
+            let size = (self.width, self.height);
+            for (axis, source, destination) in [(0, snapshot, scratch), (1, scratch, snapshot)] {
+                let mut quads = full
+                    .iter()
+                    .map(|(_, filter, first)| quads(*filter, *first)[axis]);
+                let pipeline = resources.additive_texture;
+                blur(source, destination, size, area, pipeline, &mut quads)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Draw glass in the pass of its stage.
+    pub(super) fn composite_backdrop<'r>(
+        &self,
+        pass: &mut RenderPassEncoder<'_, 'r, '_>,
+        table: &'r ResourceTable,
+        draw: Draw,
+        filter: Backdrop,
+        scissor: PixelBounds,
+    ) -> Result<()> {
+        let resources = self.backdrop.as_ref().ok_or(Error::InvalidFrame)?;
+        let stage = |_| Error::sgfx(Stage::EncodeCommands);
+        let blurred = self
+            .working_images(filter)
+            .map_or(resources.snapshot, |working| working.first);
+        let blurred = table.texture_ref(blurred).map_err(stage)?;
+        let sampler = table.sampler_ref(self.sampler).map_err(stage)?;
         pass.set_vertex_buffer(table.buffer_ref(self.vertex_buffer).map_err(stage)?, 0)
             .map_err(stage)?;
-        pass.set_scissor(Some(pixel_rect(draw.geometry.scissor)?))
+        pass.set_scissor(Some(pixel_rect(scissor)?))
             .map_err(stage)?;
         let transform = pixel_transform(self.width, self.height)?;
         // Replace the affected destination by its blurred/tinted value, weighted
@@ -603,7 +736,7 @@ impl SgfxPaintEncoder {
             pass.set_pipeline(table.render_pipeline_ref(pipeline).map_err(stage)?)
                 .map_err(stage)?;
             if textured {
-                pass.set_texture(first).map_err(stage)?;
+                pass.set_texture(blurred).map_err(stage)?;
                 pass.set_sampler(sampler).map_err(stage)?;
             }
             pass.set_uniforms(DrawUniforms::new(transform, ir_color(color)?))
@@ -611,7 +744,6 @@ impl SgfxPaintEncoder {
             pass.draw(draw.geometry.vertex_count, draw.geometry.first_vertex)
                 .map_err(stage)?;
         }
-        pass.end().map_err(stage)?;
         Ok(())
     }
 }
@@ -829,10 +961,10 @@ mod tests {
     }
 
     #[test]
-    fn optical_mesh_is_bounded_and_degrades_to_blur_after_sixteen_filters() {
+    fn optical_mesh_is_bounded_and_degrades_to_blur_where_its_meshes_do_not_fit() {
         let mut encoder = SgfxPaintEncoder::new(200, 120, false).unwrap();
         let mut paint = PaintContext::new();
-        for _ in 0..20 {
+        for _ in 0..64 {
             paint.refractive_glass_rounded_rect(
                 Rect::from_xywh(20., 20., 80., 40.),
                 12.,
@@ -858,13 +990,14 @@ mod tests {
             .iter()
             .filter(|d| matches!(d.source, DrawSource::Backdrop(_)))
             .collect();
-        assert_eq!(glass.len(), 20);
+        assert_eq!(glass.len(), 64);
+        assert!(frame.vertex_bytes.len() < MAX_FRAME_VERTICES * PAINT_VERTEX_STRIDE as usize);
         assert!(
             glass[..16]
                 .iter()
                 .all(|d| d.geometry.vertex_count > 6 && d.geometry.vertex_count < 8192)
         );
-        assert!(glass[16..].iter().all(|d| d.geometry.vertex_count < 1000));
+        assert!(glass[60..].iter().all(|d| d.geometry.vertex_count < 1000));
         assert_eq!(
             encoder.backdrop_fallback_count(),
             0,
@@ -904,7 +1037,7 @@ mod tests {
                 .iter()
                 .filter(|kind| **kind == "begin-pass")
                 .count()
-                >= 5
+                >= 4
         );
         assert_eq!(
             executor.render_areas[0],

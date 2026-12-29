@@ -4,6 +4,7 @@ mod batching;
 mod optical_cache;
 mod retained;
 mod shadow_cache;
+mod stages;
 mod tiles;
 mod transformed;
 
@@ -32,8 +33,8 @@ use sgfx::ir::{
     AddressMode, BlendState, BufferDesc, BufferId, BufferUsage, Color, CommandEncoder,
     CompareFunction, DepthLoadOp, DepthState, DrawUniforms, Extent2D, FilterMode, FragmentProgram,
     FrontFace, LoadOp, MAX_COMMANDS, PixelRect, PrimitiveTopology, RasterState, RenderPassDesc,
-    RenderPipelineDesc, RenderPipelineId, ResourceTable, SamplerDesc, SamplerId, StoreOp,
-    TextureDesc, TextureFormat, TextureId, TextureSampleMode, TextureUsage, TextureWrite,
+    RenderPassEncoder, RenderPipelineDesc, RenderPipelineId, ResourceTable, SamplerDesc, SamplerId,
+    StoreOp, TextureDesc, TextureFormat, TextureId, TextureSampleMode, TextureUsage, TextureWrite,
     Transform, VertexAttribute, VertexBufferLayout, VertexFormat, Viewport,
 };
 
@@ -97,6 +98,8 @@ struct Draw {
     // Applied to the vertices by the GPU, for the mesh of a transformed recording.
     map: Option<scarlet_ui_core::geometry::Affine>,
     opacity: f32,
+    /// See [`stages`].
+    stage: u32,
 }
 
 enum UploadBytes<'frame> {
@@ -513,6 +516,8 @@ pub struct SgfxPaintEncoder {
     repair_target: Option<TextureId>,
     backdrop_pixels: u64,
     backdrop_filters: u32,
+    /// Vertices of the glass without a cached mesh, or of the whole frame.
+    optical_vertices: usize,
     backdrop_fallbacks: u32,
     analytic_glass: bool,
     raster_tiles: Vec<tiles::Tile>,
@@ -677,6 +682,7 @@ impl SgfxPaintEncoder {
             repair_target: None,
             backdrop_pixels: 0,
             backdrop_filters: 0,
+            optical_vertices: 0,
             backdrop_fallbacks: 0,
             recording_mesh: false,
             table,
@@ -1045,6 +1051,7 @@ impl SgfxPaintEncoder {
         };
         self.backdrop_pixels = 0;
         self.backdrop_filters = 0;
+        self.optical_vertices = 0;
         self.backdrop_fallbacks = 0;
         let target = *self.targets.get(slot).ok_or(Error::InvalidFrame)?;
         if let Some(source_slot) = copy_from {
@@ -1072,6 +1079,7 @@ impl SgfxPaintEncoder {
                 // Each is a picture of its own, as large as the budget is for.
                 self.backdrop_pixels = 0;
                 self.backdrop_filters = 0;
+                self.optical_vertices = 0;
                 let mut clipped = PaintContext::new();
                 clipped.push_clip(scarlet_ui_core::geometry::Rect::from_xywh(
                     area.x as f32 / factor,
@@ -1247,6 +1255,7 @@ impl SgfxPaintEncoder {
             self.backdrop_pixels,
             self.backdrop_filters,
             self.backdrop_fallbacks,
+            self.optical_vertices,
         );
         match self.lower_once(paint, scale_milli, render_area) {
             Err(Error::FrameTooComplex) if self.glyph_atlas_rebuild_required => {
@@ -1277,6 +1286,7 @@ impl SgfxPaintEncoder {
                     self.backdrop_pixels,
                     self.backdrop_filters,
                     self.backdrop_fallbacks,
+                    self.optical_vertices,
                 ) = backdrop_budget_before;
                 self.lower_once(paint, scale_milli, render_area)
             }
@@ -1455,6 +1465,7 @@ impl SgfxPaintEncoder {
                                 snap_phase: [0.0, 0.0],
                                 map: None,
                                 opacity: 1.0,
+                                stage: 0,
                             });
                         }
                         continue;
@@ -3090,6 +3101,13 @@ impl SgfxPaintEncoder {
         if frame.draws.is_empty() {
             return Ok(());
         }
+        debug_assert!(
+            !frame
+                .draws
+                .iter()
+                .any(|draw| { draw.stage == 0 && matches!(draw.source, DrawSource::Backdrop(_)) }),
+            "glass reads an earlier stage"
+        );
         self.submit_texture_uploads(executor, frame)?;
         self.submit_transformed_meshes(executor, frame)?;
         self.submit_optical_uploads(executor)?;
@@ -3120,72 +3138,22 @@ impl SgfxPaintEncoder {
         let transform = pixel_transform(self.width, self.height)?;
         let white = ir_color([1.0, 1.0, 1.0, 1.0])?;
 
+        let stages: Vec<&[Draw]> = frame.draws.chunk_by(|a, b| a.stage == b.stage).collect();
         // Upload data must outlive the batched command stream.
-        let backdrop_bytes: Vec<Option<Vec<u8>>> = frame
-            .draws
+        let work: Vec<backdrop::StageWork> = stages
             .iter()
-            .map(|draw| match draw.source {
-                DrawSource::Backdrop(filter) => self.backdrop_work_bytes(filter).map(Some),
-                _ => Ok(None),
-            })
+            .map(|draws| self.backdrop_stage_work(draws))
             .collect::<Result<_>>()?;
+        let stage_error = |_| Error::sgfx(Stage::EncodeCommands);
         let mut encoder = CommandEncoder::new(&table);
         let mut stream_commands = 0usize;
         let mut vertices_written = false;
-        for render_area in render_areas {
-            let area = PixelRect::new(
-                render_area.x,
-                render_area.y,
-                render_area.width,
-                render_area.height,
-            )
-            .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-            let mut draw_index = 0usize;
-            let mut first_pass = true;
-            while draw_index < frame.draws.len() {
-                if matches!(frame.draws[draw_index].source, DrawSource::ClearOnly) && !first_pass {
-                    draw_index += 1;
-                    continue;
-                }
-                if let DrawSource::Backdrop(filter) = frame.draws[draw_index].source {
-                    if stream_commands.saturating_add(64) > MAX_COMMANDS {
-                        let commands = encoder
-                            .finish()
-                            .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                        executor.execute(&commands).map_err(FrameError::Execution)?;
-                        encoder = CommandEncoder::new(&table);
-                        stream_commands = 0;
-                    }
-                    if !vertices_written && !frame.vertex_bytes.is_empty() {
-                        encoder
-                            .write_buffer(vertex_buffer, 0, &frame.vertex_bytes)
-                            .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                        vertices_written = true;
-                        stream_commands += 1;
-                    }
-                    self.encode_backdrop(
-                        &mut encoder,
-                        &table,
-                        backdrop_bytes[draw_index]
-                            .as_deref()
-                            .ok_or(Error::InvalidFrame)?,
-                        target_id,
-                        frame.draws[draw_index],
-                        filter,
-                    )?;
-                    stream_commands += 63; // Conservative IR bound, including reserved pass endings.
-                    draw_index += 1;
-                    first_pass = false;
-                    continue;
-                }
-                // Batch independent damage passes into one stream. Preserve
-                // their original areas and clears; split only at IR capacity.
-                if stream_commands.saturating_add(PASS_COMMANDS + MAX_PAINT_DRAW_COMMANDS)
-                    > MAX_COMMANDS
-                {
-                    let commands = encoder
-                        .finish()
-                        .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+        // Batch independent passes into one stream. Preserve their original
+        // areas and clears; split only at IR capacity.
+        macro_rules! reserve {
+            ($commands:expr) => {
+                if stream_commands.saturating_add($commands) > MAX_COMMANDS {
+                    let commands = encoder.finish().map_err(stage_error)?;
                     executor.execute(&commands).map_err(FrameError::Execution)?;
                     encoder = CommandEncoder::new(&table);
                     stream_commands = 0;
@@ -3193,121 +3161,188 @@ impl SgfxPaintEncoder {
                 if !vertices_written && !frame.vertex_bytes.is_empty() {
                     encoder
                         .write_buffer(vertex_buffer, 0, &frame.vertex_bytes)
-                        .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+                        .map_err(stage_error)?;
                     stream_commands += 1;
                     vertices_written = true;
                 }
-                let load = if first_pass {
-                    LoadOp::Clear(clear_color)
-                } else {
-                    LoadOp::Load
-                };
-                let descriptor = RenderPassDesc::new(&table, target, area, load, StoreOp::Store)
-                    .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                let mut pass = encoder
-                    .begin_render_pass(descriptor)
-                    .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                let initial_command_count = stream_commands + PASS_COMMANDS;
-                let mut command_count = initial_command_count;
-
-                while draw_index < frame.draws.len() {
-                    let draw = frame.draws[draw_index];
-                    if matches!(draw.source, DrawSource::ClearOnly)
-                        && command_count > initial_command_count
+            };
+        }
+        for render_area in render_areas {
+            let area = PixelRect::new(
+                render_area.x,
+                render_area.y,
+                render_area.width,
+                render_area.height,
+            )
+            .map_err(stage_error)?;
+            let visible = |draw: &Draw| intersect_bounds(draw.geometry.scissor, *render_area);
+            let mut first_pass = true;
+            for (draws, work) in stages.iter().zip(&work) {
+                let any_visible = draws.iter().any(|draw| visible(draw).is_some());
+                if first_pass && (!any_visible || !work.is_empty()) {
+                    // The clear has to be there without anything to draw. SGFX
+                    // does not admit an empty pass, so draw something unseen.
+                    reserve!(PASS_COMMANDS + MAX_PAINT_DRAW_COMMANDS);
+                    let descriptor = RenderPassDesc::new(
+                        &table,
+                        target,
+                        area,
+                        LoadOp::Clear(clear_color),
+                        StoreOp::Store,
+                    )
+                    .map_err(stage_error)?;
+                    let mut pass = encoder.begin_render_pass(descriptor).map_err(stage_error)?;
+                    let draw = draws[0];
+                    let buffer = match draw.vertex_buffer {
+                        Some(id) => table.buffer_ref(id).map_err(stage_error)?,
+                        None => vertex_buffer,
+                    };
+                    pass.set_pipeline(solid_pipeline).map_err(stage_error)?;
+                    pass.set_vertex_buffer(buffer, 0).map_err(stage_error)?;
+                    let unseen = ir_color([0.0; 4])?;
+                    pass.set_uniforms(DrawUniforms::new(transform, unseen))
+                        .map_err(stage_error)?;
+                    pass.draw(3, draw.geometry.first_vertex)
+                        .map_err(stage_error)?;
+                    pass.end().map_err(stage_error)?;
+                    stream_commands += PASS_COMMANDS + MAX_PAINT_DRAW_COMMANDS;
+                    first_pass = false;
+                }
+                if !any_visible {
+                    continue;
+                }
+                if !work.is_empty() {
+                    reserve!(work.commands());
+                    self.encode_backdrops(&mut encoder, &table, target_id, draws, work, visible)?;
+                    stream_commands += work.commands();
+                    if work.is_analytic() {
+                        continue;
+                    }
+                }
+                let mut draw_index = 0usize;
+                while draw_index < draws.len() {
+                    // Clears need no pass of their own after the first one.
+                    if visible(&draws[draw_index]).is_none()
+                        || (matches!(draws[draw_index].source, DrawSource::ClearOnly)
+                            && !first_pass)
                     {
                         draw_index += 1;
                         continue;
                     }
-                    if matches!(draw.source, DrawSource::Backdrop(_)) {
-                        break;
-                    }
-                    let Some(scissor) = intersect_bounds(draw.geometry.scissor, *render_area)
-                    else {
-                        draw_index += 1;
-                        continue;
+                    reserve!(PASS_COMMANDS + backdrop::COMPOSITE_COMMANDS);
+                    let load = if first_pass {
+                        LoadOp::Clear(clear_color)
+                    } else {
+                        LoadOp::Load
                     };
-                    if command_count.saturating_add(MAX_PAINT_DRAW_COMMANDS) > MAX_COMMANDS {
-                        break;
-                    }
-                    let (pipeline, texture) = match draw.source {
-                        DrawSource::Solid | DrawSource::ClearOnly => (solid_pipeline, None),
-                        DrawSource::Backdrop(_) => unreachable!("backdrop is a pass barrier"),
-                        DrawSource::Texture(texture) | DrawSource::PixelTexture(texture) => {
-                            (texture_pipeline, Some(texture))
+                    let descriptor =
+                        RenderPassDesc::new(&table, target, area, load, StoreOp::Store)
+                            .map_err(stage_error)?;
+                    let mut pass = encoder.begin_render_pass(descriptor).map_err(stage_error)?;
+                    let initial_command_count = stream_commands + PASS_COMMANDS;
+                    let mut command_count = initial_command_count;
+
+                    while draw_index < draws.len() {
+                        let draw = draws[draw_index];
+                        if matches!(draw.source, DrawSource::ClearOnly)
+                            && command_count > initial_command_count
+                        {
+                            draw_index += 1;
+                            continue;
                         }
-                        DrawSource::PremultipliedTexture(texture) => {
-                            (premultiplied_pipeline, Some(texture))
-                        }
-                        DrawSource::Glyph(texture)
-                        | DrawSource::IconGlyph(texture)
-                        | DrawSource::SmoothGlyph(texture) => (glyph_pipeline, Some(texture)),
-                    };
-                    pass.set_pipeline(pipeline)
-                        .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                    let selected_buffer = match draw.vertex_buffer {
-                        Some(id) => table
-                            .buffer_ref(id)
-                            .map_err(|_| Error::sgfx(Stage::EncodeCommands))?,
-                        None => vertex_buffer,
-                    };
-                    pass.set_vertex_buffer(selected_buffer, 0)
-                        .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                    if let Some(texture) = texture {
-                        let texture = table
-                            .texture_ref(texture)
-                            .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                        pass.set_texture(texture)
-                            .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                        // Glyph masks are rasterized at the physical output
-                        // size; retained tiles are replayed only at integer
-                        // offsets/scale. Preserve those texels exactly instead
-                        // of letting interpolation precision soften them again.
-                        let selected_sampler = if matches!(
-                            draw.source,
-                            DrawSource::PixelTexture(_)
-                                | DrawSource::PremultipliedTexture(_)
-                                | DrawSource::Glyph(_)
-                                | DrawSource::IconGlyph(_)
-                        ) {
-                            table
-                                .sampler_ref(self.pixel_sampler)
-                                .map_err(|_| Error::sgfx(Stage::EncodeCommands))?
-                        } else {
-                            sampler
+                        let Some(scissor) = visible(&draw) else {
+                            draw_index += 1;
+                            continue;
                         };
-                        pass.set_sampler(selected_sampler)
+                        if let DrawSource::Backdrop(filter) = draw.source {
+                            if command_count + backdrop::COMPOSITE_COMMANDS > MAX_COMMANDS {
+                                break;
+                            }
+                            self.composite_backdrop(&mut pass, &table, draw, filter, scissor)?;
+                            command_count += backdrop::COMPOSITE_COMMANDS;
+                            draw_index += 1;
+                            continue;
+                        }
+                        if command_count.saturating_add(MAX_PAINT_DRAW_COMMANDS) > MAX_COMMANDS {
+                            break;
+                        }
+                        let (pipeline, texture) = match draw.source {
+                            DrawSource::Solid | DrawSource::ClearOnly => (solid_pipeline, None),
+                            DrawSource::Backdrop(_) => unreachable!("backdrop is a drawn above"),
+                            DrawSource::Texture(texture) | DrawSource::PixelTexture(texture) => {
+                                (texture_pipeline, Some(texture))
+                            }
+                            DrawSource::PremultipliedTexture(texture) => {
+                                (premultiplied_pipeline, Some(texture))
+                            }
+                            DrawSource::Glyph(texture)
+                            | DrawSource::IconGlyph(texture)
+                            | DrawSource::SmoothGlyph(texture) => (glyph_pipeline, Some(texture)),
+                        };
+                        pass.set_pipeline(pipeline)
                             .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+                        let selected_buffer = match draw.vertex_buffer {
+                            Some(id) => table
+                                .buffer_ref(id)
+                                .map_err(|_| Error::sgfx(Stage::EncodeCommands))?,
+                            None => vertex_buffer,
+                        };
+                        pass.set_vertex_buffer(selected_buffer, 0)
+                            .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+                        if let Some(texture) = texture {
+                            let texture = table
+                                .texture_ref(texture)
+                                .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+                            pass.set_texture(texture)
+                                .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+                            // Glyph masks are rasterized at the physical output
+                            // size; retained tiles are replayed only at integer
+                            // offsets/scale. Preserve those texels exactly instead
+                            // of letting interpolation precision soften them again.
+                            let selected_sampler = if matches!(
+                                draw.source,
+                                DrawSource::PixelTexture(_)
+                                    | DrawSource::PremultipliedTexture(_)
+                                    | DrawSource::Glyph(_)
+                                    | DrawSource::IconGlyph(_)
+                            ) {
+                                table
+                                    .sampler_ref(self.pixel_sampler)
+                                    .map_err(|_| Error::sgfx(Stage::EncodeCommands))?
+                            } else {
+                                sampler
+                            };
+                            pass.set_sampler(selected_sampler)
+                                .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+                        }
+                        let transform = if let Some(map) = draw.map {
+                            transformed::mapped_pixel_transform(self.width, self.height, map)?
+                        } else if draw.offset == [0., 0.] {
+                            transform
+                        } else {
+                            translated_pixel_transform(self.width, self.height, draw.offset)?
+                        };
+                        let tint = if draw.opacity == 1.0 {
+                            white
+                        } else {
+                            ir_color([1.0, 1.0, 1.0, draw.opacity])?
+                        };
+                        pass.set_uniforms(DrawUniforms::new(transform, tint))
+                            .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+                        let scissor =
+                            PixelRect::new(scissor.x, scissor.y, scissor.width, scissor.height)
+                                .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+                        pass.set_scissor(Some(scissor))
+                            .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+                        pass.draw(draw.geometry.vertex_count, draw.geometry.first_vertex)
+                            .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
+                        command_count = command_count.saturating_add(MAX_PAINT_DRAW_COMMANDS);
+                        draw_index += 1;
                     }
-                    let transform = if let Some(map) = draw.map {
-                        transformed::mapped_pixel_transform(self.width, self.height, map)?
-                    } else if draw.offset == [0., 0.] {
-                        transform
-                    } else {
-                        translated_pixel_transform(self.width, self.height, draw.offset)?
-                    };
-                    let tint = if draw.opacity == 1.0 {
-                        white
-                    } else {
-                        ir_color([1.0, 1.0, 1.0, draw.opacity])?
-                    };
-                    pass.set_uniforms(DrawUniforms::new(transform, tint))
-                        .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                    let scissor =
-                        PixelRect::new(scissor.x, scissor.y, scissor.width, scissor.height)
-                            .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                    pass.set_scissor(Some(scissor))
-                        .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                    pass.draw(draw.geometry.vertex_count, draw.geometry.first_vertex)
-                        .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                    command_count = command_count.saturating_add(MAX_PAINT_DRAW_COMMANDS);
-                    draw_index += 1;
+                    pass.end().map_err(stage_error)?;
+                    stream_commands = command_count;
+                    first_pass = false;
                 }
-                if command_count == initial_command_count {
-                    return Err(Error::FrameTooComplex.into());
-                }
-                pass.end().map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
-                stream_commands = command_count;
-                first_pass = false;
             }
         }
         if stream_commands > 0 {
@@ -3732,6 +3767,7 @@ fn push_draw_phase(
             && previous.snap_phase == snap_phase
             && previous.geometry.scissor == geometry.scissor
             && previous_end == Some(geometry.first_vertex)
+            && tessellator.is_near(previous.geometry, geometry)
         {
             previous.geometry.vertex_count = previous
                 .geometry
@@ -3750,6 +3786,7 @@ fn push_draw_phase(
         snap_phase,
         map: None,
         opacity: 1.0,
+        stage: 0,
     });
     Ok(())
 }

@@ -13,8 +13,15 @@ pub(crate) const MAX_FRAME_VERTICES: usize = 196_608;
 
 /// A point on an inset rounded contour; 25 points per quarter include both
 /// tangent endpoints, so the straight sides never cut across a rounded corner.
-fn glass_contour(rect: Rect, radius: f32, inset: f32, index: usize) -> Point {
-    glass_contour_with_steps(rect, radius, inset, index, 24)
+/// Segments for a corner of this radius in pixels that stay within a small
+/// part of a pixel of the circle.
+fn contour_steps(radius: f32) -> usize {
+    const DEVIATION: f32 = 0.03;
+    if radius <= DEVIATION {
+        return 1;
+    }
+    let half = libm::acosf(1. - DEVIATION / radius);
+    (libm::ceilf(core::f32::consts::FRAC_PI_4 / half) as usize).clamp(8, 24)
 }
 
 fn glass_contour_with_steps(
@@ -250,6 +257,18 @@ impl ClipShape {
         Ok(())
     }
 
+    /// These corners of a rectangle moved into the bounds.
+    fn nearest(&self, corners: [Vertex; 4]) -> [Vertex; 4] {
+        let bounds = self.bounds;
+        corners.map(|corner| {
+            let point = corner.point();
+            Vertex::solid(Point2::new(
+                point.x.clamp(bounds.x, bounds.right()),
+                point.y.clamp(bounds.y, bounds.bottom()),
+            ))
+        })
+    }
+
     fn contains_in_rounded_core(&self, vertices: &[Vertex]) -> bool {
         if vertices.is_empty() {
             return false;
@@ -462,6 +481,8 @@ pub(crate) struct Tessellator {
     pub(crate) shape_cache: ShapeCache,
     /// Vertices that did not fit, if that is what failed.
     pub(crate) vertices_needed: Option<usize>,
+    // Whether draws far from each other are kept apart, see `is_near`.
+    apart: bool,
     #[cfg(test)]
     tessellation_work: TessellationWork,
 }
@@ -490,6 +511,7 @@ impl Tessellator {
             vertices: Vec::new(),
             shape_cache: ShapeCache::default(),
             vertices_needed: None,
+            apart: false,
             #[cfg(test)]
             tessellation_work: TessellationWork::default(),
         })
@@ -1127,6 +1149,10 @@ impl Tessellator {
             if clip.corner_radius == 0. || clip.contains_in_rounded_core(&corners) {
                 continue;
             }
+            // What crosses only a straight edge is cut by the scissor too.
+            if clip.contours.is_none() && clip.contains_in_rounded_core(&clip.nearest(corners)) {
+                continue;
+            }
             // The rim fades at its own edge, so a clip of the same shape does
             // not change it, as in `within_equal_clip`.
             if !within_equal_clip && clip.bounds == bounds && clip.corner_radius == radius {
@@ -1681,6 +1707,12 @@ impl Tessellator {
                 ],
             )
         };
+        // As round as pixels can show; most glass is small.
+        let corner = radius
+            .max(0.)
+            .min(rect.size.width.min(rect.size.height) * 0.5);
+        let steps = contour_steps(corner * self.scale);
+        let points = 4 * (steps + 1);
         let half_pixel = 0.5 / self.scale;
         let mut distances = [
             -half_pixel,
@@ -1696,8 +1728,8 @@ impl Tessellator {
         distances.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let mut rings = [[Vertex::solid(Point2::new(0., 0.)); 100]; 9];
         for (ring, distance) in distances.into_iter().enumerate() {
-            for i in 0..100 {
-                let mut v = vertex(glass_contour(rect, radius, distance, i));
+            for i in 0..points {
+                let mut v = vertex(glass_contour_with_steps(rect, radius, distance, i, steps));
                 v.color = [(distance * self.scale + 0.5).clamp(0., 1.); 4];
                 rings[ring][i] = v;
             }
@@ -1707,14 +1739,14 @@ impl Tessellator {
             rect.top() + rect.size.height * 0.5,
         ));
         for ring in 0..8 {
-            for i in 0..100 {
-                let next = (i + 1) % 100;
+            for i in 0..points {
+                let next = (i + 1) % points;
                 self.push_triangle([rings[ring][i], rings[ring][next], rings[ring + 1][next]])?;
                 self.push_triangle([rings[ring][i], rings[ring + 1][next], rings[ring + 1][i]])?;
             }
         }
-        for i in 0..100 {
-            self.push_triangle([rings[8][i], rings[8][(i + 1) % 100], center])?;
+        for i in 0..points {
+            self.push_triangle([rings[8][i], rings[8][(i + 1) % points], center])?;
         }
         self.finish_range(start)
     }
@@ -1812,6 +1844,36 @@ impl Tessellator {
             }
         }
         self.finish_range(start)
+    }
+
+    /// From here on there is glass, which may have to wait for a draw. One that
+    /// spans distant places would make the glass at all of them wait.
+    pub(crate) fn keep_draws_apart(&mut self) {
+        self.apart = true;
+    }
+
+    /// Whether `next`, which follows `previous`, can become a part of it.
+    pub(crate) fn is_near(&self, previous: GeometryRange, next: GeometryRange) -> bool {
+        const FAR: f32 = 32.0;
+        if !self.apart {
+            return true;
+        }
+        let middle = next.first_vertex as usize;
+        let start = middle - (previous.vertex_count as usize).min(6);
+        let end = middle + (next.vertex_count as usize).min(6);
+        let span = |axis: usize| {
+            let range = |vertices: &[Vertex]| {
+                vertices
+                    .iter()
+                    .fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), v| {
+                        (low.min(v.position[axis]), high.max(v.position[axis]))
+                    })
+            };
+            let before = range(&self.vertices[start..middle]);
+            let after = range(&self.vertices[middle..end]);
+            after.0 - before.1 < FAR && before.0 - after.1 < FAR
+        };
+        span(0) && span(1)
     }
 
     pub(crate) fn dummy_draw(&mut self) -> Result<GeometryRange> {

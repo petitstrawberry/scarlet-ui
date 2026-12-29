@@ -14,6 +14,7 @@ struct Batch {
 }
 
 pub(super) fn batch_draws(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'_>) -> Result<()> {
+    stages::arrange(encoder, frame);
     if frame.draws.len() < 32 {
         return Ok(());
     }
@@ -66,13 +67,15 @@ pub(super) fn batch_draws(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'
         let bounds = range.as_ref().and_then(|range| {
             if draw.offset != [0., 0.]
                 || draw.map.is_some()
-                || matches!(draw.source, DrawSource::Backdrop(_) | DrawSource::ClearOnly)
+                || matches!(draw.source, DrawSource::ClearOnly)
             {
                 return None;
             }
             let b = super::retained::vertex_bounds(&frame.vertex_bytes[range.clone()]);
             let clip = draw.geometry.scissor;
-            if b.x >= clip.x as f32
+            let is_backdrop = matches!(draw.source, DrawSource::Backdrop(_));
+            if !is_backdrop
+                && b.x >= clip.x as f32
                 && b.y >= clip.y as f32
                 && b.right() <= clip.x.saturating_add(clip.width) as f32
                 && b.bottom() <= clip.y.saturating_add(clip.height) as f32
@@ -95,11 +98,16 @@ pub(super) fn batch_draws(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'
                 .then(|| FloatRect::new(b.x - 1., b.y - 1., b.width + 2., b.height + 2.))
         });
         let mut target = None;
-        if let Some(bounds) = bounds {
+        // Glass is drawn on its own, but others can pass it where it is not.
+        let is_backdrop = matches!(draw.source, DrawSource::Backdrop(_));
+        if let Some(bounds) = bounds.filter(|_| !is_backdrop) {
             for index in (batches.len().saturating_sub(SEARCH_WINDOW)..batches.len()).rev() {
                 let previous = &batches[index];
                 // ClearOnly is a degenerate geometry sentinel. Keep it in the
                 // stream, but it has no pixels that can overlap another draw.
+                if previous.draw.stage != draw.stage {
+                    break;
+                }
                 if matches!(previous.draw.source, DrawSource::ClearOnly) {
                     continue;
                 }
@@ -361,6 +369,7 @@ mod tests {
                     encoder.advance_frame_serial();
                     encoder.backdrop_pixels = 0;
                     encoder.backdrop_filters = 0;
+                    encoder.optical_vertices = 0;
                     encoder.backdrop_fallbacks = 0;
                     let mut frame = encoder
                         .lower_retained(&mut queue.executor(&mut resources), &paint, scale, full)
@@ -370,6 +379,8 @@ mod tests {
                     }
                     if slot == 1 {
                         batch_draws(&encoder, &mut frame).unwrap();
+                    } else {
+                        stages::keep_order(&mut frame);
                     }
                     counts[slot] = frame
                         .draws

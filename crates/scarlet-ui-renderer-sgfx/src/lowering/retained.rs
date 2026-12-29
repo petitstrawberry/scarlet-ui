@@ -54,6 +54,20 @@ impl SgfxPaintEncoder {
             .checked_add(start)?;
         bytes.get(start..end)
     }
+    /// Where the vertices of a draw are that has its own buffer.
+    pub(super) fn buffer_bounds(&self, draw: &Draw) -> Option<FloatRect> {
+        if let Some(bounds) = self.rim_bounds(draw) {
+            return Some(bounds);
+        }
+        if let Some(bytes) = self.batch_vertices(draw) {
+            return Some(vertex_bounds(bytes));
+        }
+        let mesh = self
+            .retained_meshes
+            .iter()
+            .find(|mesh| mesh.buffer.is_some() && mesh.buffer == draw.vertex_buffer)?;
+        Some(mesh.bounds)
+    }
     fn cached_mesh(&self, list: &DisplayList, scale: u32) -> Option<usize> {
         self.retained_mesh_index
             .get(&(list.identity(), scale))
@@ -144,6 +158,7 @@ impl SgfxPaintEncoder {
             self.backdrop_pixels,
             self.backdrop_filters,
             self.backdrop_fallbacks,
+            self.optical_vertices,
         );
         match self.try_lower_retained(executor, paint, scale, area) {
             Err(FrameError::Lowering(Error::FrameTooComplex))
@@ -159,6 +174,7 @@ impl SgfxPaintEncoder {
                     self.backdrop_pixels,
                     self.backdrop_filters,
                     self.backdrop_fallbacks,
+                    self.optical_vertices,
                 ) = backdrop_budget;
                 let flat = paint.flattened();
                 let frame = self.lower(&flat, scale, area)?;
@@ -425,6 +441,9 @@ impl SgfxPaintEncoder {
             for _ in &clips {
                 context.pop_clip();
             }
+            // Glass gives way before the frame gets too large.
+            let vertices = frame.vertex_bytes.len() / PAINT_VERTEX_STRIDE as usize;
+            self.optical_vertices = self.optical_vertices.max(vertices);
             let lowered = self.lower_once(&context, scale, area)?;
             append_frame(self, &mut frame, lowered)?;
         }

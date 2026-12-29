@@ -3,6 +3,7 @@
 //! never borrow mutable elements; removed virtual rows release their resources.
 use super::rendering::RenderingPipeline;
 use crate::{
+    color::Color,
     element::{Element, ElementId, ElementTree, layout_state, subtree_transform},
     geometry::{Affine, Point, Rect},
     renderer::{DisplayList, PaintContext},
@@ -14,39 +15,47 @@ use hashbrown::{HashMap, HashSet};
 /// From how many children on each is kept as one recording.
 const LONG_LIST: usize = 32;
 
-struct Transformed {
+pub(super) struct Transformed {
     map: Affine,
     // The children, recorded without the transform and kept while only the
     // transform changes.
     layer: RefCell<Option<(u64, Arc<DisplayList>)>>,
 }
 
-struct Node {
+pub(super) struct Node {
     generation: u64,
-    parent: Option<ElementId>,
+    pub(super) parent: Option<ElementId>,
     subtree_stamp: u64,
     // A picture is in local coordinates. Moving it changes its parent's
     // contents, but does not invalidate this node's own retained picture.
     content_stamp: u64,
-    position: Point,
+    pub(super) position: Point,
     bounds: Rect,
     // Local aggregate ink bounds, including descendant overflow and clips.
-    subtree_bounds: Rect,
-    clip: Option<(Rect, f32)>,
-    opacity: f32,
+    pub(super) subtree_bounds: Rect,
+    pub(super) clip: Option<(Rect, f32)>,
+    pub(super) opacity: f32,
     // Boxed because few nodes have one.
-    transform: Option<Box<Transformed>>,
-    children: Vec<ElementId>,
-    paint: Option<Arc<DisplayList>>,
-    overlay: Option<Arc<DisplayList>>,
-    group: Option<(u64, Arc<DisplayList>)>,
+    pub(super) transform: Option<Box<Transformed>>,
+    pub(super) children: Vec<ElementId>,
+    pub(super) paint: Option<Arc<DisplayList>>,
+    pub(super) overlay: Option<Arc<DisplayList>>,
+    pub(super) group: Option<(u64, Arc<DisplayList>)>,
+    /// Recorded as one picture if that is possible.
+    pub(super) grouped: bool,
+    /// The content of a viewport.
+    pub(super) in_viewport: bool,
+    /// The color behind this content, which its picture stands on.
+    pub(super) ground: Option<Color>,
+    /// Has a picture only because there is none of what is around it.
+    substitute: bool,
     /// This child of a long list as one recording, for its content stamp, or
     /// that it cannot be one.
     item: RefCell<Option<(u64, Option<Arc<DisplayList>>)>>,
-    reads_backdrop: bool,
-    deferred_paint: bool,
+    pub(super) reads_backdrop: bool,
+    pub(super) deferred_paint: bool,
     /// Whether everything here and below waits for its turn.
-    postponed: bool,
+    pub(super) postponed: bool,
 }
 
 impl Node {
@@ -70,7 +79,9 @@ pub(super) struct RetainedPaint {
     root: Option<ElementId>,
     generation: u64,
     // Lookup order is irrelevant: replay always follows the explicit child order.
-    nodes: HashMap<ElementId, Node>,
+    pub(super) nodes: HashMap<ElementId, Node>,
+    /// Those with glass in their content.
+    pub(super) viewports: Vec<ElementId>,
     deferred_paint: bool,
     /// Whether the last update of branches included a window.
     recorded_window: bool,
@@ -102,6 +113,7 @@ impl RetainedPaint {
     pub fn clear(&mut self) {
         self.nodes = HashMap::new();
         self.root = None;
+        self.viewports = Vec::new();
         self.deferred_paint = false;
         self.paint_scratch = HashSet::new();
         self.self_scratch = HashSet::new();
@@ -484,6 +496,10 @@ impl RetainedPaint {
             paint: None,
             overlay: None,
             group: None,
+            grouped: false,
+            in_viewport: false,
+            ground: None,
+            substitute: false,
             item: RefCell::new(None),
             reads_backdrop: false,
             deferred_paint: false,
@@ -626,8 +642,19 @@ impl RetainedPaint {
         node.content_stamp = stamp;
         node.subtree_stamp = node.subtree_stamp.max(stamp);
         node.reads_backdrop = reads_backdrop;
+        node.grouped = group;
         let subtree_stamp = node.subtree_stamp;
         let refresh_group = group || node.group.is_some();
+        if reads_backdrop && owns_viewport(element) {
+            for child in element.children() {
+                if let Some(node) = self.nodes.get_mut(&child.id()) {
+                    node.in_viewport = true;
+                }
+            }
+            if !self.viewports.contains(&id) {
+                self.viewports.push(id);
+            }
+        }
         // Children have already refreshed their local summaries. No group
         // rebuild needs to recursively recompute unchanged descendant bounds.
         self.refresh_bounds(id);
@@ -639,7 +666,7 @@ impl RetainedPaint {
         }
         (subtree_stamp, reads_backdrop)
     }
-    fn cache_static_subtrees(&mut self, id: ElementId) {
+    pub(super) fn cache_static_subtrees(&mut self, id: ElementId) {
         self.refresh_group(id);
         if self.nodes[&id].reads_backdrop
             && self.nodes[&id]
@@ -650,7 +677,38 @@ impl RetainedPaint {
             self.nodes.get_mut(&id).unwrap().group = None;
             let children = self.nodes[&id].children.clone();
             for child in children {
+                if let Some(node) = self.nodes.get_mut(&child) {
+                    node.substitute |= !node.grouped;
+                }
                 self.cache_static_subtrees(child);
+            }
+        }
+    }
+    /// Remove the pictures of parts, now that there is one of the whole.
+    pub(super) fn drop_substitute_groups(&mut self, id: ElementId) {
+        let Some(node) = self.nodes.get_mut(&id) else {
+            return;
+        };
+        if core::mem::take(&mut node.substitute) {
+            node.group = None;
+        }
+        for child in node.children.clone() {
+            self.drop_substitute_groups(child);
+        }
+    }
+    /// Record the pictures around a changed one again.
+    pub(super) fn refresh_groups_around(&mut self, id: ElementId) {
+        self.generation = self.generation.wrapping_add(1);
+        let mut current = Some(id);
+        while let Some(id) = current {
+            let Some(node) = self.nodes.get_mut(&id) else {
+                break;
+            };
+            node.content_stamp = self.generation;
+            node.subtree_stamp = self.generation;
+            current = node.parent;
+            if node.group.is_some() {
+                self.cache_static_subtrees(id);
             }
         }
     }
@@ -660,6 +718,18 @@ impl RetainedPaint {
         if node.group.as_ref().is_none_or(|(old, _)| *old != stamp) {
             let position = node.position;
             let mut context = PaintContext::new();
+            let mut bounds = self.group_bounds(id);
+            if let Some(color) = node.ground.filter(|_| node.reads_backdrop) {
+                // Also as far around it as any glass on it can see.
+                let halo = 48.0;
+                bounds = Rect::from_xywh(
+                    libm::floorf(bounds.left()) - halo,
+                    libm::floorf(bounds.top()) - halo,
+                    libm::ceilf(bounds.size.width) + 2.0 * halo + 1.0,
+                    libm::ceilf(bounds.size.height) + 2.0 * halo + 1.0,
+                );
+                context.fill_rect(bounds, color);
+            }
             self.replay_node(
                 id,
                 &mut context,
@@ -670,9 +740,9 @@ impl RetainedPaint {
             );
             let list = if context.commands().len() > 1 {
                 if let Some((_, previous)) = &self.nodes[&id].group {
-                    context.into_cached_layer_revision(self.group_bounds(id), previous)
+                    context.into_cached_layer_revision(bounds, previous)
                 } else {
-                    context.into_cached_layer(self.group_bounds(id))
+                    context.into_cached_layer(bounds)
                 }
             } else {
                 context.into_display_list()
@@ -1009,13 +1079,16 @@ fn is_window(element: &dyn Element) -> bool {
 
 /// Whether each child of this element is recorded as one picture.
 fn groups_children(element: &dyn Element) -> bool {
-    element.retains_virtual_items()
-        || element
-            .render_object()
-            .is_some_and(|r| r.owns_child_viewport())
+    element.retains_virtual_items() || owns_viewport(element)
 }
 
-fn intersect(a: Rect, b: Rect) -> Option<Rect> {
+fn owns_viewport(element: &dyn Element) -> bool {
+    element
+        .render_object()
+        .is_some_and(|r| r.owns_child_viewport())
+}
+
+pub(super) fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     let x = a.origin.x.max(b.origin.x);
     let y = a.origin.y.max(b.origin.y);
     let right = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
@@ -1342,6 +1415,10 @@ mod tests {
             paint,
             overlay,
             group: None,
+            grouped: false,
+            in_viewport: false,
+            ground: None,
+            substitute: false,
             item: RefCell::new(None),
             reads_backdrop: false,
             deferred_paint: false,

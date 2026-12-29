@@ -15,6 +15,7 @@ use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::layers::{
     LayerChild, LayerClip, LayerId, LayerPrimitive, LayerPrimitiveKind, LayerStore, PictureChunk,
 };
+use crate::pipeline::backing::Ground;
 use crate::pipeline::{PipelineId, PipelineOwner, damage};
 use crate::renderer::{
     BackendFrame, CpuPaintBackend, CpuPaintRenderer, CpuRenderer, FrameSize, PaintBackend,
@@ -1332,6 +1333,11 @@ impl RenderingPipeline {
                 }
             }
             if self.paint_backend.supports_retained_display_lists() {
+                let ground = match deferred_backdrop {
+                    Some((backdrop, origin)) => Some(backdrop.ground(origin)),
+                    None => Some(Ground::everywhere(background_color)),
+                };
+                self.retained_paint.update_grounds(ground);
                 self.retained_paint.replay(&mut ctx, damage);
             } else {
                 Self::walk_direct_paint(&mut ctx, root, Point::ZERO, damage);
