@@ -1,0 +1,211 @@
+//! A scrolled list looks the same however it was drawn in the frames before:
+//! with tiles, parts of tiles or without any, and with text that is kept.
+#![cfg(not(target_arch = "wasm32"))]
+use scarlet_ui_core::{
+    color::Color,
+    geometry::{Point, Rect},
+    icon::{ALL_ICONS, IconStyle},
+    renderer::{DisplayList, PaintContext},
+};
+use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
+use sgfx::ir::{TextureFormat, TextureId};
+use sgfx_backend_wgpu::{Context, Device, Resources};
+use std::{ops::Range, sync::Arc};
+
+/// More than a raster tile.
+const SIDE: u32 = 600;
+
+fn context() -> Option<Context> {
+    static FONT: std::sync::Once = std::sync::Once::new();
+    FONT.call_once(|| {
+        scarlet_ui_core::graphics::set_default_font(include_bytes!(
+            "../../../examples/web-counter/assets/DejaVuSans.ttf"
+        ))
+        .unwrap();
+    });
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::from_env_or_default());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        force_fallback_adapter: true,
+        ..Default::default()
+    }))
+    .or_else(|| pollster::block_on(instance.request_adapter(&Default::default())))
+    .filter(|adapter| {
+        adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::VIEW_FORMATS)
+    });
+    let device = adapter.and_then(|adapter| {
+        pollster::block_on(adapter.request_device(&Default::default(), None)).ok()
+    });
+    if device.is_none() {
+        assert!(
+            std::env::var_os("SCARLET_REQUIRE_GPU_TESTS").is_none(),
+            "GPU comparison requested but no usable WGPU adapter"
+        );
+        eprintln!("SKIP: no usable WGPU adapter; scrolled pixels unverified");
+    }
+    device.map(|(device, queue)| Device::new(device, queue).create_context())
+}
+
+struct Target {
+    context: Context,
+    encoder: SgfxPaintEncoder,
+    resources: Resources,
+    texture: TextureId,
+    scale: u32,
+}
+
+impl Target {
+    fn new(context: &Context, scale: u32) -> Self {
+        let side = SIDE * scale / 1000;
+        let encoder = SgfxPaintEncoder::new(side, side, false).unwrap();
+        let texture = encoder.target_texture(0).unwrap();
+        let mut resources = context.create_resources(encoder.resource_table());
+        let image = context
+            .create_image(side, side, TextureFormat::Bgra8Unorm)
+            .unwrap();
+        resources.map_image(texture, image).unwrap();
+        Self {
+            context: context.clone(),
+            encoder,
+            resources,
+            texture,
+            scale,
+        }
+    }
+
+    fn draw(&mut self, paint: &PaintContext<'_>) -> Vec<u8> {
+        let side = SIDE * self.scale / 1000;
+        self.encoder
+            .encode_frame(
+                &mut self.context.create_queue().executor(&mut self.resources),
+                0,
+                None,
+                paint,
+                Color::WHITE,
+                self.scale,
+                &[(0, 0, side, side)],
+            )
+            .unwrap();
+        self.resources.read_texture(self.texture).unwrap()
+    }
+}
+
+const ROW: f32 = 26.;
+const ROWS: usize = 400;
+
+fn row(index: usize, revision: usize) -> Arc<DisplayList> {
+    let mut paint = PaintContext::new();
+    let hue = ((index * 7 + revision * 3) % 10) as f32 / 10.;
+    paint.fill_rounded_rect(
+        Rect::from_xywh(4., 1., 570., ROW - 2.),
+        6.,
+        Color::rgb(0.9, 0.7 + 0.3 * hue, 1. - 0.3 * hue),
+    );
+    paint.push_clip(Rect::from_xywh(8., 0., 540., ROW));
+    let text = format!("Row {index}, seen {revision} times");
+    paint.draw_text(Point::new(12., 5.), &text, Color::BLACK, 13.);
+    paint.draw_text(Point::new(420.5, 5.), "the same", Color::BLUE, 12.);
+    paint.pop_clip();
+    paint.draw_icon(
+        Rect::from_xywh(552.5, 4.5, 16., 16.),
+        ALL_ICONS[20],
+        IconStyle::default(),
+        Color::rgb(0.7, 0.1, 0.3),
+    );
+    paint.stroke_rounded_rect(Rect::from_xywh(2., 2., 12., 12.), 3., 1., Color::RED);
+    paint.into_display_list()
+}
+
+struct Random(u32);
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = self.0.wrapping_mul(1664525).wrapping_add(1013904223);
+        (self.0 >> 16) as usize % end
+    }
+}
+
+#[test]
+fn a_list_looks_the_same_after_any_frames_before() {
+    let Some(context) = context() else {
+        return;
+    };
+    for scale in [1000, 2000] {
+        let mut random = Random(scale);
+        let mut target = Target::new(&context, scale);
+        let mut rows = (0..ROWS).map(|i| row(i, 0)).collect::<Vec<_>>();
+        let mut revisions = [0; ROWS];
+        let mut offset = 0.;
+        let mut previous: Option<(Range<usize>, Arc<DisplayList>)> = None;
+        let steps = if scale == 1000 { 120 } else { 50 };
+        for step in 0..steps {
+            let first = (offset / ROW) as usize;
+            let shown = first..(first + (SIDE as f32 / ROW) as usize + 2).min(ROWS);
+            let mut changed = 0..0;
+            match step / 10 % 6 {
+                // Slowly, by whole and by half pixels, and fast.
+                0 => offset += 12.,
+                1 => offset += [0.5, 7.5][step % 2],
+                2 => offset += 300.,
+                // Everything visible changes, or one row, or nothing.
+                3 => changed = shown.clone(),
+                4 => {
+                    let one = shown.start + random.below(shown.len());
+                    changed = one..one + 1;
+                    offset -= 9.;
+                }
+                _ => offset -= 160.,
+            }
+            offset = f32::clamp(offset, 0., (ROWS - 30) as f32 * ROW);
+            let is_same = changed.is_empty();
+            for index in changed {
+                revisions[index] += 1;
+                rows[index] = row(index, revisions[index]);
+            }
+            // Only the rows around the visible ones exist.
+            let first = (offset / ROW) as usize;
+            let around = first.saturating_sub(3) / 4 * 4..(first + 32).next_multiple_of(4);
+            let around = around.start..around.end.min(ROWS);
+            let bounds = Rect::from_xywh(0., 0., SIDE as f32, ROWS as f32 * ROW);
+            let list = match &previous {
+                // Scrolling alone leaves the recording as it is.
+                Some((rows, list)) if is_same && *rows == around => Arc::clone(list),
+                _ => {
+                    let mut paint = PaintContext::new();
+                    for index in around.clone() {
+                        let origin = Point::new(0., index as f32 * ROW);
+                        paint.draw_display_list(origin, rows[index].clone());
+                    }
+                    match &previous {
+                        Some((_, list)) => paint.into_cached_layer_revision(bounds, list),
+                        None => paint.into_cached_layer(bounds),
+                    }
+                }
+            };
+            previous = Some((around, Arc::clone(&list)));
+            let mut scene = PaintContext::new();
+            scene.fill_rect(
+                Rect::from_xywh(0., 0., 600., 600.),
+                Color::rgb(0.95, 1., 0.9),
+            );
+            scene.push_clip(Rect::from_xywh(0., 10., SIDE as f32, 560.));
+            scene.draw_display_list(Point::new(0., 10. - offset), list);
+            scene.pop_clip();
+            scene.draw_text(Point::new(10., 575.), "Below", Color::BLACK, 14.);
+            let pixels = target.draw(&scene);
+            let alone = Target::new(&context, scale).draw(&scene);
+            let worst = (pixels.iter().zip(&alone).enumerate())
+                .max_by_key(|(_, (a, b))| a.abs_diff(**b))
+                .unwrap();
+            let (at, (a, b)) = worst;
+            let side = (SIDE * scale / 1000) as usize;
+            assert!(
+                a.abs_diff(*b) <= 2,
+                "step {step} at {scale}: {a} is not {b} at {}, {}",
+                at / 4 % side,
+                at / 4 / side
+            );
+        }
+    }
+}

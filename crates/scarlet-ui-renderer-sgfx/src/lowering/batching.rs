@@ -5,12 +5,45 @@ use super::*;
 use core::ops::Range;
 
 const SEARCH_WINDOW: usize = 64;
+/// More places than these are brought together to draw them at once.
+const MAX_RUNS: usize = 4;
 
 struct Batch {
     draw: Draw,
     ranges: Vec<Range<usize>>,
     bounds: Option<FloatRect>,
     range_bounds: Vec<FloatRect>,
+    /// One of its draws is a shape that covers much of the window.
+    has_large_shape: bool,
+}
+
+impl Batch {
+    /// Where its vertices are, with those together that follow each other.
+    fn runs(&self) -> impl Iterator<Item = Range<usize>> + '_ {
+        self.ranges
+            .chunk_by(|a, b| a.end == b.start)
+            .map(|run| run[0].start..run[run.len() - 1].end)
+    }
+
+    /// Whether drawing it where the vertices are takes few draws.
+    fn stays(&self) -> bool {
+        self.runs().take(MAX_RUNS + 1).count() <= MAX_RUNS
+    }
+}
+
+/// How two draws can be made as one. The first texel of an atlas is white, so
+/// shapes, which are without texture coordinates, look the same drawn as masks.
+fn joint_source(a: DrawSource, b: DrawSource, shape_is_large: bool) -> Option<DrawSource> {
+    match (a, b) {
+        _ if a == b => Some(a),
+        (DrawSource::Solid, mask @ DrawSource::Glyph(_))
+        | (mask @ DrawSource::Glyph(_), DrawSource::Solid)
+            if !shape_is_large =>
+        {
+            Some(mask)
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn batch_draws(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'_>) -> Result<()> {
@@ -33,6 +66,8 @@ pub(super) fn batch_draws(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'
     let mut batches: Vec<Batch> = Vec::with_capacity(frame.draws.len());
     let mut merged = false;
     let mut clear_scissors = Vec::new();
+    // Reading a texture for a background of the window is not worth it.
+    let large = encoder.width() as f32 * encoder.height() as f32 / 4.;
     for original in &frame.draws {
         let mut draw = *original;
         let range = if draw.vertex_buffer.is_none() {
@@ -97,6 +132,8 @@ pub(super) fn batch_draws(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'
                 .all(|v| v.is_finite())
                 .then(|| FloatRect::new(b.x - 1., b.y - 1., b.width + 2., b.height + 2.))
         });
+        let is_large = draw.source == DrawSource::Solid
+            && bounds.is_none_or(|bounds| bounds.width * bounds.height > large);
         let mut target = None;
         // Glass is drawn on its own, but others can pass it where it is not.
         let is_backdrop = matches!(draw.source, DrawSource::Backdrop(_));
@@ -114,10 +151,14 @@ pub(super) fn batch_draws(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'
                 let Some(previous_bounds) = previous.bounds else {
                     break;
                 };
-                if previous.draw.source == draw.source
-                    && previous.draw.geometry.scissor == draw.geometry.scissor
+                if previous.draw.geometry.scissor == draw.geometry.scissor
+                    && let Some(source) = joint_source(
+                        previous.draw.source,
+                        draw.source,
+                        is_large || previous.has_large_shape,
+                    )
                 {
-                    target = Some(index);
+                    target = Some((index, source));
                     break;
                 }
                 if previous_bounds.intersect(bounds).is_some()
@@ -132,8 +173,10 @@ pub(super) fn batch_draws(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'
                 }
             }
         }
-        if let Some(index) = target {
+        if let Some((index, source)) = target {
             let batch = &mut batches[index];
+            batch.draw.source = source;
+            batch.has_large_shape |= is_large;
             let a = batch.bounds.unwrap();
             let b = bounds.unwrap();
             let x = a.x.min(b.x);
@@ -159,26 +202,62 @@ pub(super) fn batch_draws(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'
                 ranges: range.into_iter().collect(),
                 range_bounds: bounds.into_iter().collect(),
                 bounds,
+                has_large_shape: is_large,
             });
         }
     }
     if !merged {
         return Ok(());
     }
-    let mut bytes = Vec::with_capacity(frame.vertex_bytes.len());
+    // Moving the vertices of a whole window costs more than a few draws.
+    let scattered: usize = batches
+        .iter()
+        .filter(|batch| !batch.stays())
+        .flat_map(|batch| &batch.ranges)
+        .map(Range::len)
+        .sum();
+    let total = frame.vertex_bytes.len();
+    let in_place = scattered <= total / 4 && total + scattered <= MAX_FRAME_VERTICES * stride;
+    let mut bytes = if in_place {
+        core::mem::take(&mut frame.vertex_bytes)
+    } else {
+        Vec::with_capacity(total)
+    };
     let mut draws = Vec::with_capacity(batches.len());
-    for mut batch in batches {
-        if batch.draw.vertex_buffer.is_none() {
-            batch.draw.geometry.first_vertex =
-                u32::try_from(bytes.len() / stride).map_err(|_| Error::FrameTooComplex)?;
-            for range in batch.ranges {
-                if bytes.len().saturating_add(range.len()) > MAX_FRAME_VERTICES * stride {
-                    return Err(Error::FrameTooComplex);
-                }
+    let place = |bytes: Range<usize>| -> Result<(u32, u32)> {
+        let number = |bytes: usize| u32::try_from(bytes / stride);
+        let (first, count) = (number(bytes.start), number(bytes.len()));
+        Ok((
+            first.map_err(|_| Error::FrameTooComplex)?,
+            count.map_err(|_| Error::FrameTooComplex)?,
+        ))
+    };
+    for batch in batches {
+        let mut draw = batch.draw;
+        if draw.vertex_buffer.is_some() {
+            draws.push(draw);
+            continue;
+        }
+        if in_place && batch.stays() {
+            for run in batch.runs() {
+                (draw.geometry.first_vertex, draw.geometry.vertex_count) = place(run)?;
+                draws.push(draw);
+            }
+            continue;
+        }
+        let first = bytes.len();
+        for range in batch.ranges {
+            if bytes.len().saturating_add(range.len()) > MAX_FRAME_VERTICES * stride {
+                return Err(Error::FrameTooComplex);
+            }
+            if in_place {
+                bytes.extend_from_within(range);
+            } else {
                 bytes.extend_from_slice(&frame.vertex_bytes[range]);
             }
         }
-        draws.push(batch.draw);
+        (draw.geometry.first_vertex, draw.geometry.vertex_count) = place(first..bytes.len())?;
+        draws.push(draw);
     }
     frame.vertex_bytes = bytes;
     frame.draws = draws;

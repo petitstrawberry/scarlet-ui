@@ -5,6 +5,7 @@ use alloc::{rc::Rc, vec::Vec};
 use scarlet_ui_core::geometry::{Affine, Point, Rect};
 
 use crate::error::{Error, Result};
+use crate::lowering::text_runs::Quad;
 
 mod outline;
 use outline::Station;
@@ -523,6 +524,16 @@ pub(crate) struct Tessellator {
 }
 
 impl Tessellator {
+    /// Put the vertices into memory that an earlier frame used.
+    pub(crate) fn use_storage(&mut self, mut storage: Vec<Vertex>) {
+        storage.clear();
+        self.vertices = storage;
+    }
+
+    pub(crate) fn into_storage(self) -> Vec<Vertex> {
+        self.vertices
+    }
+
     pub(crate) fn new(
         scale_milli: u32,
         frame_width: u32,
@@ -1083,24 +1094,28 @@ impl Tessellator {
         let [left, top, right, bottom] =
             polygon_bounds(vertices.iter().map(|vertex| vertex.point()));
         let uncut = self.leaves_uncut([left + x, top + y, right + x, bottom + y]);
-        for triangle in vertices.chunks_exact(3) {
-            let mut transformed = [triangle[0], triangle[1], triangle[2]];
-            for v in &mut transformed {
-                v.position[0] += x;
-                v.position[1] += y;
-                v.color[3] *= opacity;
-                if let Some(source) = source {
-                    v.tex_coord[0] = (v.tex_coord[0] * rect.size.width * self.scale + x - source.x)
-                        / source.width;
-                    v.tex_coord[1] = (v.tex_coord[1] * rect.size.height * self.scale + y
-                        - source.y)
-                        / source.height;
+        let size = [rect.size.width * self.scale, rect.size.height * self.scale];
+        let place = |mut v: Vertex| {
+            v.position[0] += x;
+            v.position[1] += y;
+            v.color[3] *= opacity;
+            if let Some(source) = source {
+                v.tex_coord[0] = (v.tex_coord[0] * size[0] + x - source.x) / source.width;
+                v.tex_coord[1] = (v.tex_coord[1] * size[1] + y - source.y) / source.height;
+            }
+            v
+        };
+        if uncut {
+            self.reserve_vertices(vertices.len())?;
+            let placed = vertices.chunks_exact(3);
+            for triangle in placed.map(|t| [place(t[0]), place(t[1]), place(t[2])]) {
+                if triangle_has_area(&triangle) {
+                    self.vertices.extend_from_slice(&triangle);
                 }
             }
-            if uncut {
-                self.append_triangles([transformed].into_iter())?;
-            } else {
-                self.push_triangle(transformed)?;
+        } else {
+            for triangle in vertices.chunks_exact(3) {
+                self.push_triangle([place(triangle[0]), place(triangle[1]), place(triangle[2])])?;
             }
         }
         self.finish_range(start)
@@ -2371,6 +2386,67 @@ impl Tessellator {
         self.push_triangle([Vertex::solid(a), Vertex::solid(c), Vertex::solid(d)])
     }
 
+    /// Whether all of these can be added with [`Self::push_quad`].
+    pub(crate) fn takes_quads(&self, mut rects: impl Iterator<Item = FloatRect>) -> bool {
+        let Some(first) = rects.next() else {
+            return false;
+        };
+        let bounds = [first.x, first.y, first.right(), first.bottom()];
+        !self.apart
+            && !self.is_transformed()
+            && self.leaves_uncut(rects.fold(bounds, |bounds, rect| {
+                [
+                    bounds[0].min(rect.x),
+                    bounds[1].min(rect.y),
+                    bounds[2].max(rect.right()),
+                    bounds[3].max(rect.bottom()),
+                ]
+            }))
+    }
+
+    /// Add a textured rectangle that no clip cuts. `near` and `far` are the
+    /// texture coordinates of its first and last corner.
+    pub(crate) fn push_quad(
+        &mut self,
+        rect: FloatRect,
+        near: [f32; 2],
+        far: [f32; 2],
+        color: [f32; 4],
+    ) -> Result<()> {
+        self.push_quads([0., 0.], &[Quad { rect, near, far }], color)
+    }
+
+    /// Add many of them, each relative to `origin`.
+    pub(crate) fn push_quads(
+        &mut self,
+        [x, y]: [f32; 2],
+        quads: &[Quad],
+        color: [f32; 4],
+    ) -> Result<()> {
+        self.reserve_vertices(quads.len() * 6)?;
+        for quad in quads {
+            let Quad { rect, near, far } = *quad;
+            let (left, top) = (rect.x + x, rect.y + y);
+            let (right, bottom) = (left + rect.width, top + rect.height);
+            let corner = |x, y, u, v| Vertex {
+                position: [x, y],
+                color,
+                tex_coord: [u, v],
+            };
+            let first = corner(left, top, near[0], near[1]);
+            let last = corner(right, bottom, far[0], far[1]);
+            self.vertices.extend_from_slice(&[
+                first,
+                corner(right, top, far[0], near[1]),
+                last,
+                first,
+                last,
+                corner(left, bottom, near[0], far[1]),
+            ]);
+        }
+        Ok(())
+    }
+
     /// Whether geometry within `bounds` (left, top, right, bottom) reaches the
     /// frame as it is, so that its triangles need no look at the clips.
     fn leaves_uncut(&self, [left, top, right, bottom]: [f32; 4]) -> bool {
@@ -2387,6 +2463,17 @@ impl Tessellator {
                         clip.contains_in_rounded_core(&corners.map(Vertex::solid))
                     }
             })
+    }
+
+    fn reserve_vertices(&mut self, count: usize) -> Result<()> {
+        let needed = self.vertices.len() + count;
+        if needed > MAX_FRAME_VERTICES {
+            self.vertices_needed = Some(needed);
+            return Err(Error::FrameTooComplex);
+        }
+        self.vertices
+            .try_reserve(count)
+            .map_err(|_| Error::FrameTooComplex)
     }
 
     fn push_triangle(&mut self, mut triangle: [Vertex; 3]) -> Result<()> {
@@ -2501,7 +2588,7 @@ impl Tessellator {
         Ok(())
     }
 
-    fn finish_range(&self, start: usize) -> Result<Option<GeometryRange>> {
+    pub(crate) fn finish_range(&self, start: usize) -> Result<Option<GeometryRange>> {
         let count = self.vertices.len().saturating_sub(start);
         if count == 0 {
             return Ok(None);

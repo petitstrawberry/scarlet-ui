@@ -26,7 +26,7 @@ arboard = { version = "3.6", default-features = false, features = ["wayland-data
 softbuffer = "0.4.8"
 winit = "0.30.13"
 raw-window-handle = { version = "0.6", optional = true }
-sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "03505010fdc6b502b4104d51a2f3962a3462e7d4", package = "sgfx", default-features = false, features = ["std", "backend-wgpu"], optional = true }
+sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "da924ea9ebd4d4a5e1f8bec53e31c39de697f190", package = "sgfx", default-features = false, features = ["std", "backend-wgpu"], optional = true }
 unicode-segmentation = { version = "1", optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]

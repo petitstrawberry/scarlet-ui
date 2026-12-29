@@ -17,6 +17,8 @@ const MAX_TILES: usize = 128;
 const MAX_TILE_DEPTH: usize = 8;
 /// Changed regions of a tile that are drawn on their own.
 const MAX_TILE_PASSES: usize = 4;
+/// Snapped positions that a tile remembers without looking at all it shows.
+const MAX_KEPT_DEPENDENCIES: usize = 256;
 
 // Failed cold tiles must not be retried at the same density every frame.
 // Plans hold weak recordings; immutable revisions and DPI changes get a new plan.
@@ -41,8 +43,154 @@ pub(super) struct Tile {
     phase: [u32; 2],
     x: i32,
     y: i32,
+    /// The part of the texture that has been drawn so far.
+    filled: PixelBounds,
     texture: TextureId,
     used: u64,
+}
+
+/// A tile that comes into view gets as much as is visible of it, and the rest
+/// when that is. Drawing all of it at once makes that one frame a heavy one.
+const FILL_STEP: u32 = 256;
+const UNFILLED: PixelBounds = PixelBounds {
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+};
+
+/// What to fill a tile up to, given the part from `left` and `top` to `right`
+/// and `bottom` that is visible now.
+fn filled_with(filled: PixelBounds, visible: [f32; 4], extent: u32) -> PixelBounds {
+    let [left, top] = [visible[0], visible[1]].map(|v| v.max(0.) as u32 / FILL_STEP * FILL_STEP);
+    let [right, bottom] = [visible[2], visible[3]].map(|v| {
+        (libm::ceilf(v.max(0.)) as u32)
+            .next_multiple_of(FILL_STEP)
+            .min(extent)
+    });
+    let needed = PixelBounds {
+        x: left.min(right),
+        y: top.min(bottom),
+        width: right.saturating_sub(left),
+        height: bottom.saturating_sub(top),
+    };
+    match filled {
+        UNFILLED => needed,
+        _ => super::bounding_area(&[filled, needed]).unwrap_or(needed),
+    }
+}
+
+/// How much of a layer has to be drawn again from frame to frame.
+///
+/// Tiles pay off when most of them stay as they are. While everything changes,
+/// they only add a detour on the way to the screen.
+pub(super) struct Activity {
+    recording: Arc<DisplayList>,
+    scale: u32,
+    phase: [u32; 2],
+    /// The visible part of the layer, in physical pixels from its origin.
+    shown: FloatRect,
+    /// A moving average of how much tiles would draw, compared to the visible
+    /// part. The latest frame counts for a quarter of it.
+    work: f32,
+    direct: bool,
+    /// The frames since the last look at what tiles would draw.
+    unchecked: u8,
+    used: u64,
+}
+/// How often a layer without tiles is looked at whether tiles would pay off.
+const DIRECT_FRAMES_PER_CHECK: u8 = 4;
+const MAX_ACTIVITIES: usize = 16;
+/// What it costs to draw anything into a tile, in parts of the visible layer.
+const TILE_COST: f32 = 0.06;
+
+/// The tiles that a layer consists of.
+#[derive(Clone, Copy)]
+struct Grid {
+    side: u32,
+    padding: u32,
+    /// The first and the one after the last tile that are visible.
+    x: [i32; 2],
+    y: [i32; 2],
+}
+
+impl Grid {
+    /// The part of the layer that the tiles cover, with some room.
+    fn covered(&self, factor: f32, phase: [f32; 2]) -> Rect {
+        let start = |tile: i32, phase| {
+            (tile as f32 * self.side as f32 - self.padding as f32) / factor - phase - 1.
+        };
+        let length = |[first, end]: [i32; 2]| {
+            ((end - first) as f32 * self.side as f32 + 2. * self.padding as f32) / factor + 2.
+        };
+        Rect::from_xywh(
+            start(self.x[0], phase[0]),
+            start(self.y[0], phase[1]),
+            length(self.x),
+            length(self.y),
+        )
+    }
+
+    fn count(&self) -> i64 {
+        i64::from(self.x[1] - self.x[0]) * i64::from(self.y[1] - self.y[0])
+    }
+
+    /// The pixels that all visible tiles need to draw to follow `changes`, and
+    /// to show what was not `before`, if that has been drawn at all.
+    fn work(&self, changes: &[FloatRect], before: Option<FloatRect>, shown: FloatRect) -> f32 {
+        let side = self.side as f32;
+        let mut work = 0.;
+        for y in self.y[0]..self.y[1] {
+            for x in self.x[0]..self.x[1] {
+                let tile = FloatRect::new(x as f32 * side, y as f32 * side, side, side);
+                // Only what is visible gets drawn, in steps.
+                let part = |shown: FloatRect| {
+                    let shown = shown.intersect(tile)?;
+                    let step = FILL_STEP as f32;
+                    let left = tile.x + libm::floorf((shown.x - tile.x) / step) * step;
+                    let top = tile.y + libm::floorf((shown.y - tile.y) / step) * step;
+                    let right = tile.x + libm::ceilf((shown.right() - tile.x) / step) * step;
+                    let bottom = tile.y + libm::ceilf((shown.bottom() - tile.y) / step) * step;
+                    FloatRect::new(left, top, right - left, bottom - top).intersect(tile)
+                };
+                let Some(needed) = part(shown) else {
+                    continue;
+                };
+                work += needed.width * needed.height;
+                let Some(kept) = before.and_then(part).and_then(|b| b.intersect(needed)) else {
+                    continue;
+                };
+                work -= kept.width * kept.height;
+                let (mut count, mut area) = (0, 0.);
+                let mut bounds: Option<[f32; 4]> = None;
+                for change in changes.iter().filter_map(|change| change.intersect(kept)) {
+                    let [left, top, right, bottom] =
+                        [change.x, change.y, change.right(), change.bottom()];
+                    count += 1;
+                    area += change.width * change.height;
+                    bounds = Some(bounds.map_or([left, top, right, bottom], |b| {
+                        [
+                            b[0].min(left),
+                            b[1].min(top),
+                            b[2].max(right),
+                            b[3].max(bottom),
+                        ]
+                    }));
+                }
+                if count > 0 {
+                    work += TILE_COST * shown.width * shown.height;
+                }
+                // Many regions are drawn as one.
+                work += match bounds {
+                    Some([left, top, right, bottom]) if count > MAX_TILE_PASSES => {
+                        (right - left) * (bottom - top)
+                    }
+                    _ => area,
+                };
+            }
+        }
+        work
+    }
 }
 
 // Only truncating image/icon origins need a sign-dependent key. Text rounds
@@ -128,6 +276,26 @@ pub(super) fn pipeline(table: &ResourceTable) -> Result<RenderPipelineId> {
 
 // Opacity state already makes a recording non-self-contained. Every remaining
 // command except an opaque extension has a known, replayable footprint.
+/// Whether a layer inside of another one gets tiles of its own.
+fn deserves_tiles(list: &DisplayList, bounds: Rect, scale: u32) -> bool {
+    list.reads_backdrop() || bounds.size.height * scale as f32 / 1000. > SIDE as f32 / 2.
+}
+
+/// Whether there can be such a layer at any depth.
+fn holds_own_tiles(list: &DisplayList, scale: u32) -> bool {
+    let commands = list.context().commands();
+    // Looking at each of very many rows in every frame takes too long.
+    commands.len() > 1024
+        || commands.iter().any(|command| match command {
+            PaintCommand::DrawDisplayList { list, .. } => {
+                (list.raster_cache_bounds())
+                    .is_some_and(|bounds| deserves_tiles(list, bounds, scale))
+                    || list.has_cached_descendants() && holds_own_tiles(list, scale)
+            }
+            _ => false,
+        })
+}
+
 fn eligible(list: &DisplayList) -> bool {
     list.is_self_contained() && !list.has_extensions()
 }
@@ -366,6 +534,94 @@ fn subtract_regions(scissor: PixelBounds, regions: &[PixelBounds]) -> Vec<PixelB
 }
 
 impl SgfxPaintEncoder {
+    /// Whether to draw a layer without tiles in this frame. `revisions` gets the
+    /// changes that had to be found out for this.
+    #[allow(clippy::too_many_arguments)]
+    fn draws_directly(
+        &mut self,
+        list: &Arc<DisplayList>,
+        scale: u32,
+        phase: [u32; 2],
+        shown: FloatRect,
+        grid: Grid,
+        covered: Rect,
+        revisions: &mut Vec<(u64, Option<Vec<Rect>>)>,
+    ) -> bool {
+        let previous = (self.raster_activities.iter()).position(|activity| {
+            activity.recording.cache_identity() == list.cache_identity() && activity.scale == scale
+        });
+        let Some(index) = previous else {
+            if self.raster_activities.len() == MAX_ACTIVITIES
+                && let Some(oldest) =
+                    (0..MAX_ACTIVITIES).min_by_key(|index| self.raster_activities[*index].used)
+            {
+                self.raster_activities.swap_remove(oldest);
+            }
+            self.raster_activities.push(Activity {
+                recording: Arc::clone(list),
+                scale,
+                phase,
+                shown,
+                work: 0.,
+                direct: false,
+                unchecked: 0,
+                used: self.frame_serial,
+            });
+            return false;
+        };
+        let activity = &self.raster_activities[index];
+        let factor = scale as f32 / 1000.;
+        let has_phase = activity.phase == phase
+            || (self.raster_tiles.iter()).any(|tile| {
+                tile.list != 0
+                    && tile.cache_identity == list.cache_identity()
+                    && tile.phase == phase
+            });
+        let old = &activity.recording;
+        // To compare the recordings takes a part of what drawing directly saves.
+        let unchecked = activity.unchecked + 1;
+        if activity.direct
+            && has_phase
+            && old.identity() != list.identity()
+            && unchecked < DIRECT_FRAMES_PER_CHECK
+        {
+            let activity = &mut self.raster_activities[index];
+            activity.recording = Arc::clone(list);
+            activity.phase = phase;
+            activity.shown = shown;
+            activity.unchecked = unchecked;
+            activity.used = self.frame_serial;
+            return true;
+        }
+        let changes = if !has_phase {
+            None
+        } else if old.identity() == list.identity() {
+            Some(Vec::new())
+        } else {
+            let changes = list.damage_since_within(old, scale, covered);
+            revisions.push((old.identity(), changes.clone()));
+            changes.map(|changes| {
+                (changes.into_iter())
+                    .map(|rect| FloatRect::from_logical(rect, factor))
+                    .collect()
+            })
+        };
+        let work = match changes {
+            Some(changes) => grid.work(&changes, Some(activity.shown), shown),
+            None => grid.work(&[], None, shown),
+        };
+        let ratio = (work / (shown.width * shown.height).max(1.)).min(1.);
+        let activity = &mut self.raster_activities[index];
+        activity.work += (ratio - activity.work) / 4.;
+        activity.direct = activity.work > if activity.direct { 0.15 } else { 0.3 };
+        activity.recording = Arc::clone(list);
+        activity.phase = phase;
+        activity.shown = shown;
+        activity.unchecked = 0;
+        activity.used = self.frame_serial;
+        activity.direct
+    }
+
     pub(super) fn lower_cached_layer<E: CommandExecutor>(
         &mut self,
         executor: &mut E,
@@ -383,10 +639,7 @@ impl SgfxPaintEncoder {
         // texture and can evict the enclosing viewport's working set on Retina
         // displays. Replay simple rows into that layer; retain independent
         // pictures for tall subviews and expensive backdrop materials.
-        if self.tile_depth > 0
-            && !list.reads_backdrop()
-            && bounds.size.height * scale as f32 / 1000. <= SIDE as f32 / 2.
-        {
+        if self.tile_depth > 0 && !deserves_tiles(list, bounds, scale) {
             return Ok(None);
         }
         // Bake fractional offset phases into separate tiles and composite on
@@ -479,7 +732,7 @@ impl SgfxPaintEncoder {
                 transformed_meshes: Vec::new(),
             }));
         };
-        let live = if list.reads_backdrop() {
+        let mut live = if list.reads_backdrop() {
             live_boundary(list, origin, factor, visible, clips, full)
         } else {
             Vec::new()
@@ -487,14 +740,48 @@ impl SgfxPaintEncoder {
         if live.iter().any(|area| contains_rect(*area, visible)) {
             return Ok(None);
         }
-        let x0 = libm::floorf((visible.x - offset[0]) / side as f32) as i32;
-        let y0 = libm::floorf((visible.y - offset[1]) / side as f32) as i32;
-        let x1 = libm::ceilf((visible.right() - offset[0]) / side as f32) as i32;
-        let y1 = libm::ceilf((visible.bottom() - offset[1]) / side as f32) as i32;
-        let visible_tiles = i64::from(x1 - x0) * i64::from(y1 - y0);
+        let tile = |position: f32| libm::floorf(position / side as f32) as i32;
+        let end = |position: f32| libm::ceilf(position / side as f32) as i32;
+        let mut grid = Grid {
+            side,
+            padding,
+            x: [
+                tile(visible.x - offset[0]),
+                end(visible.right() - offset[0]),
+            ],
+            y: [
+                tile(visible.y - offset[1]),
+                end(visible.bottom() - offset[1]),
+            ],
+        };
+        let visible_tiles = grid.count();
         if visible_tiles > BASE_TILES as i64 {
             return Ok(None);
         }
+        // As much of the layer as the visible tiles cover.
+        let covered = grid.covered(factor, phase_values);
+        let mut revisions: Vec<(u64, Option<Vec<Rect>>)> = Vec::new();
+        // What moves inside of the layer may have tiles that stay as they are.
+        let own_tiles = list.has_cached_descendants() && holds_own_tiles(list, scale);
+        if self.tile_depth == 0 && !list.reads_backdrop() && !own_tiles {
+            let shown = FloatRect::new(
+                visible.x - offset[0],
+                visible.y - offset[1],
+                visible.width,
+                visible.height,
+            );
+            if self.draws_directly(list, scale, phase, shown, grid, covered, &mut revisions) {
+                let (x, y) = (libm::floorf(visible.x), libm::floorf(visible.y));
+                live.push(PixelBounds {
+                    x: x as u32,
+                    y: y as u32,
+                    width: (libm::ceilf(visible.right()) - x) as u32,
+                    height: (libm::ceilf(visible.bottom()) - y) as u32,
+                });
+                grid.x[1] = grid.x[0];
+            }
+        }
+        let ([x0, x1], [y0, y1]) = (grid.x, grid.y);
         let pool_limit = (visible_tiles as usize * 4).clamp(BASE_TILES, MAX_TILES);
         // Reserve visible warm tiles before allocating cold exposed tiles.
         for tile in &mut self.raster_tiles {
@@ -527,14 +814,8 @@ impl SgfxPaintEncoder {
         for (clip, radius) in clips {
             tessellator.push_clip(*clip, *radius)?;
         }
-        let covered = Rect::from_xywh(
-            (x0 as f32 * side as f32 - padding as f32) / factor - phase_values[0] - 1.,
-            (y0 as f32 * side as f32 - padding as f32) / factor - phase_values[1] - 1.,
-            ((x1 - x0) as f32 * side as f32 + 2. * padding as f32) / factor + 2.,
-            ((y1 - y0) as f32 * side as f32 + 2. * padding as f32) / factor + 2.,
-        );
         let mut draws = Vec::new();
-        let mut revisions: Vec<(u64, Option<Vec<Rect>>)> = Vec::new();
+        let separate = list.reads_backdrop();
         for y in y0..y1 {
             for x in x0..x1 {
                 let tile_rect = FloatRect::new(
@@ -551,6 +832,21 @@ impl SgfxPaintEncoder {
                     continue;
                 }
 
+                let shown = tile_rect.intersect(visible).unwrap_or(tile_rect);
+                let shown = [
+                    shown.x - tile_rect.x,
+                    shown.y - tile_rect.y,
+                    shown.right() - tile_rect.x,
+                    shown.bottom() - tile_rect.y,
+                ];
+                let whole = PixelBounds {
+                    x: 0,
+                    y: 0,
+                    width: extent,
+                    height: extent,
+                };
+                // Filters reach into what is around, so their tiles are whole.
+                let gradual = !separate && !own_tiles && padding == 0;
                 let existing = self.raster_tiles.iter().position(|tile| {
                     tile.cache_identity == list.cache_identity()
                         && tile.list != 0
@@ -563,9 +859,12 @@ impl SgfxPaintEncoder {
                         && tile.x == x
                         && tile.y == y
                 });
-                let slot = if let Some(slot) =
-                    existing.filter(|slot| self.raster_tiles[*slot].list == list.identity())
-                {
+                let slot = if let Some(slot) = existing.filter(|slot| {
+                    let tile = &self.raster_tiles[*slot];
+                    tile.list == list.identity()
+                        && (tile.filled == whole
+                            || filled_with(tile.filled, shown, extent) == tile.filled)
+                }) {
                     slot
                 } else {
                     let candidate = self
@@ -605,6 +904,7 @@ impl SgfxPaintEncoder {
                             phase,
                             x,
                             y,
+                            filled: UNFILLED,
                             texture,
                             used: 0,
                         });
@@ -619,12 +919,13 @@ impl SgfxPaintEncoder {
                         .as_ref()
                         .filter(|_| existing.is_some())
                     {
-                        if let Some((_, changes)) =
+                        if previous.identity() == list.identity() {
+                            Some(Vec::new())
+                        } else if let Some((_, changes)) =
                             revisions.iter().find(|(id, _)| *id == previous.identity())
                         {
                             changes.clone()
                         } else {
-                            // As much of it as the visible tiles cover.
                             let changes = list.damage_since_within(previous, scale, covered);
                             revisions.push((previous.identity(), changes.clone()));
                             changes
@@ -642,52 +943,125 @@ impl SgfxPaintEncoder {
                         (padding as f32 - x as f32 * side as f32) / factor,
                         (padding as f32 - y as f32 * side as f32) / factor,
                     );
-                    let selected = list.context_for_region(
-                        Rect::from_xywh(
-                            -tile_offset.x - phase_values[0],
-                            -tile_offset.y - phase_values[1],
-                            extent as f32 / factor,
-                            extent as f32 / factor,
-                        ),
-                        scale,
-                    );
-                    let source = if list.has_cached_descendants() {
-                        list.context()
-                    } else {
-                        &selected
+                    let tile_bounds =
+                        Rect::from_xywh(0., 0., extent as f32 / factor, extent as f32 / factor);
+                    let damage = changes.map(|changes| {
+                        let (x, y) = (
+                            tile_offset.x + phase_values[0],
+                            tile_offset.y + phase_values[1],
+                        );
+                        (changes.iter())
+                            .map(|r| Rect::new(Point::new(r.left() + x, r.top() + y), r.size))
+                            .collect::<Vec<_>>()
+                    });
+                    let areas_of = |regions: Vec<Rect>| {
+                        let mut areas: Vec<_> = regions
+                            .iter()
+                            .filter_map(|region| {
+                                let left = libm::floorf(region.left() * factor).max(0.) as u32;
+                                let top = libm::floorf(region.top() * factor).max(0.) as u32;
+                                let right =
+                                    (libm::ceilf(region.right() * factor) as u32).min(extent);
+                                let bottom =
+                                    (libm::ceilf(region.bottom() * factor) as u32).min(extent);
+                                (right > left && bottom > top).then(|| PixelBounds {
+                                    x: left,
+                                    y: top,
+                                    width: right - left,
+                                    height: bottom - top,
+                                })
+                            })
+                            .collect();
+                        // Filters must not sample foreground left between the
+                        // regions, so those are reconstructed one by one. Other
+                        // regions share one lowering, and many of them one pass:
+                        // drawing at most a tile again costs less than a pass each.
+                        if !separate && areas.len() > MAX_TILE_PASSES {
+                            areas = super::bounding_area(&areas).into_iter().collect();
+                        }
+                        areas
                     };
+                    let tile = &mut self.raster_tiles[slot];
+                    if damage.is_none() {
+                        tile.filled = UNFILLED;
+                        tile.snap_dependencies.clear();
+                    }
+                    let known = tile.snap_dependencies.len();
+                    let mut filled = if gradual && known <= MAX_KEPT_DEPENDENCIES {
+                        filled_with(tile.filled, shown, extent)
+                    } else {
+                        whole
+                    };
+                    let partial =
+                        (!separate && !own_tiles && known <= MAX_KEPT_DEPENDENCIES).then(|| {
+                            // Without anything that reads other pixels, nothing
+                            // but the changes themselves has to be drawn.
+                            let paint = PaintContext::new();
+                            let changed = damage.as_deref().unwrap_or_default();
+                            let changed = paint.reconstruction_regions(changed, tile_bounds, scale);
+                            let mut areas = areas_of(changed);
+                            // Forget what changed out of sight.
+                            let visible = filled_with(UNFILLED, shown, extent);
+                            let is_visible = |area: &PixelBounds| {
+                                intersect_bounds(*area, tile.filled).is_none_or(|area| {
+                                    intersect_bounds(area, visible) == Some(area)
+                                })
+                            };
+                            if gradual && !areas.iter().all(is_visible) {
+                                tile.filled =
+                                    intersect_bounds(tile.filled, visible).unwrap_or(UNFILLED);
+                                filled = visible;
+                            }
+                            areas.retain_mut(|area| {
+                                let within = intersect_bounds(*area, tile.filled);
+                                *area = within.unwrap_or(UNFILLED);
+                                within.is_some()
+                            });
+                            areas.extend(subtract_region(filled, tile.filled));
+                            if areas.len() > MAX_TILE_PASSES {
+                                areas = super::bounding_area(&areas).into_iter().collect();
+                            }
+                            areas
+                        });
+                    let drawn = match partial.as_deref() {
+                        None => Some(tile_bounds),
+                        Some(areas) => super::bounding_area(areas).map(|area| {
+                            Rect::from_xywh(
+                                area.x as f32 / factor,
+                                area.y as f32 / factor,
+                                area.width as f32 / factor,
+                                area.height as f32 / factor,
+                            )
+                        }),
+                    };
+                    let selected = drawn.map_or_else(PaintContext::new, |drawn| {
+                        list.context_for_region(
+                            Rect::new(
+                                Point::new(
+                                    drawn.left() - tile_offset.x - phase_values[0],
+                                    drawn.top() - tile_offset.y - phase_values[1],
+                                ),
+                                drawn.size,
+                            ),
+                            scale,
+                        )
+                    });
+                    let source = if own_tiles { list.context() } else { &selected };
                     let flat =
                         source.raster_tile_composite_context(scene_origin, tile_offset, scale);
                     let nested = flat
                         .commands()
                         .iter()
                         .any(|c| matches!(c, PaintCommand::DrawDisplayList { .. }));
-                    let tile_bounds =
-                        Rect::from_xywh(0., 0., extent as f32 / factor, extent as f32 / factor);
-                    let regions = match changes {
-                        None => alloc::vec![tile_bounds],
-                        Some(changes) => {
-                            let translation = Point::new(
-                                (padding as f32 - x as f32 * side as f32) / factor
-                                    + phase_values[0],
-                                (padding as f32 - y as f32 * side as f32) / factor
-                                    + phase_values[1],
-                            );
-                            let damage = changes
-                                .iter()
-                                .map(|r| {
-                                    Rect::new(
-                                        Point::new(
-                                            r.left() + translation.x,
-                                            r.top() + translation.y,
-                                        ),
-                                        r.size,
-                                    )
-                                })
-                                .collect::<Vec<_>>();
-                            flat.reconstruction_regions(&damage, tile_bounds, scale)
-                        }
-                    };
+                    let is_partial = partial.is_some();
+                    let areas = partial.unwrap_or_else(|| {
+                        areas_of(match damage {
+                            None => alloc::vec![tile_bounds],
+                            Some(damage) => {
+                                flat.reconstruction_regions(&damage, tile_bounds, scale)
+                            }
+                        })
+                    });
                     let dimensions = (self.width, self.height);
                     // Slots stay 512px. Only the active subregion shrinks; keep
                     // the transform/viewport tied to the physical texture size.
@@ -715,31 +1089,6 @@ impl SgfxPaintEncoder {
                     self.optical_vertices = 0;
                     self.backdrop_fallbacks = 0;
                     let rendered = (|| {
-                        let mut areas: Vec<_> = regions
-                            .iter()
-                            .filter_map(|region| {
-                                let left = libm::floorf(region.left() * factor).max(0.) as u32;
-                                let top = libm::floorf(region.top() * factor).max(0.) as u32;
-                                let right =
-                                    (libm::ceilf(region.right() * factor) as u32).min(extent);
-                                let bottom =
-                                    (libm::ceilf(region.bottom() * factor) as u32).min(extent);
-                                (right > left && bottom > top).then(|| PixelBounds {
-                                    x: left,
-                                    y: top,
-                                    width: right - left,
-                                    height: bottom - top,
-                                })
-                            })
-                            .collect();
-                        // Filters must not sample foreground left between the
-                        // regions, so those are reconstructed one by one. Other
-                        // regions share one lowering, and many of them one pass:
-                        // drawing at most a tile again costs less than a pass each.
-                        let separate = list.reads_backdrop();
-                        if !separate && areas.len() > MAX_TILE_PASSES {
-                            areas = super::bounding_area(&areas).into_iter().collect();
-                        }
                         let batches = areas.chunks(if separate { 1 } else { MAX_TILE_PASSES });
                         for areas in batches {
                             let Some(area) = super::bounding_area(areas) else {
@@ -807,7 +1156,7 @@ impl SgfxPaintEncoder {
                         }
                         return self.lower_cached_layer(executor, list, origin, scale, clips, full);
                     }
-                    let dependencies = snap_dependencies(
+                    let mut dependencies = snap_dependencies(
                         &selected,
                         FloatRect::new(
                             (x as f32 * side as f32 - padding as f32) / factor,
@@ -817,6 +1166,15 @@ impl SgfxPaintEncoder {
                         ),
                         scale,
                     );
+                    if is_partial {
+                        // What was there may be gone by now. Keeping it can only
+                        // draw the tile again when that was not needed.
+                        for kept in &self.raster_tiles[slot].snap_dependencies {
+                            if !dependencies.contains(kept) {
+                                dependencies.push(*kept);
+                            }
+                        }
+                    }
                     let snap = snap_signature(&dependencies, scene_origin, phase_values);
                     self.raster_tiles[slot] = Tile {
                         list: list.identity(),
@@ -830,6 +1188,7 @@ impl SgfxPaintEncoder {
                         phase,
                         x,
                         y,
+                        filled,
                         texture,
                         used: self.frame_serial,
                     };
@@ -884,28 +1243,32 @@ impl SgfxPaintEncoder {
                 area.width as f32 / factor,
                 area.height as f32 / factor,
             ));
-            let selected = list.context_for_region(
-                Rect::from_xywh(
-                    area.x as f32 / factor - origin.x,
-                    area.y as f32 / factor - origin.y,
-                    area.width as f32 / factor,
-                    area.height as f32 / factor,
-                ),
-                scale,
+            let region = Rect::from_xywh(
+                area.x as f32 / factor,
+                area.y as f32 / factor,
+                area.width as f32 / factor,
+                area.height as f32 / factor,
             );
+            let selected;
             let local;
             if self.tile_depth > 0 {
+                selected = list.context_for_region(
+                    Rect::new(
+                        Point::new(region.left() - origin.x, region.top() - origin.y),
+                        region.size,
+                    ),
+                    scale,
+                );
                 local = selected.raster_tile_context(scene_origin, base, scale);
                 context.append_at(&local, Point::ZERO);
             } else {
-                context.append_at(&selected, origin);
+                list.append_region_at(&mut context, origin, region, scale);
             }
             context.pop_clip();
             for _ in clips {
                 context.pop_clip();
             }
-            let flat = context.flattened();
-            let live_frame = self.lower_once(&flat, scale, full)?;
+            let live_frame = self.lower_once(&context, scale, full)?;
             retained::append_frame(self, &mut frame, live_frame)?;
         }
         Ok(Some(frame))
@@ -1088,8 +1451,8 @@ mod tests {
         frame(&mut renderer, &mut trace, &list, -450.).unwrap();
         assert_eq!(
             trace.targets.iter().filter(|id| **id != target).count(),
-            1,
-            "only the exposed tile is new"
+            2,
+            "only what came into view of these two tiles is new"
         );
         trace.targets.clear();
         frame(&mut renderer, &mut trace, &list, -30.).unwrap();
@@ -1429,13 +1792,12 @@ mod tests {
         let list = paint.into_cached_layer(Rect::from_xywh(0., 0., 200., 100000.));
         let mut trace = Trace::default();
         for row in 0..BASE_TILES + 16 {
-            frame(
-                &mut renderer,
-                &mut trace,
-                &list,
-                -(row as f32 * SIDE as f32),
-            )
-            .unwrap();
+            // Resting in between, as tiles are not worth it for a list that is
+            // elsewhere in every frame.
+            for _ in 0..8 {
+                let offset = -(row as f32 * SIDE as f32);
+                frame(&mut renderer, &mut trace, &list, offset).unwrap();
+            }
             assert!(renderer.raster_tiles.len() <= BASE_TILES);
         }
         assert_eq!(renderer.raster_tiles.len(), BASE_TILES);
