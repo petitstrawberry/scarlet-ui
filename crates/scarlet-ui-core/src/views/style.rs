@@ -235,10 +235,19 @@ impl GlassMaterial {
     }
 
     /// Small interactive face; a shorter kernel keeps thumb work bounded.
+    ///
+    /// It is light in both schemes: a dark one is lost on a dark track, where
+    /// no shadow shows its edge either.
     pub fn thumb() -> Self {
+        let palette = ColorPalette::current();
+        let tint = match palette.scheme() {
+            crate::color::ColorScheme::Light => palette.surface().with_opacity(0.72),
+            // Less of the track shows through, which would darken it.
+            crate::color::ColorScheme::Dark => palette.text_primary().with_opacity(0.9),
+        };
         Self {
             blur_radius: 6.0,
-            tint: ColorPalette::current().surface().with_opacity(0.72),
+            tint,
         }
     }
 
