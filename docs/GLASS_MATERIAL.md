@@ -151,9 +151,10 @@ readability; explicit zero-radius material remains translucent. Both renderers
 expose a per-frame `backdrop_fallback_count()` diagnostic.
 
 SGFX copies the expanded ROI at the command position, downsamples, performs
-separable weighted texture taps, and composites the rounded result. It uses
-portable fixed texture rendering, not the programmable path unsupported by the
-pinned SGFX web backend. Texture/work budgets, 64 filters per frame and a
+separable weighted texture taps, and composites the rounded result. Windows,
+macOS, Linux and browsers do this with shaders at full resolution, and Scarlet
+does where its driver supports them. Portable fixed texture rendering remains for
+other SGFX backends. Texture/work budgets, 64 filters per frame and a
 reconstruction-quality guard produce a solid semantic-tint fallback instead of
 silently broadening a tiny blur on a huge panel. `backdrop_fallback_count()`
 exposes that event. Backend resource failures still propagate normally.
