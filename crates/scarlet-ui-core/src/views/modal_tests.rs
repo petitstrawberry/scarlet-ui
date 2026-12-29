@@ -13,6 +13,9 @@ use crate::views::{
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
 
+#[path = "toast_tests.rs"]
+mod toasts;
+
 const WIDTH: usize = 420;
 const HEIGHT: usize = 320;
 
@@ -1176,6 +1179,18 @@ fn text_on_glass_is_legible_whatever_is_behind() {
             assert!(text >= 4.5, "{scheme:?} over dimmed {behind:?}: {text}");
         }
     }
+}
+
+#[test]
+fn a_long_message_of_an_alert_wraps() {
+    let height = |message: &str| {
+        let alert = Alert::new("Title").message(message);
+        let mut host = Host::new(Text::new("Base").alert(state(true), alert));
+        host.settle();
+        host.find(AlertRole, "Title").bounds.size.height
+    };
+    let line = height("Short");
+    assert!(height(&"Quite a few words that need more room. ".repeat(4)) > line + 30.0);
 }
 
 /// What a renderer without blur shows of the thumb and of what is around it.

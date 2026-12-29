@@ -1,4 +1,4 @@
-# Sheets, alerts, popovers and tooltips
+# Sheets, alerts, popovers, tooltips and toasts
 
 A sheet presents any view above the window until it is dismissed. An alert asks
 a short question that has to be answered. Both are driven by a `State` and can be
@@ -161,3 +161,32 @@ The content closure runs when the modal is shown and again whenever the
 presenting view is described anew. State read by views inside the modal updates
 it as usual. A view whose modal is not shown costs one state subscription, and one
 with a tooltip not even that.
+
+## Toasts
+
+A toast says something that needs no answer, above the bottom of the window. Give
+the content of the window a list of them once, and add to it from anywhere:
+
+```rust
+let toasts = State::new(StateId::new(3), Vec::new());
+let messages = toasts.clone();
+
+let content = Button::new("Delete")
+    .on_click(move || {
+        messages.update(|list| {
+            list.push(Toast::new("Moved to the bin").action("Undo", restore));
+        });
+    })
+    .toasts(toasts);
+```
+
+`Toast::success`, `Toast::warning` and `Toast::error` have a mark. Several toasts
+are stacked, the newest at the bottom, and are above sheets and alerts. Each leaves
+the list by itself after 4 seconds, or 8 with an action; `duration` changes that, and
+with `Duration::MAX` it stays until it is closed. The time does not run out while
+the pointer is on the toast. A long text wraps.
+
+Toasts take clicks only where they are and never take focus by themselves, but Tab
+reaches their buttons. Assistive technology announces them when it has finished
+speaking, and errors at once. What an action does should also be possible
+elsewhere, as the toast goes away.

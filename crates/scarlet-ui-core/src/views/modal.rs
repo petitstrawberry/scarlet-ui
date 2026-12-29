@@ -1,4 +1,4 @@
-//! Sheets, alerts, popovers and tooltips: content presented above its window.
+//! Sheets, alerts, popovers, tooltips and toasts: content presented above its window.
 //!
 //! A presenter is a layout-transparent modifier that stays where it is in the
 //! tree and only says what to present. The pipeline collects these after a
@@ -11,6 +11,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::{vec, vec::Vec};
 use core::any::Any;
+use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, AccessibilityRole};
@@ -22,11 +23,13 @@ use crate::element::{
 use crate::environment::{self, Transplanted, Values};
 use crate::event::{Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Phase, TouchGesture};
 use crate::geometry::{Alignment, EdgeInsets, Point, Rect, Size};
+use crate::pipeline::PipelineId;
 use crate::renderer::PaintContext;
 use crate::state::{Listenable, State};
 use crate::view::{View, ViewExt, ViewKey};
 
 use super::modifiers::{AccessibilityView, TransitionView};
+use super::toast::{self, Toast};
 use super::{
     Button, ElevationRole, HStack, Keyed, Surface, SurfaceRole, Text, TextStyle, TextTone, VStack,
 };
@@ -99,6 +102,11 @@ impl Presentation {
         }
     }
 
+    /// Whether this belongs above everything else, whenever it came.
+    pub(crate) fn is_on_top(&self) -> bool {
+        self.kind == LayerKind::Toasts
+    }
+
     /// Whether the panel follows the presenting view.
     pub(crate) fn is_anchored(&self) -> bool {
         self.edge.is_some()
@@ -126,6 +134,7 @@ impl Presentation {
             dimming: None,
         };
         let nearby = Transition::opacity().animation(APPEAR_NEARBY);
+        let fade = Transition::opacity().animation(APPEAR);
         match self.kind {
             LayerKind::Popover => {
                 return vec![keyed(
@@ -135,6 +144,7 @@ impl Presentation {
                 )];
             }
             LayerKind::Tooltip => return vec![keyed(self.kind, panel, nearby)],
+            LayerKind::Toasts => return vec![keyed(self.kind, panel, fade)],
             // In place of what was grabbed, so at once.
             LayerKind::Dragged => {
                 return vec![keyed(
@@ -157,7 +167,6 @@ impl Presentation {
             follow: None,
             dimming: Some(self.dimming),
         };
-        let fade = Transition::opacity().animation(APPEAR);
         vec![
             keyed(LayerKind::Scrim, scrim, fade),
             keyed(
@@ -180,10 +189,11 @@ pub(crate) enum LayerKind {
     Tooltip,
     /// The preview of a drag.
     Dragged,
+    Toasts,
 }
 
 impl LayerKind {
-    const COUNT: u64 = 5;
+    const COUNT: u64 = 6;
 
     /// The kind of a child that a window mounted for a presentation.
     pub(crate) fn of(element: &dyn Element) -> Option<Self> {
@@ -195,7 +205,8 @@ impl LayerKind {
             1 => Self::Panel,
             2 => Self::Popover,
             3 => Self::Tooltip,
-            _ => Self::Dragged,
+            4 => Self::Dragged,
+            _ => Self::Toasts,
         })
     }
 
@@ -265,6 +276,42 @@ trait Source {
     /// The state that asks for the presentation. A tooltip has none.
     fn state(&self) -> Option<&dyn Listenable>;
     fn present(&self, options: &Options) -> Option<Presentation>;
+    /// Prepare to present in this pipeline. Returns what to run afterwards.
+    fn advance(&self, _: PipelineId) -> Option<Action> {
+        None
+    }
+}
+
+struct ToastSource {
+    toasts: State<Vec<Toast>>,
+    /// The pipeline that shows them.
+    owner: Cell<Option<PipelineId>>,
+}
+
+impl Source for ToastSource {
+    fn state(&self) -> Option<&dyn Listenable> {
+        Some(&self.toasts)
+    }
+
+    fn present(&self, _: &Options) -> Option<Presentation> {
+        Some(Presentation {
+            kind: LayerKind::Toasts,
+            edge: None,
+            role: AccessibilityRole::Group,
+            label: String::new(),
+            content: toast::stack(&self.toasts, self.owner.get())?,
+            cancel: None,
+            click_outside: None,
+            confirm: None,
+            follow: None,
+            dimming: Color::CLEAR,
+        })
+    }
+
+    fn advance(&self, owner: PipelineId) -> Option<Action> {
+        self.owner.set(Some(owner));
+        toast::advance(&self.toasts, owner)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -360,6 +407,7 @@ impl Source for HelpSource {
         let (width, _) = crate::graphics::measure_text_sized(&self.text, size);
         let text = Text::new(self.text.clone())
             .text_style(TextStyle::Caption)
+            .line_limit(None)
             .frame_width((width as f32 + 1.0).min(TOOLTIP_WIDTH))
             .content_alignment(Alignment::Leading)
             .padding_insets(EdgeInsets::new(8.0, 5.0, 8.0, 5.0));
@@ -430,6 +478,11 @@ impl<V: View> PresentationView<V> {
                 absent: || None,
             },
         )
+    }
+
+    pub(crate) fn toasts(inner: V, toasts: State<Vec<Toast>>) -> Self {
+        let owner = Cell::new(None);
+        Self::with_source(inner, ToastSource { toasts, owner })
     }
 
     pub(crate) fn alert(inner: V, shown: State<bool>, alert: Alert) -> Self {
@@ -622,13 +675,17 @@ impl PresenterRenderObject {
     }
 
     /// What to show now, and what to run because it just stopped showing.
-    pub(crate) fn sync(&mut self) -> (Option<Presentation>, Option<Action>) {
+    pub(crate) fn sync(
+        &mut self,
+        owner: PipelineId,
+    ) -> (Option<Presentation>, impl Iterator<Item = Action> + use<>) {
+        let advanced = self.source.advance(owner);
         let presentation = self.presentation();
         let was_presented = core::mem::replace(&mut self.presented, presentation.is_some());
         let dismissed = (was_presented && !self.presented)
             .then(|| self.options.on_dismiss.clone())
             .flatten();
-        (presentation, dismissed)
+        (presentation, advanced.into_iter().chain(dismissed))
     }
 }
 
@@ -691,6 +748,7 @@ impl ModalLayer {
         object.passive = matches!(self.kind, LayerKind::Tooltip | LayerKind::Dragged);
         object.follow = self.follow;
         object.edge = self.edge;
+        object.at_bottom = self.kind == LayerKind::Toasts;
         object.properties = self
             .kind
             .is_modal()
@@ -740,6 +798,8 @@ pub(crate) struct ModalLayerRenderObject {
     /// Lets the pointer through to what is below, panel included.
     passive: bool,
     edge: Option<Edge>,
+    /// Rests on the bottom of the window and takes no input beside its panel.
+    at_bottom: bool,
     /// Bounds of the presenting view, once it was laid out.
     anchor: Option<Rect>,
     follow: Option<Follow>,
@@ -757,6 +817,12 @@ impl ModalLayerRenderObject {
             let grab = grab.unwrap_or(Point::new(panel.width / 2.0, panel.height / 2.0));
             // Not kept inside the window: it stays with the pointer.
             return Point::new(libm::roundf(at.x - grab.x), libm::roundf(at.y - grab.y));
+        }
+        if self.at_bottom {
+            return Point::new(
+                libm::floorf((self.size.width - panel.width) / 2.0).max(0.0),
+                libm::floorf(self.size.height - panel.height - MARGIN).max(0.0),
+            );
         }
         let (Some(edge), Some(anchor)) = (self.edge, self.anchor) else {
             return Point::new(
@@ -855,6 +921,9 @@ impl ElementRenderObject for ModalLayerRenderObject {
 
     // Take the pointer everywhere, so nothing below the modal sees it.
     fn hit_test(&self, point: Point) -> bool {
+        if self.at_bottom {
+            return self.panel.contains(point);
+        }
         Rect::new(Point::ZERO, self.size).contains(point)
     }
 
@@ -1140,11 +1209,15 @@ impl Alert {
             };
 
         let mut text: Vec<Box<dyn View>> = vec![Box::new(
-            Text::new(self.title.clone()).text_style(TextStyle::Headline),
+            Text::new(self.title.clone())
+                .text_style(TextStyle::Headline)
+                .line_limit(None),
         )];
         if !self.message.is_empty() {
             text.push(Box::new(
-                Text::new(self.message.clone()).tone(TextTone::Secondary),
+                Text::new(self.message.clone())
+                    .tone(TextTone::Secondary)
+                    .line_limit(None),
             ));
         }
         let text = VStack::new(text)

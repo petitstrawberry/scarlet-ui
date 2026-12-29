@@ -57,7 +57,7 @@ impl Interaction {
     }
 
     /// The face of something small to press, such as an empty check box.
-    fn face(&self, palette: &ColorPalette, bounds: Rect) -> Color {
+    pub(crate) fn face(&self, palette: &ColorPalette, bounds: Rect) -> Color {
         let is_in = |at: Option<Point>| at.is_some_and(|at| bounds.contains(at));
         let strength = match (self.enabled, is_in(self.pressed), is_in(self.hovered)) {
             (false, ..) => 0.05,
@@ -411,7 +411,14 @@ impl ElementRenderObject for ControlRenderObject {
 }
 
 /// A line of text at a point, in the middle of `height`.
-fn draw_label(ctx: &mut PaintContext, x: f32, top: f32, height: f32, text: &str, color: Color) {
+pub(crate) fn draw_label(
+    ctx: &mut PaintContext,
+    x: f32,
+    top: f32,
+    height: f32,
+    text: &str,
+    color: Color,
+) {
     if !text.is_empty() {
         let size = super::style::CONTROL_FONT_SIZE;
         let y = top + super::style::control_text_y(height, size);
@@ -419,7 +426,7 @@ fn draw_label(ctx: &mut PaintContext, x: f32, top: f32, height: f32, text: &str,
     }
 }
 
-fn label_width(text: &str) -> f32 {
+pub(crate) fn label_width(text: &str) -> f32 {
     if text.is_empty() {
         return 0.0;
     }
@@ -428,7 +435,7 @@ fn label_width(text: &str) -> f32 {
 }
 
 /// The label as far as it fits.
-fn fitting(text: &str, room: f32) -> alloc::string::String {
+pub(crate) fn fitting(text: &str, room: f32) -> alloc::string::String {
     let measure = crate::graphics::TextMeasure::new(text, super::style::CONTROL_FONT_SIZE);
     super::text_fit::shorten(text, &measure, room, super::Truncation::Tail)
 }
