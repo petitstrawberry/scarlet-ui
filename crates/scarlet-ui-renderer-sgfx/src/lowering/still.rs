@@ -2,21 +2,19 @@
 //!
 //! What scrolls or moves on a panel of glass is painted after the panel. Without
 //! this, the panel would be blurred again for each of these frames, although
-//! nothing behind it changed.
+//! nothing behind it changed. A large panel is kept as soon as the first
+//! frame has it, so that not even the next one has to wait for it.
 use super::*;
 use scarlet_ui_core::renderer::PaintRegion;
-
-/// How often a frame has to start the same before its pixels are kept.
-const REPEATS: u32 = 2;
 
 #[derive(Default)]
 pub(super) struct Still {
     /// The last frame, up to a command that can change without looking so.
     commands: Vec<PaintCommand>,
+    /// Whether there was no last frame.
+    is_first: bool,
     background: Option<UiColor>,
     scale_milli: u32,
-    /// How many frames in a row would have been cheaper with the pixels.
-    repeats: u32,
     texture: Option<TextureId>,
     /// How many commands the texture shows, and where.
     kept: Option<(usize, PixelBounds)>,
@@ -26,7 +24,6 @@ impl Still {
     pub(super) fn invalidate(&mut self) {
         self.kept = None;
         self.commands.clear();
-        self.repeats = 0;
     }
 
     /// Take the commands of the next frame, and return how many of them are
@@ -37,6 +34,7 @@ impl Still {
             self.background = Some(background);
             self.scale_milli = scale;
         }
+        self.is_first = self.commands.is_empty();
         let same = (self.commands.iter().zip(commands))
             .take_while(|(last, next)| last == next)
             .count();
@@ -96,6 +94,25 @@ impl SgfxPaintEncoder {
         }
     }
 
+    /// How many commands there are up to the first glass that covers a third of
+    /// the target, if these can be kept.
+    fn through_large_glass(&self, paint: &PaintContext<'_>, scale_milli: u32) -> Option<usize> {
+        let scale = scale_milli.max(1) as f32 / 1000.;
+        let target = self.width as f32 * self.height as f32 / (scale * scale);
+        let is_large = |index: usize| {
+            let context = paint.command_context(index);
+            let dependencies = context.paint_dependencies(scale_milli);
+            dependencies.iter().any(|dependencies| {
+                dependencies.reads != PaintRegion::Empty
+                    && matches!(dependencies.writes, PaintRegion::Rect(rect)
+                        if rect.size.width * rect.size.height * 3. >= target)
+            })
+        };
+        (self.still.commands.iter().enumerate())
+            .position(|(index, command)| reads_backdrop(command) && is_large(index))
+            .map(|index| index + 1)
+    }
+
     /// Draw the areas on kept pixels of what comes first in the frame, if that
     /// spares blurring for glass in there. Returns whether it did.
     #[expect(clippy::too_many_arguments, reason = "The parts of one frame")]
@@ -114,6 +131,13 @@ impl SgfxPaintEncoder {
             return Ok(false);
         }
         let same = self.still.advance(commands, background, scale_milli);
+        let whole = PixelBounds {
+            x: 0,
+            y: 0,
+            width: self.width,
+            height: self.height,
+        };
+        let is_first = self.still.is_first && areas.iter().any(|area| *area == whole);
         let logical = self.logical_areas(areas, scale_milli);
         // Glass that would be blurred for this frame but shows the same again.
         let spared = |range: core::ops::Range<usize>| {
@@ -141,14 +165,13 @@ impl SgfxPaintEncoder {
                             })
                 })
         };
-        if !spared(0..same) {
-            self.still.repeats = 0;
+        let same = if spared(0..same) {
+            same
+        } else if is_first && let Some(count) = self.through_large_glass(paint, scale_milli) {
+            count
+        } else {
             return Ok(false);
-        }
-        self.still.repeats = self.still.repeats.saturating_add(1);
-        if self.still.repeats < REPEATS {
-            return Ok(false);
-        }
+        };
         // Keep on using what there is, unless more glass could be spared.
         let kept = self.still.kept.filter(|(count, _)| !spared(*count..same));
         let count = kept.map_or(same, |(count, _)| count);
@@ -246,6 +269,15 @@ mod tests {
 
         /// How many passes a frame takes that changes the content of the glass.
         fn passes(&mut self, paint: &PaintContext<'_>, scale: u32) -> usize {
+            self.passes_for(paint, scale, (50, 80, 120, 120))
+        }
+
+        fn passes_for(
+            &mut self,
+            paint: &PaintContext<'_>,
+            scale: u32,
+            damage: (u32, u32, u32, u32),
+        ) -> usize {
             let mut executor = RecordingExecutor::default();
             self.0
                 .encode_frame(
@@ -255,7 +287,7 @@ mod tests {
                     paint,
                     UiColor::WHITE,
                     scale,
-                    &[(50, 80, 120, 120)],
+                    &[damage],
                 )
                 .unwrap();
             let kinds = executor.command_kinds.iter().flatten();
@@ -270,7 +302,20 @@ mod tests {
             .map(|step| setup.passes(&frame(UiColor::BLUE, 100. + step as f32), 1000))
             .collect();
         assert!(passes[0] > 2, "the glass needs passes: {passes:?}");
-        assert_eq!(passes[3..], [1; 5], "{passes:?}");
+        assert_eq!(passes[2..], [1; 6], "{passes:?}");
+    }
+
+    #[test]
+    fn a_large_panel_in_the_first_frame_is_not_blurred_for_the_next_one() {
+        let mut setup = Setup::new();
+        let first = frame(UiColor::BLUE, 100.);
+        assert!(setup.passes_for(&first, 1000, (0, 0, 400, 400)) > 2);
+        assert_eq!(setup.passes(&frame(UiColor::BLUE, 101.), 1000), 1);
+        assert!(setup.passes(&frame(UiColor::RED, 102.), 1000) > 2);
+        // Less than a third of the target.
+        let mut setup = Setup(SgfxPaintEncoder::new(800, 800, false).unwrap());
+        setup.passes_for(&first, 1000, (0, 0, 800, 800));
+        assert!(setup.0.still.kept.is_none());
     }
 
     #[test]

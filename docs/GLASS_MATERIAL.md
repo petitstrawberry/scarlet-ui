@@ -152,12 +152,17 @@ expose a per-frame `backdrop_fallback_count()` diagnostic.
 
 SGFX copies the expanded ROI at the command position, downsamples, performs
 separable weighted texture taps, and composites the rounded result. Windows,
-macOS, Linux and browsers do this with shaders at full resolution, and Scarlet
-does where its driver supports them. Portable fixed texture rendering remains for
+macOS, Linux and browsers do this with shaders, and Scarlet does where its driver
+supports them. The shaders work at full resolution for a blur of less than 16
+physical pixels, at half of it up to 32, and at a quarter from there on. Portable fixed texture rendering remains for
 other SGFX backends. Texture/work budgets, 64 filters per frame and a
 reconstruction-quality guard produce a solid semantic-tint fallback instead of
 silently broadening a tiny blur on a huge panel. `backdrop_fallback_count()`
 exposes that event. Backend resource failures still propagate normally.
+
+The finished pixels of glass are kept while nothing in or behind it changes, so
+content that scrolls on a panel does not blur it again. This starts with the
+second frame, or with the first one if the glass covers a third of the window.
 
 A standalone legacy popup window cannot see the parent app's pixels. Its Menu
 buffer remains opaque and readable rather than claiming cross-window blur.
