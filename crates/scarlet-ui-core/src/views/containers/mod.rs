@@ -10,6 +10,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Deref;
 
+mod flow;
 mod hstack;
 mod measured;
 mod vstack;
@@ -21,6 +22,7 @@ mod tests;
 #[cfg(test)]
 pub(crate) use {hstack::HStackRenderObject, vstack::VStackRenderObject};
 
+pub use flow::FlowStack;
 pub use hstack::HStack;
 pub use vstack::VStack;
 pub use zstack::{ZStack, ZStackRenderObject};

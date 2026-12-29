@@ -11,6 +11,7 @@ pub(crate) mod controls;
 mod divider;
 pub(crate) mod drag_drop;
 mod either;
+mod geometry_reader;
 mod grid;
 mod header;
 mod icon;
@@ -123,4 +124,5 @@ pub use modifiers::{
 };
 
 // Re-export containers for convenience
-pub use containers::{HStack, VStack, ZStack, ZStackRenderObject};
+pub use containers::{FlowStack, HStack, VStack, ZStack, ZStackRenderObject};
+pub use geometry_reader::GeometryReader;

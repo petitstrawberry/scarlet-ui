@@ -712,6 +712,18 @@ mod tests {
 
     #[test]
     fn dense_label_relayout_reuses_intrinsics_and_invalidates_content_size_and_font_revision() {
+        // Another test can load a fallback face at any time, and that rightly
+        // has labels measured again. Only a run without that counts.
+        loop {
+            let revision = graphics::text_font_revision();
+            let result = std::panic::catch_unwind(count_measurements);
+            if graphics::text_font_revision() == revision {
+                return result.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            }
+        }
+    }
+
+    fn count_measurements() {
         // The first ellipsis may load a fallback face, which moves the font
         // revision once; settle it before counting measurements.
         graphics::measure_text_sized(text_fit::ELLIPSIS, 13.);

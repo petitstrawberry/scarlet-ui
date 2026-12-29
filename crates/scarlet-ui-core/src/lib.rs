@@ -194,9 +194,10 @@ pub use views::{
     VerticalSizeClass, WindowSizeClass,
 };
 pub use views::{
-    Button, ChromeStyle, ElevationRole, GlassMaterial, HStack, LazyVStack, Rectangle, Spacer,
-    SplitAxis, SplitAxisPolicy, SplitView, Surface, SurfaceRole, SurfaceStyle, Text, TextField,
-    TextStyle, TextTone, VStack, Window, WindowContentLayout, WindowShadow, ZStack,
+    Button, ChromeStyle, ElevationRole, FlowStack, GeometryReader, GlassMaterial, HStack,
+    LazyVStack, Rectangle, Spacer, SplitAxis, SplitAxisPolicy, SplitView, Surface, SurfaceRole,
+    SurfaceStyle, Text, TextField, TextStyle, TextTone, VStack, Window, WindowContentLayout,
+    WindowShadow, ZStack,
 };
 pub use views::{Checkbox, DisclosureGroup, Picker, PickerStyle, Spinner, StepValue, Stepper};
 pub use views::{DraggableView, DropDestinationView};
@@ -280,11 +281,11 @@ pub mod prelude {
         WindowSizeClass,
     };
     pub use crate::views::{
-        Button, ChromeStyle, Either, Either3, Either4, Either5, Either6, ElevationRole,
-        GlassMaterial, HStack, LazyVStack, NavigationHeader, NavigationPresentation,
-        NavigationSidebarStyle, Rectangle, Spacer, SplitAxis, SplitAxisPolicy, SplitView, Surface,
-        SurfaceRole, SurfaceStyle, Text, TextField, TextStyle, TextTone, VStack, Window,
-        WindowContentLayout, WindowShadow, ZStack,
+        Button, ChromeStyle, Either, Either3, Either4, Either5, Either6, ElevationRole, FlowStack,
+        GeometryReader, GlassMaterial, HStack, LazyVStack, NavigationHeader,
+        NavigationPresentation, NavigationSidebarStyle, Rectangle, Spacer, SplitAxis,
+        SplitAxisPolicy, SplitView, Surface, SurfaceRole, SurfaceStyle, Text, TextField, TextStyle,
+        TextTone, VStack, Window, WindowContentLayout, WindowShadow, ZStack,
     };
     pub use crate::views::{Checkbox, DisclosureGroup, Picker, PickerStyle, Spinner, Stepper};
     pub use crate::views::{
