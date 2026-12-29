@@ -1,15 +1,56 @@
-//! Persistent portable rim geometry. Background sampling remains live; only
-//! the background-independent optical contour is reused across frames.
+//! Persistent geometry of rims and shadows. Background sampling remains live;
+//! only what does not depend on the background is reused across frames.
 use super::*;
 use scarlet_ui_core::geometry::Rect;
 
-const MAX_ENTRIES: usize = 64;
+const MAX_ENTRIES: usize = 128;
 // One frame-sized GPU arena, allocated once. Recycle ranges instead of
 // defining a new immutable SGFX buffer for every hover, resize or opacity.
 const CAPACITY: usize = MAX_FRAME_VERTICES;
 
+#[derive(Clone, Copy, PartialEq)]
+enum Key {
+    Rim([u32; 5]),
+    Shadow([u32; 12]),
+}
+
+/// A rounded rectangle whose shadow is drawn.
+#[derive(Clone, Copy)]
+pub(super) struct Shadow {
+    pub rect: Rect,
+    pub radius: f32,
+    pub offset: scarlet_ui_core::geometry::Offset,
+    pub blur: f32,
+    pub spread: f32,
+}
+
+impl Shadow {
+    /// The rounded rectangles it is made of, with their part of its opacity.
+    pub(super) fn layers(self) -> impl Iterator<Item = (Rect, f32, f32)> {
+        let blur = self.blur.max(0.0);
+        SHADOW_LAYER_WEIGHTS
+            .iter()
+            .enumerate()
+            .map(move |(index, weight)| {
+                let distance = if SHADOW_LAYER_COUNT > 1 {
+                    (SHADOW_LAYER_COUNT - index - 1) as f32 / (SHADOW_LAYER_COUNT - 1) as f32
+                } else {
+                    0.0
+                };
+                let expansion = self.spread + blur * distance;
+                let rect = Rect::from_xywh(
+                    self.rect.origin.x + self.offset.dx - expansion,
+                    self.rect.origin.y + self.offset.dy - expansion,
+                    self.rect.size.width + expansion * 2.0,
+                    self.rect.size.height + expansion * 2.0,
+                );
+                (rect, (self.radius + expansion).max(0.0), *weight)
+            })
+    }
+}
+
 struct Entry {
-    key: [u32; 5],
+    key: Key,
     first: usize,
     count: usize,
     bounds: FloatRect,
@@ -25,6 +66,12 @@ pub(super) struct OpticalCache {
 }
 
 impl OpticalCache {
+    #[cfg(test)]
+    pub(super) fn pending_bytes(&self) -> Vec<u8> {
+        let entries = self.entries.iter();
+        entries.flat_map(|entry| entry.bytes.clone()).collect()
+    }
+
     fn free_range(&mut self, count: usize) -> Option<usize> {
         self.entries.sort_by_key(|entry| entry.first);
         let mut first = 0;
@@ -78,64 +125,158 @@ impl SgfxPaintEncoder {
         let Some(scissor) = tessellator.effective_scissor() else {
             return Ok(None);
         };
-        let key = [
+        let key = Key::Rim([
             rect.size.width.to_bits(),
             rect.size.height.to_bits(),
             radius.to_bits(),
             opacity.to_bits(),
             scale.to_bits(),
-        ];
-        let index = if let Some(index) = self
-            .optical_cache
-            .entries
-            .iter()
-            .position(|entry| entry.key == key)
-        {
-            index
-        } else {
-            let template = tessellator.rim_template(rect, radius)?;
-            if template.is_empty() {
-                return Ok(None);
+        ]);
+        let index = match self.optical_entry(key) {
+            Some(index) => index,
+            None => {
+                let mut vertices = tessellator.rim_template(rect, radius)?.as_ref().clone();
+                for vertex in &mut vertices {
+                    vertex.color[3] *= opacity;
+                }
+                let Some(index) = self.add_optical_entry(key, &vertices)? else {
+                    return Ok(None);
+                };
+                index
             }
-            let Some(first) = self
-                .optical_cache
-                .reserve(template.len(), self.frame_serial)
-            else {
-                return Ok(None);
-            };
-            if self.optical_cache.buffer.is_none() {
-                self.optical_cache.buffer = Some(
-                    self.table
-                        .define_buffer(
-                            BufferDesc::new(
-                                (CAPACITY * PAINT_VERTEX_STRIDE as usize) as u64,
-                                BufferUsage::VERTEX | BufferUsage::COPY_DST,
-                            )
-                            .map_err(|_| Error::sgfx(Stage::DefineResources))?,
-                        )
-                        .map_err(|_| Error::sgfx(Stage::DefineResources))?
-                        .id(),
-                );
-            }
-            let mut vertices = template.as_ref().clone();
-            for vertex in &mut vertices {
-                vertex.color[3] *= opacity;
-            }
-            let bytes = encode_paint_vertices(&vertices)?;
-            self.optical_cache.entries.push(Entry {
-                key,
-                first,
-                count: vertices.len(),
-                bounds: retained::vertex_bounds(&bytes),
-                bytes,
-                used: self.frame_serial,
-                uploaded: false,
-            });
-            self.optical_cache.entries.len() - 1
         };
+        let offset = [rect.left() * scale, rect.top() * scale];
+        Ok(Some(self.optical_draw(index, offset, scissor)))
+    }
+
+    /// The layers of a shadow as one draw. Returns `None` if they have to be
+    /// tessellated for this place.
+    pub(super) fn cached_shadow_mesh(
+        &mut self,
+        tessellator: &Tessellator,
+        shadow: Shadow,
+        color: [f32; 4],
+        scale_milli: u32,
+    ) -> Result<Option<Draw>> {
+        // A recorded mesh keeps its own vertices.
+        if self.recording_mesh || tessellator.is_transformed() {
+            return Ok(None);
+        }
+        let Some((outer, radius, _)) = shadow.layers().find(|(rect, _, _)| {
+            // The first one is the largest.
+            rect.size.width > 0.0 && rect.size.height > 0.0
+        }) else {
+            return Ok(None);
+        };
+        if !tessellator.rim_is_uncut(outer, radius) {
+            return Ok(None);
+        }
+        let Some(scissor) = tessellator.effective_scissor() else {
+            return Ok(None);
+        };
+        let scale = scale_milli.max(1) as f32 / 1000.0;
+        let rect = shadow.rect;
+        let key = Key::Shadow(
+            [
+                rect.size.width,
+                rect.size.height,
+                shadow.radius,
+                shadow.offset.dx,
+                shadow.offset.dy,
+                shadow.blur,
+                shadow.spread,
+                color[0],
+                color[1],
+                color[2],
+                color[3],
+                scale,
+            ]
+            .map(f32::to_bits),
+        );
+        let index = match self.optical_entry(key) {
+            Some(index) => index,
+            None => {
+                // Away from the edges of a frame that holds all of it.
+                let start = 8.0;
+                let size = |length: f32| libm::ceilf((length + 2.0 * start) * scale) as u32;
+                let (width, height) = (size(outer.size.width), size(outer.size.height));
+                let place = |rect: Rect| {
+                    Rect::from_xywh(
+                        rect.left() - outer.left() + start,
+                        rect.top() - outer.top() + start,
+                        rect.size.width,
+                        rect.size.height,
+                    )
+                };
+                let area = FloatRect::new(0., 0., width as f32, height as f32);
+                let mut mesh = Tessellator::new(scale_milli.max(1), width, height, area)?;
+                for (rect, radius, weight) in shadow.layers() {
+                    if let Some(geometry) = mesh.fill_rounded_rect(place(rect), radius)? {
+                        let mut color = color;
+                        color[3] *= weight;
+                        mesh.color_geometry(geometry, color)?;
+                    }
+                }
+                let mut vertices = mesh.vertices().to_vec();
+                let origin = place(rect);
+                for vertex in &mut vertices {
+                    vertex.position[0] -= origin.left() * scale;
+                    vertex.position[1] -= origin.top() * scale;
+                }
+                let Some(index) = self.add_optical_entry(key, &vertices)? else {
+                    return Ok(None);
+                };
+                index
+            }
+        };
+        let offset = [rect.left() * scale, rect.top() * scale];
+        Ok(Some(self.optical_draw(index, offset, scissor)))
+    }
+
+    fn optical_entry(&self, key: Key) -> Option<usize> {
+        let mut entries = self.optical_cache.entries.iter();
+        entries.position(|entry| entry.key == key)
+    }
+
+    fn add_optical_entry(&mut self, key: Key, vertices: &[Vertex]) -> Result<Option<usize>> {
+        if vertices.is_empty() {
+            return Ok(None);
+        }
+        let serial = self.frame_serial;
+        let Some(first) = self.optical_cache.reserve(vertices.len(), serial) else {
+            return Ok(None);
+        };
+        if self.optical_cache.buffer.is_none() {
+            self.optical_cache.buffer = Some(
+                self.table
+                    .define_buffer(
+                        BufferDesc::new(
+                            (CAPACITY * PAINT_VERTEX_STRIDE as usize) as u64,
+                            BufferUsage::VERTEX | BufferUsage::COPY_DST,
+                        )
+                        .map_err(|_| Error::sgfx(Stage::DefineResources))?,
+                    )
+                    .map_err(|_| Error::sgfx(Stage::DefineResources))?
+                    .id(),
+            );
+        }
+        let bytes = encode_paint_vertices(vertices)?;
+        self.optical_cache.entries.push(Entry {
+            key,
+            first,
+            count: vertices.len(),
+            bounds: retained::vertex_bounds(&bytes),
+            bytes,
+            used: serial,
+            uploaded: false,
+        });
+        Ok(Some(self.optical_cache.entries.len() - 1))
+    }
+
+    fn optical_draw(&mut self, index: usize, offset: [f32; 2], scissor: PixelBounds) -> Draw {
         let entry = &mut self.optical_cache.entries[index];
         entry.used = self.frame_serial;
-        Ok(Some(Draw {
+        Draw {
             geometry: GeometryRange {
                 first_vertex: entry.first as u32,
                 vertex_count: entry.count as u32,
@@ -143,12 +284,12 @@ impl SgfxPaintEncoder {
             },
             source: DrawSource::Solid,
             vertex_buffer: self.optical_cache.buffer,
-            offset: [rect.left() * scale, rect.top() * scale],
+            offset,
             snap_phase: [0.; 2],
             map: None,
             opacity: 1.0,
             stage: 0,
-        }))
+        }
     }
 
     /// Where the vertices of a draw from this cache are.
@@ -442,7 +583,7 @@ mod tests {
     fn current_frame_ranges_are_never_recycled_under_pressure() {
         let mut cache = OpticalCache::default();
         cache.entries.push(Entry {
-            key: [0; 5],
+            key: Key::Rim([0; 5]),
             first: 0,
             count: CAPACITY,
             bounds: FloatRect::new(0., 0., 0., 0.),
@@ -452,5 +593,93 @@ mod tests {
         });
         assert_eq!(cache.reserve(3, 9), None);
         assert_eq!(cache.reserve(3, 10), Some(0));
+    }
+
+    /// The bounds of triangles, their area, and that weighted by opacity.
+    /// Rounding can add or drop slivers, so single vertices need not match.
+    fn summary(bytes: &[u8], offset: [f32; 2]) -> [f32; 6] {
+        let float = |bytes: &[u8]| f32::from_le_bytes(bytes.try_into().unwrap());
+        let floats: Vec<f32> = bytes.chunks(4).map(float).collect();
+        let mut result = [f32::MAX, f32::MAX, f32::MIN, f32::MIN, 0., 0.];
+        for triangle in floats.chunks(PAINT_VERTEX_STRIDE as usize / 4 * 3) {
+            let vertex = |index: usize| &triangle[index * PAINT_VERTEX_STRIDE as usize / 4..];
+            let point = |index| {
+                let vertex = vertex(index);
+                [vertex[0] + offset[0], vertex[1] + offset[1]]
+            };
+            for [x, y] in [point(0), point(1), point(2)] {
+                result[0] = result[0].min(x);
+                result[1] = result[1].min(y);
+                result[2] = result[2].max(x);
+                result[3] = result[3].max(y);
+            }
+            let [a, b, c] = [vertex(0), vertex(1), vertex(2)];
+            let area = ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.;
+            result[4] += area;
+            result[5] += area * (a[7] + b[7] + c[7]) / 3.;
+        }
+        result
+    }
+
+    #[test]
+    fn a_moving_shadow_is_uploaded_once_and_covers_the_same() {
+        let shadow = |x: f32, y: f32| Shadow {
+            rect: Rect::from_xywh(x, y, 90., 28.),
+            radius: 14.,
+            offset: scarlet_ui_core::geometry::Offset::new(0., 2.),
+            blur: 6.,
+            spread: 0.,
+        };
+        let color = [0.1, 0.2, 0.3, 0.4];
+        for scale in [1000, 1250, 2000] {
+            let mut encoder = SgfxPaintEncoder::new(1200, 2400, false).unwrap();
+            let mut trace = Trace::default();
+            let mut vertices = Vec::new();
+            for step in 0..4 {
+                encoder.advance_frame_serial();
+                let shadow = shadow(40.25, 300. - 7.3 * step as f32);
+                let draw = encoder
+                    .cached_shadow_mesh(&tess(scale), shadow, color, scale)
+                    .unwrap()
+                    .unwrap();
+                if step == 0 {
+                    vertices = encoder.optical_cache.entries[0].bytes.clone();
+                }
+                encoder.submit_optical_uploads(&mut trace).unwrap();
+                assert_eq!(trace.writes, 1);
+
+                let mut live = tess(scale);
+                for (rect, radius, weight) in shadow.layers() {
+                    let geometry = live.fill_rounded_rect(rect, radius).unwrap().unwrap();
+                    let color = [color[0], color[1], color[2], color[3] * weight];
+                    live.color_geometry(geometry, color).unwrap();
+                }
+                let live = encode_paint_vertices(live.vertices()).unwrap();
+                let (cached, live) = (summary(&vertices, draw.offset), summary(&live, [0.; 2]));
+                for (cached, live) in cached.into_iter().zip(live) {
+                    assert!(
+                        (cached - live).abs() <= 0.01 + live.abs() * 0.0001,
+                        "{cached} {live} {scale}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_shadow_cut_by_a_round_corner_is_not_reused() {
+        let mut encoder = SgfxPaintEncoder::new(1200, 2400, false).unwrap();
+        let mut tess = tess(1000);
+        tess.push_clip(Rect::from_xywh(0., 0., 300., 300.), 40.)
+            .unwrap();
+        let shadow = Shadow {
+            rect: Rect::from_xywh(4., 4., 90., 28.),
+            radius: 14.,
+            offset: scarlet_ui_core::geometry::Offset::new(0., 2.),
+            blur: 6.,
+            spread: 0.,
+        };
+        let draw = encoder.cached_shadow_mesh(&tess, shadow, [1.; 4], 1000);
+        assert!(draw.unwrap().is_none());
     }
 }

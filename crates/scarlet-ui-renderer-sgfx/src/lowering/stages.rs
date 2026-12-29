@@ -68,16 +68,13 @@ pub(super) fn arrange(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'_>) 
         return;
     }
     let mut grid = Grid::new(encoder.width, encoder.height);
-    // Everything comes after a filter that is not shared.
-    let mut floor = 0;
-    let mut last = 0;
     // Vertices to blur with, by stage.
     let mut work: Vec<u32> = Vec::new();
     let mut working: Vec<(usize, u32)> = Vec::new();
     for index in 0..frame.draws.len() {
         let draw = frame.draws[index];
         let bounds = draw_bounds(encoder, &draw, &frame.vertex_bytes);
-        let mut stage = floor;
+        let mut stage = 0;
         if let Some(bounds) = bounds {
             stage = stage
                 .max(Grid::last(&grid.drawn, grid.cells(bounds)))
@@ -99,10 +96,6 @@ pub(super) fn arrange(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'_>) 
                         stage = stage.max(used + 1);
                     }
                 }
-            }
-            if filter.is_analytic() {
-                stage = last + 1;
-                floor = stage + 1;
             }
             let vertices = encoder.backdrop_work_vertices(filter);
             loop {
@@ -126,7 +119,6 @@ pub(super) fn arrange(encoder: &SgfxPaintEncoder, frame: &mut LoweredFrame<'_>) 
             let cells = grid.cells(bounds);
             Grid::set(&mut grid.drawn, cells, stage);
         }
-        last = last.max(stage);
         frame.draws[index].stage = stage;
     }
     frame.draws.sort_by_key(|draw| draw.stage);
@@ -207,8 +199,9 @@ mod tests {
         );
     }
 
-    fn passes(paint: &PaintContext<'_>) -> usize {
+    fn passes(paint: &PaintContext<'_>, analytic: bool) -> usize {
         let mut renderer = SgfxPaintEncoder::new(400, 400, false).unwrap();
+        renderer.set_analytic_glass(analytic);
         let mut executor = RecordingExecutor::default();
         renderer
             .encode_frame(
@@ -237,7 +230,9 @@ mod tests {
                 );
             }
             // What is below, two to blur, and the glass with what is above.
-            assert_eq!(passes(&paint), 4, "{count}");
+            for analytic in [false, true] {
+                assert_eq!(passes(&paint, analytic), 4, "{count}");
+            }
         }
     }
 
@@ -247,7 +242,9 @@ mod tests {
         for _ in 0..3 {
             glass(&mut paint, 50., 50.);
         }
-        assert_eq!(passes(&paint), 1 + 3 * 3);
+        for analytic in [false, true] {
+            assert_eq!(passes(&paint, analytic), 1 + 3 * 3);
+        }
     }
 
     #[test]

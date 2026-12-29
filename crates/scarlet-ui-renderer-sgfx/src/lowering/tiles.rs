@@ -1688,16 +1688,19 @@ mod tests {
             };
             (child, parent)
         };
+        let tint = core::cell::Cell::new(0.3);
         let render = |renderer: &mut SgfxPaintEncoder,
                       trace: &mut FailingTileTrace,
                       parent: &Arc<DisplayList>| {
             let mut paint = PaintContext::new();
             // Allocate distinct main-frame scratch before entering either tile.
+            // Another tint each time, or the finished pixels would be kept.
+            tint.set(tint.get() + 0.05);
             paint.refractive_glass_rounded_rect(
                 Rect::from_xywh(256., 32., 40., 40.),
                 8.,
                 2.,
-                UiColor::WHITE.with_opacity(0.3),
+                UiColor::WHITE.with_opacity(tint.get()),
                 1.,
             );
             paint.draw_display_list(Point::new(7.25, -3.5), parent.clone());

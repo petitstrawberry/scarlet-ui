@@ -1531,3 +1531,129 @@ fn nested_cache_depth_fallback_preserves_window_space_text() {
         assert_eq!(max, 0, "depth fallback shifted text at {origin:?}");
     }
 }
+
+/// Content that moves on glass is drawn on kept pixels of the glass. No frame
+/// may look different for it, whatever else changes.
+#[test]
+fn content_moving_on_glass_matches_full_frames() {
+    use scarlet_ui_core::{geometry::Point, renderer::DisplayList};
+    use std::sync::Arc;
+    let Some(context) = context() else {
+        return;
+    };
+    for (scale, analytic) in [(1000, false), (1250, false), (2000, false), (2000, true)] {
+        let size = |points: u32| points * scale / 1000;
+        let (width, height) = (size(320), size(240));
+        let encoder = |targets| {
+            let mut encoder =
+                SgfxPaintEncoder::with_target_count(width, height, false, targets).unwrap();
+            encoder.set_analytic_glass(analytic);
+            let mut resources = context.create_resources(encoder.resource_table());
+            for slot in 0..targets {
+                let image = context
+                    .create_image(width, height, TextureFormat::Bgra8Unorm)
+                    .unwrap();
+                resources
+                    .map_image(encoder.target_texture(slot).unwrap(), image)
+                    .unwrap();
+            }
+            (encoder, resources)
+        };
+        let (mut kept, mut kept_resources) = encoder(2);
+        let queue = context.create_queue();
+        let glass = |paint: &mut PaintContext<'_>, rect: Rect, radius: f32| {
+            paint.refractive_glass_rounded_rect(
+                rect,
+                radius,
+                6.,
+                Color::WHITE.with_opacity(0.3),
+                1.,
+            );
+        };
+        let mut row = PaintContext::new();
+        row.fill_rect(Rect::from_xywh(0., 6., 70., 3.), Color::BLACK);
+        glass(&mut row, Rect::from_xywh(90., 0., 60., 18.), 9.);
+        row.draw_text(Point::new(98., 3.), "More", Color::BLACK, 10.);
+        let row = row.into_display_list();
+        let mut previous: Option<Arc<DisplayList>> = None;
+        for step in 0..14 {
+            let mut paint = PaintContext::new();
+            let mut behind = PaintContext::new();
+            for stripe in 0..12 {
+                let color = Color::rgb(stripe as f32 / 12., 0.4, if step < 9 { 0.8 } else { 0.1 });
+                behind.fill_rect(Rect::from_xywh(stripe as f32 * 26., 10., 13., 200.), color);
+            }
+            paint.draw_display_list(Point::ZERO, behind.into_display_list());
+            paint.push_rounded_clip(Rect::from_xywh(20., 20., 260., 190.), 14.);
+            glass(&mut paint, Rect::from_xywh(20., 20., 260., 190.), 14.);
+            paint.push_clip(Rect::from_xywh(30., 30., 200., 170.));
+            for index in 0..12 {
+                let y = 30. + index as f32 * 24. - step as f32 * 7.;
+                paint.draw_display_list(Point::new(40., y), row.clone());
+            }
+            paint.pop_clip();
+            // Something beside it that changes now and then.
+            if step % 5 == 4 {
+                paint.fill_rect(Rect::from_xywh(250., 60., 20., 20.), Color::RED);
+            }
+            paint.pop_clip();
+            // And glass above all of it.
+            glass(&mut paint, Rect::from_xywh(150., 170., 120., 40.), 12.);
+            let scene = paint.into_display_list();
+            let viewport = Rect::from_xywh(0., 0., 320., 240.);
+            let areas = match &previous {
+                None => vec![(0, 0, width, height)],
+                Some(previous) => {
+                    let changes = scene.damage_since(previous, scale).unwrap();
+                    let damage = scene.context().dependent_damage(&changes, viewport, scale);
+                    let factor = scale as f32 / 1000.;
+                    damage
+                        .iter()
+                        .map(|rect| {
+                            let x = (rect.left() * factor).floor() as u32;
+                            let y = (rect.top() * factor).floor() as u32;
+                            let right = (rect.right() * factor).ceil() as u32;
+                            let bottom = (rect.bottom() * factor).ceil() as u32;
+                            (x, y, right - x, bottom - y)
+                        })
+                        .collect()
+                }
+            };
+            let slot = step % 2;
+            kept.encode_frame(
+                &mut queue.executor(&mut kept_resources),
+                slot,
+                previous.as_ref().map(|_| 1 - slot),
+                scene.context(),
+                Color::WHITE,
+                scale,
+                &areas,
+            )
+            .unwrap();
+            let (mut direct, mut direct_resources) = encoder(1);
+            direct
+                .encode_frame(
+                    &mut queue.executor(&mut direct_resources),
+                    0,
+                    None,
+                    scene.context(),
+                    Color::WHITE,
+                    scale,
+                    &[(0, 0, width, height)],
+                )
+                .unwrap();
+            let actual = kept_resources
+                .read_texture(kept.target_texture(slot).unwrap())
+                .unwrap();
+            let expected = direct_resources
+                .read_texture(direct.target_texture(0).unwrap())
+                .unwrap();
+            let difference = PixelDifference::between(&actual, &expected);
+            assert!(
+                difference.max <= 3 && difference.channels_over_two * 1000 <= actual.len(),
+                "scale={scale} analytic={analytic} step={step} {difference:?}"
+            );
+            previous = Some(scene);
+        }
+    }
+}

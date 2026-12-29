@@ -70,7 +70,10 @@ GPU mesh and shadow-coverage caches for the rest of the scene.
 Backdrop copies, blur passes and foreground draws share an ordered command stream
 (split only at IR capacity), avoiding a queue submission per material. Materials
 that do not see each other also share their blur passes and are drawn in one pass
-with the foreground, so a list of controls costs about as many passes as one. Fully
+with the foreground, so a list of controls costs about as many passes as one. While
+a frame starts with the same commands as the last ones and glass is among them, the
+finished pixels of that start are kept, so content that moves on a panel does not
+blur the panel again. Buffers and extensions of the frame end that start. Fully
 clipped materials are rejected before optical tessellation and scratch allocation.
 On the fixed-pipeline path, near the frame vertex limit, optics degrade to ordinary blur. Existing blur budgets still apply (64 filters,
 8 Mpixels copied per frame, bounded working textures); exhaustion falls back to

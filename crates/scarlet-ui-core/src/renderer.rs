@@ -1704,6 +1704,46 @@ impl<'a> PaintContext<'a> {
         }
         context
     }
+    /// Some of the commands on their own, with the clips and the opacity that
+    /// are in effect where they start. Painting the commands before them and
+    /// then these paints the same as all in one.
+    ///
+    /// State that an earlier display list leaves behind is not known here. See
+    /// [`DisplayList::is_self_contained`].
+    ///
+    /// # Panics
+    ///
+    /// If the range is not within the commands.
+    pub fn part(&self, range: core::ops::Range<usize>) -> PaintContext<'_> {
+        let mut clips = Vec::new();
+        let mut opacity: Option<&PaintCommand> = None;
+        let mut part = PaintContext::new();
+        for (index, command) in self.commands[..range.end].iter().enumerate() {
+            if index == range.start {
+                part.commands.extend(clips.iter().map(|&clip| PaintCommand::clone(clip)));
+                part.commands.extend(opacity.cloned());
+            }
+            match command {
+                PaintCommand::PushClip { .. } => clips.push(command),
+                PaintCommand::PopClip => {
+                    clips.pop();
+                }
+                PaintCommand::SetOpacity { .. } => opacity = Some(command),
+                _ => {}
+            }
+            if index >= range.start {
+                part.commands.push(command.clone());
+            }
+        }
+        if !range.is_empty() {
+            part.commands
+                .extend(clips.iter().map(|_| PaintCommand::PopClip));
+        }
+        let buffers = self.buffers.iter();
+        part.buffers
+            .extend(buffers.map(|buffer| PaintBuffer::Borrowed(buffer.as_buffer())));
+        part
+    }
     /// Append a context, remapping buffer handles and expanding nested lists.
     pub fn append(&mut self, other: &'a PaintContext<'_>) {
         other.append_flattened(self, Point::ZERO);
@@ -4369,6 +4409,37 @@ fn inset_rect(rect: Rect, inset: f32) -> Rect {
 mod tests {
     use super::*;
     use crate::testing::alloc_counter::measure_allocations;
+
+    #[test]
+    fn a_part_has_the_clips_and_opacity_of_its_place() {
+        let clip = Rect::from_xywh(1., 2., 30., 40.);
+        let mut paint = PaintContext::new();
+        paint.push_rounded_clip(clip, 4.);
+        paint.push_clip(Rect::from_xywh(0., 0., 5., 5.));
+        paint.pop_clip();
+        paint.set_opacity(0.5);
+        paint.draw_temporary_buffer(clip, Buffer::new(Size::new(2., 2.)));
+        paint.fill_rect(clip, Color::RED);
+        paint.pop_clip();
+        paint.set_opacity(1.0);
+        paint.fill_rect(clip, Color::BLUE);
+
+        let part = paint.part(5..9);
+        let mut expected = PaintContext::new();
+        expected.push_rounded_clip(clip, 4.);
+        expected.set_opacity(0.5);
+        expected.fill_rect(clip, Color::RED);
+        expected.pop_clip();
+        expected.set_opacity(1.0);
+        expected.fill_rect(clip, Color::BLUE);
+        assert_eq!(part.commands(), expected.commands());
+
+        let part = paint.part(0..5);
+        assert_eq!(part.commands()[..5], paint.commands()[..5]);
+        assert_eq!(part.commands()[5..], [PaintCommand::PopClip]);
+        assert!(part.buffer(BufferHandle(0)).is_some());
+        assert!(paint.part(9..9).is_empty());
+    }
 
     #[test]
     fn retained_composition_preserves_cache_identity_and_fractional_offset() {
