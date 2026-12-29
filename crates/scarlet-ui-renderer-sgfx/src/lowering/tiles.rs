@@ -527,6 +527,12 @@ impl SgfxPaintEncoder {
         for (clip, radius) in clips {
             tessellator.push_clip(*clip, *radius)?;
         }
+        let covered = Rect::from_xywh(
+            (x0 as f32 * side as f32 - padding as f32) / factor - phase_values[0] - 1.,
+            (y0 as f32 * side as f32 - padding as f32) / factor - phase_values[1] - 1.,
+            ((x1 - x0) as f32 * side as f32 + 2. * padding as f32) / factor + 2.,
+            ((y1 - y0) as f32 * side as f32 + 2. * padding as f32) / factor + 2.,
+        );
         let mut draws = Vec::new();
         let mut revisions: Vec<(u64, Option<Vec<Rect>>)> = Vec::new();
         for y in y0..y1 {
@@ -618,7 +624,8 @@ impl SgfxPaintEncoder {
                         {
                             changes.clone()
                         } else {
-                            let changes = list.damage_since(previous, scale);
+                            // As much of it as the visible tiles cover.
+                            let changes = list.damage_since_within(previous, scale, covered);
                             revisions.push((previous.identity(), changes.clone()));
                             changes
                         }

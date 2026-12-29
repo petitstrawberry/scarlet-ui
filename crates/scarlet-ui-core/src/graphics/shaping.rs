@@ -2,6 +2,7 @@
 //!
 //! OpenType positioning is delegated to Rustybuzz (the Rust HarfBuzz port).
 //! Coordinates stay fractional; only coverage masks quantize to raster phases.
+use super::words::{Boundaries, RunGlyph};
 use super::*;
 use rustybuzz::{BufferFlags, Direction, ShapePlan, UnicodeBuffer};
 use unicode_segmentation::UnicodeSegmentation;
@@ -22,8 +23,33 @@ impl core::fmt::Debug for OwnedFace {
         f.debug_struct("OwnedFace").finish_non_exhaustive()
     }
 }
+/// What is looked up for almost every character of a text.
+#[derive(Debug)]
+pub(super) struct FaceFacts {
+    /// The ASCII characters the font has glyphs for.
+    ascii: u128,
+    /// Where a text can be cut into words that are shaped apart from each other.
+    boundaries: Option<Boundaries>,
+}
 impl FontFace {
-    fn shaping_face(&self) -> &rustybuzz::Face<'_> {
+    fn facts(&self) -> &FaceFacts {
+        self.facts.get_or_init(|| {
+            let has = |code: &u8| self.font.glyph_id(char::from(*code)).0 != 0;
+            Box::new(FaceFacts {
+                ascii: (0..128).filter(has).fold(0, |set, code| set | 1 << code),
+                boundaries: words::boundaries(self.shaping_face()),
+            })
+        })
+    }
+    /// Whether the font has a glyph for a character.
+    pub(super) fn has(&self, ch: char) -> bool {
+        if ch.is_ascii() {
+            self.facts().ascii >> (ch as u32) & 1 != 0
+        } else {
+            self.font.glyph_id(ch).0 != 0
+        }
+    }
+    pub(super) fn shaping_face(&self) -> &rustybuzz::Face<'_> {
         self.shaping
             .get_or_init(|| {
                 Box::new(OwnedFace::new(self.font.clone(), |font| {
@@ -70,6 +96,7 @@ struct LayoutEntry {
     layout: Arc<ShapedText>,
     bytes: usize,
 }
+const MAX_LAYOUTS: usize = 2048;
 struct LayoutCache {
     entries: hashbrown::HashMap<LayoutKey, LayoutEntry>,
     order: alloc::collections::VecDeque<LayoutKey>,
@@ -96,7 +123,7 @@ impl LayoutCache {
         if bytes > 64 * 1024 || self.entries.contains_key(&query) {
             return;
         }
-        while self.entries.len() >= 512 || self.bytes + bytes > 4 * 1024 * 1024 {
+        while self.entries.len() >= MAX_LAYOUTS || self.bytes + bytes > 4 * 1024 * 1024 {
             let Some(old) = self.order.pop_front() else {
                 break;
             };
@@ -140,6 +167,18 @@ pub(super) fn shape_text(text: &str, size: f32, stack: &FontStack) -> Arc<Shaped
     layout
 }
 
+/// Shape without composing the text from words, and tell whether that is what
+/// usually happens.
+#[cfg(test)]
+pub(super) fn shape_whole(stack: &FontStack, text: &str) -> (ShapedText, bool) {
+    WHOLE.with(|whole| whole.set(true));
+    let shaped = shape_uncached(text, 13., stack);
+    WHOLE.with(|whole| whole.set(false));
+    (shaped, stack.primary.facts().boundaries.is_some())
+}
+#[cfg(test)]
+std::thread_local!(static WHOLE: core::cell::Cell<bool> = const { core::cell::Cell::new(false) });
+
 fn shape_uncached(text: &str, size: f32, stack: &FontStack) -> ShapedText {
     let metrics = font_metrics_sized_with_font_stack(size, stack);
     let line_height = metrics.height() + metrics.leading;
@@ -151,8 +190,8 @@ fn shape_uncached(text: &str, size: f32, stack: &FontStack) -> ShapedText {
     };
     let mut line_start = 0;
     for (line_index, line) in text.split('\n').enumerate() {
-        let mut run = UnicodeBuffer::new();
         let mut run_start = 0;
+        let mut run_is_plain = true;
         let mut run_slot = 0;
         let mut run_font = &stack.primary;
         let mut x = 0.0;
@@ -162,11 +201,11 @@ fn shape_uncached(text: &str, size: f32, stack: &FontStack) -> ShapedText {
             } else {
                 select_font_for_char(ch, stack)
             };
-            if slot != run_slot && !run.is_empty() {
+            if slot != run_slot && byte > run_start {
                 shape_run(
                     &line[run_start..byte],
                     run_start + line_start,
-                    run,
+                    run_is_plain,
                     run_font,
                     run_slot,
                     size,
@@ -174,18 +213,18 @@ fn shape_uncached(text: &str, size: f32, stack: &FontStack) -> ShapedText {
                     line_index as f32 * line_height,
                     &mut result,
                 );
-                run = UnicodeBuffer::new();
                 run_start = byte;
+                run_is_plain = true;
             }
             run_slot = slot;
             run_font = font;
-            run.add(render_ch, (byte - run_start) as u32);
+            run_is_plain &= render_ch == ch;
         }
-        if !run.is_empty() {
+        if line.len() > run_start {
             shape_run(
                 &line[run_start..],
                 run_start + line_start,
-                run,
+                run_is_plain,
                 run_font,
                 run_slot,
                 size,
@@ -202,19 +241,26 @@ fn shape_uncached(text: &str, size: f32, stack: &FontStack) -> ShapedText {
     result
 }
 
-#[allow(clippy::too_many_arguments)]
-fn shape_run(
+/// The glyphs of a text in one font. `script` is that of the text it is part of.
+fn shape_glyphs(
     text: &str,
-    start: usize,
-    mut input: UnicodeBuffer,
+    plain: bool,
+    script: Option<rustybuzz::Script>,
     font: &FontFace,
-    slot: u8,
-    size: f32,
-    x: &mut f32,
-    y: f32,
-    result: &mut ShapedText,
-) {
+) -> Vec<RunGlyph> {
     let face = font.shaping_face();
+    let mut input = UnicodeBuffer::new();
+    for (byte, ch) in text.char_indices() {
+        let ch = if plain || font.has(ch) {
+            ch
+        } else {
+            fullwidth_ascii_fallback(ch).unwrap_or(ch)
+        };
+        input.add(ch, byte as u32);
+    }
+    if let Some(script) = script {
+        input.set_script(script);
+    }
     input.guess_segment_properties();
     // The current controls have an LTR layout/caret model. Paragraph bidi is a
     // separate responsibility; don't silently reverse only their painted text.
@@ -250,36 +296,120 @@ fn shape_run(
         }
     };
     let shaped = rustybuzz::shape_with_plan(face, &plan, input);
+    (shaped.glyph_infos().iter())
+        .zip(shaped.glyph_positions())
+        .map(|(info, position)| RunGlyph {
+            id: info.glyph_id as u16,
+            cluster: info.cluster,
+            x_advance: position.x_advance,
+            x_offset: position.x_offset,
+            y_offset: position.y_offset,
+        })
+        .collect()
+}
+
+/// The script of a text, or `None` if it is not known without shaping.
+fn known_script(text: &str) -> Option<rustybuzz::Script> {
+    text.is_ascii().then(|| {
+        if text.bytes().any(|byte| byte.is_ascii_alphabetic()) {
+            rustybuzz::script::LATIN
+        } else {
+            rustybuzz::script::UNKNOWN
+        }
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shape_run(
+    text: &str,
+    start: usize,
+    // Whether the font has a glyph for each character itself.
+    plain: bool,
+    font: &FontFace,
+    slot: u8,
+    size: f32,
+    x: &mut f32,
+    y: f32,
+    result: &mut ShapedText,
+) {
+    result.prefix_widths[start..=start + text.len()].fill(*x);
+    #[cfg(test)]
+    let plain = plain && !WHOLE.with(|whole| whole.get());
+    if plain && let Some(boundaries) = &font.facts().boundaries {
+        let script = known_script(text).unwrap_or_else(|| {
+            let mut input = UnicodeBuffer::new();
+            input.push_str(text);
+            input.guess_segment_properties();
+            input.script()
+        });
+        // An unknown script has to stay a guess.
+        let given = (script != rustybuzz::script::UNKNOWN).then_some(script);
+        let mut at = start;
+        if words::visit(
+            font.id,
+            font.shaping_face(),
+            boundaries,
+            text,
+            script,
+            |word| shape_glyphs(word, true, given, font),
+            |word, glyphs| {
+                place_glyphs(word, at, glyphs, font, slot, size, x, y, result);
+                at += word.len();
+            },
+        ) {
+            return;
+        }
+    }
+    let glyphs = shape_glyphs(text, plain, None, font);
+    place_glyphs(text, start, &glyphs, font, slot, size, x, y, result);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn place_glyphs(
+    text: &str,
+    start: usize,
+    glyphs: &[RunGlyph],
+    font: &FontFace,
+    slot: u8,
+    size: f32,
+    x: &mut f32,
+    y: f32,
+    result: &mut ShapedText,
+) {
+    let face = font.shaping_face();
     let factor = size / face.units_per_em() as f32;
     let extra = font.synthesis.extra_width(size);
-    let infos = shaped.glyph_infos();
-    let positions = shaped.glyph_positions();
     let mut i = 0;
-    result.prefix_widths[start..=start + text.len()].fill(*x);
-    while i < infos.len() {
-        let cluster = infos[i].cluster as usize;
+    while i < glyphs.len() {
+        let cluster = glyphs[i].cluster as usize;
         let left = *x;
         let mut end = i + 1;
-        while end < infos.len() && infos[end].cluster == infos[i].cluster {
+        while end < glyphs.len() && glyphs[end].cluster == glyphs[i].cluster {
             end += 1;
         }
-        let cluster_end = infos
+        let cluster_end = glyphs
             .get(end)
-            .map_or(text.len(), |info| info.cluster as usize);
-        for (info, position) in infos[i..end].iter().zip(&positions[i..end]) {
+            .map_or(text.len(), |glyph| glyph.cluster as usize);
+        for glyph in &glyphs[i..end] {
             result.glyphs.push(PositionedGlyph {
-                id: info.glyph_id as u16,
+                id: glyph.id,
                 font_slot: slot,
-                x: *x + position.x_offset as f32 * factor,
-                y: y - position.y_offset as f32 * factor,
+                x: *x + glyph.x_offset as f32 * factor,
+                y: y - glyph.y_offset as f32 * factor,
             });
-            if position.x_advance != 0 {
-                *x += position.x_advance as f32 * factor + extra;
+            if glyph.x_advance != 0 {
+                *x += glyph.x_advance as f32 * factor + extra;
             }
         }
         // Carets stay at grapheme boundaries. For a Latin ligature distribute
         // its advance over the source graphemes, never over UTF-8 bytes/marks.
         let cluster_text = &text[cluster..cluster_end];
+        i = end;
+        if cluster_text.len() == 1 {
+            result.prefix_widths[start + cluster] = left;
+            result.prefix_widths[start + cluster_end] = *x;
+            continue;
+        }
         let count = cluster_text.graphemes(true).count().max(1);
         for (n, (byte, grapheme)) in cluster_text.grapheme_indices(true).enumerate() {
             let a = left + (*x - left) * n as f32 / count as f32;
@@ -288,7 +418,6 @@ fn shape_run(
                 .fill(a);
             result.prefix_widths[start + cluster + byte + grapheme.len()] = b;
         }
-        i = end;
     }
     result.prefix_widths[start + text.len()] = *x;
 }
@@ -403,11 +532,11 @@ mod tests {
                 stack: 1,
             }
         }
-        for i in 0..600 {
+        for i in 0..MAX_LAYOUTS + 88 {
             cache.insert(query(&alloc::format!("label {i}")), layout.clone());
         }
-        assert_eq!(cache.entries.len(), 512);
-        assert_eq!(cache.order.len(), 512);
+        assert_eq!(cache.entries.len(), MAX_LAYOUTS);
+        assert_eq!(cache.order.len(), MAX_LAYOUTS);
         assert!(cache.get(&query("label 87")).is_none());
         assert!(Arc::ptr_eq(
             &cache.get(&query("label 88")).unwrap(),
@@ -434,7 +563,7 @@ mod tests {
         let bytes = cache.bytes;
         cache.insert(query("label 88"), layout.clone());
         assert_eq!(cache.bytes, bytes);
-        assert_eq!(cache.order.len(), 512);
+        assert_eq!(cache.order.len(), MAX_LAYOUTS);
         let large = Arc::new(ShapedText {
             glyphs: Vec::new(),
             prefix_widths: alloc::vec![0.; 8192],
@@ -444,7 +573,7 @@ mod tests {
         for i in 0..600 {
             cache.insert(query(&alloc::format!("large {i}")), large.clone());
         }
-        assert!(cache.entries.len() < 512 && cache.bytes <= 4 * 1024 * 1024);
+        assert!(cache.entries.len() < MAX_LAYOUTS && cache.bytes <= 4 * 1024 * 1024);
         assert_eq!(
             cache.bytes,
             cache.entries.values().map(|e| e.bytes).sum::<usize>()

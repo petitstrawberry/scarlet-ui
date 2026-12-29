@@ -1352,16 +1352,15 @@ impl RenderingPipeline {
         let scene = ctx.into_display_list();
         let ctx = scene.context();
         if !force_full {
+            let viewport = Rect::new(Point::ZERO, self.window_size);
             let changes = if self.paint_backend.supports_retained_display_lists() {
                 self.last_direct_scene
                     .as_ref()
-                    .and_then(|old| scene.damage_since(old, self.scale_milli))
+                    .and_then(|old| scene.damage_since_within(old, self.scale_milli, viewport))
             } else {
                 Some(self.dirty_scratch.rects.clone())
             };
             if let Some(changes) = changes {
-                let viewport =
-                    Rect::from_xywh(0., 0., self.window_size.width, self.window_size.height);
                 self.paint_damage = Self::dependency_damage_rects(
                     ctx,
                     &changes,
