@@ -45,7 +45,7 @@ use crate::canvas::{
 use crate::error::{Error, ExceededLimit, FrameError, Result, Stage};
 use crate::external_surface::{ExternalGpuSurfacePaint, SgfxFrameLease};
 use crate::geometry::{
-    FloatRect, GeometryRange, MAX_FRAME_VERTICES, PixelBounds, Tessellator, Vertex,
+    FloatRect, GeometryRange, MAX_FRAME_VERTICES, PixelBounds, Shadow, Tessellator, Vertex,
 };
 
 const PAINT_VERTEX_STRIDE: u32 = 40;
@@ -65,11 +65,6 @@ const MAX_CANVAS_MESHES: usize = 256;
 const MAX_CANVAS_TEXTURES: usize = 128;
 const MAX_CANVAS_DRAWS: usize = 240;
 const GRADIENT_BAND_COUNT: usize = 8;
-const SHADOW_LAYER_COUNT: usize = 8;
-
-const SHADOW_LAYER_WEIGHTS: [f32; SHADOW_LAYER_COUNT] =
-    [0.02, 0.03, 0.05, 0.08, 0.12, 0.17, 0.23, 0.30];
-
 const CANVAS_TARGET_TEX_COORDS: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1626,32 +1621,29 @@ impl SgfxPaintEncoder {
                     {
                         return Err(Error::InvalidFrame);
                     }
-                    let shadow = optical_cache::Shadow {
-                        rect: *rect,
+                    let full = ui_color(*color, opacity)?;
+                    let shadow = Shadow {
+                        rect: scarlet_ui_core::geometry::Rect::from_xywh(
+                            rect.origin.x + offset.dx,
+                            rect.origin.y + offset.dy,
+                            rect.size.width,
+                            rect.size.height,
+                        ),
                         radius: *corner_radius,
-                        offset: *offset,
                         blur: *blur_radius,
                         spread: *spread_radius,
+                        alpha: full[3],
                     };
-                    let full = ui_color(*color, opacity)?;
+                    let color = [full[0], full[1], full[2], 1.];
                     if let Some(draw) =
-                        self.cached_shadow_mesh(tessellator, shadow, full, scale_milli)?
+                        self.cached_shadow_mesh(tessellator, shadow, color, scale_milli)?
                     {
                         draws.try_reserve(1).map_err(|_| Error::FrameTooComplex)?;
                         draws.push(draw);
                         continue;
                     }
-                    for (rect, radius, weight) in shadow.layers() {
-                        if let Some(geometry) = tessellator.fill_rounded_rect(rect, radius)? {
-                            let color = color.with_opacity(color.a * weight);
-                            push_draw(
-                                draws,
-                                tessellator,
-                                geometry,
-                                ui_color(color, opacity)?,
-                                DrawSource::Solid,
-                            )?;
-                        }
+                    if let Some(geometry) = tessellator.fill_shadow(shadow)? {
+                        push_draw(draws, tessellator, geometry, color, DrawSource::Solid)?;
                     }
                 }
                 PaintCommand::StrokePath {

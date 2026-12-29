@@ -11,42 +11,7 @@ const CAPACITY: usize = MAX_FRAME_VERTICES;
 #[derive(Clone, Copy, PartialEq)]
 enum Key {
     Rim([u32; 5]),
-    Shadow([u32; 12]),
-}
-
-/// A rounded rectangle whose shadow is drawn.
-#[derive(Clone, Copy)]
-pub(super) struct Shadow {
-    pub rect: Rect,
-    pub radius: f32,
-    pub offset: scarlet_ui_core::geometry::Offset,
-    pub blur: f32,
-    pub spread: f32,
-}
-
-impl Shadow {
-    /// The rounded rectangles it is made of, with their part of its opacity.
-    pub(super) fn layers(self) -> impl Iterator<Item = (Rect, f32, f32)> {
-        let blur = self.blur.max(0.0);
-        SHADOW_LAYER_WEIGHTS
-            .iter()
-            .enumerate()
-            .map(move |(index, weight)| {
-                let distance = if SHADOW_LAYER_COUNT > 1 {
-                    (SHADOW_LAYER_COUNT - index - 1) as f32 / (SHADOW_LAYER_COUNT - 1) as f32
-                } else {
-                    0.0
-                };
-                let expansion = self.spread + blur * distance;
-                let rect = Rect::from_xywh(
-                    self.rect.origin.x + self.offset.dx - expansion,
-                    self.rect.origin.y + self.offset.dy - expansion,
-                    self.rect.size.width + expansion * 2.0,
-                    self.rect.size.height + expansion * 2.0,
-                );
-                (rect, (self.radius + expansion).max(0.0), *weight)
-            })
-    }
+    Shadow([u32; 10]),
 }
 
 struct Entry {
@@ -181,14 +146,12 @@ impl SgfxPaintEncoder {
                 rect.size.width,
                 rect.size.height,
                 shadow.radius,
-                shadow.offset.dx,
-                shadow.offset.dy,
                 shadow.blur,
                 shadow.spread,
                 color[0],
                 color[1],
                 color[2],
-                color[3],
+                shadow.alpha,
                 scale,
             ]
             .map(f32::to_bits),
@@ -210,12 +173,12 @@ impl SgfxPaintEncoder {
                 };
                 let area = FloatRect::new(0., 0., width as f32, height as f32);
                 let mut mesh = Tessellator::new(scale_milli.max(1), width, height, area)?;
-                for (rect, radius, weight) in shadow.layers() {
-                    if let Some(geometry) = mesh.fill_rounded_rect(place(rect), radius)? {
-                        let mut color = color;
-                        color[3] *= weight;
-                        mesh.color_geometry(geometry, color)?;
-                    }
+                let local = Shadow {
+                    rect: place(rect),
+                    ..shadow
+                };
+                if let Some(geometry) = mesh.fill_shadow(local)? {
+                    mesh.color_geometry(geometry, color)?;
                 }
                 let mut vertices = mesh.vertices().to_vec();
                 let origin = place(rect);
@@ -626,11 +589,11 @@ mod tests {
         let shadow = |x: f32, y: f32| Shadow {
             rect: Rect::from_xywh(x, y, 90., 28.),
             radius: 14.,
-            offset: scarlet_ui_core::geometry::Offset::new(0., 2.),
             blur: 6.,
             spread: 0.,
+            alpha: 0.4,
         };
-        let color = [0.1, 0.2, 0.3, 0.4];
+        let color = [0.1, 0.2, 0.3, 1.];
         for scale in [1000, 1250, 2000] {
             let mut encoder = SgfxPaintEncoder::new(1200, 2400, false).unwrap();
             let mut trace = Trace::default();
@@ -649,11 +612,8 @@ mod tests {
                 assert_eq!(trace.writes, 1);
 
                 let mut live = tess(scale);
-                for (rect, radius, weight) in shadow.layers() {
-                    let geometry = live.fill_rounded_rect(rect, radius).unwrap().unwrap();
-                    let color = [color[0], color[1], color[2], color[3] * weight];
-                    live.color_geometry(geometry, color).unwrap();
-                }
+                let geometry = live.fill_shadow(shadow).unwrap().unwrap();
+                live.color_geometry(geometry, color).unwrap();
                 let live = encode_paint_vertices(live.vertices()).unwrap();
                 let (cached, live) = (summary(&vertices, draw.offset), summary(&live, [0.; 2]));
                 for (cached, live) in cached.into_iter().zip(live) {
@@ -675,9 +635,9 @@ mod tests {
         let shadow = Shadow {
             rect: Rect::from_xywh(4., 4., 90., 28.),
             radius: 14.,
-            offset: scarlet_ui_core::geometry::Offset::new(0., 2.),
             blur: 6.,
             spread: 0.,
+            alpha: 0.4,
         };
         let draw = encoder.cached_shadow_mesh(&tess, shadow, [1.; 4], 1000);
         assert!(draw.unwrap().is_none());

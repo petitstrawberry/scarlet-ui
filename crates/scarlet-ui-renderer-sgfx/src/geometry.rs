@@ -404,6 +404,39 @@ struct TessellationWork {
     band_edge_visits: usize,
 }
 
+const SHADOW_LAYER_COUNT: usize = 8;
+const SHADOW_LAYER_WEIGHTS: [f32; SHADOW_LAYER_COUNT] =
+    [0.02, 0.03, 0.05, 0.08, 0.12, 0.17, 0.23, 0.30];
+
+/// The shadow of a rounded rectangle, made of layers of different sizes.
+#[derive(Clone, Copy)]
+pub(crate) struct Shadow {
+    pub rect: Rect,
+    pub radius: f32,
+    pub blur: f32,
+    pub spread: f32,
+    pub alpha: f32,
+}
+
+impl Shadow {
+    /// The rounded rectangles it is made of, with their part of its opacity.
+    /// The first one is the largest.
+    pub(crate) fn layers(self) -> impl Iterator<Item = (Rect, f32, f32)> {
+        let blur = self.blur.max(0.0);
+        (SHADOW_LAYER_WEIGHTS.iter().enumerate()).map(move |(index, weight)| {
+            let last = SHADOW_LAYER_COUNT - 1;
+            let expansion = self.spread + blur * ((last - index) as f32 / last as f32);
+            let rect = Rect::from_xywh(
+                self.rect.origin.x - expansion,
+                self.rect.origin.y - expansion,
+                self.rect.size.width + expansion * 2.0,
+                self.rect.size.height + expansion * 2.0,
+            );
+            (rect, (self.radius + expansion).max(0.0), *weight)
+        })
+    }
+}
+
 /// Stateful tessellator for one paint list.
 // Local meshes survive frame lowering. Translation, color and clip are applied
 // on replay, so scrolling/hover does not rebuild identical shadow layers.
@@ -412,15 +445,17 @@ struct TessellationWork {
 // and regenerated every mesh on the next scroll frame. Memory remains bounded
 // by the existing frame geometry limit (6 MiB of Vertex data) and 64 entries.
 const MAX_SHAPE_CACHE_VERTICES: usize = MAX_FRAME_VERTICES;
+/// The kind of a shape, its size, radius and scale, and what else it depends on.
+type ShapeKey = [u32; 9];
 #[derive(Default)]
 pub(crate) struct ShapeCache {
-    entries: Vec<([u32; 6], Rc<Vec<Vertex>>)>,
+    entries: Vec<(ShapeKey, Rc<Vec<Vertex>>)>,
     vertices: usize,
     #[cfg(test)]
     hits: usize,
 }
 impl ShapeCache {
-    fn get(&mut self, key: [u32; 6]) -> Option<Rc<Vec<Vertex>>> {
+    fn get(&mut self, key: ShapeKey) -> Option<Rc<Vec<Vertex>>> {
         let index = self.entries.iter().position(|(k, _)| *k == key)?;
         let entry = self.entries.remove(index);
         let result = Rc::clone(&entry.1);
@@ -431,7 +466,7 @@ impl ShapeCache {
         }
         Some(result)
     }
-    fn insert(&mut self, key: [u32; 6], vertices: Rc<Vec<Vertex>>) {
+    fn insert(&mut self, key: ShapeKey, vertices: Rc<Vec<Vertex>>) {
         if vertices.len() > MAX_SHAPE_CACHE_VERTICES {
             return;
         }
@@ -995,6 +1030,9 @@ impl Tessellator {
             radius.to_bits(),
             strength.to_bits(),
             self.scale.to_bits(),
+            0,
+            0,
+            0,
         ];
         if let Some(vertices) = self.shape_cache.get(key) {
             return Ok(vertices);
@@ -1113,6 +1151,144 @@ impl Tessellator {
         self.within_equal_clip(rect, radius, |this| {
             this.replay_shape(rect, &vertices, None, 1.0)
         })
+    }
+
+    /// Fill all layers of a shadow, which already has its offset, with black of
+    /// their own opacity.
+    pub(crate) fn fill_shadow(&mut self, shadow: Shadow) -> Result<Option<GeometryRange>> {
+        let Shadow {
+            rect,
+            radius,
+            blur,
+            spread,
+            alpha,
+        } = shadow;
+        let numbers = [
+            rect.origin.x,
+            rect.origin.y,
+            rect.size.width,
+            rect.size.height,
+            radius,
+            blur,
+            spread,
+            alpha,
+        ];
+        if !numbers.iter().all(|number| number.is_finite()) {
+            return Err(Error::InvalidFrame);
+        }
+        let reach = (spread + blur.max(0.)).max(spread);
+        let outer = Rect::from_xywh(
+            rect.left() - reach,
+            rect.top() - reach,
+            rect.size.width + reach * 2.,
+            rect.size.height + reach * 2.,
+        );
+        let bounds = FloatRect::from_logical(outer, self.scale);
+        if bounds.is_empty() {
+            return Ok(None);
+        }
+        // As for other shapes, skip those that cannot be seen.
+        let fringe = self.fringe.max(1.0);
+        let reached = FloatRect::new(
+            bounds.x - fringe,
+            bounds.y - fringe,
+            bounds.width + 2. * fringe,
+            bounds.height + 2. * fringe,
+        );
+        if (self.visible_bounds()).is_none_or(|clip| reached.intersect(clip).is_none()) {
+            return Ok(None);
+        }
+        let soft = if self.is_transformed() {
+            self.fringe
+        } else {
+            0.
+        };
+        let key = [
+            4,
+            rect.size.width.to_bits(),
+            rect.size.height.to_bits(),
+            radius.to_bits(),
+            alpha.to_bits(),
+            self.scale.to_bits(),
+            blur.to_bits(),
+            spread.to_bits(),
+            soft.to_bits(),
+        ];
+        let vertices = match self.shape_cache.get(key) {
+            Some(vertices) => vertices,
+            None => {
+                let area = FloatRect::new(0., 0., 1., 1.);
+                let mut local = Tessellator::new((self.scale * 1000.0) as u32, 1, 1, area)?;
+                let shadow = Shadow {
+                    rect: Rect::from_xywh(0., 0., rect.size.width, rect.size.height),
+                    ..shadow
+                };
+                local.shadow_raw(shadow, soft)?;
+                let vertices = Rc::new(local.vertices);
+                self.shape_cache.insert(key, Rc::clone(&vertices));
+                vertices
+            }
+        };
+        self.replay_shape(rect, &vertices, None, 1.0)
+    }
+
+    fn shadow_raw(&mut self, shadow: Shadow, soft: f32) -> Result<()> {
+        // All layers cover the middle. Filling that once instead of once for each
+        // of them matters for large shadows. It ends far enough inside to be
+        // under what casts the shadow, as one step of its color may differ.
+        let inset = shadow.radius.max(shadow.blur).max(0.) + 1.;
+        let core = FloatRect::from_logical(
+            Rect::from_xywh(
+                shadow.rect.left() - shadow.spread + inset,
+                shadow.rect.top() - shadow.spread + inset,
+                shadow.rect.size.width + (shadow.spread - inset) * 2.,
+                shadow.rect.size.height + (shadow.spread - inset) * 2.,
+            ),
+            self.scale,
+        );
+        let hollow = core.width > 0. && core.height > 0.;
+        let mut through = 1.;
+        for (rect, radius, weight) in shadow.layers() {
+            let alpha = shadow.alpha * weight;
+            let color = [1., 1., 1., alpha];
+            if !hollow {
+                let layer = if soft > 0. {
+                    self.fill_soft_rect_raw(rect, radius, soft)?
+                } else {
+                    self.fill_rounded_rect_raw(rect, radius)?
+                };
+                if let Some(layer) = layer {
+                    self.color_geometry(layer, color)?;
+                }
+                continue;
+            }
+            through *= 1. - alpha;
+            let bounds = FloatRect::from_logical(rect, self.scale);
+            let radius = (radius.max(0.) * self.scale)
+                .min(bounds.width * 0.5)
+                .min(bounds.height * 0.5);
+            let fringe = if soft > 0. { soft } else { 0.5 };
+            let segments = curve_segments(radius);
+            let outer = rounded_inset_points(bounds, radius, -fringe, segments);
+            let inner = rounded_inset_points(bounds, radius, fringe, segments);
+            // Each corner of the core, for all points of the one around it.
+            let around = (rounded_rect_points(core, 0.).into_iter())
+                .flat_map(|corner| core::iter::repeat_n(corner, segments + 1))
+                .collect::<Vec<_>>();
+            self.coverage_band(&outer, 0., &inner, alpha)?;
+            self.coverage_band(&inner, alpha, &around, alpha)?;
+        }
+        if hollow {
+            let corners = rounded_rect_points(core, 0.);
+            for corner in [[0, 1, 2], [0, 2, 3]] {
+                self.push_triangle(corner.map(|index| {
+                    let mut vertex = Vertex::solid(corners[index]);
+                    vertex.color[3] = 1. - through;
+                    vertex
+                }))?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn refractive_rect(
@@ -3219,6 +3395,69 @@ mod tests {
                 range.vertex_count >= 6,
                 "capsule must retain interior at {x}"
             );
+        }
+    }
+
+    #[test]
+    fn the_middle_of_a_shadow_is_filled_once_and_as_dark_as_its_layers() {
+        // What shows of white after all triangles that cover a point.
+        let through = |vertices: &[Vertex], x: f32, y: f32| {
+            vertices.chunks_exact(3).fold(1., |through, triangle| {
+                let side = |a: usize, b: usize| {
+                    let (a, b) = (triangle[a].position, triangle[b].position);
+                    (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])
+                };
+                let sides = [side(1, 2), side(2, 0), side(0, 1)];
+                let area = sides.iter().sum::<f32>();
+                if area == 0. || sides.iter().any(|side| side * area < 0.) {
+                    return through;
+                }
+                let alpha = (sides.iter().zip(triangle))
+                    .map(|(side, vertex)| side / area * vertex.color[3])
+                    .sum::<f32>();
+                through * (1. - alpha)
+            })
+        };
+        let area = |vertices: &[Vertex]| {
+            (vertices.chunks_exact(3))
+                .map(|triangle| {
+                    let [a, b, c] = [0, 1, 2].map(|index| triangle[index].position);
+                    ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.
+                })
+                .sum::<f32>()
+        };
+        for (scale, width, spread) in [(1000, 400., 0.), (1250, 400., 3.), (2000, 20., 0.)] {
+            let shadow = Shadow {
+                rect: Rect::from_xywh(60.25, 50.5, width, 300.),
+                radius: 10.,
+                blur: 24.,
+                spread,
+                alpha: 0.6,
+            };
+            let bounds = FloatRect::new(0., 0., 1200., 1200.);
+            let new = || Tessellator::new(scale, 1200, 1200, bounds).unwrap();
+            let mut filled = new();
+            filled.fill_shadow(shadow).unwrap().unwrap();
+            let mut layered = new();
+            for (rect, radius, weight) in shadow.layers() {
+                let layer = layered.fill_rounded_rect(rect, radius).unwrap().unwrap();
+                let color = [1., 1., 1., shadow.alpha * weight];
+                layered.color_geometry(layer, color).unwrap();
+            }
+            for step in 0..2000 {
+                // Points that no edge goes through.
+                let x = (step * 37 % 1000) as f32 + 0.3713;
+                let y = (step * 91 % 800) as f32 + 0.6337;
+                let filled = through(filled.vertices(), x, y);
+                let layered = through(layered.vertices(), x, y);
+                assert!(
+                    (filled - layered).abs() < 0.001,
+                    "{filled} for {layered} at {x}, {y}, scale {scale}"
+                );
+            }
+            if width > 100. {
+                assert!(area(filled.vertices()) * 2. < area(layered.vertices()));
+            }
         }
     }
 
