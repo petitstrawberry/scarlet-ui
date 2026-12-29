@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEMOS = (
     ('widget-factory', 'scarlet-ui-widget-factory', 'scarlet_ui_widget_factory'),
     ('animation-lab', 'scarlet-ui-animation-lab', 'scarlet_ui_animation_lab'),
+    ('orbit', 'scarlet-ui-orbit', 'scarlet_ui_orbit'),
     ('counter', 'scarlet-ui-web-counter', 'scarlet_ui_web_counter'),
 )
 LIFECYCLE_EXPORTS = ('start', 'stop', 'runtime_error', 'pause', 'resume')

@@ -20,6 +20,7 @@ export default defineConfig({
         { label: 'Demos', items: [
           { label: 'Widget Factory', link: '/widget-factory/' },
           { label: 'Animation Lab', link: '/animation-lab/' },
+          { label: 'ORBIT', link: '/orbit/' },
           { label: 'Counter', link: '/counter/' },
         ] },
         { label: 'Guides', items: [

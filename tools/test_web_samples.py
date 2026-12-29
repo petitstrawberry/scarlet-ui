@@ -27,7 +27,7 @@ class PackageValidation(unittest.TestCase):
         (self.root / 'assets/counter-example.png').touch()
         (self.root / 'try').mkdir()
         (self.root / 'index.html').write_text('<a href="/try/">Try</a><a href="/guide/">Guide</a><link href="/_astro/theme.css"><img src="./assets/widget-factory.png">')
-        (self.root / 'try/index.html').write_text('<a href="../">Home</a><a href="../counter/">Counter</a><a href="../widget-factory/">Factory</a><a href="../animation-lab/">Animation Lab</a><link href="/_astro/theme.css"><script src="../capability.js"></script>')
+        (self.root / 'try/index.html').write_text('<a href="../">Home</a><a href="../counter/">Counter</a><a href="../widget-factory/">Factory</a><a href="../animation-lab/">Animation Lab</a><a href="../orbit/">ORBIT</a><link href="/_astro/theme.css"><script src="../capability.js"></script>')
         self.api = self.root / 'docs'
         for package in builder.API_PACKAGES:
             folder = self.api / package.replace('-', '_')
@@ -332,6 +332,11 @@ class PackageValidation(unittest.TestCase):
                         builder.validate(self.root)
                 finally:
                     file.write_bytes(original)
+
+    def test_orbit_is_a_packaged_standalone_sample(self):
+        self.assertIn(('orbit', 'scarlet-ui-orbit', 'scarlet_ui_orbit'), builder.DEMOS)
+        page = (builder.ROOT / 'examples/orbit/index.html').read_text()
+        self.assertIn('./pkg/scarlet_ui_orbit.js', page)
 
     def test_animation_lab_must_import_its_own_module(self):
         (self.root / 'animation-lab/index.html').write_text(

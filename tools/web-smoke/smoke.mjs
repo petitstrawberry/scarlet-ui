@@ -207,7 +207,7 @@ try {
   assert.equal((await page.locator('.platform-list').textContent()).trim(),'Linux · macOS · Windows · Scarlet · Web');
   const tryLink=page.getByRole('link',{name:'Try in your browser',exact:true});
   assert.equal(await tryLink.getAttribute('href'),'/try/');
-  for(const route of ['widget-factory','animation-lab']) {
+  for(const route of ['widget-factory','animation-lab','orbit']) {
     assert.equal(await page.locator(`.demo-gallery a[href="/${route}/"]`).count(),1);
   }
   assert.equal(await page.locator('#check-gpu').count(),0);
@@ -457,7 +457,7 @@ try {
   await tryLink.click();
   await page.waitForURL(origin+'/try/');
   setPhase('browser samples');
-  for(const route of ['widget-factory','animation-lab','counter']) {
+  for(const route of ['widget-factory','animation-lab','orbit','counter']) {
     assert.equal(await page.locator(`.sl-markdown-content a[href="/${route}/"]`).count(),1);
   }
   assert.equal(await page.locator('.sl-markdown-content a[href="/reference/animations/"]').count(),1);
@@ -581,6 +581,31 @@ try {
   assert.equal(await page.evaluate(async()=> (await import('./pkg/scarlet_ui_animation_lab.js')).runtime_error()),undefined);
   await page.evaluate(async()=> (await import('./pkg/scarlet_ui_animation_lab.js')).stop());
   report.checks.push('Animation Lab renders moving pixels, public pause/resume freezes and restarts motion, narrow canvas remains visible, stop completes');
+
+  await page.setViewportSize({width:1280,height:900});
+  await ready('/orbit/','scarlet_ui_orbit');
+  setPhase('ORBIT rendering and lifecycle');
+  await page.mouse.move(2,2);
+  const orbitArea=()=>({x:0,y:0,...page.viewportSize()});
+  // The sun and its glow. The space around it is nearly black.
+  const sunlight=(r,g,b)=>r>150 && r-b>70;
+  const orbitInitial=await untilPixels('orbit-initial',img=>coloredPixels(img,orbitArea(),sunlight).count>1000);
+  await untilPixels('orbit-moving',img=>changedPixels(orbitInitial,img,orbitArea())>64);
+  await page.evaluate(async()=> (await import('./pkg/scarlet_ui_orbit.js')).pause());
+  let orbitPrevious=await screenshot('orbit-pausing');
+  let orbitStableFrames=0;
+  const orbitPaused=await untilPixels('orbit-paused',img=>{
+    orbitStableFrames=changedPixels(orbitPrevious,img,orbitArea())===0 ? orbitStableFrames+1 : 0;
+    orbitPrevious=img;
+    return orbitStableFrames>=2;
+  });
+  await page.evaluate(async()=> (await import('./pkg/scarlet_ui_orbit.js')).resume());
+  await untilPixels('orbit-resumed',img=>changedPixels(orbitPaused,img,orbitArea())>64);
+  await page.setViewportSize({width:390,height:844});
+  await untilPixels('orbit-narrow',img=>coloredPixels(img,orbitArea(),sunlight).count>200);
+  assert.equal(await page.evaluate(async()=> (await import('./pkg/scarlet_ui_orbit.js')).runtime_error()),undefined);
+  await page.evaluate(async()=> (await import('./pkg/scarlet_ui_orbit.js')).stop());
+  report.checks.push('ORBIT renders a moving solar system, public pause/resume freezes and restarts it, a narrow window works, stop completes');
   await page.setViewportSize({width:960,height:640});
 
   await ready('/widget-factory/','scarlet_ui_widget_factory');
