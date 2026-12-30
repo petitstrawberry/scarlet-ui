@@ -11,6 +11,7 @@ mod shortcut;
 mod touch;
 pub use gamepad::{GamepadButton, GamepadEvent};
 
+pub(crate) use dispatcher::WHEEL_DIRECTION_DISTANCE;
 pub use dispatcher::{EventDispatcher, HitResult, Phase};
 pub use gesture::{
     DragGestureRecognizer, Gesture, GestureManager, GestureRecognizer, LongPressGestureRecognizer,

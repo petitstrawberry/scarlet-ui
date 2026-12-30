@@ -13,7 +13,9 @@ use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
 };
 use crate::environment::{EnvironmentKey, EnvironmentView};
-use crate::event::{Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, WheelPhase};
+use crate::event::{
+    Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, WHEEL_DIRECTION_DISTANCE, WheelPhase,
+};
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive, LayerPrimitiveKind};
 use crate::renderer::PaintContext;
@@ -376,6 +378,10 @@ impl<V: View> ScrollView<V> {
     /// it clearly dominates the disabled axis. Keep `min_delta` low for
     /// trackpads; strictness should usually come from `ratio`, not from a large
     /// absolute dead zone.
+    ///
+    /// Unless the ratio is changed, a touchpad gesture that is only mainly along
+    /// the axis scrolls as well once it went a few pixels. A gesture that scrolls
+    /// the view keeps doing so until it ends, whatever its later direction.
     ///
     /// # Arguments
     ///
@@ -836,7 +842,7 @@ pub struct ScrollViewRenderObject<V: View> {
     offset_x: f32,
     offset_y: f32,
     scrollbar_active: bool,
-    trackpad_axis_engaged: bool,
+    axis_engaged: bool,
     selection_target: Option<SelectionScrollTarget>,
     selection_range_resolver: Option<SelectionRangeResolver>,
     selection_scroll_pending: bool,
@@ -902,7 +908,7 @@ impl<V: View> ScrollViewRenderObject<V> {
             offset_x: 0.0,
             offset_y: 0.0,
             scrollbar_active: false,
-            trackpad_axis_engaged: false,
+            axis_engaged: false,
             selection_target: None,
             selection_range_resolver: None,
             selection_scroll_pending: false,
@@ -1174,12 +1180,10 @@ impl<V: View> ScrollViewRenderObject<V> {
             ScrollSource::Trackpad | ScrollSource::Unknown => self.distance_scale,
         };
         // Axis discrimination chooses a scroller at gesture start. Once a
-        // trackpad gesture is moving it, small diagonal jitter must not drop
-        // subsequent samples and repeatedly release/reacquire the target.
-        if self.trackpad_axis_engaged
-            && source == ScrollSource::Trackpad
-            && phase != WheelPhase::Started
-        {
+        // gesture is moving it, small diagonal jitter must not drop subsequent
+        // samples and repeatedly release/reacquire the target.
+        let is_gesture = source != ScrollSource::Wheel;
+        if self.axis_engaged && is_gesture && phase != WheelPhase::Started {
             match self.axes {
                 ScrollAxis::Vertical => {
                     return (
@@ -1196,7 +1200,31 @@ impl<V: View> ScrollViewRenderObject<V> {
                 ScrollAxis::Both => {}
             }
         }
-        self.normalized_wheel_delta(delta_x, delta_y, scale)
+        let (x, y) = self.normalized_wheel_delta(delta_x, delta_y, scale);
+        // Small events are held to a strict ratio, as they say little. Those that
+        // no view takes come again as a larger one, which says more.
+        if (x, y) == (0.0, 0.0)
+            && is_gesture
+            && self.exclusive_axis_lock_ratio == DEFAULT_EXCLUSIVE_AXIS_LOCK_RATIO
+        {
+            let is_along = |along: f32, across: f32| {
+                along.abs() > WHEEL_DIRECTION_DISTANCE
+                    && along.abs() >= self.exclusive_axis_lock_min_delta
+                    && along.abs() >= across.abs() * DEFAULT_AXIS_LOCK_RATIO
+            };
+            return match self.axes {
+                ScrollAxis::Vertical if is_along(delta_y, delta_x) => (
+                    0.0,
+                    delta_y * self.vertical_wheel_direction.multiplier() * scale,
+                ),
+                ScrollAxis::Horizontal if is_along(delta_x, delta_y) => (
+                    delta_x * self.horizontal_wheel_direction.multiplier() * scale,
+                    0.0,
+                ),
+                _ => (0.0, 0.0),
+            };
+        }
+        (x, y)
     }
 
     fn scrollbar_color(&self) -> Color {
@@ -1926,16 +1954,16 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         }
         if let Event::Mouse(MouseEvent::Wheel {
             phase,
-            source: ScrollSource::Trackpad,
+            source: ScrollSource::Trackpad | ScrollSource::Unknown,
             ..
         }) = event
         {
             if matches!(phase, WheelPhase::Ended | WheelPhase::Cancelled) {
-                self.trackpad_axis_engaged = false;
+                self.axis_engaged = false;
             } else if offset_changed {
-                self.trackpad_axis_engaged = true;
+                self.axis_engaged = true;
             } else if *phase == WheelPhase::Started {
-                self.trackpad_axis_engaged = false;
+                self.axis_engaged = false;
             }
         }
         let scrollbar_deactivated = old_scrollbar_active && !self.scrollbar_active;
@@ -2385,7 +2413,7 @@ mod tests {
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
                 delta_x: -28.0,
-                delta_y: -8.0,
+                delta_y: -24.0,
                 x: 10.0,
                 y: 10.0,
                 phase: WheelPhase::Moved,
@@ -2459,7 +2487,7 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -8.0,
+                delta_x: -24.0,
                 delta_y: -28.0,
                 x: 10.0,
                 y: 10.0,

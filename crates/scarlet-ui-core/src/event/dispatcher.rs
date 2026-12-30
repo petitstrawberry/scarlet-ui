@@ -24,6 +24,10 @@ use scarlet_scroll_motion::{ScrollMomentum, ScrollVelocityTracker};
 /// re-targeted. See `EventDispatcher::wheel_target`.
 const WHEEL_GESTURE_IDLE: core::time::Duration = core::time::Duration::from_millis(200);
 
+/// How far a gesture that no view took is added up, in logical pixels. Its
+/// direction is clear after that.
+pub(crate) const WHEEL_DIRECTION_DISTANCE: f32 = 8.0;
+
 /// Event dispatch phase
 ///
 /// Events go through three phases:
@@ -107,6 +111,8 @@ pub struct EventDispatcher {
     /// Timestamp of the most recent wheel event, used to expire idle discrete
     /// (non-trackpad) wheel gestures via `WHEEL_GESTURE_IDLE`.
     wheel_last_event_at: Option<Instant>,
+    /// How far the gesture went without a view that took it.
+    wheel_untaken: [f32; 2],
     left_button_down: bool,
     modifiers: crate::event::KeyModifiers,
     focused_id: Option<ElementId>,
@@ -183,6 +189,7 @@ impl EventDispatcher {
             hit_path_scratch: Vec::new(),
             path_spaces_scratch: Vec::new(),
             wheel_last_event_at: None,
+            wheel_untaken: [0.0; 2],
             left_button_down: false,
             modifiers: crate::event::KeyModifiers::empty(),
             focused_id: None,
@@ -426,6 +433,9 @@ impl EventDispatcher {
                 false
             }
             Event::ScreenSizeChanged { .. } => false,
+            Event::Mouse(wheel @ crate::event::MouseEvent::Wheel { .. }) => {
+                self.dispatch_wheel(element_tree, wheel)
+            }
             Event::Mouse(mouse_event) => self.dispatch_mouse(element_tree, mouse_event),
             Event::TouchFrame(frame) => self.dispatch_touch_frame(element_tree, frame),
             Event::Touch(_) | Event::TouchGesture(_) => false,
@@ -1007,6 +1017,65 @@ impl EventDispatcher {
         }
     }
 
+    /// Dispatch a part of a scroll gesture.
+    ///
+    /// Single events of a touchpad are too small to tell the direction of a
+    /// gesture that is a little diagonal. So as long as no view takes one, the
+    /// views get several as one from time to time.
+    fn dispatch_wheel(
+        &mut self,
+        element_tree: &mut ElementTree,
+        event: &crate::event::MouseEvent,
+    ) -> bool {
+        let crate::event::MouseEvent::Wheel {
+            delta_x,
+            delta_y,
+            x,
+            y,
+            phase,
+            source,
+        } = *event
+        else {
+            return false;
+        };
+        let begins = self.wheel_idle_expired();
+        // Expire an idle discrete-wheel gesture so a new gesture can
+        // re-target after the user pauses. No-op without a monotonic clock.
+        if begins && self.wheel_target.is_some() && !Self::wheel_uses_transaction_capture(event) {
+            if crate::debug::wheel_log_enabled() {
+                crate::logln!("[Wheel] release idle-expired");
+            }
+            self.clear_wheel_target();
+        }
+        let finished = self.wheel_phase_finished(event);
+        if begins || finished || phase == crate::event::WheelPhase::Started {
+            self.wheel_untaken = [0.0; 2];
+        }
+        let mut part = *event;
+        if !finished && self.wheel_target.is_none() && source != crate::event::ScrollSource::Wheel {
+            let [far_x, far_y] = &mut self.wheel_untaken;
+            *far_x += delta_x;
+            *far_y += delta_y;
+            if far_x.abs().max(far_y.abs()) > WHEEL_DIRECTION_DISTANCE {
+                part = crate::event::MouseEvent::Wheel {
+                    delta_x: *far_x,
+                    delta_y: *far_y,
+                    x,
+                    y,
+                    phase,
+                    source,
+                };
+                self.wheel_untaken = [0.0; 2];
+            }
+        }
+        let handled = self.dispatch_mouse(element_tree, &part);
+        if self.wheel_target.is_some() {
+            self.wheel_untaken = [0.0; 2];
+        }
+        self.wheel_last_event_at = (!finished).then(Instant::now);
+        handled
+    }
+
     /// Dispatch a mouse event with three-phase event handling
     fn dispatch_mouse(
         &mut self,
@@ -1046,15 +1115,6 @@ impl EventDispatcher {
         }
 
         let mut path = if is_wheel {
-            // Expire an idle discrete-wheel gesture so a new gesture can
-            // re-target after the user pauses. No-op without a monotonic clock.
-            if self.wheel_target.is_some() && !uses_wheel_capture && self.wheel_idle_expired() {
-                if crate::debug::wheel_log_enabled() {
-                    crate::logln!("[Wheel] release idle-expired");
-                }
-                self.clear_wheel_target();
-            }
-
             // For discrete wheels we need the current hit-path both to decide
             // whether the pointer left the locked scroller and to resolve a
             // fresh target. Trackpad gestures are bound to finger contact, not
@@ -1167,6 +1227,17 @@ impl EventDispatcher {
         } else {
             self.hit_test_with_path_ids(element_tree, point)
         };
+
+        // Sources without phases begin where a view takes them.
+        let mut started = *event;
+        if !uses_wheel_capture
+            && !wheel_target_reused
+            && let crate::event::MouseEvent::Wheel { phase, .. } = &mut started
+            && *phase == crate::event::WheelPhase::Moved
+        {
+            *phase = crate::event::WheelPhase::Started;
+        }
+        let event = &started;
 
         if matches!(event, crate::event::MouseEvent::ButtonPressed { .. }) {
             self.close_swiped(element_tree, path.as_deref());
@@ -1403,10 +1474,6 @@ impl EventDispatcher {
                     crate::logln!("[Wheel] lock target={:?}", id);
                 }
             }
-            if is_wheel && self.wheel_target.is_some() {
-                self.wheel_last_event_at = Some(Instant::now());
-            }
-
             if uses_wheel_capture && wheel_target_reused && !handled {
                 if crate::debug::wheel_log_enabled() {
                     crate::logln!("[Wheel] release stale-unhandled target={:?}", target_id);
