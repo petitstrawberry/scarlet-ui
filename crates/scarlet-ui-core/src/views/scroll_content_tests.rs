@@ -206,3 +206,22 @@ fn rows_added_later_can_be_scrolled_to() {
     }
     assert_eq!(content::<Rows>(&pipeline).0.height, 300.0);
 }
+
+#[test]
+fn a_row_of_cards_in_a_page_is_as_high_as_its_cards() {
+    let row = hstack![block(150.0, 40.0), block(150.0, 60.0)];
+    let row = ScrollView::new(row).horizontal();
+    let page = vstack![row, block(10.0, 200.0)].spacing(10.0);
+    let (size, bounds) = check(page, ScrollAxis::Vertical);
+    assert_eq!(size, Size::new(200.0, 270.0));
+    assert_eq!(bounds[0].size, Size::new(200.0, 60.0));
+    assert_eq!(bounds[1].top(), 70.0);
+
+    let column = ScrollView::new(vstack![block(40.0, 90.0), block(60.0, 90.0)]);
+    let (size, bounds) = check(
+        hstack![column, block(200.0, 10.0)].spacing(10.0),
+        ScrollAxis::Horizontal,
+    );
+    assert_eq!(size, Size::new(270.0, 100.0));
+    assert_eq!(bounds[0].size, Size::new(60.0, 100.0));
+}

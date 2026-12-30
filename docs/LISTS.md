@@ -18,6 +18,23 @@ others are added or removed above them.
 The [arrow keys](KEYBOARD.md#lists-and-grids) move the selection with
 `keyboard_selection(true)`.
 
+## Items of different heights
+
+The rows of a `ListView` have one height. `LazyVStack::fitting` makes each item as
+high as its content, such as the messages of a chat:
+
+```rust
+let chat = ScrollView::new(
+    LazyVStack::fitting(messages.len(), 60.0, move |index| bubble(&messages[index]))
+        .item_key(move |index| ids[index].into()),
+);
+```
+
+Only the items near the visible region are built. The height, 60 here, stands for
+those that have not been there yet. If it is far off, the scroll bar moves a little
+while people scroll, but what they look at stays in place. With `item_key` it also
+does when items are added or removed above.
+
 ## Loading more
 
 `on_reach_end` calls a function when the end comes near, before people see it:

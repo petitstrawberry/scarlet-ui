@@ -1,4 +1,4 @@
-//! LazyVStack - fixed-height virtualized vertical stack.
+//! LazyVStack - virtualized vertical stack.
 //!
 //! `LazyVStack` is intended for large scrollable lists. It keeps element
 //! instances only for the items near the current viewport hint provided by
@@ -14,6 +14,7 @@ use crate::pipeline::MountContext;
 use crate::state::State;
 use crate::view::View;
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::any::Any;
@@ -22,11 +23,26 @@ const DEFAULT_CACHE_EXTENT: f32 = 512.0;
 
 type LazyItemBuilder = Rc<dyn Fn(usize) -> Box<dyn View>>;
 
-/// Virtualized vertical stack with a fixed item extent.
+/// Virtualized vertical stack, for the content of a [`ScrollView`](super::ScrollView).
+///
+/// With [`new`](Self::new) all items have one height. With
+/// [`fitting`](Self::fitting) each is as high as its content, such as the
+/// messages of a chat:
+///
+/// ```rust
+/// use scarlet_ui_core::prelude::*;
+///
+/// let messages = ["Hello!", "A longer message, which can take several lines."];
+/// let chat = ScrollView::new(LazyVStack::fitting(messages.len(), 40.0, move |index| {
+///     RichText::markdown(messages[index]).padding(8.0)
+/// }));
+/// ```
 #[derive(Clone)]
 pub struct LazyVStack {
     item_count: usize,
     item_height: f32,
+    /// Whether the items are as high as their content.
+    fits: bool,
     spacing: f32,
     cache_extent: f32,
     builder: LazyItemBuilder,
@@ -52,6 +68,7 @@ impl LazyVStack {
         Self {
             item_count,
             item_height: item_height.max(1.0),
+            fits: false,
             spacing: 0.0,
             cache_extent: DEFAULT_CACHE_EXTENT,
             builder: Rc::new(move |index| Box::new(builder(index))),
@@ -59,6 +76,25 @@ impl LazyVStack {
             selected: None,
             item_role: AccessibilityRole::ListItem,
             reach_end: None,
+        }
+    }
+
+    /// Create a lazy vertical stack whose items are as high as their content.
+    ///
+    /// `estimated_height` stands for the height of the items that have not
+    /// been near the viewport yet. The better it is, the less the scroll bar
+    /// moves by itself. What is visible stays in place either way.
+    pub fn fitting<V>(
+        item_count: usize,
+        estimated_height: f32,
+        builder: impl Fn(usize) -> V + 'static,
+    ) -> Self
+    where
+        V: View + 'static,
+    {
+        Self {
+            fits: true,
+            ..Self::new(item_count, estimated_height, builder)
         }
     }
 
@@ -99,7 +135,7 @@ impl LazyVStack {
         self.item_count
     }
 
-    /// Return the fixed item height.
+    /// Return the fixed or estimated item height.
     pub fn item_height(&self) -> f32 {
         self.item_height
     }
@@ -163,6 +199,10 @@ struct LazyVStackElement {
     environment: crate::environment::Values,
     children_need_update: bool,
     children_needing_layout: Vec<usize>,
+    /// Where each item starts, and the end, if they have different heights.
+    tops: Vec<f64>,
+    /// The keys of the children, if they have different heights.
+    child_keys: Vec<crate::view::ViewKey>,
     end: super::list_end::EndWatch,
 }
 
@@ -181,6 +221,8 @@ impl LazyVStackElement {
             environment: crate::environment::current(),
             children_need_update: false,
             children_needing_layout: Vec::new(),
+            tops: Vec::new(),
+            child_keys: Vec::new(),
             end: Default::default(),
         }
     }
@@ -198,20 +240,180 @@ impl LazyVStackElement {
                 self.view.cache_extent.max(self.view.item_height),
             )
         });
-        let stride = self.view.stride().max(1.0);
+        if self.view.fits && self.viewport_hint.is_none() {
+            // It is not in a scroll view, so all of it can be visible.
+            return 0..self.view.item_count;
+        }
         let start_y = (viewport.top() - self.view.cache_extent).max(0.0);
         let end_y = (viewport.bottom() + self.view.cache_extent).max(start_y);
+        if self.view.fits {
+            let start = self.index_at(start_y);
+            let end = self.tops.partition_point(|top| *top < f64::from(end_y));
+            return start..end.clamp(start + 1, self.view.item_count.max(start + 1));
+        }
+        let stride = self.view.stride().max(1.0);
         let start = (libm::floorf(start_y / stride) as usize).min(self.view.item_count);
         let end = (libm::ceilf(end_y / stride) as usize + 1).min(self.view.item_count);
         start..end.max(start)
     }
 
+    /// The item at a height in the stack.
+    fn index_at(&self, y: f32) -> usize {
+        let last = self.view.item_count.saturating_sub(1);
+        if self.view.fits {
+            let after = self.tops.partition_point(|top| *top <= f64::from(y));
+            after.saturating_sub(1).min(last)
+        } else {
+            (libm::floorf(y / self.view.stride()).max(0.0) as usize).min(last)
+        }
+    }
+
+    fn top(&self, index: usize) -> f32 {
+        if self.view.fits {
+            self.tops.get(index).copied().unwrap_or(0.0) as f32
+        } else {
+            index as f32 * self.view.stride()
+        }
+    }
+
+    fn total_height(&self) -> f32 {
+        if self.view.fits && self.view.item_count > 0 {
+            self.top(self.view.item_count) - self.view.spacing
+        } else {
+            self.view.total_height()
+        }
+    }
+
+    /// Have a place for each item. Those that were known keep their height.
+    fn place_items(&mut self) {
+        if !self.view.fits {
+            return;
+        }
+        if self.tops.is_empty() {
+            self.tops.push(0.0);
+        }
+        let count = self.view.item_count;
+        self.tops.truncate(count + 1);
+        self.tops.reserve(count + 1 - self.tops.len());
+        let stride = f64::from(self.view.stride());
+        let mut top = *self.tops.last().unwrap();
+        while self.tops.len() <= count {
+            top += stride;
+            self.tops.push(top);
+        }
+    }
+
+    /// Follow the children to where their keys are now, after items were added
+    /// or removed before them.
+    fn follow_children(&mut self) {
+        let Some(key_for) = self.view.item_key.as_ref().filter(|_| self.view.fits) else {
+            return;
+        };
+        let count = self.view.item_count;
+        let Some((&first, key)) = self.child_indices.first().zip(self.child_keys.first()) else {
+            return;
+        };
+        // Mostly nothing has moved.
+        if first < count && key_for(first) == *key {
+            return;
+        }
+        let known: BTreeMap<_, _> = (self.child_keys.iter())
+            .enumerate()
+            .rev()
+            .map(|(child, key)| (key, child))
+            .collect();
+        let found = (0..count).filter_map(|index| Some((*known.get(&key_for(index))?, index)));
+        let Some((child, new)) = found.min() else {
+            return;
+        };
+        let old = self.child_indices[child];
+        if new == old {
+            return;
+        }
+        let before = self.top(old);
+        if new > old {
+            let added = new - old;
+            let stride = f64::from(self.view.stride());
+            let shift = stride * added as f64;
+            self.tops.iter_mut().for_each(|top| *top += shift);
+            let tops = (0..added).map(|index| stride * index as f64);
+            self.tops.splice(0..0, tops);
+        } else {
+            let removed = old - new;
+            let shift = self.tops[removed];
+            self.tops.drain(..removed);
+            self.tops.iter_mut().for_each(|top| *top -= shift);
+        }
+        // Those that are now before the first item are gone.
+        let gone = (self.child_indices).partition_point(|index| index + new < old);
+        for mut child in self.children.drain(..gone) {
+            child.unmount();
+        }
+        self.child_indices.drain(..gone);
+        for index in &mut self.child_indices {
+            *index = *index + new - old;
+        }
+        let moved = self.top(new) - before;
+        if let Some(viewport) = &mut self.viewport_hint {
+            viewport.origin.y += moved;
+        }
+    }
+
+    /// Take over the heights that the children have now. Return whether the
+    /// ones after them have moved.
+    fn adopt_heights(&mut self) -> bool {
+        let Some(&first) = self.child_indices.first() else {
+            return false;
+        };
+        let anchor = (self.viewport_hint).map(|viewport| self.index_at(viewport.top()));
+        let anchor = anchor.map(|index| (index, self.top(index)));
+        let spacing = f64::from(self.view.spacing);
+        let mut top = self.tops[first];
+        let mut moved = 0.0;
+        for (child, index) in self.children.iter().zip(&self.child_indices) {
+            self.tops[*index] = top;
+            top += f64::from(child.bounds().size.height) + spacing;
+        }
+        let after = first + self.children.len();
+        if let Some(next) = self.tops.get(after) {
+            moved = top - next;
+        }
+        if moved.abs() < 0.001 {
+            return false;
+        }
+        for top in &mut self.tops[after..] {
+            *top += moved;
+        }
+        // The scroll view is going to keep this item in its place.
+        if let (Some(viewport), Some((index, before))) = (self.viewport_hint, anchor) {
+            let y = viewport.origin.y + self.top(index) - before;
+            self.viewport_hint = Some(Rect::new(Point::new(viewport.origin.x, y), viewport.size));
+        }
+        true
+    }
+
+    /// Names an item without a key while this stack exists.
+    fn own_key(&self, index: usize) -> crate::view::ViewKey {
+        alloc::format!("{:?}/{index}", self.id).into()
+    }
+
+    fn own_index(&self, key: &crate::view::ViewKey) -> Option<usize> {
+        let crate::view::ViewKey::Named(name) = key else {
+            return None;
+        };
+        let (id, index) = name.rsplit_once('/')?;
+        let index = index.parse().ok()?;
+        let is_own = self.view.fits && id == alloc::format!("{:?}", self.id);
+        (is_own && index < self.view.item_count).then_some(index)
+    }
+
     fn check_end(&mut self) {
+        let height = self.total_height();
         let view = &self.view;
         self.end.check(
             view.reach_end.as_ref(),
             self.viewport_hint,
-            view.total_height(),
+            height,
             view.item_count,
             || Some(view.item_key.as_ref()?(view.item_count.checked_sub(1)?)),
         );
@@ -284,23 +486,47 @@ impl LazyVStackElement {
 
         self.children = new_children;
         self.child_indices = new_indices;
+        self.child_keys.clear();
+        if let Some(key) = self.view.item_key.as_ref().filter(|_| self.view.fits) {
+            (self.child_keys).extend(self.child_indices.iter().map(|index| key(*index)));
+        }
         self.children_need_update = false;
         changed
     }
 
     fn layout_visible_children(&mut self, only_new: bool) {
         let width = self.size.width.max(0.0);
-        for (child, index) in self
-            .children
-            .iter_mut()
-            .zip(self.child_indices.iter().copied())
-        {
-            if !only_new || self.children_needing_layout.binary_search(&index).is_ok() {
+        let constraints = if self.view.fits {
+            LayoutConstraints::new(width, width, 0.0, f32::INFINITY)
+        } else {
+            LayoutConstraints::tight(width, self.view.item_height)
+        };
+        for (child, index) in self.children.iter_mut().zip(&self.child_indices) {
+            if !only_new || self.children_needing_layout.binary_search(index).is_ok() {
                 child.begin_layout();
-                child.layout(LayoutConstraints::tight(width, self.view.item_height));
+                child.layout(constraints);
             }
-            child.set_position(Point::new(0.0, index as f32 * self.view.stride()));
         }
+        if !only_new {
+            self.place_children();
+        }
+    }
+
+    fn place_children(&mut self) {
+        for position in 0..self.children.len() {
+            let top = self.top(self.child_indices[position]);
+            self.children[position].set_position(Point::new(0.0, top));
+        }
+    }
+
+    /// Whether the children are as high as was assumed.
+    fn heights_are_known(&self) -> bool {
+        !self.view.fits
+            || (self.children.iter().zip(&self.child_indices)).all(|(child, &index)| {
+                let height = self.tops[index + 1] - self.tops[index];
+                let actual = f64::from(child.bounds().size.height + self.view.spacing);
+                (height - actual).abs() < 0.001
+            })
     }
 }
 
@@ -348,18 +574,30 @@ impl Element for LazyVStackElement {
     }
 
     fn scroll_anchor(&self, viewport: Rect) -> Option<crate::element::ScrollAnchor> {
-        let key = self.view.item_key.as_ref()?;
-        let index = (libm::floorf(viewport.origin.y / self.view.stride()).max(0.) as usize)
-            .min(self.view.item_count.checked_sub(1)?);
+        let own_key = |index| self.own_key(index);
+        let key: &dyn Fn(usize) -> crate::view::ViewKey = match &self.view.item_key {
+            Some(key) => key.as_ref(),
+            None if self.view.fits => &own_key,
+            None => return None,
+        };
+        self.view.item_count.checked_sub(1)?;
+        let index = self.index_at(viewport.origin.y);
         Some(crate::element::ScrollAnchor {
             key: key(index),
-            position: Point::new(0., index as f32 * self.view.stride()),
+            position: Point::new(0., self.top(index)),
         })
     }
     fn resolve_scroll_anchor(&self, key: &crate::view::ViewKey) -> Option<Point> {
-        let key_for = self.view.item_key.as_ref()?;
-        let index = (0..self.view.item_count).find(|index| key_for(*index) == *key)?;
-        Some(Point::new(0., index as f32 * self.view.stride()))
+        let index = match &self.view.item_key {
+            Some(key_for) => {
+                // Look at what is visible first.
+                let near = self.child_indices.iter().copied();
+                near.chain(0..self.view.item_count)
+                    .find(|index| *index < self.view.item_count && key_for(*index) == *key)?
+            }
+            None => self.own_index(key)?,
+        };
+        Some(Point::new(0., self.top(index)))
     }
 
     fn children(&self) -> &[Box<dyn Element>] {
@@ -376,10 +614,17 @@ impl Element for LazyVStackElement {
         };
         let same_layout = self.view.item_count == new_view.item_count
             && self.view.stride() == new_view.stride()
-            && self.view.item_height == new_view.item_height;
+            && self.view.item_height == new_view.item_height
+            && self.view.fits == new_view.fits;
+        if self.view.fits != new_view.fits {
+            self.tops.clear();
+            self.child_keys.clear();
+        }
         self.view = new_view.clone();
         self.children_need_update = true;
         self.environment = crate::environment::current();
+        self.follow_children();
+        self.place_items();
         let rows_changed = self.materialize_visible_children();
         if let Some(constraints) = self.last_constraints {
             self.layout(constraints);
@@ -418,9 +663,22 @@ impl Element for LazyVStackElement {
         } else {
             constraints.min_width.max(0.0)
         };
-        self.size = Size::new(width, self.view.total_height());
+        self.place_items();
+        self.size = Size::new(width, self.total_height());
         self.materialize_visible_children();
         self.layout_visible_children(false);
+        if self.view.fits {
+            // Items that are lower than was assumed leave room for more.
+            for _ in 0..8 {
+                if !self.adopt_heights() || !self.materialize_visible_children() {
+                    break;
+                }
+                self.layout_visible_children(true);
+            }
+            self.adopt_heights();
+            self.place_children();
+            self.size.height = self.total_height();
+        }
         self.check_end();
         self.size
     }
@@ -446,11 +704,20 @@ impl Element for LazyVStackElement {
             return false;
         }
         self.viewport_hint = Some(viewport);
+        if self.view.fits && self.last_constraints.is_none() {
+            // The items get their places in the first layout.
+            return false;
+        }
         self.check_end();
         let changed = self.materialize_visible_children();
         if changed {
             // Scrolling changes position, not the constraints of retained rows.
             self.layout_visible_children(true);
+            self.place_children();
+            if let Some(context) = self.mount_context.filter(|_| !self.heights_are_known()) {
+                // The scroll view has to know, too.
+                crate::pipeline::mark_element_needs_layout(context.pipeline_id(), self.id);
+            }
         }
         changed
     }
@@ -488,6 +755,10 @@ mod tests {
         assert!(element.child_indices.last().copied().unwrap_or(0) > 20);
     }
 }
+
+#[cfg(test)]
+#[path = "lazy_vstack_tests.rs"]
+mod fitting_tests;
 
 #[cfg(test)]
 mod performance_tests {

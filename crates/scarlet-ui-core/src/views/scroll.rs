@@ -1318,6 +1318,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
     ) -> Size {
         let viewport_width = finite_viewport_axis(constraints.min_width, constraints.max_width);
         let viewport_height = finite_viewport_axis(constraints.min_height, constraints.max_height);
+        // Without a limit across the scrolled direction, such as for a row of
+        // cards in a page that scrolls, there is as much room as they need.
+        let hugs_width = !self.axes.allows_x() && constraints.max_width == f32::INFINITY;
+        let hugs_height = !self.axes.allows_y() && constraints.max_height == f32::INFINITY;
         self.viewport_size = Size::new(viewport_width, viewport_height);
         if let Some(resolver) = &self.selection_range_resolver {
             let target = resolved_selection_range(resolver, self.viewport_size);
@@ -1341,12 +1345,16 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             // Content without a given size is as large as it needs to be along
             // the scrolled axes, and fills at least the viewport.
             let natural = LayoutConstraints {
-                max_width: if self.configured_content_size.is_none() && self.axes.allows_x() {
+                max_width: if self.configured_content_size.is_none()
+                    && (self.axes.allows_x() || hugs_width)
+                {
                     f32::INFINITY
                 } else {
                     content_width
                 },
-                max_height: if self.configured_content_size.is_none() && self.axes.allows_y() {
+                max_height: if self.configured_content_size.is_none()
+                    && (self.axes.allows_y() || hugs_height)
+                {
                     f32::INFINITY
                 } else {
                     content_height
@@ -1359,57 +1367,71 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 self.viewport_size.width,
                 self.viewport_size.height,
             ));
-            self.content_size = child.layout(natural);
-            if !(self.content_size.width.is_finite() && self.content_size.height.is_finite()) {
-                // A view that takes all it is offered has no size of its own.
-                self.content_size = child.layout(tight);
-            }
-            self.content_size.height = self.content_size.height.max(
-                self.configured_content_size
-                    .map(|size| size.height)
-                    .unwrap_or(0.0),
-            ) + self.content_bottom_inset
-                + self.overlay_bottom_inset
-                + insets.top
-                + insets.bottom;
-            if !self.selection_scroll_pending {
-                if let Some(anchor) = &self.anchor {
-                    if let Some(position) = child.resolve_scroll_anchor(&anchor.key) {
-                        if self.axes.allows_x() {
-                            self.offset_x += position.x - anchor.position.x;
-                        }
-                        if self.axes.allows_y() {
-                            self.offset_y += position.y - anchor.position.y;
+            // Items that come into view can turn out to be higher or lower than
+            // was assumed, which can bring others into view.
+            const PASSES: usize = 4;
+            for pass in 1..=PASSES {
+                self.content_size = child.layout(natural);
+                if !(self.content_size.width.is_finite() && self.content_size.height.is_finite()) {
+                    // A view that takes all it is offered has no size of its own.
+                    self.content_size = child.layout(tight);
+                }
+                self.content_size.height = self.content_size.height.max(
+                    self.configured_content_size
+                        .map(|size| size.height)
+                        .unwrap_or(0.0),
+                ) + self.content_bottom_inset
+                    + self.overlay_bottom_inset
+                    + insets.top
+                    + insets.bottom;
+                if !self.selection_scroll_pending {
+                    if let Some(anchor) = &self.anchor {
+                        if let Some(position) = child.resolve_scroll_anchor(&anchor.key) {
+                            if self.axes.allows_x() {
+                                self.offset_x += position.x - anchor.position.x;
+                            }
+                            if self.axes.allows_y() {
+                                self.offset_y += position.y - anchor.position.y;
+                            }
                         }
                     }
                 }
-            }
-            self.content_size.width =
-                self.content_size.width.max(content_width) + insets.left + insets.right;
-            self.content_size.height = self.content_size.height.max(viewport_height);
-            self.clamp_offsets();
-            if self.selection_scroll_pending {
-                self.ensure_selection_visible();
-                self.selection_scroll_pending = false;
-                child.set_viewport_hint(Rect::from_xywh(
+                self.content_size.width =
+                    self.content_size.width.max(content_width) + insets.left + insets.right;
+                self.content_size.height = self.content_size.height.max(viewport_height);
+                if hugs_width {
+                    self.viewport_size.width = self.content_size.width;
+                }
+                if hugs_height {
+                    self.viewport_size.height = self.content_size.height;
+                }
+                self.clamp_offsets();
+                if self.selection_scroll_pending {
+                    self.ensure_selection_visible();
+                    self.selection_scroll_pending = false;
+                    child.set_viewport_hint(Rect::from_xywh(
+                        self.offset_x - self.safe_area_insets.left,
+                        self.offset_y - self.safe_area_insets.top,
+                        self.viewport_size.width,
+                        self.viewport_size.height,
+                    ));
+                }
+                let has_new_items = child.set_viewport_hint(Rect::from_xywh(
                     self.offset_x - self.safe_area_insets.left,
                     self.offset_y - self.safe_area_insets.top,
                     self.viewport_size.width,
                     self.viewport_size.height,
                 ));
+                self.anchor = child.scroll_anchor(Rect::from_xywh(
+                    self.offset_x - self.safe_area_insets.left,
+                    self.offset_y - self.safe_area_insets.top,
+                    self.viewport_size.width,
+                    self.viewport_size.height,
+                ));
+                if !has_new_items || pass == PASSES {
+                    break;
+                }
             }
-            child.set_viewport_hint(Rect::from_xywh(
-                self.offset_x - self.safe_area_insets.left,
-                self.offset_y - self.safe_area_insets.top,
-                self.viewport_size.width,
-                self.viewport_size.height,
-            ));
-            self.anchor = child.scroll_anchor(Rect::from_xywh(
-                self.offset_x - self.safe_area_insets.left,
-                self.offset_y - self.safe_area_insets.top,
-                self.viewport_size.width,
-                self.viewport_size.height,
-            ));
             child.set_position(Point::new(
                 self.safe_area_insets.left - self.offset_x,
                 self.safe_area_insets.top - self.offset_y,

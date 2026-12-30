@@ -333,7 +333,12 @@ impl ElementRenderObject for HStackRenderObject {
                 let child = &mut children[index];
                 let child_constraints = LayoutConstraints {
                     min_width: share,
-                    max_width: share,
+                    // Content in a page that scrolls can need more.
+                    max_width: if constraints.grows_width() {
+                        f32::INFINITY
+                    } else {
+                        share
+                    },
                     min_height: 0.0,
                     max_height: constraints.max_height,
                 };

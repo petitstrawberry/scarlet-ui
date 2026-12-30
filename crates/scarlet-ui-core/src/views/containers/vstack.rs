@@ -233,7 +233,12 @@ impl ElementRenderObject for VStackRenderObject {
                     min_width: 0.0,
                     max_width: constraints.max_width,
                     min_height: share,
-                    max_height: share,
+                    // Content in a page that scrolls can need more.
+                    max_height: if constraints.grows_height() {
+                        f32::INFINITY
+                    } else {
+                        share
+                    },
                 };
                 let child_size = self
                     .measured

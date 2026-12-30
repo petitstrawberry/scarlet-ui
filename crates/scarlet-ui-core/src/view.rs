@@ -14,7 +14,7 @@ use crate::element::Element;
 ///
 /// Unkeyed children are reconciled by position. Keyed children can move among
 /// siblings without losing their existing Element and RenderObject state.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ViewKey {
     /// Numeric identity, commonly used for model identifiers.
     Value(u64),
