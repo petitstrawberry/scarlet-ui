@@ -295,6 +295,7 @@ fn shaping_uses_the_selected_collection_face() {
     let font = FontStack {
         primary: face,
         fallbacks: Vec::new(),
+        variant: FontVariant::default(),
         cache_id: next_font_stack_id(),
     };
     let expected = shaping::shape_text("AVfi", 20., &shaping_stack());

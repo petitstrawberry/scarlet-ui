@@ -958,6 +958,18 @@ try {
   await page.keyboard.insertText('日本😀');
   await waitValue('日本😀');
   assert.deepEqual(await editor.evaluate(element=>[element.selectionStart,element.selectionEnd]),[4,4]);
+  // The bundled font has neither of these. If the browser's fonts did not stand
+  // in for it, both would be the same boxes.
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText('漢漢漢漢');
+  const missing=await untilPixels('factory-editor-missing-glyph',img=>changedPixels(fieldBefore,img,fieldPixels)>30);
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText('一一一一');
+  await untilPixels('factory-editor-other-missing-glyph',img=>changedPixels(missing,img,fieldPixels)>120);
+  report.checks.push('characters that the bundled font lacks are drawn with the fonts of the browser');
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText('日本😀');
+  await waitValue('日本😀');
   await page.mouse.click(740,520);
   await assertNoEditor();
   await page.mouse.click(450,fieldY);await waitEditor();await waitValue('日本😀');
