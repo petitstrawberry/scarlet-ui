@@ -564,3 +564,15 @@ fn motion_that_never_ends_stops_when_the_system_asks_for_less() {
     assert!(!pipeline.has_visual_animation());
     assert!(pixels == frame(&mut start(true, false, moved).1));
 }
+
+#[test]
+fn another_change_of_the_system_leaves_motion_alone() {
+    let (on, mut pipeline) = start(false, false, moved);
+    with_animation(linear(500).repeat_forever(true), || on.set(true));
+    frame(&mut pipeline);
+    tick(&mut pipeline, 700);
+    crate::update_system_preferences(|preferences| preferences.languages = vec!["ja".into()]);
+    pipeline.invalidate_descriptions();
+    frame(&mut pipeline);
+    assert!(pipeline.has_visual_animation());
+}
