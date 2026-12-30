@@ -14,6 +14,17 @@ pub struct TextInlayHint {
     pub color: Color,
 }
 
+impl TextInlayHint {
+    /// Show `label` before the character at `byte`.
+    pub fn new(byte: usize, label: impl Into<String>, color: Color) -> Self {
+        Self {
+            byte,
+            label: label.into(),
+            color,
+        }
+    }
+}
+
 impl TextViewLayout {
     /// Lay out display-only labels while preserving source-byte coordinates for
     /// caret movement, selections, IME, syntax decorations and pointer hits.

@@ -20,6 +20,25 @@ pub struct TextStyleSpan {
     pub color: Color,
 }
 
+impl TextStyleSpan {
+    /// Draw a range of bytes in a color.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let keyword = TextStyleSpan::new(0..2, Color::BLUE);
+    /// assert_eq!(keyword.color(), Some(Color::BLUE));
+    /// ```
+    pub const fn new(range: Range<usize>, color: Color) -> Self {
+        Self { range, color }
+    }
+
+    /// The color of the text, if the span sets one.
+    pub const fn color(&self) -> Option<Color> {
+        Some(self.color)
+    }
+}
+
 /// A straight diagnostic underline over a half-open document UTF-8 byte range.
 ///
 /// Range handling matches [`TextStyleSpan`]. Later spans paint over earlier
@@ -30,6 +49,13 @@ pub struct TextDiagnosticSpan {
     pub range: Range<usize>,
     /// Color used to paint this decoration.
     pub color: Color,
+}
+
+impl TextDiagnosticSpan {
+    /// Underline a range of bytes in a color.
+    pub const fn new(range: Range<usize>, color: Color) -> Self {
+        Self { range, color }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

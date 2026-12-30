@@ -116,6 +116,25 @@ pub struct GlyphRasterKey {
     pub font_slot: u8,
 }
 
+impl GlyphRasterKey {
+    #[doc(hidden)]
+    pub const fn new(
+        glyph_id: u16,
+        subpixel_x: u8,
+        scale_bits: u32,
+        font_stack_id: usize,
+        font_slot: u8,
+    ) -> Self {
+        Self {
+            glyph_id,
+            subpixel_x,
+            scale_bits,
+            font_stack_id,
+            font_slot,
+        }
+    }
+}
+
 /// Rasterized glyph mask
 #[derive(Clone)]
 struct GlyphMask {
@@ -142,6 +161,27 @@ pub struct RasterizedGlyph {
     pub height: u32,
     /// Row-major 8-bit glyph coverage mask.
     pub mask: Arc<[u8]>,
+}
+
+impl RasterizedGlyph {
+    #[doc(hidden)]
+    pub const fn new(
+        key: GlyphRasterKey,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        mask: Arc<[u8]>,
+    ) -> Self {
+        Self {
+            key,
+            x,
+            y,
+            width,
+            height,
+            mask,
+        }
+    }
 }
 
 // Retain positioned text runs, not just isolated glyph masks. A visible page

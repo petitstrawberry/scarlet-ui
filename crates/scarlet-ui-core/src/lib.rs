@@ -169,6 +169,7 @@ pub use state::{
     Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId, generate_state_id,
 };
 pub use view::{View, ViewExt, ViewKey};
+pub use views::AnyView;
 pub use views::modifiers::{
     AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, Background, Border,
     Clip, Focusable, Frame, OffsetView, OnKey, OnMouseButton, OnMouseDelta, Opacity, Padding,
@@ -261,6 +262,7 @@ pub mod prelude {
     pub use crate::schedule::{TimerHandle, after, every, run_on_ui_thread};
     pub use crate::state::{Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId};
     pub use crate::view::{View, ViewExt, ViewKey};
+    pub use crate::views::AnyView;
     pub use crate::views::modifiers::AccessibilityChildren;
     pub use crate::views::modifiers::SafeArea;
     pub use crate::views::modifiers::{

@@ -22,7 +22,8 @@ pub enum Error {
     InvalidFrame,
     /// A canvas requested depth testing on a device without depth support.
     DepthUnsupported,
-    /// A platform external texture was not imported before command execution.
+    /// The pixels of an external texture were asked for, which only the platform
+    /// has. Drawing one that is not imported is no error: it is left out.
     ExternalTextureUnbound,
     /// The frame exceeded SGFX's bounded IR command or resource limits.
     FrameTooComplex,
