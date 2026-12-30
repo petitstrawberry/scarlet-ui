@@ -164,19 +164,16 @@ notification repeats the current target. Thus the reset above snaps a return
 transition to A as well. This applies to the properties reached by that update;
 an empty closure causes no update and does not cancel animations.
 
-`Transaction` exposes both policy fields when explicit control is useful:
+`Transaction` sets both policies when explicit control is useful:
 
 ```rust
 with_transaction(
-    Transaction {
-        animation: Some(Animation::ease_out(Duration::from_millis(400))),
-        disables_animations: false,
-    },
+    Transaction::default().with_animation(Animation::ease_out(Duration::from_millis(400))),
     || expanded.set(true),
 );
 
 with_transaction(
-    Transaction { animation: None, disables_animations: true },
+    Transaction::default().disables_animations(true),
     || expanded.set(false),
 );
 ```

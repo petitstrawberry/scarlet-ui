@@ -123,6 +123,20 @@ seconds at a time. Everything the platform wants noticed must then end
 of the platform's own. Unfinished work that no event announces, such as a
 failed request to repeat, is reported by `has_pending_work`.
 
+A host that drives a `RenderingPipeline` itself makes the request for its window
+from what the root `Window` asks for, and changes what it wants different:
+
+```rust,ignore
+let info = pipeline.layout_initial();
+let mut request = WindowCreateRequest::from_window(&info);
+request.size_limits = WindowSizeLimits::fixed(info.size);
+let window = backend.create_window(request)?;
+```
+
+The limits for the size are not part of `WindowInfo`, so without the third line
+the window can be resized to any size. `WindowCreateRequest::new` makes a request
+without a `Window`.
+
 Most applications should not construct a `PlatformWindow` directly. Use
 `Window`, `WindowGroup`, `open_window`, `dismiss_window`, and `app.run()`.
 

@@ -73,7 +73,44 @@ pub struct TextInputElementState {
     pub automatic_software_keyboard: bool,
 }
 
+impl TextInputElementState {
+    /// An editor with these bounds, no text, and the caret at their origin.
+    ///
+    /// Focus may show a software keyboard.
+    pub const fn new(bounds: Rect) -> Self {
+        Self {
+            editor_id: None,
+            input_rect: bounds,
+            cursor_rect: Rect::new(bounds.origin, Size::ZERO),
+            surrounding_text: String::new(),
+            cursor_byte: 0,
+            anchor_byte: 0,
+            automatic_software_keyboard: true,
+        }
+    }
+}
+
 impl WindowSizeLimits {
+    /// A window that cannot be resized.
+    pub const fn fixed(size: Size) -> Self {
+        Self {
+            min: Some(size),
+            max: Some(size),
+            resizable: false,
+        }
+    }
+
+    /// A window between two sizes. `None` sets no limit.
+    ///
+    /// Unlike with `WindowSizeLimits::default()`, the window can be resized.
+    pub const fn between(min: Option<Size>, max: Option<Size>) -> Self {
+        Self {
+            min,
+            max,
+            resizable: true,
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.min.is_none() && self.max.is_none()
     }

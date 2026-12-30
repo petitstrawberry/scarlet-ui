@@ -50,6 +50,18 @@ type Tick = Box<dyn FnMut() -> Result<Option<std::time::Duration>>>;
 pub struct WebOptions {
     pub safe_area: SafeAreaMode,
 }
+impl WebOptions {
+    /// The standard options.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set who keeps content away from the reserved edges of the screen.
+    pub const fn safe_area(mut self, mode: SafeAreaMode) -> Self {
+        self.safe_area = mode;
+        self
+    }
+}
 
 struct FrameLoop {
     tick: Option<Tick>,

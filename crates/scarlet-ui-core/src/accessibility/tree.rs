@@ -66,6 +66,24 @@ pub struct AccessibilityNode {
     pub children: Vec<AccessibilityId>,
 }
 
+impl AccessibilityNode {
+    /// For the crates of the platforms.
+    #[doc(hidden)]
+    pub const fn new(
+        id: AccessibilityId,
+        bounds: Rect,
+        properties: AccessibilityProperties,
+        children: Vec<AccessibilityId>,
+    ) -> Self {
+        Self {
+            id,
+            bounds,
+            properties,
+            children,
+        }
+    }
+}
+
 /// The nodes of a window at one moment. The first node is the window, and
 /// every node comes before its children.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +94,12 @@ pub struct AccessibilityTree {
 }
 
 impl AccessibilityTree {
+    /// For the crates of the platforms.
+    #[doc(hidden)]
+    pub const fn new(nodes: Vec<AccessibilityNode>, focus: AccessibilityId) -> Self {
+        Self { nodes, focus }
+    }
+
     pub fn node(&self, id: AccessibilityId) -> Option<&AccessibilityNode> {
         self.nodes.iter().find(|node| node.id == id)
     }
