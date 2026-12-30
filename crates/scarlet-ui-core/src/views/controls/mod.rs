@@ -5,6 +5,7 @@ mod calendar;
 mod checkbox;
 mod date;
 mod disclosure;
+mod field;
 mod gauge;
 #[cfg(test)]
 mod motion_tests;
@@ -14,6 +15,8 @@ mod spinner;
 mod stepper;
 #[cfg(test)]
 pub(super) mod tests;
+mod time;
+mod time_picker;
 
 pub use calendar::{Calendar, DatePicker};
 pub use checkbox::Checkbox;
@@ -24,6 +27,8 @@ pub use picker::{Picker, PickerStyle};
 pub use range_slider::RangeSlider;
 pub use spinner::Spinner;
 pub use stepper::{StepValue, Stepper};
+pub use time::{DateTime, Time, TimeFormat};
+pub use time_picker::{DateTimePicker, TimePicker};
 
 use crate::accessibility::{AccessibilityAction, AccessibilityActions, AccessibilityInfo};
 use crate::animation::Animated;
