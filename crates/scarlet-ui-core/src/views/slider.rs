@@ -2,6 +2,7 @@
 //!
 //! Slider is a control that allows selecting a value from a continuous range.
 
+use crate::animation::{Animated, Animation};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, RenderElement};
@@ -10,12 +11,13 @@ use crate::os::Mutex;
 use crate::renderer::PaintContext;
 use crate::state::{Binding, State};
 use crate::view::View;
-use crate::views::style;
+use crate::views::{motion, style};
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::time::Duration;
 
 static SLIDER_DRAGGING_REGISTRY: Mutex<BTreeMap<crate::state::StateId, State<bool>>> =
     Mutex::new(BTreeMap::new());
@@ -164,6 +166,7 @@ impl View for Slider {
             let mut object =
                 SliderRenderObject::new(self.value.get(), self.min, self.max, self.dragging.get());
             object.enabled = self.enabled;
+            object.animates = true;
             object
         }))
     }
@@ -198,6 +201,12 @@ pub struct SliderRenderObject {
     dragging: bool,
     mouse_dragging: bool,
     active_touch_id: Option<u64>,
+    /// How far the thumb still has to go to the value, in lengths of the track.
+    behind: Animated<f32>,
+    /// How far the thumb has grown while it is dragged.
+    held: Animated<f32>,
+    /// Only a view is given time to move. Other users see each state at once.
+    animates: bool,
 }
 
 impl SliderRenderObject {
@@ -207,6 +216,59 @@ impl SliderRenderObject {
 
     pub fn is_focused(&self) -> bool {
         self.focused
+    }
+
+    /// Where the value is on the track, from 0 to 1.
+    fn target(&self) -> f32 {
+        let range = self.max - self.min;
+        if range > 0.0 {
+            (self.value - self.min) / range
+        } else {
+            0.0
+        }
+    }
+
+    /// Where the thumb is on the track, from 0 to 1.
+    fn shown(&self) -> f32 {
+        (self.target() + self.behind.value()).clamp(0.0, 1.0)
+    }
+
+    /// The center of the thumb in the coordinates of the slider.
+    #[cfg(test)]
+    pub(crate) fn thumb_x(&self) -> f32 {
+        let (start, width) = self.track_metrics();
+        start + self.shown() * width
+    }
+
+    /// Go from where the thumb was to the value.
+    fn glide_from(&mut self, shown: f32) {
+        let behind = shown - self.target();
+        let (_, track_width) = self.track_metrics();
+        // Less than a pixel is not worth any frames.
+        let glides = self.animates && (behind * track_width).abs() >= 1.0;
+        self.behind = Animated::new(if glides { behind } else { 0.0 });
+        let glide = Animation::ease_out(Duration::from_millis(180));
+        motion::move_to(&mut self.behind, 0.0, Some(glide));
+    }
+
+    /// Take the value at a point that was just pressed. The thumb comes from
+    /// afar if it is not there already; then it stays under the pointer.
+    pub(crate) fn reach_for(&mut self, local_x: f32, value: f32) {
+        let shown = self.shown();
+        let (track_start, track_width) = self.track_metrics();
+        let distance = (local_x - track_start - shown * track_width).abs();
+        self.value = value.clamp(self.min, self.max);
+        if distance > self.thumb_diameter() / 2.0 {
+            self.glide_from(shown);
+        } else {
+            self.behind = Animated::new(0.0);
+        }
+    }
+
+    fn follow_drag(&mut self) {
+        let held = if self.dragging { 1.0 } else { 0.0 };
+        let press = motion::press_animation(self.dragging);
+        motion::move_to(&mut self.held, held, self.animates.then_some(press));
     }
 
     fn thumb_diameter(&self) -> f32 {
@@ -235,6 +297,9 @@ impl SliderRenderObject {
             dragging,
             mouse_dragging: false,
             active_touch_id: None,
+            behind: Animated::new(0.0),
+            held: Animated::new(if dragging { 1.0 } else { 0.0 }),
+            animates: false,
         }
     }
 
@@ -245,7 +310,15 @@ impl SliderRenderObject {
 
     /// Set value
     pub fn set_value(&mut self, value: f32) {
-        self.value = value.clamp(self.min, self.max);
+        let value = value.clamp(self.min, self.max);
+        if self.dragging {
+            // Exactly under the pointer.
+            self.value = value;
+        } else if self.value != value {
+            let shown = self.shown();
+            self.value = value;
+            self.glide_from(shown);
+        }
     }
 
     pub fn is_dragging(&self) -> bool {
@@ -255,6 +328,7 @@ impl SliderRenderObject {
     pub fn set_dragging(&mut self, dragging: bool) {
         self.mouse_dragging = dragging;
         self.dragging = dragging || self.active_touch_id.is_some();
+        self.follow_drag();
     }
 
     pub fn is_mouse_dragging(&self) -> bool {
@@ -271,6 +345,7 @@ impl SliderRenderObject {
         }
         self.active_touch_id = Some(id);
         self.dragging = true;
+        self.follow_drag();
         true
     }
 
@@ -280,6 +355,7 @@ impl SliderRenderObject {
         }
         self.active_touch_id = None;
         self.dragging = self.mouse_dragging;
+        self.follow_drag();
         true
     }
 
@@ -328,6 +404,20 @@ impl SliderRenderObject {
 impl ElementRenderObject for SliderRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
+    }
+
+    fn has_visual_animation(&self) -> bool {
+        self.behind.is_active() || self.held.is_active()
+    }
+
+    fn advance_visual_animation(&mut self, elapsed: Duration) -> bool {
+        let glided = self.behind.advance(elapsed);
+        self.held.advance(elapsed) || glided
+    }
+
+    fn finish_visual_animation(&mut self) -> bool {
+        let glided = self.behind.finish();
+        self.held.finish() || glided
     }
 
     fn touch_drag_axis(&self, _local_point: Point) -> Option<crate::event::TouchDragAxis> {
@@ -405,13 +495,7 @@ impl ElementRenderObject for SliderRenderObject {
         let center_y = height as f32 / 2.0;
         let track_thickness = style::metrics().slider_track_thickness + 2.0;
         let track_y = center_y - track_thickness / 2.0;
-        let range = self.max - self.min;
-        let normalized_value = if range > 0.0 {
-            (self.value - self.min) / range
-        } else {
-            0.0
-        };
-        let fill_width = normalized_value * track_width;
+        let fill_width = self.shown() * track_width;
         let palette = ColorPalette::current();
         let track_color = palette
             .text_primary()
@@ -456,51 +540,32 @@ impl ElementRenderObject for SliderRenderObject {
                 fill_color,
             );
         }
-        let thumb_rect = Rect::from_xywh(
-            thumb_center.x - thumb_radius,
-            thumb_center.y - 8.0,
-            thumb_radius * 2.0,
-            16.0,
+        let held = self.held.value();
+        let thumb_size = Size::new(thumb_radius * 2.0 + 5.0 * held, 16.0 + 6.0 * held);
+        let thumb = Rect::from_xywh(
+            thumb_center.x - thumb_size.width / 2.0,
+            thumb_center.y - thumb_size.height / 2.0,
+            thumb_size.width,
+            thumb_size.height,
         );
-        if self.dragging {
-            let held_rect =
-                Rect::from_xywh(thumb_center.x - 12.5, thumb_center.y - 11.0, 25.0, 22.0);
-            ctx.draw_rounded_rect_shadow(
-                held_rect,
-                11.0,
-                Offset::new(0.0, 0.5),
-                2.0,
-                0.0,
-                Color::BLACK.with_opacity(0.035),
-            );
-            style::paint_glass_material(
-                ctx,
-                held_rect,
-                11.0,
-                style::GlassMaterial {
-                    tint: thumb_color,
-                    ..style::GlassMaterial::thumb()
-                },
-            );
-        } else {
-            ctx.draw_rounded_rect_shadow(
-                thumb_rect,
-                8.0,
-                Offset::new(0.0, 0.5),
-                2.0,
-                0.0,
-                Color::BLACK.with_opacity(0.035),
-            );
-            style::paint_glass_material(
-                ctx,
-                thumb_rect,
-                8.0,
-                style::GlassMaterial {
-                    tint: thumb_color,
-                    ..style::GlassMaterial::thumb()
-                },
-            );
-        }
+        let radius = thumb_size.height / 2.0;
+        ctx.draw_rounded_rect_shadow(
+            thumb,
+            radius,
+            Offset::new(0.0, 0.5),
+            2.0,
+            0.0,
+            Color::BLACK.with_opacity(0.035),
+        );
+        style::paint_glass_material(
+            ctx,
+            thumb,
+            radius,
+            style::GlassMaterial {
+                tint: thumb_color,
+                ..style::GlassMaterial::thumb()
+            },
+        );
         true
     }
 
@@ -508,15 +573,9 @@ impl ElementRenderObject for SliderRenderObject {
         let shown = self.focus_ring && self.focused;
         if shown {
             let (start, width) = self.track_metrics();
-            let range = self.max - self.min;
-            let value = if range > 0.0 {
-                (self.value - self.min) / range
-            } else {
-                0.0
-            };
             let radius = self.thumb_diameter().max(1.0) / 2.0 + 3.0;
             let thumb = Rect::from_xywh(
-                origin.x + start + value * width - radius,
+                origin.x + start + self.shown() * width - radius,
                 origin.y + self.size.height / 2.0 - 11.0,
                 radius * 2.0,
                 22.0,
@@ -529,6 +588,8 @@ impl ElementRenderObject for SliderRenderObject {
     fn update(&mut self, new_view: &dyn crate::view::View) -> crate::element::UpdateResult {
         if let Some(slider) = new_view.as_any().downcast_ref::<Slider>() {
             let mut changed = self.enabled != slider.enabled;
+            let shown = self.shown();
+            let mut moved = false;
             self.enabled = slider.enabled;
             if !self.enabled {
                 self.focused = false;
@@ -542,17 +603,23 @@ impl ElementRenderObject for SliderRenderObject {
                 self.min = new_min;
                 self.max = new_max;
                 changed = true;
+                moved = true;
             }
             let new_value = slider.value.get().clamp(self.min, self.max);
             if (self.value - new_value).abs() > 0.001 {
                 self.value = new_value;
                 changed = true;
+                moved = true;
             }
             let dragging = self.enabled
                 && (slider.dragging.get() || self.mouse_dragging || self.active_touch_id.is_some());
             if self.dragging != dragging {
                 self.dragging = dragging;
                 changed = true;
+            }
+            self.follow_drag();
+            if moved && !self.dragging {
+                self.glide_from(shown);
             }
             if changed {
                 crate::element::UpdateResult::Updated

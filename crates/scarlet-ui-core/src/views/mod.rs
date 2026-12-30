@@ -25,6 +25,7 @@ mod markdown;
 pub mod menu;
 pub(crate) mod modal;
 pub mod modifiers;
+pub(crate) mod motion;
 pub mod navigation;
 mod number_field;
 mod optional;

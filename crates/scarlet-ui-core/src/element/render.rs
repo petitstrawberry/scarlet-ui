@@ -43,6 +43,20 @@ fn update_slider_value(
     }
 }
 
+/// Take the value at a point where a press or a tap begins.
+fn reach_slider_value(
+    render_object: &mut crate::views::SliderRenderObject,
+    slider: &crate::views::Slider,
+    pipeline_id: PipelineId,
+    id: ElementId,
+    x: i32,
+) {
+    let value = render_object.value_from_local_x(x as f32);
+    render_object.reach_for(x as f32, value);
+    crate::pipeline::mark_element_needs_paint(pipeline_id, id);
+    update_slider_value(render_object, slider, pipeline_id, id, x);
+}
+
 fn sync_slider_dragging(
     slider: &crate::views::Slider,
     render_object: &crate::views::SliderRenderObject,
@@ -2369,6 +2383,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             part,
             action,
         ) {
+            self.sync_visual_animation();
             return done;
         }
         if !self
@@ -2377,6 +2392,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         {
             return false;
         }
+        self.sync_visual_animation();
         if action.required() == crate::accessibility::AccessibilityActions::SCROLL {
             self.show_scroll_offset();
         } else {
@@ -2518,7 +2534,35 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             .then(|| render_object.text_input_state())
     }
 
-    fn handle_event(&mut self, _event: &crate::event::Event, _phase: crate::event::Phase) -> bool {
+    fn handle_event(&mut self, event: &crate::event::Event, phase: crate::event::Phase) -> bool {
+        let handled = self.take_event(event, phase);
+        // What it did may have set something in motion.
+        self.sync_visual_animation();
+        handled
+    }
+
+    fn press_repeat_timing(&self) -> Option<(core::time::Duration, core::time::Duration)> {
+        self.view
+            .as_any()
+            .downcast_ref::<crate::views::Button>()
+            .filter(|button| button.is_enabled())
+            .and_then(crate::views::Button::press_repeat_timing)
+    }
+
+    fn invoke_press_repeat(&self) -> bool {
+        let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>() else {
+            return false;
+        };
+        if !button.is_enabled() || button.press_repeat_timing().is_none() {
+            return false;
+        }
+        button.invoke_on_click();
+        true
+    }
+}
+
+impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
+    fn take_event(&mut self, _event: &crate::event::Event, _phase: crate::event::Phase) -> bool {
         use crate::event::{Event, MouseButton, MouseEvent, Phase};
 
         if let Event::ModifiersChanged(modifiers) = _event {
@@ -3121,7 +3165,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                                 .as_any_mut()
                                 .downcast_mut::<crate::views::SliderRenderObject>()
                     {
-                        update_slider_value(render_object, slider, self.pipeline_id, self.id, *x);
+                        reach_slider_value(render_object, slider, self.pipeline_id, self.id, *x);
                         return true;
                     }
                     if let Some(render_object) = self
@@ -3204,7 +3248,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     crate::event::GesturePhase::Started => {
                         if render_object.begin_touch_drag(*id) {
                             sync_slider_dragging(slider, render_object, self.pipeline_id, self.id);
-                            update_slider_value(
+                            reach_slider_value(
                                 render_object,
                                 slider,
                                 self.pipeline_id,
@@ -3796,7 +3840,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     } => {
                         render_object.set_dragging(true);
                         sync_slider_dragging(slider, render_object, self.pipeline_id, self.id);
-                        update_slider_value(render_object, slider, self.pipeline_id, self.id, *x);
+                        reach_slider_value(render_object, slider, self.pipeline_id, self.id, *x);
                         return true;
                     }
                     MouseEvent::Moved { x, .. } => {
@@ -3904,25 +3948,6 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         }
 
         false
-    }
-
-    fn press_repeat_timing(&self) -> Option<(core::time::Duration, core::time::Duration)> {
-        self.view
-            .as_any()
-            .downcast_ref::<crate::views::Button>()
-            .filter(|button| button.is_enabled())
-            .and_then(crate::views::Button::press_repeat_timing)
-    }
-
-    fn invoke_press_repeat(&self) -> bool {
-        let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>() else {
-            return false;
-        };
-        if !button.is_enabled() || button.press_repeat_timing().is_none() {
-            return false;
-        }
-        button.invoke_on_click();
-        true
     }
 }
 
