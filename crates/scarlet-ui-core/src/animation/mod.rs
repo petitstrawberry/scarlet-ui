@@ -47,7 +47,6 @@ impl Transaction {
     }
 }
 
-#[cfg(feature = "std")]
 std::thread_local! {
     static CURRENT: core::cell::Cell<Transaction> = const {
         core::cell::Cell::new(Transaction { animation: None, disables_animations: false })
@@ -55,17 +54,11 @@ std::thread_local! {
 }
 
 pub(crate) fn current_transaction() -> Transaction {
-    #[cfg(feature = "std")]
-    {
-        CURRENT.with(|current| current.get())
-    }
+    CURRENT.with(|current| current.get())
 }
 
 fn replace_transaction(transaction: Transaction) -> Transaction {
-    #[cfg(feature = "std")]
-    {
-        CURRENT.with(|current| current.replace(transaction))
-    }
+    CURRENT.with(|current| current.replace(transaction))
 }
 
 /// Execute synchronous state changes under an animation policy.

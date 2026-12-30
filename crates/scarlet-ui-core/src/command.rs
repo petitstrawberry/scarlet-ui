@@ -110,7 +110,6 @@ fn can_open(address: &str) -> bool {
 
 #[cfg(all(
     not(test),
-    feature = "std",
     any(target_os = "macos", windows, all(unix, not(target_os = "scarlet")))
 ))]
 fn open(address: &str) -> bool {
@@ -140,7 +139,7 @@ fn open(address: &str) -> bool {
     }
 }
 
-#[cfg(all(not(test), feature = "std", target_arch = "wasm32"))]
+#[cfg(all(not(test), target_arch = "wasm32"))]
 fn open(address: &str) -> bool {
     #[wasm_bindgen::prelude::wasm_bindgen]
     extern "C" {
@@ -153,7 +152,6 @@ fn open(address: &str) -> bool {
 
 #[cfg(any(
     test,
-    not(feature = "std"),
     not(any(
         target_arch = "wasm32",
         target_os = "macos",

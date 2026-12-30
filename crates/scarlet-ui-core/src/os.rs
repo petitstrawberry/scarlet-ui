@@ -1,11 +1,9 @@
 //! OS compatibility layer for ScarletUI.
 
-#[cfg(feature = "std")]
 pub struct Mutex<T> {
     inner: std::sync::Mutex<T>,
 }
 
-#[cfg(feature = "std")]
 impl<T> Mutex<T> {
     pub const fn new(value: T) -> Self {
         Self {
@@ -22,7 +20,7 @@ impl<T> Mutex<T> {
 ///
 /// This is used for callbacks that may perform blocking IPC or filesystem I/O
 /// and therefore must not run on the application event loop.
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub fn spawn_detached<F>(task: F)
 where
     F: FnOnce() + Send + 'static,
@@ -31,7 +29,7 @@ where
 }
 
 /// Defer a callback to a browser microtask. Browser callbacks must not block.
-#[cfg(all(feature = "std", target_arch = "wasm32"))]
+#[cfg(target_arch = "wasm32")]
 pub fn spawn_detached<F: FnOnce() + Send + 'static>(task: F) {
     wasm_bindgen_futures::spawn_local(async move {
         task();

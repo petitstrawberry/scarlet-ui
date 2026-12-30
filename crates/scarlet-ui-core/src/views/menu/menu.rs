@@ -532,7 +532,6 @@ impl crate::element::ElementRenderObject for MenuRenderObject {
             for (i, item) in self.items.iter().enumerate() {
                 if matches!(item.action, MenuAction::Separator) {
                     // Draw separator line
-                    #[cfg(feature = "std")]
                     let sep_y = (current_y + MENU_SEPARATOR_ROW_HEIGHT / 2.0).floor() as i32;
                     canvas.fill_rect(
                         MENU_TEXT_INSET as i32,
@@ -699,7 +698,6 @@ impl MenuRenderObject {
 
         for (i, item) in self.items.iter().enumerate() {
             if matches!(item.action, MenuAction::Separator) {
-                #[cfg(feature = "std")]
                 let separator_offset = (MENU_SEPARATOR_ROW_HEIGHT / 2.0).floor();
                 ctx.fill_rect(
                     Rect::from_xywh(

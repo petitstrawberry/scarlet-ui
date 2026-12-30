@@ -2,36 +2,24 @@
 use crate::{os::Mutex, scene::WindowId};
 use alloc::{boxed::Box, string::String, sync::Arc, vec::Vec};
 use core::sync::atomic::{AtomicBool, Ordering};
-#[cfg(feature = "std")]
 use std::path::{Path, PathBuf};
 
 /// Platform path without lossy UTF-8 conversion. Preserves the native
 /// `PathBuf`/`OsString`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileDialogPath {
-    #[cfg(feature = "std")]
     inner: PathBuf,
 }
 impl FileDialogPath {
     pub fn is_absolute(&self) -> bool {
-        #[cfg(feature = "std")]
-        {
-            self.inner.is_absolute()
-        }
+        self.inner.is_absolute()
     }
     pub fn to_str(&self) -> Option<&str> {
-        #[cfg(feature = "std")]
-        {
-            self.inner.to_str()
-        }
+        self.inner.to_str()
     }
     fn contains_nul(&self) -> bool {
-        #[cfg(feature = "std")]
-        {
-            self.inner.to_string_lossy().contains('\0')
-        }
+        self.inner.to_string_lossy().contains('\0')
     }
-    #[cfg(feature = "std")]
     pub fn as_path(&self) -> &Path {
         &self.inner
     }
@@ -50,13 +38,11 @@ impl From<&str> for FileDialogPath {
         }
     }
 }
-#[cfg(feature = "std")]
 impl From<PathBuf> for FileDialogPath {
     fn from(inner: PathBuf) -> Self {
         Self { inner }
     }
 }
-#[cfg(feature = "std")]
 impl From<FileDialogPath> for PathBuf {
     fn from(value: FileDialogPath) -> Self {
         value.inner
@@ -192,7 +178,6 @@ impl core::fmt::Display for FileDialogError {
         write!(f, "{self:?}")
     }
 }
-#[cfg(feature = "std")]
 impl std::error::Error for FileDialogError {}
 pub type FileDialogResult = Result<FileDialogOutcome, FileDialogError>;
 type Callback = Box<dyn FnOnce(FileDialogResult) + Send>;
@@ -405,7 +390,7 @@ mod tests {
             assert_eq!(handle.take_result(), Some(value));
         }
     }
-    #[cfg(all(feature = "std", unix))]
+    #[cfg(unix)]
     #[test]
     fn native_path_bytes_survive_roundtrip_and_nul_directory_is_rejected() {
         use std::os::unix::ffi::OsStringExt;
@@ -423,7 +408,6 @@ mod tests {
         options.initial_directory = Some(FileDialogPath::from("relative"));
         assert!(options.validate().is_err());
         // A rooted Unix path is not absolute on Windows (it lacks a drive).
-        #[cfg(feature = "std")]
         let directory = FileDialogPath::from(std::env::temp_dir());
         options.initial_directory = Some(directory);
         for name in ["", "../x", "..", "a/b", "a\\b", "a\0b"] {
@@ -444,7 +428,6 @@ mod tests {
     fn folder_selection_accepts_initial_directory_but_rejects_file_options() {
         let mut options = FileDialog::new(FileDialogMode::OpenFolder);
         assert_eq!(options.validate(), Ok(()));
-        #[cfg(feature = "std")]
         let directory = FileDialogPath::from(std::env::temp_dir().join("project"));
         options.initial_directory = Some(directory);
         options.title = "Open project folder".into();
@@ -477,7 +460,7 @@ mod tests {
         ));
     }
 
-    #[cfg(all(feature = "std", windows))]
+    #[cfg(windows)]
     #[test]
     fn windows_initial_directories_require_a_drive_or_unc_root() {
         for mode in [

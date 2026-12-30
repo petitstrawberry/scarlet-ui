@@ -14,9 +14,9 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::rc::Rc;
 use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
-#[cfg(all(feature = "std", target_arch = "wasm32"))]
+#[cfg(target_arch = "wasm32")]
 use web_time::Instant;
 
 use scarlet_ui_core::buffer::Buffer;
@@ -998,7 +998,6 @@ impl SgfxPaintEncoder {
         scale_milli: u32,
         render_areas: &[DamageRect],
     ) -> core::result::Result<(), FrameError<E::Error>> {
-        #[cfg(feature = "std")]
         let started = scarlet_ui_core::debug::frame_log_enabled().then(Instant::now);
         self.exceeded.set(None);
         let render_areas = self.validate_render_areas(render_areas)?;
@@ -1065,10 +1064,8 @@ impl SgfxPaintEncoder {
             self.lower(paint, scale_milli, render_bounds)?
         };
         batching::batch_draws(self, &mut lowered)?;
-        #[cfg(feature = "std")]
         let lower_us = started.map(|start| start.elapsed().as_micros());
         let result = self.submit(executor, target, background, &render_areas, &lowered);
-        #[cfg(feature = "std")]
         if let Some(start) = started {
             eprintln!(
                 "[ScrollTiming] lower_us={} encode_us={} retained_draws={} frame_vertex_bytes={} paint_draws={}",

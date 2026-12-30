@@ -3,20 +3,16 @@
 //! This implementation uses the sws-client library to create and manage windows.
 
 #![cfg(target_os = "scarlet")]
-#![cfg_attr(not(feature = "std"), no_std)]
-
 extern crate alloc;
 
 mod backend;
 mod backing_refresh;
 mod clipboard;
 mod configure_batch;
-#[cfg(feature = "std")]
 mod damage_trace;
 mod file_dialog;
 mod file_dialog_policy;
 mod keyboard;
-#[cfg(feature = "std")]
 mod presentation;
 mod shared_image;
 mod sink;
@@ -89,10 +85,8 @@ fn text_input_content_hint(automatic_software_keyboard: bool) -> u32 {
     }
 }
 
-#[cfg(feature = "std")]
 use std::time::{Duration, Instant};
 
-#[cfg(feature = "std")]
 macro_rules! logln {
     ($($arg:tt)*) => {{
         use std::io::Write as _;
@@ -122,7 +116,6 @@ fn sgfx_event_epoch_is_stale(backend_lost: Option<u32>, event_epoch: u32) -> boo
     backend_lost.is_some_and(|lost_epoch| event_epoch < lost_epoch)
 }
 
-#[cfg(feature = "std")]
 const DOUBLE_CLICK_THRESHOLD: Duration = Duration::from_millis(500);
 const DOUBLE_CLICK_DISTANCE: i32 = 5;
 
@@ -150,7 +143,6 @@ impl RequestedRendererBackend {
     }
 }
 
-#[cfg(feature = "std")]
 fn renderer_backend_environment_value() -> Option<String> {
     std::env::var("SCARLET_UI_BACKEND").ok()
 }
@@ -162,7 +154,6 @@ fn sgfx_backend_override_requested() -> bool {
     )
 }
 
-#[cfg(feature = "std")]
 fn activation_token_environment_value() -> Option<String> {
     std::env::var(ACTIVATION_TOKEN_ENV).ok()
 }
@@ -196,7 +187,6 @@ struct SwsSgfxFrameSink {
     rejected: Vec<(SgfxCommitToken, SgfxSinkError)>,
     next_commit_serial: u64,
     lifecycle_error: Option<SgfxSinkError>,
-    #[cfg(feature = "std")]
     presentation: Option<std::sync::Arc<presentation::FrameHandoff>>,
 }
 
@@ -213,7 +203,6 @@ impl SwsSgfxFrameSink {
             rejected: Vec::new(),
             next_commit_serial: 1,
             lifecycle_error: None,
-            #[cfg(feature = "std")]
             presentation: None,
         }
     }
@@ -315,7 +304,6 @@ impl SwsSgfxFrameSink {
                     commit_serial,
                 };
                 if Self::release_retained(&mut self.retained, token) {
-                    #[cfg(feature = "std")]
                     if let Some(worker) = &self.presentation {
                         worker.observe_release(token, true);
                     }
@@ -346,7 +334,6 @@ impl SwsSgfxFrameSink {
                 if !Self::release_retained(&mut self.retained, token) {
                     self.lifecycle_error = Some(SgfxSinkError::Protocol);
                 } else {
-                    #[cfg(feature = "std")]
                     if let Some(worker) = &self.presentation {
                         worker.observe_release(token, false);
                     }
@@ -354,7 +341,6 @@ impl SwsSgfxFrameSink {
             }
             SwsEvent::SgfxBackendLost { compositor_epoch } => {
                 if compositor_epoch > self.compositor_epoch {
-                    #[cfg(feature = "std")]
                     if let Some(presentation) = &self.presentation {
                         presentation.close();
                     }
@@ -369,7 +355,6 @@ impl SwsSgfxFrameSink {
     }
 
     fn pump_lifecycle(&mut self) -> SgfxSinkResult<()> {
-        #[cfg(feature = "std")]
         if self
             .presentation
             .as_ref()
@@ -377,7 +362,6 @@ impl SwsSgfxFrameSink {
         {
             return Err(SgfxSinkError::Protocol);
         }
-        #[cfg(feature = "std")]
         if let Some(worker) = &self.presentation {
             let retained = &mut self.retained;
             worker.release_superseded(|token| {
@@ -515,7 +499,6 @@ impl SgfxFrameSink for SwsSgfxFrameSink {
         Ok(token)
     }
 
-    #[cfg(feature = "std")]
     fn flush_pending_commits(&mut self) -> SgfxSinkResult<()> {
         self.pump_lifecycle()?;
         if let Some(worker) = &self.presentation {
@@ -524,7 +507,6 @@ impl SgfxFrameSink for SwsSgfxFrameSink {
         self.pump_lifecycle()
     }
 
-    #[cfg(feature = "std")]
     fn commit_tracked_image(
         &mut self,
         identity: SgfxBufferIdentity,
@@ -613,7 +595,6 @@ struct ClickState {
     last_button: Option<MouseButton>,
     last_x: i32,
     last_y: i32,
-    #[cfg(feature = "std")]
     last_time: Option<Instant>,
     last_count: u8,
     active_button: Option<MouseButton>,
@@ -626,7 +607,6 @@ impl Default for ClickState {
             last_button: None,
             last_x: 0,
             last_y: 0,
-            #[cfg(feature = "std")]
             last_time: None,
             last_count: 0,
             active_button: None,
@@ -640,7 +620,6 @@ impl ClickState {
         let same_button = self.last_button == Some(button);
         let close_enough = (self.last_x - x).abs() <= DOUBLE_CLICK_DISTANCE
             && (self.last_y - y).abs() <= DOUBLE_CLICK_DISTANCE;
-        #[cfg(feature = "std")]
         let soon_enough = {
             let now = Instant::now();
             let soon = self
@@ -813,7 +792,6 @@ pub struct SWSPlatformWindow {
     frame_credits_supported: bool,
     next_frame_callback_id: u64,
     pending_frame_callback_id: Option<u64>,
-    #[cfg(feature = "std")]
     presentation: Option<std::sync::Weak<presentation::FrameHandoff>>,
     fullscreen: bool,
     tablet_managed: bool,
@@ -1413,7 +1391,6 @@ impl SWSPlatformWindow {
             frame_credits_supported: capabilities.is_some_and(|caps| caps.supports_frame_credits()),
             next_frame_callback_id: 1,
             pending_frame_callback_id: None,
-            #[cfg(feature = "std")]
             presentation: None,
             fullscreen: false,
             tablet_managed: false,
@@ -2000,7 +1977,6 @@ impl PlatformWindow for SWSPlatformWindow {
     }
 
     fn poll_event(&mut self) -> Option<Event> {
-        #[cfg(feature = "std")]
         if !self.quit_queued
             && self
                 .presentation
@@ -2138,7 +2114,6 @@ impl PlatformWindow for SWSPlatformWindow {
                 .request_frame_credit(self.surface_id, callback_id)
                 .map_err(|_| Error::IoError)?;
             self.pending_frame_callback_id = Some(callback_id);
-            #[cfg(feature = "std")]
             if let Some(worker) = self
                 .presentation
                 .as_ref()
@@ -2148,7 +2123,6 @@ impl PlatformWindow for SWSPlatformWindow {
             }
             return Ok(());
         }
-        #[cfg(feature = "std")]
         if let Some(worker) = self
             .presentation
             .as_ref()
@@ -2212,7 +2186,6 @@ impl PlatformWindow for SWSPlatformWindow {
             self.surface_id,
             capabilities.compositor_epoch,
         );
-        #[cfg(feature = "std")]
         let presentation = {
             let worker = std::sync::Arc::new(
                 presentation::FrameHandoff::new(self.conn.clone(), self.surface_id)
@@ -2223,10 +2196,7 @@ impl PlatformWindow for SWSPlatformWindow {
         };
         match SgfxPaintBackend::new(sink, self.current_size, self.scale_milli) {
             Ok(backend) => {
-                #[cfg(feature = "std")]
-                {
-                    self.presentation = Some(std::sync::Arc::downgrade(&presentation));
-                }
+                self.presentation = Some(std::sync::Arc::downgrade(&presentation));
                 logln!(
                     "[ScarletUI] platform-sws renderer=sgfx backend={}",
                     backend.backend_kind()
@@ -3048,7 +3018,6 @@ impl SWSPlatformWindow {
                     return;
                 }
                 self.pending_frame_callback_id = None;
-                #[cfg(feature = "std")]
                 if let Some(worker) = self
                     .presentation
                     .as_ref()

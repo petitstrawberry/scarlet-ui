@@ -4,8 +4,6 @@
 //! into SGFX IR. SGFX backend sessions retain ownership of physical images,
 //! resource caches, queues, and presentation.
 
-#![cfg_attr(not(feature = "std"), no_std)]
-
 extern crate alloc;
 
 mod canvas;

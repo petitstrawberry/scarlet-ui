@@ -31,8 +31,6 @@
 //! Platform implementations live in separate crates and implement the platform
 //! traits exposed by this core crate.
 
-#![cfg_attr(not(feature = "std"), no_std)]
-
 extern crate alloc;
 
 // Import procedural macros crate (derives work automatically)
@@ -90,7 +88,6 @@ pub mod __private {
     pub use inventory;
 }
 
-#[cfg(feature = "std")]
 macro_rules! logln {
     ($($arg:tt)*) => {
         std::println!($($arg)*)

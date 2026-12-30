@@ -330,24 +330,17 @@ impl Drop for Scope {
     }
 }
 
-#[cfg(feature = "std")]
 std::thread_local! {
     static CURRENT: core::cell::RefCell<Values> = const { core::cell::RefCell::new(Values::NONE) };
 }
 
 /// The environment of the view that is being described.
 pub(crate) fn current() -> Values {
-    #[cfg(feature = "std")]
-    {
-        CURRENT.with(|current| current.borrow().clone())
-    }
+    CURRENT.with(|current| current.borrow().clone())
 }
 
 fn replace(values: Values) -> Values {
-    #[cfg(feature = "std")]
-    {
-        CURRENT.with(|current| current.replace(values))
-    }
+    CURRENT.with(|current| current.replace(values))
 }
 
 /// A view with a changed environment. Created with

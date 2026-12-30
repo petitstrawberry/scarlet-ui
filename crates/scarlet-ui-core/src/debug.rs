@@ -38,7 +38,6 @@ pub fn repaint_boundary_log_enabled() -> bool {
     REPAINT_BOUNDARY_LOG_ENABLED.load(Ordering::SeqCst) || repaint_boundary_log_env_enabled()
 }
 
-#[cfg(feature = "std")]
 fn wheel_log_env_enabled() -> bool {
     // Even an absent variable can allocate for OS string conversion on Windows.
     // Keep environment discovery out of the warmed input/paint path.
@@ -49,7 +48,6 @@ fn wheel_log_env_enabled() -> bool {
     })
 }
 
-#[cfg(feature = "std")]
 fn repaint_boundary_log_env_enabled() -> bool {
     // Even an absent variable can allocate for OS string conversion on Windows.
     // Keep environment discovery out of the warmed input/paint path.
@@ -63,28 +61,22 @@ fn repaint_boundary_log_env_enabled() -> bool {
 /// Enable focused input/frame timing via `SCARLET_UI_FRAME_LOG=1`.
 /// The environment flag is read once; ordinary frames do not allocate or log.
 pub fn frame_log_enabled() -> bool {
-    #[cfg(feature = "std")]
-    {
-        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ENABLED.get_or_init(|| {
-            std::env::var("SCARLET_UI_FRAME_LOG")
-                .is_ok_and(|value| matches!(value.as_str(), "1" | "true"))
-        })
-    }
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("SCARLET_UI_FRAME_LOG")
+            .is_ok_and(|value| matches!(value.as_str(), "1" | "true"))
+    })
 }
 
 /// Disable retained GPU paint for controlled A/B measurements.
 pub fn retained_paint_enabled() -> bool {
-    #[cfg(feature = "std")]
-    {
-        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *ENABLED.get_or_init(|| {
-            std::env::var("SCARLET_UI_RETAINED_PAINT").map_or(true, |value| value != "0")
-        })
-    }
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("SCARLET_UI_RETAINED_PAINT").map_or(true, |value| value != "0")
+    })
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::alloc_counter::measure_allocations;

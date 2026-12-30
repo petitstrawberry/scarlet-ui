@@ -16,7 +16,7 @@ pub use variants::{FontVariant, FontWeight, set_default_font_variant};
 
 use ab_glyph::{Font, FontArc, Glyph, InvalidFont, PxScale, PxScaleFont, ScaleFont, point};
 
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 use ab_glyph::FontVec;
 
 use crate::buffer::Buffer;
@@ -24,30 +24,25 @@ use crate::color::Color;
 use crate::geometry::Rect;
 use crate::os::Mutex;
 
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 mod font_discovery;
 
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 use font_discovery::{DiscoveredFont, FontDiscovery};
 
 // Ambient scale belongs to the rendering thread. Sharing it across pipelines
 // on different threads can rasterize a retained buffer at another window's DPI.
-#[cfg(feature = "std")]
 std::thread_local! {
     static CURRENT_SCALE_MILLI: core::cell::Cell<u32> = const { core::cell::Cell::new(1000) };
 }
 
 /// Return the current rendering thread's UI scale in milli-units.
 pub fn current_scale_milli() -> u32 {
-    #[cfg(feature = "std")]
-    {
-        CURRENT_SCALE_MILLI.with(|scale| scale.get())
-    }
+    CURRENT_SCALE_MILLI.with(|scale| scale.get())
 }
 
 /// Set the current rendering thread's UI scale in milli-units.
 pub fn set_current_scale_milli(scale_milli: u32) {
-    #[cfg(feature = "std")]
     CURRENT_SCALE_MILLI.with(|scale| scale.set(scale_milli.max(1)));
 }
 
@@ -77,7 +72,7 @@ pub fn text_origin_y_physical(
     (libm::floorf(top * scale + metrics.ascent + 0.5) - libm::floorf(metrics.ascent + 0.5)) as i32
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod scale_context_tests {
     #[test]
     fn concurrent_render_threads_keep_their_buffer_scale() {
@@ -480,7 +475,7 @@ struct FontFace {
     facts: Arc<once_cell::race::OnceBox<shaping::FaceFacts>>,
     synthesis: variants::Synthesis,
     /// The installed font this is, to find others of its family.
-    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     source: Option<font_discovery::FontSource>,
 }
 impl core::ops::Deref for FontFace {
@@ -498,7 +493,7 @@ impl FontFace {
             shaping: Arc::new(once_cell::race::OnceBox::new()),
             facts: Arc::new(once_cell::race::OnceBox::new()),
             synthesis: variants::Synthesis::default(),
-            #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+            #[cfg(not(target_arch = "wasm32"))]
             source: None,
         }
     }
@@ -508,7 +503,7 @@ impl FontFace {
     fn from_vec(bytes: Vec<u8>) -> Result<Self, InvalidFont> {
         Ok(Self::from_font(FontArc::try_from_vec(bytes)?, 0))
     }
-    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn from_collection(bytes: Vec<u8>, index: u32) -> Result<Self, InvalidFont> {
         Ok(Self::from_font(
             FontArc::new(FontVec::try_from_vec_and_index(bytes, index)?),
@@ -575,7 +570,7 @@ impl FontStack {
 
     /// Resolve an installed family into an independent stack. Does not change UI fonts.
     /// Font discovery performs I/O; call this outside the rendering/event thread.
-    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_system_family(family: &str) -> Result<Option<Self>, InvalidFont> {
         FontDiscovery::new()
             .font_for_family(family)
@@ -633,7 +628,7 @@ impl FontStack {
 struct DefaultFontState {
     font: Option<FontFace>,
     fallback_fonts: Vec<FontFace>,
-    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     discovery: Option<FontDiscovery>,
     cache_id: usize,
     load_attempted: bool,
@@ -642,7 +637,7 @@ struct DefaultFontState {
 static DEFAULT_FONT: Mutex<DefaultFontState> = Mutex::new(DefaultFontState {
     font: None,
     fallback_fonts: Vec::new(),
-    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     discovery: None,
     cache_id: 0,
     load_attempted: false,
@@ -671,7 +666,7 @@ pub fn set_default_font(font_bytes: &'static [u8]) -> Result<(), InvalidFont> {
     let font = FontFace::from_slice(font_bytes)?;
     let mut state = DEFAULT_FONT.lock();
     state.font = Some(font);
-    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         state.discovery = None;
     }
@@ -703,7 +698,7 @@ pub fn set_default_font_stack(font_stack: FontStack) {
     let mut state = DEFAULT_FONT.lock();
     state.font = Some(primary);
     state.fallback_fonts = fallbacks;
-    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         state.discovery = None;
     }
@@ -728,7 +723,7 @@ pub fn add_default_font_fallback(font_bytes: &'static [u8]) -> Result<(), Invali
     let font = FontFace::from_slice(font_bytes)?;
     let mut state = DEFAULT_FONT.lock();
     state.fallback_fonts.push(font);
-    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         state.discovery = None;
     }
@@ -746,7 +741,7 @@ pub fn add_default_font_fallback(font_bytes: &'static [u8]) -> Result<(), Invali
 pub fn clear_default_font_fallbacks() {
     let mut state = DEFAULT_FONT.lock();
     state.fallback_fonts.clear();
-    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     {
         state.discovery = None;
     }
@@ -755,7 +750,7 @@ pub fn clear_default_font_fallbacks() {
     clear_text_caches();
 }
 
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn load_fonts_from_rootfs_once() {
     // A caller must not observe `load_attempted` before discovery finishes:
     // otherwise it can retain an empty text picture while another thread loads
@@ -764,7 +759,7 @@ fn load_fonts_from_rootfs_once() {
     INITIALIZE.call_once(load_fonts_from_rootfs);
 }
 
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn load_fonts_from_rootfs() {
     let should_try = {
         let mut state = DEFAULT_FONT.lock();
@@ -799,14 +794,14 @@ fn load_fonts_from_rootfs() {
     }
 }
 
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn discovered_font_ref(font: DiscoveredFont) -> Result<FontFace, InvalidFont> {
     let mut face = FontFace::from_collection(font.bytes, font.index)?;
     face.source = Some(font.source);
     Ok(face)
 }
 
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn ensure_default_font_coverage(text: &str) {
     let mut changed = false;
     let mut state = DEFAULT_FONT.lock();
@@ -850,7 +845,7 @@ fn clone_default_font_stack() -> Option<FontStack> {
 
 fn default_font_stack_for_text(text: &str) -> Option<FontStack> {
     load_fonts_from_rootfs_once();
-    #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     ensure_default_font_coverage(text);
     clone_default_font_stack()
 }
@@ -1975,7 +1970,7 @@ mod text_run_tests {
 }
 
 // Browser applications provide fonts explicitly; there is no system font filesystem.
-#[cfg(all(feature = "std", target_arch = "wasm32"))]
+#[cfg(target_arch = "wasm32")]
 fn load_fonts_from_rootfs_once() {}
 
 #[cfg(test)]

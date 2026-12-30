@@ -26,8 +26,6 @@
 //! scarlet-ui-platform-winit ---'
 //! ```
 
-#![cfg_attr(not(feature = "std"), no_std)]
-
 extern crate alloc;
 
 #[cfg(all(feature = "platform-sws", feature = "platform-winit"))]

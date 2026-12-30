@@ -5,27 +5,20 @@ edition = "2024"
 
 [features]
 default = ["std"]
-std = [
-    "scarlet-ui-core/std",
-    "scarlet-ui-renderer-sgfx/std",
-    "sgfx/std",
-    "sws-client/std",
-    "sws-protocol/std",
-    "sbus-client/std",
-    "scarlet-desktop-config/std",
-]
+# Does nothing: std is always used. Kept for applications that name it.
+std = []
 
 [dependencies]
 scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false }
 scarlet-ui-renderer-sgfx = { path = "../scarlet-ui-renderer-sgfx", default-features = false }
 
 [target.'cfg(target_os = "scarlet")'.dependencies]
-sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "570855384f6a75ebd8f23d84dca29c6de65bdbb3", package = "sgfx", default-features = false, features = ["backend-dynamic"] }
-sws-client = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", package = "sws-client", default-features = false }
-sws-protocol = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", package = "sws-protocol", default-features = false }
+sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "570855384f6a75ebd8f23d84dca29c6de65bdbb3", package = "sgfx", default-features = false, features = ["std", "backend-dynamic"] }
+sws-client = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", package = "sws-client", default-features = false, features = ["std"] }
+sws-protocol = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", package = "sws-protocol", default-features = false, features = ["std"] }
 
-sbus-client = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", default-features = false }
-scarlet-desktop-config = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", default-features = false }
+sbus-client = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", default-features = false, features = ["std"] }
+scarlet-desktop-config = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", default-features = false, features = ["std"] }
 
 [lib]
 name = "scarlet_ui_platform_sws"

@@ -19,7 +19,6 @@ struct PendingBuilds {
     base: Transaction,
 }
 
-#[cfg(feature = "std")]
 std::thread_local! {
     static CURRENT: core::cell::RefCell<Option<PendingBuilds>> = const {
         core::cell::RefCell::new(None)
@@ -27,19 +26,13 @@ std::thread_local! {
 }
 
 fn replace_pending(pending: Option<PendingBuilds>) -> Option<PendingBuilds> {
-    #[cfg(feature = "std")]
-    {
-        CURRENT.with(|current| current.replace(pending))
-    }
+    CURRENT.with(|current| current.replace(pending))
 }
 
 // Only inspect/copy metadata in this callback. Never invoke Element or View
 // code while the RefCell borrow is held.
 fn with_pending<R>(inspect: impl FnOnce(Option<&mut PendingBuilds>) -> R) -> R {
-    #[cfg(feature = "std")]
-    {
-        CURRENT.with(|current| inspect(current.borrow_mut().as_mut()))
-    }
+    CURRENT.with(|current| inspect(current.borrow_mut().as_mut()))
 }
 
 /// Make an animated build batch visible to retained-child reconciliation.
@@ -118,7 +111,7 @@ pub(crate) fn transaction_for_child(owner: PipelineId, id: ElementId) -> Option<
     })
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::animation::{Animation, current_transaction, with_transaction};

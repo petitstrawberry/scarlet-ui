@@ -247,7 +247,7 @@ impl Variants {
     }
 }
 
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn installed(face: Option<&FontFace>, variant: FontVariant) -> Option<FontFace> {
     let source = match face {
         Some(face) => Some(face.source?),
@@ -269,7 +269,7 @@ fn installed(face: Option<&FontFace>, variant: FontVariant) -> Option<FontFace> 
     Some(face)
 }
 
-#[cfg(not(all(feature = "std", not(target_arch = "wasm32"))))]
+#[cfg(target_arch = "wasm32")]
 fn installed(_face: Option<&FontFace>, _variant: FontVariant) -> Option<FontFace> {
     None
 }

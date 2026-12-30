@@ -284,7 +284,7 @@ fn fractional_glyph_coverage_preserves_spacing_instead_of_truncating_each_origin
     assert_ne!(masks[0].mask, masks[1].mask);
 }
 
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn shaping_uses_the_selected_collection_face() {
     let face = FontFace::from_collection(
@@ -356,7 +356,6 @@ fn text_made_of_shaped_words_matches_shaping_it_whole() {
     let mut fonts = alloc::vec![shaping_stack(), stack()];
     assert!(fonts.iter().all(|font| shaping::shape_whole(font, "a").1));
     // Any others can be named to be checked, too.
-    #[cfg(feature = "std")]
     if let Ok(paths) = std::env::var("SCARLET_TEST_FONTS") {
         for path in paths.split(':') {
             let bytes = std::fs::read(path).unwrap();
