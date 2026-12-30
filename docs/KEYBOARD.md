@@ -95,3 +95,25 @@ its own, and has the focus after a click on it.
 
 `Table` does this by itself. Views that take keys in another way can use
 `focusable` with `on_key`.
+
+## Keys for a render object
+
+A view gets keys with `focusable` and `on_key` around it. An
+`ElementRenderObject` that is a control by itself can do without them:
+
+| Method | |
+| --- | --- |
+| `accepts_focus` | Whether it can have the focus now. Tab and a press reach it then. |
+| `has_focus` | Whether it has the focus. |
+| `focus_changed(focused, visible)` | The focus came or went. Keep it for `has_focus`, and draw it if `visible`, which means that people move with Tab. Return whether to draw again. |
+
+While it has the focus, `handle_event` gets the keys in `Phase::Target`. Those for
+which it returns `false` go on to the views around it and to shortcuts. Tab and
+Shift+Tab always move on.
+
+- `focus_changed` is also called when only `visible` changes. If it sets a state,
+  compare first, as setting an equal value notifies too.
+- An object that stops accepting the focus, because it is disabled for example,
+  has to say `false` in `has_focus` as well.
+- Do not put `focusable` around such an object. The two would be separate stops
+  for Tab.

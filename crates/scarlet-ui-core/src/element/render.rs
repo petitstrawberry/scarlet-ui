@@ -663,6 +663,80 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// Whether this can have the keyboard focus now.
+    ///
+    /// Tab reaches it and a press gives it the focus, without a
+    /// [`focusable`](crate::ViewExt::focusable) around it. While it has the
+    /// focus, [`handle_event`](Self::handle_event) gets the keyboard events in
+    /// the target phase. A key that it does not use goes on to the views around
+    /// it. An object that stops accepting the focus has to give it up as well.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    /// use scarlet_ui_core::event::{KeyCode, Phase};
+    ///
+    /// struct StepsObject {
+    ///     steps: State<u32>,
+    ///     focused: bool,
+    ///     size: Size,
+    /// }
+    ///
+    /// impl ElementRenderObject for StepsObject {
+    ///     fn accepts_focus(&self) -> bool {
+    ///         true
+    ///     }
+    ///
+    ///     fn has_focus(&self) -> bool {
+    ///         self.focused
+    ///     }
+    ///
+    ///     fn focus_changed(&mut self, focused: bool, _visible: bool) -> bool {
+    ///         std::mem::replace(&mut self.focused, focused) != focused
+    ///     }
+    ///
+    ///     fn handle_event(&mut self, event: &Event, _phase: Phase) -> bool {
+    ///         if let Event::Keyboard(KeyEvent::Pressed { keycode: KeyCode::Up, .. }) = event {
+    ///             self.steps.update(|steps| *steps += 1);
+    ///             return true;
+    ///         }
+    ///         false
+    ///     }
+    ///
+    ///     // The size, the drawing and the rest as for any other object.
+    /// #   fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+    /// #       self.size = constraints.constrain(Size::new(40.0, 20.0));
+    /// #       self.size
+    /// #   }
+    /// #   fn size(&self) -> Size {
+    /// #       self.size
+    /// #   }
+    /// #   fn render(&mut self) {}
+    /// #   fn as_any(&self) -> &dyn std::any::Any {
+    /// #       self
+    /// #   }
+    /// #   fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+    /// #       self
+    /// #   }
+    /// }
+    /// ```
+    fn accepts_focus(&self) -> bool {
+        false
+    }
+
+    /// Whether this has the keyboard focus, as [`Self::focus_changed`] said.
+    fn has_focus(&self) -> bool {
+        false
+    }
+
+    /// The keyboard focus came or went. `visible` tells whether people move
+    /// with Tab, so that the focus has to be seen.
+    ///
+    /// This is also called when only `visible` changes. Returns whether this
+    /// has to be drawn again.
+    fn focus_changed(&mut self, _focused: bool, _visible: bool) -> bool {
+        false
+    }
+
     /// The element has left the tree for good.
     #[doc(hidden)]
     fn unmounted(&mut self) {}
@@ -866,6 +940,34 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             }
             ScrollOffsetUpdate::NeedsPaint | ScrollOffsetUpdate::None => {
                 crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id)
+            }
+        }
+    }
+
+    /// Request what an event calls for that the render object has just used.
+    fn show_event_result(&mut self) {
+        if !self.render_object.event_needs_update() {
+            return;
+        }
+        match self.render_object.apply_scroll_offset(&mut self.children) {
+            ScrollOffsetUpdate::ChildrenChanged => {
+                crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id);
+            }
+            ScrollOffsetUpdate::NeedsPaint => {
+                crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                for child in &self.children {
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, child.id());
+                }
+            }
+            ScrollOffsetUpdate::NeedsComposite => {
+                crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id);
+            }
+            ScrollOffsetUpdate::None => {
+                if self.render_object.update_needs_layout() {
+                    crate::pipeline::mark_element_needs_layout(self.pipeline_id, self.id);
+                } else {
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                }
             }
         }
     }
@@ -1957,6 +2059,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         {
             return true;
         }
+        if self.render_object.has_focus() {
+            return true;
+        }
         self.render_object
             .as_any()
             .downcast_ref::<crate::views::modifiers::FocusableRenderObject>()
@@ -1975,7 +2080,12 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             &mut control.focus_ring
         } else {
             // The others show every focus, or leave it to the application.
-            return false;
+            let changed =
+                self.render_object.has_focus() && self.render_object.focus_changed(true, shown);
+            if changed {
+                crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+            }
+            return changed;
         };
         if core::mem::replace(ring, shown) == shown {
             return false;
@@ -1998,6 +2108,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .is_some_and(|link| link.is_enabled())
             || self.selectable_text().is_some()
             || self.shared_control().is_some()
+            || self.render_object.accepts_focus()
             || self
                 .view
                 .as_any()
@@ -2851,6 +2962,11 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             if _phase == Phase::Capture {
                 return false;
             }
+            let has_focus = _phase == Phase::Target && self.render_object.has_focus();
+            if has_focus && self.render_object.handle_event(_event, _phase) {
+                self.show_event_result();
+                return true;
+            }
             if let Some(modal) = self
                 .render_object
                 .as_any()
@@ -2867,7 +2983,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             }
             // Scroll containers receive unconsumed navigation on the normal
             // ancestor route, after the focused editor/control has handled it.
-            if self.render_object.owns_child_viewport()
+            if !has_focus
+                && self.render_object.owns_child_viewport()
                 && self.render_object.handle_event(_event, _phase)
             {
                 match self.render_object.apply_scroll_offset(&mut self.children) {
@@ -3074,6 +3191,22 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         .downcast_mut::<crate::views::modifiers::FocusableRenderObject>()
             {
                 return render_object.handle_focus(*focus_event);
+            }
+            let focused = *focus_event == crate::event::FocusEvent::Gained;
+            if _phase == Phase::Target
+                && if focused {
+                    self.render_object.accepts_focus()
+                } else {
+                    self.render_object.has_focus()
+                }
+            {
+                if self.render_object.focus_changed(focused, false) {
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                } else {
+                    // Nothing to draw, but the pipeline keeps track of the focus.
+                    crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id);
+                }
+                return true;
             }
             return false;
         }
@@ -3378,30 +3511,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 }
             }
             if self.render_object.handle_event(_event, _phase) {
-                if !self.render_object.event_needs_update() {
-                    return true;
-                }
-                match self.render_object.apply_scroll_offset(&mut self.children) {
-                    ScrollOffsetUpdate::ChildrenChanged => {
-                        crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id);
-                    }
-                    ScrollOffsetUpdate::NeedsPaint => {
-                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
-                        for child in &self.children {
-                            crate::pipeline::mark_element_needs_paint(self.pipeline_id, child.id());
-                        }
-                    }
-                    ScrollOffsetUpdate::NeedsComposite => {
-                        crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id)
-                    }
-                    ScrollOffsetUpdate::None => {
-                        if self.render_object.update_needs_layout() {
-                            crate::pipeline::mark_element_needs_layout(self.pipeline_id, self.id);
-                        } else {
-                            crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
-                        }
-                    }
-                }
+                self.show_event_result();
                 return true;
             }
             return false;
@@ -3575,30 +3685,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         }
 
         if self.render_object.handle_event(_event, _phase) {
-            if !self.render_object.event_needs_update() {
-                return true;
-            }
-            match self.render_object.apply_scroll_offset(&mut self.children) {
-                ScrollOffsetUpdate::ChildrenChanged => {
-                    crate::pipeline::mark_element_children_changed(self.pipeline_id, self.id);
-                }
-                ScrollOffsetUpdate::NeedsPaint => {
-                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
-                    for child in &self.children {
-                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, child.id());
-                    }
-                }
-                ScrollOffsetUpdate::NeedsComposite => {
-                    crate::pipeline::mark_element_needs_composite(self.pipeline_id, self.id);
-                }
-                ScrollOffsetUpdate::None => {
-                    if self.render_object.update_needs_layout() {
-                        crate::pipeline::mark_element_needs_layout(self.pipeline_id, self.id);
-                    } else {
-                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
-                    }
-                }
-            }
+            self.show_event_result();
             return true;
         }
 
