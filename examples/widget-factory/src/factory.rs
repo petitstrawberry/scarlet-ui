@@ -865,6 +865,11 @@ impl MovableSquare {
     const SIDE: f32 = 64.0;
     const HEIGHT: f32 = 140.0;
 
+    /// Changes the square with a short movement instead of a jump.
+    fn settle(change: impl FnOnce()) {
+        with_animation(Animation::spring(Duration::from_millis(350), 0.8), change);
+    }
+
     fn content(&self) -> impl View + Clone + use<> {
         let (at, before) = (self.at.clone(), self.before.clone());
         let (home, marked) = (self.at.clone(), self.marked.clone());
@@ -874,14 +879,14 @@ impl MovableSquare {
         } else {
             SystemColor::Primary
         };
-        Surface::new(
+        let area = Surface::new(
             Rectangle::new()
                 .fill(color)
                 .corner_radius(12.0)
                 .frame(Self::SIDE, Self::SIDE)
                 .on_drag_gesture(DragGesture::new(), move |drag| match drag.phase {
                     GesturePhase::Started => before.set(at.get()),
-                    GesturePhase::Cancelled => at.set(before.get()),
+                    GesturePhase::Cancelled => Self::settle(|| at.set(before.get())),
                     _ => {
                         let (from, by) = (before.get(), drag.translation);
                         at.set(Offset::new(
@@ -890,16 +895,27 @@ impl MovableSquare {
                         ));
                     }
                 })
-                .on_tap_gesture(2, move |_| home.set(Offset::new(0.0, 0.0)))
+                .on_tap_gesture(2, move |_| {
+                    Self::settle(|| home.set(Offset::new(0.0, 0.0)));
+                })
                 .on_long_press_gesture(LongPressGesture::new(), move |_| {
-                    marked.update(|marked| *marked = !*marked);
+                    Self::settle(|| marked.update(|marked| *marked = !*marked));
                 })
                 .offset(self.at.get().dx, self.at.get().dy)
                 .frame(self.width, Self::HEIGHT)
                 .content_alignment(Alignment::TopLeading),
             SurfaceRole::Section,
         )
-        .corner_radius(12.0)
+        .corner_radius(12.0);
+        vstack![
+            area,
+            Text::new("Drag it. Double-click to send it back. Hold it to change its color.")
+                .text_style(TextStyle::Caption)
+                .tone(TextTone::Secondary)
+                .frame_width(self.width),
+        ]
+        .spacing(6.0)
+        .alignment(Alignment::Leading)
     }
 }
 
