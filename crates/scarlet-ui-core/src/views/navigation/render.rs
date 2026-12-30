@@ -732,6 +732,16 @@ impl NavigationSidebarRenderObject {
         self.row_press.set(false);
     }
 
+    /// Whether the press of `holder` has left the row where it began, and will
+    /// choose nothing when it ends at `at`. A lens that can be moved takes the
+    /// press along.
+    pub(crate) fn has_left(&self, at: Point, holder: Holder) -> bool {
+        self.is_floating()
+            && !self.has_loose_lens()
+            && self.held_by == Some(holder)
+            && self.index_at_point(at.x, at.y) != Some(self.pressed_row)
+    }
+
     /// The lens was let go. Return the item that it was held at.
     pub(crate) fn drop_lens(&mut self, at: Point, holder: Holder) -> Option<usize> {
         let index = self.item_for(at, holder);

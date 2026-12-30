@@ -737,6 +737,22 @@ fn a_restrained_lens_slides_to_a_near_row_and_melts_there() {
     host.up(390.0, second.1);
     assert_eq!(selected.get(), 1);
     assert!(host.screen == fresh.screen);
+    // Neither does one that ends on another row, or it would hop there from home.
+    let fourth = host.tab("Fourth");
+    host.down(third.0, third.1);
+    host.run(10);
+    host.move_to(fourth.0, fourth.1);
+    host.run(10);
+    host.up(fourth.0, fourth.1);
+    assert_eq!(selected.get(), 1);
+    // One that comes back to its row counts.
+    host.down(third.0, third.1);
+    host.move_to(fourth.0, fourth.1);
+    host.run(4);
+    host.move_to(third.0, third.1);
+    host.run(4);
+    host.up(third.0, third.1);
+    assert_eq!(selected.get(), 2);
 }
 
 #[test]
@@ -763,7 +779,8 @@ fn a_sidebar_without_motion_lights_the_row_and_selects() {
         host.move_to(one.0, one.1);
         host.frame();
         host.up(one.0, one.1);
-        assert_eq!(selected.get(), 0, "{lens:?}");
+        let expected = if lens == SidebarLens::Full { 0 } else { 1 };
+        assert_eq!(selected.get(), expected, "{lens:?}");
         host.settle();
         selected.set(3);
         host.frame();

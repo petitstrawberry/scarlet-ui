@@ -4189,6 +4189,10 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     ..
                 } => {
                     let at = Point::new(*x, *y);
+                    if render_object.has_left(at, Holder::Mouse) {
+                        render_object.release(Holder::Mouse);
+                        return false;
+                    }
                     if let Some(index) = render_object.drop_lens(at, Holder::Mouse) {
                         choose_sidebar_item(render_object, index, self.pipeline_id, self.id);
                         return true;
