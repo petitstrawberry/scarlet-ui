@@ -240,11 +240,12 @@ pub(crate) fn font_variant_stack(text: &str, variant: FontVariant) -> Option<Arc
         fonts.extend(variants.faces_for(Some(face), variant));
     }
     // Font slots are bytes.
-    fonts.truncate(u8::MAX as usize);
+    fonts.truncate(provided::SLOT as usize);
     let mut fonts = fonts.into_iter();
     let stack = Arc::new(FontStack {
         primary: fonts.next()?,
         fallbacks: fonts.collect(),
+        variant,
         cache_id: next_font_stack_id(),
     });
     variants.made.retain(|made| made.base == base.cache_id);
@@ -281,7 +282,7 @@ impl Variants {
     }
 }
 
-#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn installed(face: Option<&FontFace>, variant: FontVariant) -> Option<FontFace> {
     let source = match face {
         Some(face) => Some(face.source?),
@@ -303,7 +304,7 @@ fn installed(face: Option<&FontFace>, variant: FontVariant) -> Option<FontFace> 
     Some(face)
 }
 
-#[cfg(not(all(feature = "std", not(target_arch = "wasm32"))))]
+#[cfg(target_arch = "wasm32")]
 fn installed(_face: Option<&FontFace>, _variant: FontVariant) -> Option<FontFace> {
     None
 }
@@ -338,6 +339,7 @@ mod tests {
         FontStack {
             primary: font().primary.synthesized(variant),
             fallbacks: Vec::new(),
+            variant,
             cache_id: next_font_stack_id(),
         }
     }

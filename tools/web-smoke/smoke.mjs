@@ -232,6 +232,15 @@ try {
     throw Error('Specimen pixel assertion timed out: '+name);
   }
   const whole=frame=>({x:4,y:4,width:frame.width-8,height:frame.height-8});
+  // A picture that later ones are compared with must not be of a running fade.
+  async function settledSpecimen(name,predicate) {
+    let last=await specimenPixels(name,predicate);
+    return specimenPixels(name,frame=> {
+      const still=frame.width===last.width&&frame.height===last.height&&frame.data.equals(last.data);
+      last=frame;
+      return still&&predicate(frame);
+    });
+  }
   const initial=await specimenPixels('specimen-initial',frame=>hasTextOnWhite(frame,whole(frame),100));
   // The paper is a real SGFX surface. Its overlay forwards pointer input only;
   // use ordinary world-coordinate mouse/touch input, never forced canvas clicks.
@@ -297,7 +306,7 @@ try {
       finally { await touch.detach(); }
     }
   }
-  const adjusted=await specimenPixels('sketch-simulated-touch',frame=>
+  const adjusted=await settledSpecimen('sketch-simulated-touch',frame=>
     coloredPixels(frame,paper,green).count>100&&coloredPixels(frame,paper,blue).count>=thinBlue);
   await canvas.focus();
   await page.keyboard.press('Tab');
@@ -958,6 +967,18 @@ try {
   await page.keyboard.insertText('日本😀');
   await waitValue('日本😀');
   assert.deepEqual(await editor.evaluate(element=>[element.selectionStart,element.selectionEnd]),[4,4]);
+  // The bundled font has neither of these. If the browser's fonts did not stand
+  // in for it, both would be the same boxes.
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText('漢漢漢漢');
+  const missing=await untilPixels('factory-editor-missing-glyph',img=>changedPixels(fieldBefore,img,fieldPixels)>30);
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText('一一一一');
+  await untilPixels('factory-editor-other-missing-glyph',img=>changedPixels(missing,img,fieldPixels)>120);
+  report.checks.push('characters that the bundled font lacks are drawn with the fonts of the browser');
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText('日本😀');
+  await waitValue('日本😀');
   await page.mouse.click(740,520);
   await assertNoEditor();
   await page.mouse.click(450,fieldY);await waitEditor();await waitValue('日本😀');

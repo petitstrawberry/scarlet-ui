@@ -5,7 +5,8 @@ edition = "2024"
 
 [features]
 default = ["std", "sgfx", "accessibility"]
-std = ["scarlet-ui-core/std"]
+# Does nothing: std is always used. Kept for applications that name it.
+std = []
 sgfx = ["dep:raw-window-handle", "dep:sgfx"]
 # Screen readers and other assistive technology, through AccessKit.
 accessibility = [
@@ -17,8 +18,8 @@ accessibility = [
 ]
 
 [dependencies]
-scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false, features = ["std"] }
-scarlet-ui-renderer-sgfx = { path = "../scarlet-ui-renderer-sgfx", default-features = false, features = ["std"] }
+scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false }
+scarlet-ui-renderer-sgfx = { path = "../scarlet-ui-renderer-sgfx", default-features = false }
 
 [target.'cfg(not(target_os = "scarlet"))'.dependencies]
 accesskit = { version = "0.25.2", optional = true }

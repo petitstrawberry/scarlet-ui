@@ -135,6 +135,11 @@ set_default_font_variant(
 Without a font for `monospaced`, code in such an application keeps the ordinary
 letters. The axes of variable fonts are not used.
 
+In a browser, characters that the application's fonts do not have are drawn with
+the fonts of the reader's system, so Japanese or Arabic text needs no download.
+Emoji have the color of the text. A platform of your own can do the same with
+`graphics::set_glyph_source`.
+
 ## Not yet
 
 - A selection across several texts, scrolling while selecting, and handles or a

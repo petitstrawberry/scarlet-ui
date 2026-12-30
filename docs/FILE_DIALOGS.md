@@ -34,9 +34,8 @@ selection does not replace file-format validation or application I/O errors.
 `Optional` to allow a backend without arbitrary extension filters to show an
 unfiltered native chooser, then validate the returned path in your application.
 No file is opened or written by this API. `FileDialogPath` converts to/from
-`PathBuf` in std builds without losing non-UTF8 filenames; the legacy Scarlet
-runtime carries UTF-8 paths. Save overwrite confirmation/default-extension
-behavior belongs to the backend.
+`PathBuf` without losing non-UTF8 filenames. Save overwrite
+confirmation/default-extension behavior belongs to the backend.
 
 ## Lifecycle and threading
 
@@ -133,6 +132,6 @@ platform method later without altering application calls.
 Core receipt and runner tests cover selection exactly once, cancellation vs
 late replies, platform failure, owner teardown, invalid options, two runtime
 owners, per-owner Busy, stale IDs, cancellation before start, and focus request
-on the completing owner. macOS and Scarlet std/legacy builds check the native
+on the completing owner. macOS and Scarlet builds check the native
 and IPC bindings. The Mac GUI/Scarlet desktop remain separate runtime checks;
 compilation and deterministic backend tests do not certify them.

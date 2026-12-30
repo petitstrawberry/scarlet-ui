@@ -38,34 +38,20 @@ const PARKED_WAIT: Duration = Duration::from_secs(30);
 /// and events come first.
 const MIN_TIMER_WAIT: Duration = Duration::from_millis(1);
 
-#[cfg(feature = "std")]
 fn wheel_log_env_enabled() -> bool {
     std::env::var("SCARLET_UI_WHEEL_LOG")
         .is_ok_and(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes" | "YES"))
 }
 
-#[cfg(feature = "std")]
 fn app_wheel_coalesce_env_enabled() -> bool {
     let value = std::env::var("SCARLET_UI_APP_WHEEL_COALESCE").ok();
     app_wheel_coalesce_setting(value.as_deref())
 }
 
-#[cfg(not(feature = "std"))]
-fn wheel_log_env_enabled() -> bool {
-    false
-}
-
-#[cfg(not(feature = "std"))]
-fn app_wheel_coalesce_env_enabled() -> bool {
-    true
-}
-
-#[cfg(feature = "std")]
 fn app_wheel_coalesce_setting(value: Option<&str>) -> bool {
     value.is_none_or(env_flag_enabled)
 }
 
-#[cfg(feature = "std")]
 fn env_flag_enabled(value: &str) -> bool {
     matches!(value, "1" | "true" | "TRUE" | "yes" | "YES" | "on" | "ON")
 }
