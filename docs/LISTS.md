@@ -53,7 +53,9 @@ released, so that they can be dragged together. A
 [context menu](CONTEXT_MENUS.md#lists) opens for all of them.
 
 A finger has no modifier keys. Offer a button that turns on `selecting`, during
-which each tap or click adds an item or removes it, and a double click opens nothing:
+which each tap or click adds an item or removes it, and a double click opens nothing.
+Arrow keys then add the item they reach, so that nothing that was chosen is lost.
+Shift still selects only a range:
 
 ```rust
 let selecting = State::new(StateId::new(4), false);

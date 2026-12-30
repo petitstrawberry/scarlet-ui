@@ -280,3 +280,27 @@ fn a_click_builds_only_the_cells_it_changes() {
     host.frame();
     assert_eq!(host.marked(), [1]);
 }
+
+#[test]
+fn arrow_keys_lose_nothing_while_selecting() {
+    let items = state((0..100).collect::<Vec<u32>>());
+    let (last, selected, built) = (state(None), state(keys([])), Built::default());
+    let selecting = state(true);
+    let view = list(&items, &last, &selected, &built).selecting(selecting.clone());
+    let mut host = Host::new(view);
+    host.click(row(8), PLAIN);
+    host.click(row(3), PLAIN);
+    host.key(KeyCode::Down, PLAIN);
+    assert_eq!(selected.get(), keys([3, 4, 8]));
+    assert_eq!(last.get(), Some(4));
+    host.key(KeyCode::Up, PLAIN);
+    assert_eq!(selected.get(), keys([3, 4, 8]), "and take nothing out");
+    host.key(KeyCode::Up, PLAIN);
+    assert_eq!(selected.get(), keys([2, 3, 4, 8]));
+    host.key(KeyCode::Down, SHIFT);
+    assert_eq!(selected.get(), keys([2, 3]), "a range is only that");
+    // Otherwise there is one item again.
+    selecting.set(false);
+    host.key(KeyCode::Down, PLAIN);
+    assert_eq!(selected.get(), keys([4]));
+}

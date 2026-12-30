@@ -141,9 +141,24 @@ impl<K: Ord + Clone + Send + 'static> Selector<K> {
         self.choose_as(rows, row, modifiers.shift, toggles);
     }
 
-    /// Select a row the way an arrow key does that goes there.
+    /// Select a row the way an arrow key does that goes there. While each click
+    /// adds an item, so does each step, and what was chosen before stays.
     pub fn go_to(&self, rows: &dyn Rows<K>, row: usize, extend: bool) {
-        self.choose_as(rows, row, extend, false);
+        if extend || !self.is_selecting() {
+            self.choose_as(rows, row, extend, false);
+            return;
+        }
+        let key = rows.key(row);
+        if !self.selection.contains(&key) {
+            self.selection.toggle(&key);
+        }
+        self.anchor.replace(Some(key.clone()));
+        self.anchor_is_out.set(false);
+        self.cursor.replace(Some(key));
+    }
+
+    fn select_only(&self, rows: &dyn Rows<K>, row: usize) {
+        self.choose_as(rows, row, false, false);
     }
 
     fn choose_as(&self, rows: &dyn Rows<K>, row: usize, extend: bool, toggle: bool) {
@@ -210,7 +225,7 @@ impl<K: Ord + Clone + Send + 'static> Selector<K> {
             return false;
         };
         if !cancelled && row < rows.count() {
-            self.go_to(rows, row, false);
+            self.select_only(rows, row);
         }
         true
     }
@@ -219,7 +234,7 @@ impl<K: Ord + Clone + Send + 'static> Selector<K> {
     /// that is selected if the row is.
     pub fn prepare_menu(&self, rows: &dyn Rows<K>, row: usize) {
         if !self.selection.contains(&rows.key(row)) {
-            self.go_to(rows, row, false);
+            self.select_only(rows, row);
         }
     }
 
@@ -244,7 +259,7 @@ impl<K: Ord + Clone + Send + 'static> Selector<K> {
                 self.cursor.replace(Some(key));
             }
             selection if hidden.any(|key| selection.contains(&key)) => {
-                self.go_to(rows, row, false);
+                self.select_only(rows, row);
             }
             _ => {}
         }

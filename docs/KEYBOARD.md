@@ -94,7 +94,8 @@ This is for rows that are not controls themselves. A button in a row is a stop o
 its own, and has the focus after a click on it.
 
 With `multiple_selection`, Shift extends the selection, Ctrl or Command and A
-selects everything and Escape nothing. In a `TreeView` the right and left arrow keys
+selects everything and Escape nothing. While `selecting` is on, the arrow keys add
+the items they reach to those that are selected. In a `TreeView` the right and left arrow keys
 show and hide what an item contains, and go to the first item in it or the one
 around it. See [Lists and grids](LISTS.md#selecting-several-items) and
 [Trees](TREES.md).
