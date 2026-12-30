@@ -114,6 +114,7 @@ pub(super) fn advance(ch: char, variant: FontVariant) -> Option<f32> {
     if !has_glyph_source() || ch.is_control() {
         return None;
     }
+    let variant = variant.with_own_digits();
     unit(ch.encode_utf8(&mut [0; 4]), variant).map(|(_, advance)| advance)
 }
 
@@ -137,13 +138,15 @@ fn stands_alone(ch: char) -> bool {
         | 0xfe10..=0xfe6f | 0xff00..=0xffef | 0x1f000..=0x1faff | 0x20000..=0x3ffff)
 }
 
-/// Cut a run into what is drawn as one glyph.
-fn units(text: &str) -> impl Iterator<Item = &str> {
+/// Cut a run into what is drawn as one glyph, with each digit on its own if they
+/// get the same room.
+fn units(text: &str, even_digits: bool) -> impl Iterator<Item = &str> {
     let mut rest = text;
     core::iter::from_fn(move || {
         let mut end = 0;
         for (count, grapheme) in rest.graphemes(true).enumerate() {
-            let alone = grapheme.chars().next().is_some_and(stands_alone);
+            let alone = grapheme.chars().next().is_some_and(stands_alone)
+                || even_digits && is_digit(grapheme);
             if count > 0 && (alone || count == LONGEST_WORD) {
                 break;
             }
@@ -158,6 +161,28 @@ fn units(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
+fn is_digit(text: &str) -> bool {
+    matches!(text.as_bytes(), [digit] if digit.is_ascii_digit())
+}
+
+/// The room for each digit for a font size of 1.
+fn digit_room(variant: FontVariant) -> f32 {
+    ('0'..='9')
+        .filter_map(|digit| advance(digit, variant))
+        .fold(0.0, f32::max)
+}
+
+/// The advance of a character in a text.
+pub(super) fn room(ch: char, variant: FontVariant) -> Option<f32> {
+    let advance = advance(ch, variant)?;
+    let is_even = variant.monospaced_digits && ch.is_ascii_digit();
+    Some(if is_even {
+        digit_room(variant)
+    } else {
+        advance
+    })
+}
+
 /// Lay out a run of characters that no font has.
 pub(super) fn shape_run(
     text: &str,
@@ -169,9 +194,24 @@ pub(super) fn shape_run(
     result: &mut ShapedText,
 ) {
     let mut at = start;
-    for text in units(text) {
+    let even_digits = variant.monospaced_digits;
+    // The source draws digits as it does without this.
+    let variant = variant.with_own_digits();
+    for text in units(text, even_digits) {
         let left = *x;
-        if let Some((id, advance)) = unit(text, variant) {
+        if even_digits
+            && is_digit(text)
+            && let Some((id, advance)) = unit(text, variant)
+        {
+            let room = digit_room(variant);
+            result.glyphs.push(PositionedGlyph {
+                id,
+                font_slot: SLOT,
+                x: left + (room - advance) / 2.0 * size,
+                y,
+            });
+            *x += room * size;
+        } else if let Some((id, advance)) = unit(text, variant) {
             result.glyphs.push(PositionedGlyph {
                 id,
                 font_slot: SLOT,
@@ -207,7 +247,7 @@ mod tests {
     #[test]
     fn letters_that_join_stay_together_and_others_are_shared() {
         fn cut(text: &str) -> Vec<&str> {
-            units(text).collect()
+            units(text, false).collect()
         }
         assert_eq!(
             cut("日本語、か\u{3099}"),
@@ -220,5 +260,10 @@ mod tests {
         let long = "ب".repeat(30);
         assert_eq!(cut(&long).len(), 2);
         assert!(cut("").is_empty());
+        assert_eq!(cut("k 12 km"), ["k 12 km"]);
+        assert_eq!(
+            units("k 12 km", true).collect::<Vec<_>>(),
+            ["k ", "1", "2", " km"]
+        );
     }
 }

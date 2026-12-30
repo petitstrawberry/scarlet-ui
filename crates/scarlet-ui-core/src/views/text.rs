@@ -2,6 +2,7 @@
 //!
 //! Text view renders text with configurable font size, color, and other styling.
 
+use super::controls::steady::Room;
 use super::text_fit::{self, FittedLine, Truncation, Wrapping};
 use super::text_selection::{self, SelectableText, Selecting, SelectionLine, TextSelectionEnabled};
 use crate::buffer::Buffer;
@@ -102,6 +103,8 @@ pub struct Text {
     truncation: Truncation,
     line_limit: Option<usize>,
     heading_level: Option<u8>,
+    /// The texts to have room for.
+    reserved: Option<Arc<[String]>>,
 }
 
 impl From<TextTone> for AdaptiveColor {
@@ -128,6 +131,7 @@ impl Text {
             truncation: Truncation::Tail,
             line_limit: Some(1),
             heading_level: None,
+            reserved: None,
         }
     }
 
@@ -196,6 +200,51 @@ impl Text {
         self
     }
 
+    /// Use digits of equal width, so that a number keeps its width while it
+    /// changes and numbers below each other line up. The letters stay as they
+    /// are.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let seconds = 71;
+    /// let elapsed = format!("{}:{:02}", seconds / 60, seconds % 60);
+    /// let view = Text::new(elapsed).monospaced_digits();
+    /// ```
+    ///
+    /// For more or fewer digits, and for words that change, there is
+    /// [`Self::reserve_width_for`].
+    pub fn monospaced_digits(mut self) -> Self {
+        self.variant.monospaced_digits = true;
+        self
+    }
+
+    /// Take at least the width that the widest of these texts would have, so
+    /// that what is beside the text stays in place when it changes from one to
+    /// another.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let is_on = true;
+    /// let view = Text::new(if is_on { "On" } else { "Off" }).reserve_width_for(["On", "Off"]);
+    /// let percent = 7;
+    /// let view = Text::new(format!("{percent}%"))
+    ///     .monospaced_digits()
+    ///     .reserve_width_for(["100%"]);
+    /// ```
+    ///
+    /// The text begins at the leading edge of this room. A text that is wider
+    /// than all of these still gets its own width, and a parent with less room
+    /// has the text shortened or wrapped as always.
+    pub fn reserve_width_for<S: Into<String>>(
+        mut self,
+        texts: impl IntoIterator<Item = S>,
+    ) -> Self {
+        self.reserved = Some(texts.into_iter().map(Into::into).collect());
+        self
+    }
+
     /// Set the text color
     pub fn color(mut self, color: impl Into<AdaptiveColor>) -> Self {
         self.color = color.into();
@@ -254,6 +303,7 @@ impl View for Text {
         render.variant = self.variant;
         render.truncation = self.truncation;
         render.line_limit = self.line_limit;
+        render.reserve(&self.reserved);
         render.set_selectable(TextSelectionEnabled::current());
         Box::new(RenderElement::new(self.clone(), render))
     }
@@ -279,6 +329,7 @@ impl View for Text {
                     && self.truncation == previous.truncation
                     && self.line_limit == previous.line_limit
                     && self.heading_level == previous.heading_level
+                    && self.reserved == previous.reserved
             })
     }
 
@@ -313,8 +364,15 @@ pub struct TextRenderObject {
     // Intrinsic measurement is independent of parent constraints. Keep it with
     // the label rather than depending on a small shared cache during relayout.
     intrinsic_measurement: Option<(usize, (u32, u32))>,
+    reserved: Option<Box<Reserved>>,
     #[cfg(test)]
     measurement_count: usize,
+}
+
+/// Texts to have room for, and how much they need.
+struct Reserved {
+    texts: Arc<[String]>,
+    room: Room,
 }
 
 impl TextRenderObject {
@@ -337,6 +395,7 @@ impl TextRenderObject {
             selecting: None,
             buffer: None,
             intrinsic_measurement: None,
+            reserved: None,
             #[cfg(test)]
             measurement_count: 0,
         }
@@ -358,6 +417,20 @@ impl TextRenderObject {
 }
 
 impl TextRenderObject {
+    /// Whether this changed.
+    fn reserve(&mut self, texts: &Option<Arc<[String]>>) -> bool {
+        if self.reserved.as_ref().map(|reserved| &reserved.texts) == texts.as_ref() {
+            return false;
+        }
+        self.reserved = texts.as_ref().map(|texts| {
+            Box::new(Reserved {
+                texts: Arc::clone(texts),
+                room: Room::default(),
+            })
+        });
+        true
+    }
+
     /// Whether this changed.
     fn set_selectable(&mut self, selectable: bool) -> bool {
         if selectable == self.selecting.is_some() {
@@ -499,6 +572,14 @@ impl ElementRenderObject for TextRenderObject {
             height = height.min(constraints.max_height.max(0.0));
         }
 
+        if let Some(reserved) = &mut self.reserved {
+            let texts = &reserved.texts;
+            let room = (reserved.room).of(self.font_size, self.variant, |width| {
+                texts.iter().map(|text| width(text)).fold(0.0, f32::max)
+            });
+            width = width.max(room.min(limit));
+        }
+
         // Only apply min constraints if measured size is smaller
         // But for text, we generally don't want to expand it
         // So we'll just use the measured size even if it's smaller than min
@@ -636,6 +717,7 @@ impl ElementRenderObject for TextRenderObject {
         };
         let content = text.content_for_render();
         let selectable = self.set_selectable(TextSelectionEnabled::current());
+        let reserves = self.reserve(&text.reserved);
         if self.content == content
             && self.font_size == text.font_size
             && self.variant == text.variant
@@ -643,6 +725,7 @@ impl ElementRenderObject for TextRenderObject {
             && self.truncation == text.truncation
             && self.line_limit == text.line_limit
             && !selectable
+            && !reserves
         {
             return UpdateResult::NoChange;
         }

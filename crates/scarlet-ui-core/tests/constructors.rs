@@ -122,6 +122,7 @@ fn text_types_have_all_that_was_given() {
     let variant = FontVariant::new();
     assert_eq!(variant, FontVariant::default());
     let variant = variant.weight(FontWeight::Bold).monospaced();
+    assert!(!variant.monospaced_digits && variant.monospaced_digits().monospaced_digits);
     assert!(variant.monospaced && !variant.italic && variant.weight == FontWeight::Bold);
 }
 
