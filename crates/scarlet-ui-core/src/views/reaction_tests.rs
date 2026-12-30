@@ -444,3 +444,44 @@ fn a_tap_and_a_change_from_elsewhere_slide_the_selection() {
         assert!(!host.is_moving(), "{kind:?}");
     }
 }
+
+#[test]
+fn the_color_of_a_released_lens_melts_into_the_resting_mark() {
+    for kind in [Bar::Bottom, Bar::Tabs] {
+        let (mut host, _) = bar(kind, 0);
+        let one = host.tab("One");
+        // Below the label, inside the mark.
+        let at = (one.1 + 9) as usize * WIDTH + one.0 as usize;
+        let color = |host: &Host| {
+            let pixel = host.screen[at].to_le_bytes();
+            [pixel[0] as i32, pixel[1] as i32, pixel[2] as i32]
+        };
+        let apart = |a: [i32; 3], b: [i32; 3]| (0..3).map(|c| (a[c] - b[c]).abs()).max().unwrap();
+        host.down(one.0, one.1);
+        host.run(40);
+        let held = color(&host);
+        host.up(one.0, one.1);
+        let mut colors = Vec::from([held]);
+        for _ in 0..60 {
+            if !host.is_moving() {
+                break;
+            }
+            host.run(1);
+            colors.push(color(&host));
+        }
+        assert!(!host.is_moving(), "{kind:?}");
+        let rest = *colors.last().unwrap();
+        let whole = colors
+            .iter()
+            .map(|color| apart(*color, rest))
+            .max()
+            .unwrap();
+        assert!(whole >= 20, "{kind:?}: {colors:?}");
+        let steps = colors.windows(2).map(|pair| apart(pair[0], pair[1]));
+        let largest = steps.max().unwrap();
+        assert!(largest * 3 <= whole, "{kind:?}: {colors:?}");
+        // The last frame of the motion is not another color than the rest.
+        let last = apart(colors[colors.len() - 2], rest);
+        assert!(last <= 2, "{kind:?}: {colors:?}");
+    }
+}
