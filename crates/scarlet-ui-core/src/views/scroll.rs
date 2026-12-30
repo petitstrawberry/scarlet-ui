@@ -65,7 +65,8 @@ impl ScrollAxis {
 struct SelectionScrollTarget {
     axis: ScrollAxis,
     identity: usize,
-    index: usize,
+    /// The item, among some of the same height, or `None` for a range.
+    index: Option<usize>,
     item_extent: f32,
     offset: f32,
 }
@@ -82,7 +83,7 @@ fn resolved_selection_range(
         SelectionScrollTarget {
             axis: ScrollAxis::Vertical,
             identity,
-            index: 0,
+            index: None,
             offset: start,
             item_extent: end - start,
         },
@@ -455,7 +456,7 @@ impl<V: View> ScrollView<V> {
         self.selection_target = index.map(|index| SelectionScrollTarget {
             axis: ScrollAxis::Vertical,
             identity: index,
-            index,
+            index: Some(index),
             item_extent,
             offset: 0.0,
         });
@@ -492,7 +493,7 @@ impl<V: View> ScrollView<V> {
             Some(SelectionScrollTarget {
                 axis,
                 identity: 0,
-                index: 0,
+                index: None,
                 offset: start.max(0.0),
                 item_extent: end - start.max(0.0),
             })
@@ -525,7 +526,7 @@ impl<V: View> ScrollView<V> {
         self.selection_target = index.get().map(|index| SelectionScrollTarget {
             axis: ScrollAxis::Vertical,
             identity: index,
-            index,
+            index: Some(index),
             item_extent,
             offset: 0.0,
         });
@@ -635,7 +636,7 @@ impl<V: View> ScrollView<V> {
                     SelectionScrollTarget {
                         axis: ScrollAxis::Vertical,
                         identity: 0,
-                        index: 0,
+                        index: None,
                         offset: start.max(0.0),
                         item_extent: end - start.max(0.0),
                     },
@@ -646,7 +647,7 @@ impl<V: View> ScrollView<V> {
             return index.get().map(|index| SelectionScrollTarget {
                 axis: ScrollAxis::Vertical,
                 identity: index,
-                index,
+                index: Some(index),
                 item_extent: self.selection_item_extent.unwrap_or(1.0),
                 offset: 0.0,
             });
@@ -1050,7 +1051,8 @@ impl<V: View> ScrollViewRenderObject<V> {
             return None;
         }
 
-        let mut item_top = target.offset + target.index as f32 * target.item_extent;
+        let index = target.index.unwrap_or(0);
+        let mut item_top = target.offset + index as f32 * target.item_extent;
         let mut item_extent = target.item_extent;
         let covered = if horizontal {
             0.0
@@ -1058,10 +1060,11 @@ impl<V: View> ScrollViewRenderObject<V> {
             self.covered_by_header()
         };
         if !horizontal {
-            let headers = self.section_headers();
-            let own = headers.as_ref().map_or(0.0, |headers| {
-                item_top += headers.above(target.index);
-                headers.own(target.index)
+            // A range is given with the headers in it.
+            let headers = target.index.and_then(|_| self.section_headers());
+            let own = headers.map_or(0.0, |headers| {
+                item_top += headers.above(index);
+                headers.own(index)
             });
             // Show the header of the first item, and have no other in the way.
             let above = covered.max(own);
@@ -1680,15 +1683,16 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         self.report_to(scroll_view.scrolled.as_ref());
         self.headers_of_list = scroll_view.headers_of_list.clone();
         let mut place = scroll_view.header_place.borrow_mut();
-        if let (Some(own), Some(new)) = (&self.header_place, place.as_mut()) {
-            *new = own.clone();
+        if let Some(place) = place.as_mut() {
+            // As when it is mounted, a copy can be somewhere else.
+            *place = self.header_place.take().unwrap_or_default();
         }
         self.header_place = place.clone();
         drop(place);
         let followed = scroll_view.movable_items.is_some_and(|items| {
             super::reorder::selection_followed(
                 items,
-                self.selection_target.map(|target| target.index),
+                self.selection_target.and_then(|target| target.index),
             )
         });
         if ((self.selection_target != old_selection_target && !followed)

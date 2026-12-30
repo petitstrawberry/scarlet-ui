@@ -144,6 +144,9 @@ impl LazyVStack {
     /// [`sticky_headers`](super::ScrollView::sticky_headers) each stays in view
     /// as long as its section does.
     ///
+    /// Only then does [`scroll_to_index`](super::ScrollView::scroll_to_index)
+    /// know of the headers. Otherwise give it a range that counts them.
+    ///
     /// ```rust
     /// use scarlet_ui_core::prelude::*;
     ///

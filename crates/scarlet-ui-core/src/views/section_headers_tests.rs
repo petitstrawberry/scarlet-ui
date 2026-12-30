@@ -632,3 +632,308 @@ fn glass_headers_show_the_rows_below() {
     assert_ne!(pixels.borrow().get_pixel(200, 15), before);
     assert_draws_like_new(view);
 }
+
+/// A view that is described again when a state changes.
+#[derive(Clone)]
+struct Made<S: Clone + PartialEq + Send + 'static>(State<S>, Rc<dyn Fn(S) -> Box<dyn View>>);
+
+impl<S: Clone + PartialEq + Send + 'static> View for Made<S> {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(crate::ComponentElement::new_with_builder(
+            self.clone(),
+            |view| (view.1)(view.0.get()),
+        ))
+    }
+
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        vec![&self.0]
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+fn made<S: Clone + PartialEq + Send + 'static, V: View>(
+    value: &State<S>,
+    build: impl Fn(S) -> V + 'static,
+) -> Made<S> {
+    Made(value.clone(), Rc::new(move |value| Box::new(build(value))))
+}
+
+#[test]
+fn headers_in_a_part_of_the_window_draw_as_if_from_scratch() {
+    let rows = LazyVStack::fitting(200, 40.0, |index| {
+        Rectangle::new()
+            .fill(color(index))
+            .frame(200.0, 10.0 + (index % 5) as f32 * 13.0)
+    })
+    .section_headers((3..200).step_by(6), 30.0, |section| {
+        Rectangle::new().fill(header_color(section))
+    });
+    let page =
+        VStack::new((Rectangle::new().fill(color(77)).frame(200.0, 70.0), rows)).spacing(5.0);
+    let scroll = ScrollView::new(page)
+        .sticky_headers(true)
+        .refreshable(state(false), || {});
+    let view = VStack::new((
+        Rectangle::new().fill(color(5)).frame(300.0, 40.0),
+        scroll.frame(260.0, 200.0),
+        Rectangle::new().fill(color(9)).frame(300.0, 40.0),
+    ));
+    assert_draws_like_new(view);
+}
+
+#[test]
+fn a_header_can_change_by_itself() {
+    let shade = state(1usize);
+    let inner = shade.clone();
+    let view =
+        LazyVStack::new(100, 20.0, |_| Spacer::new()).section_headers([0, 50], 30.0, move |_| {
+            made(&inner, |shade| Rectangle::new().fill(header_color(shade)))
+        });
+    let mut host = Host::new(ScrollView::new(view).sticky_headers(true));
+    scroll(&mut host, -100);
+    shade.set(4);
+    let (buffer, _) = host.pipeline.render_with_damage().unwrap();
+    assert_eq!(buffer.get_pixel(50, 10), Some(header_color(4).to_bgra()));
+}
+
+#[test]
+fn a_button_in_a_header_folds_its_section() {
+    let folded = state(false);
+    let view = made(&folded.clone(), move |is| {
+        let folded = folded.clone();
+        let count = if is { 10 } else { 40 };
+        ScrollView::new(
+            LazyVStack::new(count, 20.0, |_| Spacer::new()).section_headers(
+                [0, if is { 1 } else { 30 }],
+                30.0,
+                move |_| {
+                    let folded = folded.clone();
+                    Button::new("Fold").on_click(move || folded.set(!folded.get()))
+                },
+            ),
+        )
+        .sticky_headers(true)
+    });
+    let mut host = Host::new(view);
+    scroll(&mut host, -200);
+    host.click((50, 15), PLAIN);
+    assert_eq!(scrolled(&host.pipeline), 0.0);
+    assert_eq!(placed(&host.pipeline), [(0, 0.0), (1, 50.0)]);
+    host.tap((50, 65));
+    assert_eq!(placed(&host.pipeline), [(0, 0.0), (1, 630.0)]);
+}
+
+#[test]
+fn a_stack_can_get_headers_and_lose_them() {
+    let mode = state(0);
+    let view = made(&mode, |mode: i32| {
+        let stack = LazyVStack::new(100, 20.0, |i| Rectangle::new().fill(color(i)));
+        let stack = if mode == 0 {
+            stack
+        } else {
+            stack.section_headers([0, 10], 30.0, move |_| {
+                Rectangle::new().fill(header_color(mode as usize))
+            })
+        };
+        ScrollView::new(stack).sticky_headers(true)
+    });
+    let mut host = Host::new(view);
+    let pixel = |host: &mut Host, y| {
+        host.pipeline.request_redraw();
+        host.pipeline
+            .render_with_damage()
+            .unwrap()
+            .0
+            .get_pixel(50, y)
+    };
+    assert_eq!(pixel(&mut host, 10), Some(color(0).to_bgra()));
+    mode.set(2);
+    assert_eq!(pixel(&mut host, 10), Some(header_color(2).to_bgra()));
+    assert_eq!(pixel(&mut host, 40), Some(color(0).to_bgra()));
+    mode.set(3);
+    assert_eq!(pixel(&mut host, 10), Some(header_color(3).to_bgra()));
+    mode.set(0);
+    assert_eq!(pixel(&mut host, 10), Some(color(0).to_bgra()));
+    assert_eq!(pixel(&mut host, 30), Some(color(1).to_bgra()));
+    assert!(placed(&host.pipeline).is_empty());
+}
+
+#[test]
+fn headers_become_sticky_in_each_copy_of_a_view() {
+    let sticky = state(false);
+    let view = made(&sticky, |sticky| {
+        let stack = LazyVStack::new(100, 20.0, |_| Spacer::new()).section_headers(
+            (0..100).step_by(10),
+            30.0,
+            |_| Spacer::new(),
+        );
+        let one = ScrollView::new(stack).sticky_headers(sticky);
+        VStack::new((one.clone().frame(300.0, 150.0), one.frame(300.0, 150.0)))
+    });
+    let mut host = Host::new(view);
+    sticky.set(true);
+    host.frame();
+    scroll(&mut host, -100);
+    for phase in [WheelPhase::Ended, WheelPhase::Started] {
+        let ended = phase == WheelPhase::Ended;
+        host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
+            x: 20,
+            y: 200,
+            delta_x: 0,
+            delta_y: if ended { 0 } else { -50 },
+            phase,
+            source: ScrollSource::Trackpad,
+        }));
+    }
+    host.frame();
+    let root = host.pipeline.element_tree().root().unwrap();
+    let mut layers = Vec::new();
+    fn collect<'a>(element: &'a dyn Element, layers: &mut Vec<&'a HeaderLayerElement>) {
+        layers.extend(HeaderLayerElement::of(element));
+        (element.children().iter()).for_each(|child| collect(child.as_ref(), layers));
+    }
+    collect(root, &mut layers);
+    let places: Vec<_> = layers
+        .iter()
+        .map(|it| {
+            it.children
+                .iter()
+                .map(|c| c.position().y)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(places[0][1], SECTION - 100.0, "{places:?}");
+    assert_eq!(places[1][1], SECTION - 50.0, "{places:?}");
+}
+
+#[test]
+fn headers_are_disabled_with_their_list() {
+    let off = state(false);
+    let clicks = state(0);
+    let counted = clicks.clone();
+    let view = made(&off, move |off| {
+        let counted = counted.clone();
+        ScrollView::new(
+            LazyVStack::new(100, 20.0, |_| Spacer::new()).section_headers([0], 30.0, move |_| {
+                let counted = counted.clone();
+                Button::new("B").on_click(move || counted.set(counted.get() + 1))
+            }),
+        )
+        .sticky_headers(true)
+        .disabled(off)
+    });
+    let mut host = Host::new(view);
+    host.click((50, 15), PLAIN);
+    assert_eq!(clicks.get(), 1);
+    off.set(true);
+    host.frame();
+    host.click((50, 15), PLAIN);
+    assert_eq!(clicks.get(), 1);
+}
+
+#[test]
+fn several_stacks_in_one_view_draw_as_if_from_scratch() {
+    let view = VStack::new(
+        (0..3)
+            .map(|card| {
+                Box::new(
+                    LazyVStack::new(20, 20.0, move |i| {
+                        Rectangle::new().fill(color(i + card * 20))
+                    })
+                    .section_headers([0, 10], 30.0, move |s| {
+                        Rectangle::new().fill(header_color(s + 1))
+                    })
+                    .frame(300.0, 460.0),
+                ) as Box<dyn View>
+            })
+            .map(crate::views::list::AnyView::new)
+            .collect::<Vec<_>>(),
+    )
+    .spacing(0.0);
+    assert_draws_like_new(ScrollView::new(view).sticky_headers(true));
+}
+
+#[test]
+fn people_scroll_on_a_header_too() {
+    use crate::event::TouchPhase;
+    let items = state((0..100).collect());
+    let mut host = Host::new(list(&items, &state(None)));
+    scroll(&mut host, -100);
+    host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
+        x: 20,
+        y: 10,
+        delta_x: 0,
+        delta_y: -20,
+        phase: WheelPhase::Moved,
+        source: ScrollSource::Trackpad,
+    }));
+    host.frame();
+    assert_eq!(scrolled(&host.pipeline), 120.0);
+    host.touch(TouchPhase::Down, (50, 10));
+    for y in 1..=5 {
+        host.touch(TouchPhase::Move, (50, 10 + y * 10));
+    }
+    host.touch(TouchPhase::Up, (50, 60));
+    assert!(scrolled(&host.pipeline) < 90.0);
+}
+
+#[test]
+fn a_range_that_is_scrolled_to_does_not_hide_below_a_header() {
+    let range = state(None);
+    let view = LazyVStack::new(100, 20.0, |_| Spacer::new()).section_headers(
+        (0..100).step_by(10),
+        30.0,
+        |_| Spacer::new(),
+    );
+    let mut host = Host::new(
+        ScrollView::new(view)
+            .sticky_headers(true)
+            .scroll_to_vertical_range_state(range.clone()),
+    );
+    scroll(&mut host, -1000);
+    range.set(Some((770.0, 790.0)));
+    host.frame();
+    assert_eq!(scrolled(&host.pipeline), 740.0);
+    range.set(Some((1200.0, 1220.0)));
+    host.frame();
+    assert_eq!(scrolled(&host.pipeline), 920.0);
+}
+
+#[test]
+fn rows_are_where_they_would_be_with_headers_that_scroll_along() {
+    for fits in [false, true] {
+        let make = |sticky| {
+            let row = |i: usize| {
+                Text::new(alloc::format!("{i}")).frame(300.0, if i % 3 == 0 { 25.0 } else { 40.0 })
+            };
+            let stack = if fits {
+                LazyVStack::fitting(300, 33.0, row)
+            } else {
+                LazyVStack::new(300, 33.0, row)
+            };
+            Host::new(
+                ScrollView::new(stack.spacing(4.0).section_headers(
+                    [2, 9, 10, 40, 41, 120, 299],
+                    30.0,
+                    |_| Spacer::new(),
+                ))
+                .sticky_headers(sticky),
+            )
+        };
+        let (mut a, mut b) = (make(true), make(false));
+        for delta in [0, -50, -333, -900, 200, -2000, -5000, -9000, 3000, 9000] {
+            scroll(&mut a, delta);
+            scroll(&mut b, delta);
+            let of = |h: &Host| {
+                h.items()
+                    .iter()
+                    .map(|i| (i.properties.position, i.bounds))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(of(&a), of(&b), "{fits} {delta}");
+        }
+    }
+}
