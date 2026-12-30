@@ -37,7 +37,7 @@ impl Facts {
                 object.is_some_and(|r| r.depends_on_viewport()),
                 object.is_some_and(|r| r.owns_child_viewport()),
             ),
-            popup: select.is_some_and(|r| r.is_expanded()),
+            popup: select.is_some_and(|r| r.shows_popup()),
             select: select.is_some(),
             window: object.is_some_and(|r| r.as_any().is::<crate::views::WindowRenderObject>()),
         }

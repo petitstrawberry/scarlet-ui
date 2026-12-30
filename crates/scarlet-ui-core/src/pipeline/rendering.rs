@@ -113,6 +113,10 @@ pub struct RenderingPipeline {
     text_editing: text_editing::TextEditing,
     overlays: input_panel::OverlayState,
     context_menu: Option<context_menu::ContextMenuPopup>,
+    /// The menu that was closed last, while it fades.
+    leaving_context_menu: Option<context_menu::ContextMenuPopup>,
+    /// Where nothing but a menu moved since the last frame.
+    context_menu_damage: Vec<Rect>,
     context_menu_swallow_release: bool,
     /// The key that is held down, which repeats.
     held_key: Option<crate::event::KeyCode>,
@@ -172,6 +176,8 @@ impl RenderingPipeline {
             text_editing: Default::default(),
             overlays: Default::default(),
             context_menu: None,
+            leaving_context_menu: None,
+            context_menu_damage: Vec::new(),
             context_menu_swallow_release: false,
             held_key: None,
             legacy_context_menu_was_visible: false,
@@ -271,7 +277,7 @@ impl RenderingPipeline {
     /// Unmount the element tree and discard pending global dirty work.
     pub fn teardown(&mut self) {
         self.set_text_clipboard(None);
-        self.context_menu = None;
+        self.drop_context_menus();
         self.context_menu_swallow_release = false;
         self.legacy_context_menu_was_visible = false;
         self.cancel_animations();
@@ -356,7 +362,7 @@ impl RenderingPipeline {
     /// Set the root Element
     pub fn set_root(&mut self, root_element: Box<dyn Element>) {
         self.select_popup_input_synced = false;
-        self.context_menu = None;
+        self.drop_context_menus();
         self.context_menu_swallow_release = false;
         self.scene_metadata.clear();
         self.element_tree.set_root(root_element);
@@ -407,7 +413,7 @@ impl RenderingPipeline {
 
     /// Has any dirty elements?
     pub fn has_dirty(&self) -> bool {
-        self.pipeline_owner.has_dirty()
+        self.pipeline_owner.has_dirty() || !self.context_menu_damage.is_empty()
     }
 
     /// Present the retained scene again after its platform surface is exposed.
@@ -672,7 +678,7 @@ impl RenderingPipeline {
     pub fn resize(&mut self, new_size: Size) {
         self.select_popup_input_synced = false;
         if new_size != self.window_size {
-            self.context_menu = None;
+            self.drop_context_menus();
         }
         self.window_size = new_size;
         crate::graphics::set_current_scale_milli(self.scale_milli);
@@ -715,7 +721,7 @@ impl RenderingPipeline {
             legacy: bool,
             active: &mut bool,
         ) -> bool {
-            *active |= RenderingPipeline::is_expanded_select(element);
+            *active |= RenderingPipeline::shows_select_popup(element);
             let space = around.enter(element);
             let mut changed = false;
             if let Some(select) = element.render_object_mut().and_then(|ro| {
@@ -815,6 +821,7 @@ impl RenderingPipeline {
             if let Some(root) = self.element_tree.root() {
                 let dirty_ids = if popup_geometry_changed
                     || self.context_menu.is_some()
+                    || self.leaving_context_menu.is_some()
                     || self.legacy_context_menu_was_visible
                 {
                     &[]
@@ -824,10 +831,13 @@ impl RenderingPipeline {
                 renderer.composite(root, dirty_ids);
             }
 
-            if let Some(popup) = self.context_menu.as_mut() {
+            let menus = [&mut self.leaving_context_menu, &mut self.context_menu];
+            for popup in menus.into_iter().flatten() {
                 popup.composite(renderer.buffer_mut());
             }
-            self.legacy_context_menu_was_visible = self.context_menu.is_some();
+            self.context_menu_damage.clear();
+            self.legacy_context_menu_was_visible =
+                self.leaving_context_menu.is_some() || self.context_menu.is_some();
             Some(renderer.buffer())
         } else {
             None
@@ -869,8 +879,13 @@ impl RenderingPipeline {
             .is_some_and(Self::subtree_has_select_overlay);
         #[cfg(test)]
         let dense_update = self.pipeline_owner.last_paint_ids().len() > MAX_PARTIAL_PAINT_IDS;
+        let menu_damage = core::mem::take(&mut self.context_menu_damage);
+        // Nothing but a menu moved, so only its place needs painting.
+        let only_menu = !menu_damage.is_empty()
+            && self.pipeline_owner.last_paint_ids().is_empty()
+            && self.pipeline_owner.last_composite_ids().is_empty();
         let mut force_full = self.paint_needs_full
-            || self.context_menu.is_some()
+            || (self.shows_context_menu() && !only_menu)
             || (has_select_overlay && !self.pipeline_owner.last_composite_ids().is_empty())
             || creating_renderer
             || self.paint_background_color != Some(background_color)
@@ -937,6 +952,7 @@ impl RenderingPipeline {
                 &mut self.dirty_scratch.path,
                 &mut self.dirty_scratch.rects,
             );
+            self.dirty_scratch.rects.extend_from_slice(&menu_damage);
             if window_backdrop_retained && let Some((backdrop, origin)) = deferred_window_backdrop {
                 let body = backdrop.window_geometry_rect(origin);
                 self.dirty_scratch.rects.retain_mut(|rect| {
@@ -1015,10 +1031,15 @@ impl RenderingPipeline {
             );
             let overlay_painted =
                 Self::paint_select_overlays(&mut ctx, root, Space::WINDOW, damage_clip);
-            if let Some(popup) = &self.context_menu {
+            let menus = [&self.leaving_context_menu, &self.context_menu];
+            for popup in menus.into_iter().flatten() {
                 popup.paint(&mut ctx);
             }
-            backdrop_painted || base_painted || overlay_painted || self.context_menu.is_some()
+            backdrop_painted
+                || base_painted
+                || overlay_painted
+                || !menu_damage.is_empty()
+                || self.context_menu.is_some()
         } else {
             false
         };
@@ -1186,7 +1207,12 @@ impl RenderingPipeline {
         let force_full = force_recording_rebuild;
         let rebuild_recordings = force_full
             && !(self.only_resized && self.paint_background_color == Some(background_color));
-        if !force_full && !self.direct_paint_deferred && self.dirty_scratch.ids.is_empty() {
+        let menu_damage = core::mem::take(&mut self.context_menu_damage);
+        if !force_full
+            && !self.direct_paint_deferred
+            && self.dirty_scratch.ids.is_empty()
+            && menu_damage.is_empty()
+        {
             return Ok(PresentedFrame::Idle);
         }
         if force_full {
@@ -1200,6 +1226,7 @@ impl RenderingPipeline {
                 &mut self.dirty_scratch.path,
                 &mut self.dirty_scratch.rects,
             );
+            self.dirty_scratch.rects.extend_from_slice(&menu_damage);
             Self::merge_overlapping_rects(&mut self.dirty_scratch.rects);
             let partial = Self::present_damage_rects_into(
                 &self.dirty_scratch.rects,
@@ -1331,7 +1358,8 @@ impl RenderingPipeline {
                 Self::paint_select_overlays(&mut ctx, root, Space::WINDOW, damage);
             }
         }
-        if let Some(popup) = &self.context_menu {
+        let menus = [&self.leaving_context_menu, &self.context_menu];
+        for popup in menus.into_iter().flatten() {
             popup.paint(&mut ctx);
         }
         let scene = ctx.into_display_list();
@@ -2984,7 +3012,7 @@ impl RenderingPipeline {
         for child in element.children() {
             painted |= Self::paint_select_overlays(ctx, child.as_ref(), around, damage_rects);
         }
-        if Self::is_expanded_select(element)
+        if Self::shows_select_popup(element)
             && damage_rects.is_none_or(|rects| {
                 Self::overlaps_any(
                     space.paint_to_window(Self::element_paint_bounds(element, abs)),
@@ -3006,7 +3034,7 @@ impl RenderingPipeline {
     }
 
     fn subtree_has_select_overlay(element: &dyn Element) -> bool {
-        Self::is_expanded_select(element)
+        Self::shows_select_popup(element)
             || element
                 .children()
                 .iter()
@@ -3020,7 +3048,7 @@ impl RenderingPipeline {
     ) {
         let space = around.enter(element);
         let abs = space.origin;
-        if Self::is_expanded_select(element) {
+        if Self::shows_select_popup(element) {
             bounds.insert(
                 element.id(),
                 space.paint_to_window(Self::element_paint_bounds(element, abs)),
@@ -3038,7 +3066,7 @@ impl RenderingPipeline {
             .and_then(|render_object| render_object.clip_bounds(abs))
     }
 
-    fn is_expanded_select(element: &dyn Element) -> bool {
+    fn shows_select_popup(element: &dyn Element) -> bool {
         element
             .render_object()
             .and_then(|render_object| {
@@ -3046,7 +3074,7 @@ impl RenderingPipeline {
                     .as_any()
                     .downcast_ref::<crate::views::SelectRenderObject>()
             })
-            .is_some_and(|select| select.is_expanded())
+            .is_some_and(|select| select.shows_popup())
     }
 
     pub(super) fn paint_element_self<'a>(
@@ -3058,7 +3086,7 @@ impl RenderingPipeline {
             return false;
         };
 
-        if Self::is_expanded_select(element) {
+        if Self::shows_select_popup(element) {
             return false;
         }
         let before = ctx.commands().len();
@@ -3350,7 +3378,7 @@ impl RenderingPipeline {
         let space = around.enter(element);
         let abs = space.origin;
         let paint_bounds = space.paint_to_window(Self::element_paint_bounds(element, abs));
-        let active_clip = if Self::is_expanded_select(element) {
+        let active_clip = if Self::shows_select_popup(element) {
             None
         } else {
             active_clip
@@ -3395,7 +3423,7 @@ impl RenderingPipeline {
     ) {
         let space = around.enter(element);
         let abs = space.origin;
-        let active_clip = if Self::is_expanded_select(element) {
+        let active_clip = if Self::shows_select_popup(element) {
             None
         } else {
             active_clip
@@ -3462,7 +3490,7 @@ impl RenderingPipeline {
     ) -> Option<Rect> {
         let is_overlay = element_tree
             .find_element(*path.last()?)
-            .is_some_and(Self::is_expanded_select);
+            .is_some_and(Self::shows_select_popup);
         let mut element = element_tree.root()?;
         let mut around = Space::WINDOW;
         let mut active_clip = None;
@@ -3502,7 +3530,7 @@ impl RenderingPipeline {
     ) -> Option<Rect> {
         let is_overlay = element_tree
             .find_element(*path.last()?)
-            .is_some_and(Self::is_expanded_select);
+            .is_some_and(Self::shows_select_popup);
         let mut element = element_tree.root()?;
         let mut around = Space::WINDOW;
         let mut active_clip = None;
@@ -3922,7 +3950,7 @@ impl RenderingPipeline {
         if let Some(popup) = self.context_menu.as_mut() {
             let (consume, dismiss) = popup.handle(_event);
             if dismiss {
-                self.context_menu = None;
+                self.close_context_menu();
                 self.context_menu_swallow_release = matches!(
                     _event,
                     crate::event::Event::Mouse(crate::event::MouseEvent::ButtonPressed { .. })
@@ -4061,12 +4089,48 @@ impl RenderingPipeline {
     /// Whether declarative presentation properties need a display frame.
     pub fn has_visual_animation(&self) -> bool {
         self.visual_animations.is_active(self.pipeline_id())
+            || self.leaving_context_menu.is_some()
+            || (self.context_menu.as_ref()).is_some_and(|menu| menu.is_moving())
     }
 
     /// Advance only declarative presentation properties, at most once per frame grant.
     pub fn advance_visual_animations(&mut self, elapsed: core::time::Duration) -> bool {
+        let menu_moved = self.advance_context_menus(Some(elapsed));
         self.visual_animations
             .advance(self.pipeline_id(), &mut self.element_tree, elapsed, false)
+            || menu_moved
+    }
+
+    fn advance_context_menus(&mut self, elapsed: Option<core::time::Duration>) -> bool {
+        let mut moved = false;
+        let menus = [&mut self.leaving_context_menu, &mut self.context_menu];
+        for menu in menus.into_iter().flatten() {
+            let rect = menu.advance(elapsed);
+            moved |= rect.is_some();
+            self.context_menu_damage.extend(rect);
+        }
+        if (self.leaving_context_menu.as_ref()).is_some_and(|menu| !menu.is_visible()) {
+            self.leaving_context_menu = None;
+        }
+        moved
+    }
+
+    fn shows_context_menu(&self) -> bool {
+        self.context_menu.is_some() || self.leaving_context_menu.is_some()
+    }
+
+    /// Give input back at once. Only the picture of the menu stays a moment.
+    fn close_context_menu(&mut self) {
+        if let Some(mut menu) = self.context_menu.take() {
+            menu.close();
+            self.leaving_context_menu = menu.is_visible().then_some(menu);
+        }
+    }
+
+    fn drop_context_menus(&mut self) {
+        self.context_menu = None;
+        self.leaving_context_menu = None;
+        self.context_menu_damage.clear();
     }
 
     /// Whether scrolling motion, a held button or a drag needs regular ticks.
@@ -4103,6 +4167,7 @@ impl RenderingPipeline {
         self.event_dispatcher
             .cancel_animations(&mut self.element_tree);
         self.event_dispatcher.cancel_drag(&mut self.element_tree);
+        self.advance_context_menus(None);
         self.visual_animations.advance(
             self.pipeline_id(),
             &mut self.element_tree,

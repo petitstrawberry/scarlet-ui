@@ -10,7 +10,9 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::time::Duration;
 
+use crate::animation::{Animatable, Animated, Animation};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, RenderElement};
@@ -18,6 +20,7 @@ use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, State};
 use crate::view::View;
+use crate::views::motion::{self, Reveal};
 use crate::views::style;
 
 static SELECT_EXPANDED_REGISTRY: Mutex<BTreeMap<crate::state::StateId, State<bool>>> =
@@ -230,6 +233,7 @@ impl View for Select {
         .with_enabled(self.enabled)
         .with_style(self.select_style);
         object.expanded_id = Some(self.expanded.id());
+        object.animates = true;
         Box::new(RenderElement::new(self.clone(), object))
     }
 
@@ -240,6 +244,20 @@ impl View for Select {
     fn as_any(&self) -> &dyn Any {
         self
     }
+}
+
+/// What the open popup looks like.
+#[derive(Clone)]
+struct PopupFace {
+    /// In the coordinates of the control.
+    rect: Rect,
+    /// What it grows out of.
+    anchor: Rect,
+    row_height: f32,
+    rows: core::ops::Range<usize>,
+    selected: usize,
+    /// The highlighted row, or a place between two.
+    highlight: Option<f32>,
 }
 
 /// Select RenderObject - handles select rendering and hit testing.
@@ -258,6 +276,13 @@ pub struct SelectRenderObject {
     popup_viewport: Option<Rect>,
     buffer_origin: Point,
     hovered_index: Option<usize>,
+    /// Where the highlight is on its way to the hovered row.
+    highlight: Option<Animated<f32>>,
+    reveal: Reveal,
+    /// The popup that was closed and still fades. It takes no input.
+    leaving: Option<PopupFace>,
+    /// Only a view is given time to move. Other users see each state at once.
+    animates: bool,
     enabled: bool,
     focused: bool,
     hovered: bool,
@@ -303,6 +328,10 @@ impl SelectRenderObject {
             popup_viewport: None,
             buffer_origin: Point::ZERO,
             hovered_index: None,
+            highlight: None,
+            reveal: Reveal::new(expanded),
+            leaving: None,
+            animates: false,
             enabled: true,
             focused: false,
             hovered: false,
@@ -329,6 +358,7 @@ impl SelectRenderObject {
         self.enabled = enabled;
         if !enabled {
             self.expanded = false;
+            self.reveal = Reveal::new(false);
         }
         self
     }
@@ -340,7 +370,7 @@ impl SelectRenderObject {
         self.focused = focused && self.enabled;
         if !self.focused {
             self.pressed = false;
-            self.expanded = false;
+            self.set_open(false);
         }
     }
     pub(crate) fn set_hovered(&mut self, hovered: bool) {
@@ -360,9 +390,72 @@ impl SelectRenderObject {
     /// * `expanded` - Whether the option list should be shown.
     pub fn set_expanded(&mut self, expanded: bool) {
         let opening = expanded && self.enabled && !self.expanded;
-        self.expanded = expanded && self.enabled;
+        self.set_open(expanded && self.enabled);
         if opening {
             self.reset_scroll_on_open();
+        }
+    }
+
+    fn set_open(&mut self, open: bool) {
+        if self.expanded == open {
+            return;
+        }
+        // What is chosen from now on must not change what only fades away.
+        self.leaving = (!open).then(|| self.popup_face());
+        self.expanded = open;
+        self.reveal.set_open(open, self.animates);
+        self.drop_faded();
+    }
+
+    fn drop_faded(&mut self) {
+        if !self.reveal.is_visible() {
+            self.leaving = None;
+        }
+    }
+
+    /// Whether to draw a popup, which may be one that no longer takes input.
+    pub(crate) fn shows_popup(&self) -> bool {
+        self.expanded || self.leaving.is_some()
+    }
+
+    fn popup_face(&self) -> PopupFace {
+        let rect = self.popup_rect();
+        let first = self.scroll_start();
+        let selected = self.clamped_selected_index();
+        let row_height = self.option_row_height();
+        let anchor = match self.select_style {
+            // The edge next to the control.
+            SelectStyle::Form => Rect::from_xywh(rect.left(), rect.top(), rect.size.width, 0.0),
+            // The row over the value of the control.
+            SelectStyle::Menu => {
+                let row = selected.saturating_sub(first) as f32 * row_height;
+                let top = (rect.top() + row).min(rect.bottom());
+                Rect::from_xywh(rect.left(), top, rect.size.width, row_height)
+            }
+        };
+        PopupFace {
+            rect,
+            anchor,
+            row_height,
+            rows: first..(first + self.visible_row_count()).min(self.options.len()),
+            selected,
+            highlight: self.highlight.as_ref().map(Animated::value),
+        }
+    }
+
+    /// Move the highlight to the hovered row. A first one is there at once.
+    fn follow_hovered(&mut self) {
+        let Some(index) = self.hovered_index else {
+            self.highlight = None;
+            return;
+        };
+        let glide = Animation::ease_out(Duration::from_millis(90));
+        match &mut self.highlight {
+            Some(highlight) => {
+                let glide = self.animates.then_some(glide);
+                motion::move_to(highlight, index as f32, glide);
+            }
+            None => self.highlight = Some(Animated::new(index as f32)),
         }
     }
 
@@ -421,6 +514,7 @@ impl SelectRenderObject {
         if visible == 0 {
             return;
         }
+        let start = self.scroll_offset;
         let target = self.hovered_index.unwrap_or(self.selected_index);
         if target < self.scroll_offset {
             self.scroll_offset = target;
@@ -430,6 +524,12 @@ impl SelectRenderObject {
         self.scroll_offset = self
             .scroll_offset
             .min(self.options.len().saturating_sub(visible));
+        if self.scroll_offset != start
+            && let Some(highlight) = &mut self.highlight
+        {
+            // The rows moved below it.
+            highlight.finish();
+        }
     }
 
     /// Scroll an open popup by option rows without changing its selected value.
@@ -442,6 +542,7 @@ impl SelectRenderObject {
                 .saturating_sub(delta.unsigned_abs() as usize)
         };
         self.hovered_index = None;
+        self.follow_hovered();
     }
 
     pub fn typeahead(&mut self, c: char) -> bool {
@@ -462,6 +563,7 @@ impl SelectRenderObject {
                 .is_some_and(|fc| fc.to_ascii_lowercase() == lower)
             {
                 self.hovered_index = Some(i);
+                self.follow_hovered();
                 self.adjust_scroll();
                 return true;
             }
@@ -476,6 +578,7 @@ impl SelectRenderObject {
     /// * `index` - Hovered option index, or `None` when no option is hovered.
     pub fn set_hovered_index(&mut self, index: Option<usize>) {
         self.hovered_index = index.filter(|index| *index < self.options.len());
+        self.follow_hovered();
     }
 
     /// Find an option index for a local Y coordinate in the expanded list.
@@ -675,6 +778,92 @@ impl SelectRenderObject {
         self.size.height
     }
 
+    fn paint_popup(&self, ctx: &mut PaintContext, origin: Point, face: &PopupFace, text: Color) {
+        let palette = ColorPalette::current();
+        let place = |rect: Rect| {
+            let at = Point::new(origin.x + rect.origin.x, origin.y + rect.origin.y);
+            Rect::new(at, rect.size)
+        };
+        let popup = place(face.rect);
+        let panel = self.reveal.panel(popup, place(face.anchor));
+        let opacity = ctx.push_subtree_opacity(self.reveal.opacity());
+        style::floating_shadow(ctx, panel, POPUP_RADIUS, palette.shadow());
+        style::paint_menu_material(ctx, panel, POPUP_RADIUS);
+        ctx.push_rounded_clip(panel, POPUP_RADIUS);
+        // Opening moves keyboard focus feedback to the active row. Keep
+        // the menu material neutral, without a tinted header or full wash.
+        let row_h = face.row_height;
+        let row_y = |row: f32| popup.origin.y + POPUP_PADDING + row * row_h;
+        for index in face.rows.clone() {
+            let row = (index - face.rows.start) as f32;
+            let y = row_y(row);
+            // How much of the highlight is on this row.
+            let active = face.highlight.map_or(0.0, |highlight| {
+                (1.0 - (highlight - index as f32).abs()).max(0.0)
+            });
+            let row_text = text.interpolate(&Color::WHITE, active);
+            // Below the text of both rows that it may be on.
+            let offset = face.highlight.map(|highlight| highlight - index as f32);
+            if let Some(offset) = offset.filter(|offset| (0.0..1.0).contains(offset)) {
+                ctx.fill_rounded_rect(
+                    Rect::from_xywh(
+                        popup.origin.x + POPUP_PADDING,
+                        row_y(row + offset),
+                        (popup.size.width - POPUP_PADDING * 2.0).max(0.0),
+                        row_h,
+                    ),
+                    7.0,
+                    palette.primary(),
+                );
+            }
+            if popup.size.width > 44.0
+                && let Some(label) = self.options.get(index)
+            {
+                ctx.push_clip(Rect::from_xywh(
+                    popup.origin.x + 24.0,
+                    y,
+                    popup.size.width - 36.0,
+                    row_h,
+                ));
+                ctx.draw_text(
+                    Point::new(
+                        popup.origin.x + 24.0,
+                        y + style::control_text_y(row_h, style::CONTROL_FONT_SIZE),
+                    ),
+                    label.clone(),
+                    row_text,
+                    style::CONTROL_FONT_SIZE,
+                );
+                ctx.pop_clip();
+            }
+            if index == face.selected && popup.size.width >= 24.0 {
+                let cx = popup.origin.x + 9.0;
+                let cy = y + row_h * 0.5;
+                ctx.draw_line(
+                    Point::new(cx, cy),
+                    Point::new(cx + 3.0, cy + 3.0),
+                    1.5,
+                    row_text,
+                );
+                ctx.draw_line(
+                    Point::new(cx + 3.0, cy + 3.0),
+                    Point::new(cx + 8.0, cy - 3.0),
+                    1.5,
+                    row_text,
+                );
+            }
+        }
+        ctx.pop_clip();
+        ctx.restore_subtree_opacity(opacity);
+    }
+
+    fn advance_motion(&mut self, elapsed: Option<Duration>) -> bool {
+        let revealed = self.reveal.advance(elapsed);
+        self.drop_faded();
+        let highlight = self.highlight.as_mut();
+        highlight.is_some_and(|value| motion::advance(value, elapsed)) || revealed
+    }
+
     fn draw_select(&mut self) {
         if self.size.width <= 0.0 {
             return;
@@ -717,6 +906,18 @@ impl SelectRenderObject {
 }
 
 impl ElementRenderObject for SelectRenderObject {
+    fn has_visual_animation(&self) -> bool {
+        self.reveal.is_moving() || (self.highlight.as_ref()).is_some_and(Animated::is_active)
+    }
+
+    fn advance_visual_animation(&mut self, elapsed: Duration) -> bool {
+        self.advance_motion(Some(elapsed))
+    }
+
+    fn finish_visual_animation(&mut self) -> bool {
+        self.advance_motion(None)
+    }
+
     fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         self.size =
             constraints.constrain(Size::new(self.width.max(0.0), self.preferred_row_height()));
@@ -741,11 +942,17 @@ impl ElementRenderObject for SelectRenderObject {
     }
 
     fn paint_outsets(&self) -> EdgeInsets {
-        if !self.expanded {
-            return EdgeInsets::ZERO;
-        }
-        let shadow = style::elevation_outsets(style::ElevationRole::Floating);
-        let popup = self.popup_rect();
+        let popup = match &self.leaving {
+            Some(leaving) => leaving.rect,
+            None if self.expanded => self.popup_rect(),
+            None => return EdgeInsets::ZERO,
+        };
+        let mut shadow = style::elevation_outsets(style::ElevationRole::Floating);
+        let swing = self.reveal.overshoot(popup);
+        shadow.left += swing.left;
+        shadow.top += swing.top;
+        shadow.right += swing.right;
+        shadow.bottom += swing.bottom;
         EdgeInsets::new(
             (shadow.left - popup.left()).max(0.0),
             (shadow.top - popup.top()).max(0.0),
@@ -861,16 +1068,20 @@ impl ElementRenderObject for SelectRenderObject {
                 if w >= 24.0 {
                     let x = origin.x + w - inset - 10.0;
                     let y = origin.y + (trigger_h - 6.0) * 0.5;
-                    ctx.draw_line(Point::new(x, y), Point::new(x + 5.0, y + 5.0), 1.5, subtle);
+                    // It turns over while the popup is open.
+                    let ends = y + 5.0 * self.reveal.opacity();
+                    let tip = y + 5.0 * (1.0 - self.reveal.opacity());
+                    ctx.draw_line(Point::new(x, ends), Point::new(x + 5.0, tip), 1.5, subtle);
                     ctx.draw_line(
-                        Point::new(x + 5.0, y + 5.0),
-                        Point::new(x + 10.0, y),
+                        Point::new(x + 5.0, tip),
+                        Point::new(x + 10.0, ends),
                         1.5,
                         subtle,
                     );
                 }
             }
-            SelectStyle::Menu if !self.expanded => {
+            // The open popup covers it.
+            SelectStyle::Menu if !self.expanded || self.reveal.is_moving() => {
                 // Only the small chevron segment has a material surface. The
                 // value stays on its parent's surface, with a real pixel clip.
                 if w >= 24.0 {
@@ -940,74 +1151,9 @@ impl ElementRenderObject for SelectRenderObject {
         }
 
         if self.expanded {
-            let local_popup = self.popup_rect();
-            let popup = Rect::new(
-                Point::new(
-                    origin.x + local_popup.origin.x,
-                    origin.y + local_popup.origin.y,
-                ),
-                local_popup.size,
-            );
-            style::floating_shadow(ctx, popup, POPUP_RADIUS, palette.shadow());
-            style::paint_menu_material(ctx, popup, POPUP_RADIUS);
-            ctx.push_rounded_clip(popup, POPUP_RADIUS);
-            // Opening moves keyboard focus feedback to the active row. Keep
-            // the menu material neutral, without a tinted header or full wash.
-            let row_h = self.option_row_height();
-            let scroll_start = self.scroll_start();
-            let scroll_end = (scroll_start + self.visible_row_count()).min(self.options.len());
-            for index in scroll_start..scroll_end {
-                let y = popup.origin.y + POPUP_PADDING + (index - scroll_start) as f32 * row_h;
-                let active = self.hovered_index == Some(index);
-                let row_text = if active { Color::WHITE } else { text };
-                if active {
-                    ctx.fill_rounded_rect(
-                        Rect::from_xywh(
-                            popup.origin.x + POPUP_PADDING,
-                            y,
-                            (popup.size.width - POPUP_PADDING * 2.0).max(0.0),
-                            row_h,
-                        ),
-                        7.0,
-                        palette.primary(),
-                    );
-                }
-                if popup.size.width > 44.0 {
-                    ctx.push_clip(Rect::from_xywh(
-                        popup.origin.x + 24.0,
-                        y,
-                        popup.size.width - 36.0,
-                        row_h,
-                    ));
-                    ctx.draw_text(
-                        Point::new(
-                            popup.origin.x + 24.0,
-                            y + style::control_text_y(row_h, style::CONTROL_FONT_SIZE),
-                        ),
-                        self.options[index].clone(),
-                        row_text,
-                        style::CONTROL_FONT_SIZE,
-                    );
-                    ctx.pop_clip();
-                }
-                if index == selected_index && popup.size.width >= 24.0 {
-                    let cx = popup.origin.x + 9.0;
-                    let cy = y + row_h * 0.5;
-                    ctx.draw_line(
-                        Point::new(cx, cy),
-                        Point::new(cx + 3.0, cy + 3.0),
-                        1.5,
-                        row_text,
-                    );
-                    ctx.draw_line(
-                        Point::new(cx + 3.0, cy + 3.0),
-                        Point::new(cx + 8.0, cy - 3.0),
-                        1.5,
-                        row_text,
-                    );
-                }
-            }
-            ctx.pop_clip();
+            self.paint_popup(ctx, origin, &self.popup_face(), text);
+        } else if let Some(leaving) = &self.leaving {
+            self.paint_popup(ctx, origin, leaving, text);
         }
         true
     }
@@ -1040,16 +1186,24 @@ impl ElementRenderObject for SelectRenderObject {
                 || self.select_style != select.select_style
                 || self.enabled != select.enabled
             {
+                let open = new_expanded && select.enabled;
                 let just_expanded = !self.expanded && new_expanded;
+                if !open {
+                    self.set_open(false);
+                }
+                if self.options != new_options {
+                    // Its rows are gone.
+                    self.leaving = None;
+                }
                 self.options = new_options;
                 self.selected_index = new_selected_index;
-                self.expanded = new_expanded && select.enabled;
                 self.enabled = select.enabled;
                 if !self.enabled {
                     self.focused = false;
                     self.hovered = false;
                     self.pressed = false;
                     self.hovered_index = None;
+                    self.follow_hovered();
                     select.expanded.set(false);
                 }
                 self.select_style = select.select_style;
@@ -1058,8 +1212,10 @@ impl ElementRenderObject for SelectRenderObject {
                 self.placeholder = new_placeholder;
                 self.max_visible_rows = new_max_visible_rows;
                 self.selected_index = self.clamped_selected_index();
+                self.set_open(open);
                 if just_expanded {
                     self.hovered_index = None;
+                    self.follow_hovered();
                     self.reset_scroll_on_open();
                     self.adjust_scroll();
                 }

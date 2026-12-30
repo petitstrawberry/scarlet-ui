@@ -135,11 +135,14 @@ impl RenderingPipeline {
             return false;
         }
         // Closed first: the item may open another popup.
-        let Some(popup) = self.context_menu.take() else {
+        let Some(mut popup) = self.context_menu.take() else {
             return false;
         };
         let chosen = popup.choose(part as usize - 1);
-        if !chosen {
+        if chosen {
+            popup.close();
+            self.leaving_context_menu = popup.is_visible().then_some(popup);
+        } else {
             self.context_menu = Some(popup);
         }
         self.request_redraw();
