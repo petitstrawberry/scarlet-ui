@@ -68,6 +68,9 @@ fn settle_below(
     let child = element.children_mut()[index].as_mut();
     let budget = match settle_below(child, rest, steady, framed_below) {
         Reach::Open(budget) => budget,
+        Reach::Settled(_) if watches_layout_below(element) => {
+            return settle_watching(element, steady);
+        }
         reached => return reached,
     };
     let Some(constraints) = element.last_layout_constraints() else {
@@ -116,6 +119,26 @@ fn settle_below(
                 })
         });
     Reach::Open(budget)
+}
+
+fn watches_layout_below(element: &dyn Element) -> bool {
+    (element.render_object()).is_some_and(|object| object.watches_layout_below())
+}
+
+/// Lay out an element that looked at more than the size of its children, after
+/// something below it has settled. That is kept, like its other children.
+fn settle_watching(element: &mut dyn Element, steady: bool) -> Reach {
+    let before = element.bounds().size;
+    let Some(constraints) = element.last_layout_constraints().filter(|_| steady) else {
+        return Reach::Everything;
+    };
+    if element.layout(constraints) != before {
+        return Reach::Everything;
+    }
+    Reach::Settled(Settled {
+        root: element.id(),
+        contained: plain_branch(element, usize::MAX).is_some(),
+    })
 }
 
 /// Whether a frame would let this choose its width or height.

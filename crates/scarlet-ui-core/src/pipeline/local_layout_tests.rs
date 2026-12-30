@@ -1,14 +1,14 @@
 //! A layout of only what changed has to end like one of everything.
 use super::*;
 use crate::color::Color;
-use crate::element::ComponentElement;
+use crate::element::{ComponentElement, LayoutConstraints};
 use crate::geometry::{Alignment, Size};
 use crate::renderer::{BackendFrame, PaintBackend};
 use crate::state::{State, generate_state_id};
 use crate::view::{View, ViewExt};
 use crate::views::{
-    ContentMode, HStack, LazyVStack, Rectangle, ScrollView, Select, Spacer, Surface, SurfaceRole,
-    Text, VStack, Window, ZStack,
+    ContentMode, HStack, Layout, LayoutChildren, LayoutValueKey, LazyVStack, Rectangle, ScrollView,
+    Select, Spacer, Surface, SurfaceRole, Text, VStack, Window, ZStack,
 };
 use alloc::rc::Rc;
 use core::cell::RefCell;
@@ -339,6 +339,99 @@ fn changes_in_views_with_a_ratio_end_like_a_fresh_layout() {
         .spacing(2.0);
         Box::new(view)
     });
+}
+
+/// Lines of two columns, the first as wide as it needs to be. It can also
+/// look at values and at stacks inside of the first.
+#[derive(Clone, PartialEq)]
+struct Columns {
+    looks_inside: bool,
+}
+
+struct Indent;
+
+impl LayoutValueKey for Indent {
+    type Value = f32;
+
+    fn default_value() -> f32 {
+        0.0
+    }
+}
+
+impl Layout for Columns {
+    type Cache = f32;
+
+    fn size(
+        &self,
+        proposal: LayoutConstraints,
+        children: &mut LayoutChildren<'_>,
+        first: &mut f32,
+    ) -> Size {
+        let offer = LayoutConstraints::loose(proposal.max_width.min(150.0), 60.0);
+        for mut child in children.iter_mut().step_by(2) {
+            *first = first.max(child.measure(offer).width);
+        }
+        let offer = LayoutConstraints::loose(150.0 - *first, 60.0);
+        let (mut height, mut second) = (0.0, 0.0f32);
+        for index in (0..children.len()).step_by(2) {
+            let left = children.get(index).unwrap().size();
+            let right = (children.get(index + 1)).map_or(Size::ZERO, |mut child| {
+                child.measure(LayoutConstraints::loose(500.0, 60.0));
+                child.measure(offer)
+            });
+            height += left.height.max(right.height);
+            second = second.max(right.width);
+        }
+        Size::new(*first + second, height)
+    }
+
+    fn place(&self, _: Rect, children: &mut LayoutChildren<'_>, first: &mut f32) {
+        let mut y = 0.0;
+        for index in (0..children.len()).step_by(2) {
+            let mut left = children.get(index).unwrap();
+            let mut x = 0.0;
+            if self.looks_inside {
+                x = left.value::<Indent>();
+                if let Some(stack) =
+                    left.render_object::<crate::views::containers::HStackRenderObject>()
+                {
+                    x += crate::element::ElementRenderObject::size(stack).height;
+                }
+            }
+            left.place(Point::new(x, y));
+            let mut height = left.size().height;
+            if let Some(mut right) = children.get(index + 1) {
+                right.place(Point::new(*first, y));
+                height = height.max(right.size().height);
+            }
+            y += height;
+        }
+    }
+
+    fn is_same_as(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+#[test]
+fn changes_in_custom_layouts_end_like_a_fresh_layout() {
+    for looks_inside in [false, true] {
+        check("custom", move |cells| {
+            let columns = Columns { looks_inside };
+            let fixed =
+                |index: usize| (row(&cells[index..]).frame(60.0, 20.0)).layout_value::<Indent>(3.0);
+            let inner = columns.clone().children((
+                VStack::new((cell(&cells[3]), cell(&cells[4]))).frame(30.0, 30.0),
+                cell(&cells[5]).opacity(0.9),
+                cell(&cells[6]),
+            ));
+            let content = (fixed(0), cell(&cells[7]), inner, cell(&cells[8]), fixed(9));
+            Box::new(VStack::new((
+                columns.children(content).frame(200.0, 150.0),
+                cell(&cells[11]),
+            )))
+        });
+    }
 }
 
 #[test]

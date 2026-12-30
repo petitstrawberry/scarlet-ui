@@ -681,6 +681,22 @@ pub trait ViewExt: View {
         crate::views::AspectRatio::new(self, ratio.into(), mode)
     }
 
+    /// Give a value to the [`Layout`] that arranges this view.
+    ///
+    /// Modifiers around this one do not hide it; a stack does. The outermost
+    /// value for a key counts.
+    ///
+    /// [`Layout`]: crate::views::Layout
+    fn layout_value<K: crate::views::LayoutValueKey>(
+        self,
+        value: K::Value,
+    ) -> crate::views::modifiers::LayoutValue<Self, K>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::LayoutValue::new(self, value)
+    }
+
     /// Set size constraints for this view
     ///
     /// # Arguments
