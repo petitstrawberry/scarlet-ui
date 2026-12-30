@@ -309,6 +309,8 @@ struct WebWindow {
     scale: u32,
     events: Rc<RefCell<VecDeque<Event>>>,
     file_drops: file_drop::FileDrops,
+    /// Whether the title is marked. The application may use the same mark.
+    attention: Rc<Cell<bool>>,
     pacing: Rc<frame_pacing::FramePacing>,
     paint: Option<Box<dyn PaintBackend>>,
     listeners: Vec<(&'static str, Closure<dyn FnMut(PointerEvent)>)>,
@@ -350,6 +352,7 @@ impl WebWindow {
             scale,
             events,
             file_drops: file_drop::FileDrops::default(),
+            attention: Rc::default(),
             pacing,
             text_input,
             paint: Some(paint),
@@ -557,7 +560,10 @@ impl WebWindow {
                     file_drop::keep_page(&event)
                 })?;
             }
-            window.listen_lifecycle(browser.clone().into(), "focus", |_| clear_attention())?;
+            let attention = window.attention.clone();
+            window.listen_lifecycle(browser.clone().into(), "focus", move |_| {
+                clear_attention(&attention)
+            })?;
             for kind in ["resize", "orientationchange"] {
                 let safe_area = window.safe_area.clone();
                 window.listen_lifecycle(browser.clone().into(), kind, move |_| {
@@ -588,12 +594,13 @@ impl WebWindow {
             }
             if let Some(document) = browser.document() {
                 let events = window.events.clone();
+                let attention = window.attention.clone();
                 window.listen_lifecycle(
                     document.clone().into(),
                     "visibilitychange",
                     move |event| {
                         if !document.hidden() {
-                            clear_attention();
+                            clear_attention(&attention);
                         }
                         if document.hidden() {
                             if let Some(frame) = touches.borrow_mut().cancel_all(event.time_stamp())
@@ -861,7 +868,10 @@ fn map_key(key: &str) -> KeyCode {
     }
 }
 
-fn clear_attention() {
+fn clear_attention(marked: &Cell<bool>) {
+    if !marked.take() {
+        return;
+    }
     let document = web_sys::window().and_then(|window| window.document());
     if let Some(document) = document
         && let Some(title) = document.title().strip_prefix(ATTENTION)
@@ -872,7 +882,7 @@ fn clear_attention() {
 
 impl Drop for WebWindow {
     fn drop(&mut self) {
-        clear_attention();
+        clear_attention(&self.attention);
         for (target, kind, listener) in &self.lifecycle_listeners {
             let _ =
                 target.remove_event_listener_with_callback(kind, listener.as_ref().unchecked_ref());
@@ -1031,7 +1041,7 @@ impl PlatformWindow for WebWindow {
     fn set_title(&mut self, title: &str) {
         if let Some(doc) = self.canvas.owner_document() {
             // Keep the mark until the page is looked at.
-            if doc.title().starts_with(ATTENTION) {
+            if self.attention.get() {
                 doc.set_title(&format!("{ATTENTION}{title}"));
             } else {
                 doc.set_title(title);
@@ -1042,9 +1052,8 @@ impl PlatformWindow for WebWindow {
         let Some(document) = self.canvas.owner_document() else {
             return false;
         };
-        let title = document.title();
-        if !document.has_focus().unwrap_or(false) && !title.starts_with(ATTENTION) {
-            document.set_title(&format!("{ATTENTION}{title}"));
+        if !document.has_focus().unwrap_or(false) && !self.attention.replace(true) {
+            document.set_title(&format!("{ATTENTION}{}", document.title()));
         }
         true
     }
