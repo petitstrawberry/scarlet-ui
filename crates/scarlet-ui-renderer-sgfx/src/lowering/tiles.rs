@@ -814,7 +814,10 @@ impl SgfxPaintEncoder {
         for (clip, radius) in clips {
             tessellator.push_clip(*clip, *radius)?;
         }
-        let mut draws = Vec::new();
+        // One rectangle for each tile, if they are placed side by side.
+        let placed = ((x1 - x0).max(0) as usize).saturating_mul((y1 - y0).max(0) as usize);
+        tessellator.reserve(placed.min(1024) * 6);
+        let mut draws = Vec::with_capacity(4);
         let separate = list.reads_backdrop();
         for y in y0..y1 {
             for x in x0..x1 {

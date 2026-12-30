@@ -4152,6 +4152,9 @@ mod rebuild_tests;
 mod metadata_tests;
 
 #[cfg(test)]
+#[path = "hit_tests.rs"]
+mod hit_tests;
+#[cfg(test)]
 #[path = "local_layout_tests.rs"]
 mod local_layout_tests;
 

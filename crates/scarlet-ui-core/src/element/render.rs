@@ -214,6 +214,12 @@ pub trait RenderObject: Any {
     fn has_plain_layout(&self) -> bool {
         false
     }
+    /// For an object with a plain layout: whether it cannot be hit outside of
+    /// its size.
+    #[doc(hidden)]
+    fn keeps_hits_inside(&self) -> bool {
+        true
+    }
     /// Whether width and height are the same whatever space is offered on that
     /// axis, with the same offer to the children.
     #[doc(hidden)]
@@ -2132,6 +2138,14 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
 
     fn has_plain_layout(&self) -> bool {
         self.layout_state.is_plain()
+    }
+
+    fn keeps_hits_inside(&self) -> bool {
+        self.moves.is_empty()
+            && self.render_object.keeps_hits_inside()
+            && self
+                .layout_state
+                .keeps_hits_inside(self.render_object.size(), &self.children)
     }
 
     fn reported_pass(&self) -> Option<u32> {

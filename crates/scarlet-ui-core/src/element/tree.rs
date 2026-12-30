@@ -34,7 +34,8 @@ pub struct ElementTree {
     root: Option<Box<dyn Element>>,
     pipeline_id: PipelineId,
     safe_area_insets: EdgeInsets,
-    /// The places of the children that lead to the element found last.
+    /// The places of the children that lead to the element found last, and
+    /// maybe on to one inside of it that was found before.
     found: RefCell<Vec<usize>>,
 }
 
@@ -226,12 +227,12 @@ impl ElementTree {
             return false;
         };
         let mut found = self.found.borrow_mut();
-        if !Self::locate(root, target, &mut found) {
+        let Some(depth) = Self::locate(root, target, &mut found) else {
             return false;
-        }
+        };
         out.push(root.id());
         let mut element = root;
-        for &index in found.iter() {
+        for &index in &found[..depth] {
             element = element.children()[index].as_ref();
             out.push(element.id());
         }
@@ -242,10 +243,8 @@ impl ElementTree {
     pub fn find_element(&self, id: ElementId) -> Option<&dyn Element> {
         let root = self.root.as_deref()?;
         let mut found = self.found.borrow_mut();
-        if !Self::locate(root, id, &mut found) {
-            return None;
-        }
-        (found.iter()).try_fold(root, |element, index| {
+        let depth = Self::locate(root, id, &mut found)?;
+        (found[..depth].iter()).try_fold(root, |element, index| {
             element.children().get(*index).map(|child| child.as_ref())
         })
     }
@@ -253,6 +252,13 @@ impl ElementTree {
     /// Visit the elements with the given distinct IDs in one walk, in tree
     /// order. Looking up each ID by itself is quadratic when many change.
     pub(crate) fn visit_elements(&self, ids: &[ElementId], visit: &mut dyn FnMut(&dyn Element)) {
+        // Mostly one that was just looked for, such as the content that scrolls.
+        if let [id] = ids {
+            if let Some(element) = self.find_element(*id) {
+                visit(element);
+            }
+            return;
+        }
         fn walk(
             element: &dyn Element,
             ids: &[ElementId],
@@ -322,7 +328,7 @@ impl ElementTree {
         path: &[ElementId],
     ) -> Option<&mut Box<dyn Element>> {
         if self.element_and_absolute_origin_for_path(path).is_none() {
-            return self.find_element_mut(*path.last()?);
+            return self.find_event_target(*path.last()?);
         }
         let mut element = self.root.as_mut()?;
         for (index, id) in path.iter().enumerate() {
@@ -334,7 +340,7 @@ impl ElementTree {
             }
             let next = path[index + 1];
             element = element
-                .children_mut()
+                .visit_children_mut()
                 .iter_mut()
                 .find(|child| child.id() == next)?;
         }
@@ -548,12 +554,21 @@ impl ElementTree {
     pub fn find_element_mut(&mut self, id: ElementId) -> Option<&mut Box<dyn Element>> {
         let root = self.root.as_mut()?;
         let found = self.found.get_mut();
-        if !Self::locate(root.as_ref(), id, found) {
-            return None;
-        }
+        let depth = Self::locate(root.as_ref(), id, found)?;
         // Only what encloses the target can be changed through it.
-        (found.iter()).try_fold(root, |element, index| {
+        (found[..depth].iter()).try_fold(root, |element, index| {
             element.children_mut().get_mut(*index)
+        })
+    }
+
+    /// Find an element to give an event to. What the event changes is reported,
+    /// so what the elements around it know about their content stays.
+    pub(crate) fn find_event_target(&mut self, id: ElementId) -> Option<&mut Box<dyn Element>> {
+        let root = self.root.as_mut()?;
+        let found = self.found.get_mut();
+        let depth = Self::locate(root.as_ref(), id, found)?;
+        (found[..depth].iter()).try_fold(root, |element, index| {
+            element.visit_children_mut().get_mut(*index)
         })
     }
 
@@ -561,7 +576,7 @@ impl ElementTree {
     pub fn nearest_focusable_in_path(&mut self, path: &[ElementId]) -> Option<ElementId> {
         for id in path.iter().rev() {
             if self
-                .find_element_mut(*id)
+                .find_element(*id)
                 .is_some_and(|element| element.accepts_keyboard_focus())
             {
                 return Some(*id);
@@ -572,15 +587,16 @@ impl ElementTree {
 
     /// Return whether an element currently wants keyboard focus.
     pub fn element_wants_keyboard_focus(&mut self, id: ElementId) -> bool {
-        self.find_element_mut(id)
+        self.find_element(id)
             .is_some_and(|element| element.wants_keyboard_focus())
     }
 
     /// Turn the places that lead to one element into those that lead to
-    /// `target`. Returns whether it is there. Elements that are looked up
+    /// `target`. Returns how many of them do. Elements that are looked up
     /// one after the other are mostly near each other, so this looks around the
-    /// former one first.
-    fn locate(root: &dyn Element, target: ElementId, path: &mut Vec<usize>) -> bool {
+    /// former one first. What follows an element that encloses the former one
+    /// stays, as the next is often in there again.
+    fn locate(root: &dyn Element, target: ElementId, path: &mut Vec<usize>) -> Option<usize> {
         fn is_below(element: &dyn Element, target: ElementId, path: &mut Vec<usize>) -> bool {
             element.id() == target
                 || (element.children().iter().enumerate()).any(|(index, child)| {
@@ -593,24 +609,22 @@ impl ElementTree {
                 })
         }
 
-        /// Returns whether the target is in here, which has the former place at
-        /// `depth` of `path`.
+        /// Looks in here, which has the former place at `depth` of `path`.
         fn around(
             element: &dyn Element,
             target: ElementId,
             path: &mut Vec<usize>,
             depth: usize,
-        ) -> bool {
+        ) -> Option<usize> {
             if element.id() == target {
-                path.truncate(depth);
-                return true;
+                return Some(depth);
             }
             let children = element.children();
             let former = path.get(depth).copied().filter(|at| *at < children.len());
             if let Some(former) = former
-                && around(children[former].as_ref(), target, path, depth + 1)
+                && let Some(found) = around(children[former].as_ref(), target, path, depth + 1)
             {
-                return true;
+                return Some(found);
             }
             path.truncate(depth);
             // Outwards from the former one, to both sides in turn.
@@ -622,12 +636,12 @@ impl ElementTree {
                 for index in next.into_iter().chain(previous) {
                     path.push(index);
                     if is_below(children[index].as_ref(), target, path) {
-                        return true;
+                        return Some(path.len());
                     }
                     path.pop();
                 }
             }
-            false
+            None
         }
 
         around(root, target, path, 0)

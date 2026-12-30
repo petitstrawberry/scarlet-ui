@@ -233,6 +233,14 @@ impl Rect {
             && point.y < self.bottom()
     }
 
+    /// Whether nothing of another rect is outside of this one.
+    pub(crate) fn encloses(&self, other: &Rect) -> bool {
+        other.left() >= self.left()
+            && other.right() <= self.right()
+            && other.top() >= self.top()
+            && other.bottom() <= self.bottom()
+    }
+
     /// Check if rect overlaps with another
     pub fn overlaps(&self, other: &Rect) -> bool {
         self.left() < other.right()

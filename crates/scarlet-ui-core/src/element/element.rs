@@ -487,6 +487,13 @@ pub trait Element {
         false
     }
 
+    /// Whether a point outside of the bounds of this element can hit neither it
+    /// nor anything below it. False if that is not certain.
+    #[doc(hidden)]
+    fn keeps_hits_inside(&self) -> bool {
+        false
+    }
+
     /// The pass in which something at or below this element was last reported as
     /// changed. `None` if a layout can have changed more than sizes.
     #[doc(hidden)]

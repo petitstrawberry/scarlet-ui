@@ -530,6 +530,11 @@ impl Tessellator {
         self.vertices = storage;
     }
 
+    /// Make room for vertices at once instead of in steps.
+    pub(crate) fn reserve(&mut self, vertices: usize) {
+        self.vertices.reserve(vertices);
+    }
+
     pub(crate) fn into_storage(self) -> Vec<Vertex> {
         self.vertices
     }

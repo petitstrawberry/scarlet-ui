@@ -2,6 +2,9 @@
 //! frame and later layouts can pass over what did not change.
 
 use super::{Element, LayoutConstraints, Offers};
+use crate::geometry::{Point, Rect, Size};
+use alloc::boxed::Box;
+use core::cell::Cell;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 static PASS: AtomicU32 = AtomicU32::new(1);
@@ -45,6 +48,8 @@ pub(crate) struct LayoutState {
     reported: u32,
     /// Changes with each report, and each layout that is not plain.
     serial: u32,
+    /// The revision of an answer of [`Self::keeps_hits_inside`], and that answer.
+    hits: Cell<(usize, bool)>,
 }
 
 impl LayoutState {
@@ -58,6 +63,7 @@ impl LayoutState {
             plain: false,
             reported: 0,
             serial: 0,
+            hits: Cell::new((0, false)),
         }
     }
 
@@ -131,6 +137,26 @@ impl LayoutState {
 
     pub fn is_plain(&self) -> bool {
         self.valid && self.plain
+    }
+
+    /// Whether only what is inside of the bounds of the element can be hit. The
+    /// answer holds until the next layout of anything.
+    pub fn keeps_hits_inside(&self, size: Size, children: &[Box<dyn Element>]) -> bool {
+        // Plain layouts have no transforms, and what they consist of cannot be
+        // hit outside of its own bounds.
+        if !self.is_plain() {
+            return false;
+        }
+        let revision = super::layout_revision();
+        let (known, answer) = self.hits.get();
+        if known == revision {
+            return answer;
+        }
+        let bounds = Rect::new(Point::ZERO, size);
+        let answer = (children.iter())
+            .all(|child| bounds.encloses(&child.bounds()) && child.keeps_hits_inside());
+        self.hits.set((revision, answer));
+        answer
     }
 
     /// The pass of the last report, while layouts are plain.

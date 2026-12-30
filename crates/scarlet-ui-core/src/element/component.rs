@@ -414,6 +414,11 @@ impl<V: View + Clone> Element for ComponentElement<V> {
         self.layout_state.is_plain()
     }
 
+    fn keeps_hits_inside(&self) -> bool {
+        self.layout_state
+            .keeps_hits_inside(self.size, self.children())
+    }
+
     fn reported_pass(&self) -> Option<u32> {
         self.layout_state.reported_pass()
     }
