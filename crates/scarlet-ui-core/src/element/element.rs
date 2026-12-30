@@ -293,7 +293,7 @@ pub trait Element {
                 position: Point::ZERO,
             });
         }
-        for child in self.children() {
+        for child in &self.children()[self.children_near(viewport)] {
             let position = child.position();
             let size = child.bounds().size;
             if position.x + size.width <= viewport.origin.x
@@ -494,6 +494,13 @@ pub trait Element {
         false
     }
 
+    /// The range outside of which no child has bounds that touch `area`, which is
+    /// given in the coordinates of the children.
+    #[doc(hidden)]
+    fn children_near(&self, _area: Rect) -> core::ops::Range<usize> {
+        0..self.children().len()
+    }
+
     /// The pass in which something at or below this element was last reported as
     /// changed. `None` if a layout can have changed more than sizes.
     #[doc(hidden)]
@@ -659,6 +666,12 @@ pub trait Element {
     /// Returns window information if this element is a window.
     fn get_window_info(&self) -> Option<crate::views::WindowInfo> {
         None
+    }
+
+    /// Whether this is a window, which [`Self::get_window_info`] describes.
+    #[doc(hidden)]
+    fn is_window(&self) -> bool {
+        self.get_window_info().is_some()
     }
 
     /// Replace the layers this window presents above its content, in order from

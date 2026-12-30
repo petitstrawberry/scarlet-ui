@@ -2148,6 +2148,10 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .keeps_hits_inside(self.render_object.size(), &self.children)
     }
 
+    fn children_near(&self, area: Rect) -> core::ops::Range<usize> {
+        self.layout_state.children_near(area, &self.children)
+    }
+
     fn reported_pass(&self) -> Option<u32> {
         self.layout_state.reported_pass()
     }

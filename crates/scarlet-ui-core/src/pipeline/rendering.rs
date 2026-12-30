@@ -3491,12 +3491,7 @@ impl RenderingPipeline {
                 active_clip?;
             }
             around = space.children_of(element);
-            let next_id = path[index + 1];
-            element = element
-                .children()
-                .iter()
-                .find(|child| child.id() == next_id)?
-                .as_ref();
+            element = element_tree.child_on_path(element, index, path[index + 1])?;
         }
         None
     }
@@ -3539,12 +3534,7 @@ impl RenderingPipeline {
                 active_clip?;
             }
             around = space.children_of(element);
-            let next_id = path[index + 1];
-            element = element
-                .children()
-                .iter()
-                .find(|child| child.id() == next_id)?
-                .as_ref();
+            element = element_tree.child_on_path(element, index, path[index + 1])?;
         }
         None
     }

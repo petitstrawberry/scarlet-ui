@@ -99,6 +99,74 @@ fn what_is_passed_over_could_not_be_hit() {
 }
 
 #[test]
+fn many_rows_and_columns_are_hit_where_they_are() {
+    let height = State::new(generate_state_id(), 3.0);
+    #[derive(Clone)]
+    struct Many(State<f32>, bool);
+    impl View for Many {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(ComponentElement::new_with_builder(self.clone(), |many| {
+                let high = many.0.get();
+                let block = |at: usize| {
+                    let high = high + (at % 5) as f32;
+                    let click = Rectangle::new().frame(4.0, 4.0).on_click(|| {});
+                    click.padding_insets(EdgeInsets::new(high, 1.0, 0.0, 3.0))
+                };
+                let blocks = (0..40).map(block).collect::<Vec<_>>();
+                if many.1 {
+                    Box::new(HStack::new(blocks).spacing(1.0))
+                } else {
+                    // Rows that lie over each other are in no order.
+                    Box::new(VStack::new(blocks).spacing(high - 5.0))
+                }
+            }))
+        }
+        fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+            alloc::vec![&self.0]
+        }
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+    }
+    fn check_near(element: &dyn Element) {
+        for at in (-10..300).step_by(7) {
+            let area = Rect::from_xywh(at as f32, at as f32, 20.0, 20.0);
+            let near = element.children_near(area);
+            for (index, child) in element.children().iter().enumerate() {
+                let bounds = child.bounds();
+                let apart = bounds.right() < area.left()
+                    || bounds.left() > area.right()
+                    || bounds.bottom() < area.top()
+                    || bounds.top() > area.bottom();
+                assert!(near.contains(&index) || apart);
+            }
+        }
+        element
+            .children()
+            .iter()
+            .for_each(|child| check_near(child.as_ref()));
+    }
+    for beside in [false, true] {
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_paint_enabled(false);
+        pipeline.set_root(
+            Window::new("Test", Many(height.clone(), beside))
+                .decorated(false)
+                .size(SIZE)
+                .create_element(),
+        );
+        pipeline.resize(SIZE);
+        pipeline.layout_initial();
+        for next in [3.0, 9.0, 0.0, 6.0] {
+            height.set(next);
+            pipeline.render();
+            assert!(compare(&pipeline) > 8);
+            check_near(pipeline.element_tree().root().unwrap());
+        }
+    }
+}
+
+#[test]
 fn looking_for_what_encloses_an_element_keeps_its_place() {
     let mut pipeline = RenderingPipeline::new();
     pipeline.set_paint_enabled(false);

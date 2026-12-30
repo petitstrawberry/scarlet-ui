@@ -1,7 +1,7 @@
 //! Coordinates of elements below transformed ancestors.
 
 use super::Element;
-use crate::geometry::{Affine, Point, Rect};
+use crate::geometry::{Affine, Point, Rect, Size};
 
 pub(crate) fn subtree_transform(element: &dyn Element) -> Option<Affine> {
     element
@@ -28,6 +28,16 @@ pub(crate) fn point_for_children(element: &dyn Element, point: Point) -> Point {
 /// Whether a point from the element's parent is on the element itself. One that
 /// takes no part in the layout, such as an optional view without content, still
 /// has the size it was last given.
+/// The range outside of which `point` hits no child nor anything below one.
+/// `point` is what [`point_for_children`] gives.
+pub(crate) fn children_at(element: &dyn Element, point: Point) -> core::ops::Range<usize> {
+    if element.keeps_hits_inside() {
+        element.children_near(Rect::new(point, Size::ZERO))
+    } else {
+        0..element.children().len()
+    }
+}
+
 pub(crate) fn is_hit(element: &dyn Element, point: Point) -> bool {
     element.occupies_layout() && element.hit_test(point)
 }

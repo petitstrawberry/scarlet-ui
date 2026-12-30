@@ -5,6 +5,7 @@ use super::{Element, LayoutConstraints, Offers};
 use crate::geometry::{Point, Rect, Size};
 use alloc::boxed::Box;
 use core::cell::Cell;
+use core::ops::Range;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 static PASS: AtomicU32 = AtomicU32::new(1);
@@ -50,6 +51,35 @@ pub(crate) struct LayoutState {
     serial: u32,
     /// The revision of an answer of [`Self::keeps_hits_inside`], and that answer.
     hits: Cell<(usize, bool)>,
+    /// The revision of what is known of the places of the children, and that.
+    order: Cell<(usize, Order)>,
+}
+
+/// Along which axis each child starts and ends no earlier than the one before.
+#[derive(Clone, Copy)]
+enum Order {
+    None,
+    Rows,
+    Columns,
+}
+
+impl Order {
+    fn of(children: &[Box<dyn Element>]) -> Self {
+        let mut before: Option<Rect> = None;
+        let (mut rows, mut columns) = (true, true);
+        for child in children {
+            let next = child.bounds();
+            if let Some(before) = before {
+                rows &= before.top() <= next.top() && before.bottom() <= next.bottom();
+                columns &= before.left() <= next.left() && before.right() <= next.right();
+                if !rows && !columns {
+                    return Self::None;
+                }
+            }
+            before = Some(next);
+        }
+        if rows { Self::Rows } else { Self::Columns }
+    }
 }
 
 impl LayoutState {
@@ -64,6 +94,7 @@ impl LayoutState {
             reported: 0,
             serial: 0,
             hits: Cell::new((0, false)),
+            order: Cell::new((0, Order::None)),
         }
     }
 
@@ -157,6 +188,34 @@ impl LayoutState {
             .all(|child| bounds.encloses(&child.bounds()) && child.keeps_hits_inside());
         self.hits.set((revision, answer));
         answer
+    }
+
+    /// The range outside of which no child has bounds that touch `area`.
+    pub fn children_near(&self, area: Rect, children: &[Box<dyn Element>]) -> Range<usize> {
+        const FEW: usize = 16;
+        if children.len() < FEW || !self.valid {
+            return 0..children.len();
+        }
+        let revision = super::layout_revision();
+        let (known, mut order) = self.order.get();
+        if known != revision {
+            order = Order::of(children);
+            self.order.set((revision, order));
+        }
+        let (before, after): (fn(&Rect, &Rect) -> bool, fn(&Rect, &Rect) -> bool) = match order {
+            Order::None => return 0..children.len(),
+            Order::Rows => (
+                |child, area| child.bottom() < area.top(),
+                |child, area| child.top() <= area.bottom(),
+            ),
+            Order::Columns => (
+                |child, area| child.right() < area.left(),
+                |child, area| child.left() <= area.right(),
+            ),
+        };
+        let start = children.partition_point(|child| before(&child.bounds(), &area));
+        let end = children.partition_point(|child| after(&child.bounds(), &area));
+        start..end.max(start)
     }
 
     /// The pass of the last report, while layouts are plain.

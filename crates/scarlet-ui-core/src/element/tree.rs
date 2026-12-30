@@ -310,12 +310,7 @@ impl ElementTree {
             if index + 1 == path.len() {
                 return Some((element, absolute_origin));
             }
-            let next_id = path[index + 1];
-            element = element
-                .children()
-                .iter()
-                .find(|child| child.id() == next_id)?
-                .as_ref();
+            element = self.child_on_path(element, index, path[index + 1])?;
         }
         None
     }
@@ -330,21 +325,33 @@ impl ElementTree {
         if self.element_and_absolute_origin_for_path(path).is_none() {
             return self.find_event_target(*path.last()?);
         }
+        // That left the way there.
         let mut element = self.root.as_mut()?;
-        for (index, id) in path.iter().enumerate() {
-            if element.id() != *id {
-                return None;
-            }
-            if index + 1 == path.len() {
-                return Some(element);
-            }
-            let next = path[index + 1];
-            element = element
-                .visit_children_mut()
-                .iter_mut()
-                .find(|child| child.id() == next)?;
+        for index in &self.found.get_mut()[..path.len() - 1] {
+            element = element.visit_children_mut().get_mut(*index)?;
         }
-        None
+        Some(element)
+    }
+
+    /// The child `next` of the element that is `depth` below the root, on a walk
+    /// that went from the root to that element with this.
+    pub(crate) fn child_on_path<'a>(
+        &self,
+        element: &'a dyn Element,
+        depth: usize,
+        next: ElementId,
+    ) -> Option<&'a dyn Element> {
+        let children = element.children();
+        let mut found = self.found.borrow_mut();
+        if let Some(child) = found.get(depth).and_then(|index| children.get(*index))
+            && child.id() == next
+        {
+            return Some(child.as_ref());
+        }
+        let index = children.iter().position(|child| child.id() == next)?;
+        found.truncate(depth);
+        found.push(index);
+        Some(children[index].as_ref())
     }
 
     /// Collect the current spaces along a retained route in one descent.
@@ -364,14 +371,10 @@ impl ElementTree {
             if index + 1 == path.len() {
                 return true;
             }
-            let Some(child) = element
-                .children()
-                .iter()
-                .find(|child| child.id() == path[index + 1])
-            else {
+            let Some(child) = self.child_on_path(element, index, path[index + 1]) else {
                 return false;
             };
-            element = child.as_ref();
+            element = child;
         }
         false
     }
@@ -658,7 +661,8 @@ impl ElementTree {
 
         let local_point = super::space::point_for_children(element, point);
         // Check children first (reverse order for z-index)
-        for child in element.children().iter().rev() {
+        let near = super::children_at(element, local_point);
+        for child in element.children()[near].iter().rev() {
             if let Some(found) = self.hit_test_recursive(child.as_ref(), local_point) {
                 return Some(found);
             }

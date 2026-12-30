@@ -7,7 +7,9 @@
 mod drag;
 
 use crate::clock::Instant;
-use crate::element::{Element, ElementId, ElementTree, Space, is_hit, point_for_children};
+use crate::element::{
+    Element, ElementId, ElementTree, Space, children_at, is_hit, point_for_children,
+};
 use crate::event::{
     Event, GesturePhase, TouchArena, TouchChange, TouchDragAxis, TouchFrame, TouchGesture,
     TouchPhase,
@@ -1987,7 +1989,8 @@ impl EventDispatcher {
 
         path.push(element.id());
         let local_point = point_for_children(element, point);
-        for child in element.children().iter().rev() {
+        let near = children_at(element, local_point);
+        for child in element.children()[near].iter().rev() {
             if self.hit_test_recursive_ids_into(child.as_ref(), local_point, path) {
                 return true;
             }
@@ -2010,7 +2013,8 @@ impl EventDispatcher {
         }
 
         let local_point = point_for_children(element, point);
-        for child in element.children().iter().rev() {
+        let near = children_at(element, local_point);
+        for child in element.children()[near].iter().rev() {
             if let Some(mut path) = self.hit_test_recursive_ids(child.as_ref(), local_point) {
                 path.push(element.id());
                 return Some(path);
