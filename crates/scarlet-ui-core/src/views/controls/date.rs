@@ -180,6 +180,23 @@ impl CalendarFormat {
         }
     }
 
+    /// In the language of the user, if it is one of those above and English
+    /// otherwise, and with the first day of the week that the system has.
+    ///
+    /// Call this while a view describes its content, so that it follows when
+    /// the user changes these.
+    pub fn system() -> Self {
+        let preferences = crate::SystemPreferences::current();
+        let format = match preferences.language_of(&["en", "ja"]) {
+            Some(1) => Self::japanese(),
+            _ => Self::english(),
+        };
+        match preferences.first_weekday {
+            Some(day) => format.first_weekday(day),
+            None => format,
+        }
+    }
+
     /// The day in the first column: 0 is Sunday, 1 is Monday.
     pub fn first_weekday(mut self, day: u8) -> Self {
         self.first_weekday = day % 7;
@@ -263,5 +280,19 @@ mod tests {
         assert_eq!(Date::new(2027, 13, 1), None);
         assert_eq!(Date::new(2027, 0, 1), None);
         assert_eq!(Date::new(2027, 4, 31), None);
+    }
+
+    #[test]
+    fn the_format_follows_the_system_only_when_asked() {
+        let first = |format: CalendarFormat| (format.first_weekday, format.weekdays[0].clone());
+        let english = (1, String::from("Su"));
+        assert_eq!(first(CalendarFormat::system()), english, "nothing is known");
+        crate::update_system_preferences(|preferences| {
+            preferences.languages = alloc::vec!["fr-FR".into(), "ja-JP".into()];
+            preferences.first_weekday = Some(6);
+        });
+        assert_eq!(first(CalendarFormat::system()), (6, "日".into()));
+        assert_eq!(first(CalendarFormat::default()), english);
+        assert_eq!(first(CalendarFormat::japanese()), (0, "日".into()));
     }
 }

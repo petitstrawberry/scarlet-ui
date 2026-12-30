@@ -24,9 +24,45 @@ Sheets, alerts, popovers, context menus, tooltips and drag previews look like th
 view they come from. The view itself gets no background; add one with
 `.background(SystemColor::Background)`.
 
-The scheme of the operating system is not followed. Menu bars are outside of the
-window: those of the operating system keep its look, and the one drawn in a
-browser is light.
+Menu bars are outside of the window: those of the operating system keep its look,
+and the one drawn in a browser is light.
+
+## The scheme of the system
+
+A window is light until it asks for the scheme of the operating system or browser:
+
+```rust
+Window::new("Notes", content).follow_system_color_scheme()
+```
+
+It then switches with the system while it is open, the title bar and glass
+included. Where the platform does not tell, it is light.
+[Platform Guide](PLATFORM_GUIDE.md#settings-of-the-user) lists those that do.
+
+- With `palettes(light, dark)`, the window uses your colors for both schemes.
+- `color_scheme` and `palette` choose a scheme themselves. Of the three, the one
+  called last counts, so an application can offer a choice:
+
+```rust
+let window = Window::new("Notes", content);
+match self.appearance.get() {
+    Appearance::Light => window.color_scheme(ColorScheme::Light),
+    Appearance::Dark => window.color_scheme(ColorScheme::Dark),
+    Appearance::System => window.follow_system_color_scheme(),
+}
+```
+
+`SystemPreferences::current().color_scheme` tells what the system uses, also in a
+window that does not follow it. `ColorScheme::current()` is what a view is shown
+in, and usually the one to ask.
+
+In a browser, the page around the canvas is yours. Set its background and the
+color of the browser's own bars in HTML and CSS:
+
+```html
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)">
+```
 
 ## Colors that adapt
 

@@ -99,7 +99,7 @@ impl ProgressViewRenderObject {
         // Less than a pixel is not worth any frames.
         let glide = (self.animates && distance.abs() >= 1.0)
             .then(|| Animation::ease_out(Duration::from_millis(250)));
-        motion::move_to(&mut self.shown, self.value, glide);
+        motion::fade_to(&mut self.shown, self.value, glide);
     }
 
     // Layout allocation and visible track thickness are independent. A frame

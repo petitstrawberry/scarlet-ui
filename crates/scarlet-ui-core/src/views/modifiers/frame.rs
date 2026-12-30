@@ -6,7 +6,9 @@ use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::animation::{Animated, Animation, current_transaction};
 use crate::element::LayoutConstraints;
 use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
+use crate::environment::EnvironmentKey;
 use crate::geometry::{Alignment, Point, Size};
+use crate::system_preferences::ReduceMotion;
 use crate::view::View;
 use alloc::boxed::Box;
 use core::any::Any;
@@ -156,8 +158,14 @@ impl<V: View> Frame<V> {
     fn update_render_object(&self, render: &mut FrameRenderObject) -> UpdateResult {
         let alignment_changed = render.content_alignment != self.content_alignment;
         render.content_alignment = self.content_alignment;
-        let result = render.update_frame(self, current_transaction().effective_animation());
-        if alignment_changed {
+        let result = render.update_frame(
+            self,
+            crate::views::motion::movement(current_transaction().effective_animation()),
+        );
+        let arrived = render.animation.is_some()
+            && ReduceMotion::current()
+            && render.finish_visual_animation();
+        if alignment_changed || arrived {
             UpdateResult::Updated
         } else {
             result
