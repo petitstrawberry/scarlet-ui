@@ -1004,6 +1004,120 @@ impl NotificationSettings {
     }
 }
 
+/// What the system or browser tells about the user. Reading it here is enough:
+/// the panel is described again when a setting changes.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct SystemPanel {
+    scheme: State<usize>,
+    reduces_motion: State<bool>,
+    moved: State<bool>,
+}
+
+impl SystemPanel {
+    fn new() -> Self {
+        Self {
+            scheme: State::new(StateId::new(49), 0),
+            reduces_motion: State::new(StateId::new(50), false),
+            moved: State::new(StateId::new(51), false),
+        }
+    }
+
+    /// The setting for the whole window. Light is the default.
+    fn window<V: View + Clone>(&self, window: Window<V>) -> Window<V> {
+        match self.scheme.get() {
+            0 => window,
+            1 => window.color_scheme(ColorScheme::Dark),
+            _ => window.follow_system_color_scheme(),
+        }
+    }
+
+    fn facts() -> String {
+        let system = SystemPreferences::current();
+        let or_unknown = |fact: Option<&str>| fact.unwrap_or("unknown").to_owned();
+        let choose = |yes, no| move |is: bool| if is { yes } else { no };
+        let languages = system.languages.join(", ");
+        [
+            (
+                "Scheme",
+                or_unknown(system.color_scheme.map(|scheme| match scheme {
+                    ColorScheme::Light => "light",
+                    ColorScheme::Dark => "dark",
+                })),
+            ),
+            (
+                "Motion",
+                or_unknown(system.reduces_motion.map(choose("reduced", "full"))),
+            ),
+            (
+                "Languages",
+                or_unknown((!languages.is_empty()).then_some(&languages)),
+            ),
+            (
+                "Week starts on",
+                or_unknown(system.first_weekday.and_then(|day| {
+                    let days = [
+                        "Sunday",
+                        "Monday",
+                        "Tuesday",
+                        "Wednesday",
+                        "Thursday",
+                        "Friday",
+                        "Saturday",
+                    ];
+                    days.get(usize::from(day)).copied()
+                })),
+            ),
+            (
+                "Clock",
+                or_unknown(
+                    system
+                        .uses_24_hour_clock
+                        .map(choose("24 hours", "12 hours")),
+                ),
+            ),
+        ]
+        .map(|(name, fact)| format!("{name}: {fact}"))
+        .join("\n")
+    }
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let moved = self.moved.clone();
+        // It follows the system unless this asks for less.
+        let reduces = self.reduces_motion.get() || ReduceMotion::current();
+        vstack![
+            Picker::new(self.scheme.clone())
+                .options([(0, "Light"), (1, "Dark"), (2, "System")])
+                .style(PickerStyle::Segmented)
+                .label("Color scheme"),
+            Text::new(Self::facts())
+                .text_style(TextStyle::Callout)
+                .tone(TextTone::Secondary),
+            SettingRow {
+                title: "Reduce motion here",
+                value: self.reduces_motion.clone().into(),
+            },
+            hstack![
+                Button::new("Move").on_click(move || moved.set(!moved.get())),
+                Rectangle::new()
+                    .fill(ColorPalette::current().primary())
+                    .corner_radius(8.0)
+                    .frame(28.0, 28.0)
+                    .offset(if self.moved.get() { 90.0 } else { 0.0 }, 0.0)
+                    .animation(
+                        Animation::spring(Duration::from_millis(450), 0.7),
+                        self.moved.get(),
+                    ),
+            ]
+            .spacing(12.0)
+            .alignment(Alignment::Center)
+            .reduce_motion(reduces),
+        ]
+        .spacing(12.0)
+        .alignment(Alignment::Leading)
+    }
+}
+
 /// What an order form asks for.
 #[derive(Clone)]
 struct Order {
@@ -1117,6 +1231,7 @@ pub(crate) struct WidgetFactory {
     tab_bar_placement: State<usize>,
     text_document: State<TextDocument>,
     text_selection: State<TextSelection>,
+    system: SystemPanel,
     cube_canvas: SgfxCanvasHandle,
     cube_frame: State<Arc<SgfxCanvasFrame>>,
     cube_mesh: Arc<SgfxMesh>,
@@ -1190,6 +1305,7 @@ impl WidgetFactory {
                 ),
             ),
             text_selection: State::new(StateId::new(25), TextSelection::collapsed(0)),
+            system: SystemPanel::new(),
             cube_canvas: SgfxCanvasHandle::new(),
             cube_frame: State::new(StateId::new(26), cube_frame(0, 0.0, Arc::clone(&cube_mesh))),
             cube_mesh,
@@ -1515,6 +1631,20 @@ impl WidgetFactory {
             .frame(self.demo_width(220.0), 28.0)
     }
 
+    fn drawings(&self) -> impl View + Clone + use<> {
+        FlowStack::new((
+            ring(&self.slider_value),
+            chart([0.3, 0.45, 0.4, 0.7, 0.55, 0.62, 0.9, 0.78]),
+            Slider::new(self.slider_value.clone())
+                .min(0.0)
+                .max(1.0)
+                .accessibility_label("Part of the ring")
+                .frame_width(120.0),
+        ))
+        .spacing(16.0)
+        .alignment(Alignment::Center)
+    }
+
     fn divider(&self) -> impl View + Clone + use<> {
         Divider::new().frame(self.demo_width(220.0), 1.0)
     }
@@ -1736,6 +1866,7 @@ impl WidgetFactory {
     fn overview_page(&self) -> impl View + Clone + use<> {
         let content = vstack! {
             Text::new("Native controls and Bubble Glass.").text_style(TextStyle::Callout).tone(TextTone::Secondary),
+            self.row_top("System", self.system.clone()),
             self.row("ProgressView", self.progress()),
             self.row("Rectangle", self.rectangle()),
             self.row("Divider", self.divider()),
@@ -2056,6 +2187,27 @@ impl WidgetFactory {
         .alignment(Alignment::Center)
     }
 
+    fn aspect_ratio() -> impl View + Clone + use<> {
+        let tile = |mode| {
+            LANDSCAPE
+                .clone()
+                .aspect_ratio(None, mode)
+                .frame(72.0, 72.0)
+                .background(SystemColor::SurfaceVariant)
+                .clip_radius(8.0)
+        };
+        let screen = Text::new("16 : 9")
+            .text_style(TextStyle::Callout)
+            .frame(f32::INFINITY, f32::INFINITY)
+            .background(SystemColor::Blue.with_opacity(0.25))
+            .clip_radius(8.0)
+            .aspect_ratio(16.0 / 9.0, ContentMode::Fit)
+            .frame_height(72.0);
+        hstack![tile(ContentMode::Fit), tile(ContentMode::Fill), screen]
+            .spacing(8.0)
+            .alignment(Alignment::Center)
+    }
+
     fn display_page(&self) -> impl View + Clone + use<> {
         let content = vstack! {
             self.row_top(
@@ -2074,7 +2226,9 @@ impl WidgetFactory {
             self.row_top("MarkdownView", MarkdownView::new(NOTES).frame_width(self.demo_width(420.0))),
             vstack![
                 self.row("Images", Self::pictures()),
+                self.row("Aspect ratio", Self::aspect_ratio()),
                 self.row("Rectangle", self.rectangle()),
+                self.row("Drawing", self.drawings()),
             ]
             .spacing(16.0)
             .alignment(Alignment::Leading),
@@ -2091,6 +2245,44 @@ impl WidgetFactory {
         .padding(self.page_padding());
         self.scroll_page(content)
     }
+}
+
+/// A part of a whole, which is drawn again while its state changes.
+fn ring(part: &State<f32>) -> impl View + Clone + use<> {
+    let shown = part.clone();
+    Drawing::new(move |ctx, size| {
+        let palette = ColorPalette::current();
+        let center = Point::new(size.width / 2.0, size.height / 2.0);
+        let radius = size.width.min(size.height) / 2.0 - 4.0;
+        // Open at the bottom. Angles run clockwise from the right.
+        let (start, sweep) = (135.0_f32.to_radians(), 270.0_f32.to_radians());
+        ctx.stroke_arc(center, radius, start, sweep, 8.0, palette.border());
+        let sweep = sweep * shown.get();
+        ctx.stroke_arc(center, radius, start, sweep, 8.0, palette.primary());
+    })
+    .redraw_on(part)
+    .frame(64.0, 64.0)
+    .accessibility_label("Ring")
+}
+
+/// Values from 0 to 1 as a line, which is drawn again only for other values.
+fn chart<const N: usize>(values: [f32; N]) -> impl View + Clone + use<N> {
+    Drawing::of(values, |ctx, size, values| {
+        let palette = ColorPalette::current();
+        for quarter in 0..=4 {
+            let y = size.height * quarter as f32 / 4.0;
+            let end = Point::new(size.width, y);
+            ctx.draw_line(Point::new(0.0, y), end, 1.0, palette.divider());
+        }
+        let step = size.width / (N.max(2) - 1) as f32;
+        let place = |(index, value): (usize, &f32)| {
+            Point::new(step * index as f32, size.height * (1.0 - value))
+        };
+        let line: Vec<_> = values.iter().enumerate().map(place).collect();
+        ctx.stroke_line(line, 2.0, palette.primary());
+    })
+    .frame(140.0, 64.0)
+    .accessibility_label("Chart")
 }
 
 const NOTES: &str = "\
@@ -2131,6 +2323,7 @@ impl View for WidgetFactory {
             &self.study_disabled_text,
             &self.study_disabled_selected,
             &self.selected,
+            &self.system.scheme,
             &self.split_layout,
             &self.tab_bar_placement,
             &self.text_document,
@@ -2162,25 +2355,26 @@ impl Application for WidgetFactory {
 
         WindowGroup::new(
             "main",
-            Window::new(
-                "Widget Factory",
-                self.navigation().on_geometry_change(
-                    |geometry| {
-                        let size = geometry.size();
-                        let safe = geometry.safe_area_insets();
-                        Size::new(
-                            (size.width - safe.left - safe.right).max(0.0),
-                            (size.height - safe.top - safe.bottom).max(0.0),
-                        )
-                    },
-                    move |size| viewport.set(size),
-                ),
-            )
-            .app_id("org.scarlet-os.widget-factory")
-            .remember_frame("main")
-            .size(Size::new(860.0, 560.0))
-            .content_safe_area(scarlet_ui::SafeAreaEdges::NONE)
-            .menu_bar(self.menu_model()),
+            self.system
+                .window(Window::new(
+                    "Widget Factory",
+                    self.navigation().on_geometry_change(
+                        |geometry| {
+                            let size = geometry.size();
+                            let safe = geometry.safe_area_insets();
+                            Size::new(
+                                (size.width - safe.left - safe.right).max(0.0),
+                                (size.height - safe.top - safe.bottom).max(0.0),
+                            )
+                        },
+                        move |size| viewport.set(size),
+                    ),
+                ))
+                .app_id("org.scarlet-os.widget-factory")
+                .remember_frame("main")
+                .size(Size::new(860.0, 560.0))
+                .content_safe_area(scarlet_ui::SafeAreaEdges::NONE)
+                .menu_bar(self.menu_model()),
         )
     }
 

@@ -127,7 +127,7 @@ browser, can bring those faces as well:
 
 ```rust
 set_default_font_variant(
-    FontVariant { weight: FontWeight::Bold, ..FontVariant::default() },
+    FontVariant::new().weight(FontWeight::Bold),
     FontStack::new(include_bytes!("Bold.ttf"))?,
 );
 ```

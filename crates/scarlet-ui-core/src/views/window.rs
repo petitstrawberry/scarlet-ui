@@ -328,6 +328,7 @@ pub struct Window<V: View> {
 #[derive(Clone)]
 enum WindowColors {
     Scheme(ColorScheme),
+    SystemScheme,
     Palette(Rc<ColorPalette>),
     Palettes(Rc<(ColorPalette, ColorPalette)>),
     Tint(AdaptiveColor),
@@ -553,6 +554,22 @@ impl<V: View> Window<V> {
     /// window.
     pub fn color_scheme(self, scheme: ColorScheme) -> Self {
         self.changing_colors(WindowColors::Scheme(scheme))
+    }
+
+    /// Show the window in the scheme of the operating system or browser, and
+    /// switch with it. It is light where the platform does not tell.
+    ///
+    /// Use [`palettes`](Self::palettes) to choose the colors of both schemes.
+    /// Of this, [`color_scheme`](Self::color_scheme) and
+    /// [`palette`](Self::palette), the one called last chooses the scheme.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let window = Window::new("Notes", Text::new("Hello")).follow_system_color_scheme();
+    /// ```
+    pub fn follow_system_color_scheme(self) -> Self {
+        self.changing_colors(WindowColors::SystemScheme)
     }
 
     /// Show the window with the colors of a palette, and in the scheme it is
@@ -878,6 +895,10 @@ impl<V: View + Clone> WindowViewInfo for Window<V> {
     fn environment(&self, outer: Values) -> Values {
         (self.colors.iter()).fold(outer, |values, change| match change {
             WindowColors::Scheme(scheme) => values.with_color_scheme(*scheme),
+            WindowColors::SystemScheme => {
+                let system = crate::SystemPreferences::current().color_scheme;
+                values.with_color_scheme(system.unwrap_or_default())
+            }
             WindowColors::Palette(palette) => values.with_palette((**palette).clone()),
             WindowColors::Palettes(both) => values.with_palettes(both.0.clone(), both.1.clone()),
             WindowColors::Tint(tint) => values.with_tint(*tint),

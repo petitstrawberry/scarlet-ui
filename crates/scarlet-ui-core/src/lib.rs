@@ -38,6 +38,7 @@ extern crate scarlet_ui_macros;
 
 pub mod accessibility;
 mod activity;
+mod after_update;
 pub mod animation;
 pub mod application;
 pub mod buffer;
@@ -75,6 +76,7 @@ pub mod renderer;
 pub mod scene;
 mod schedule;
 pub mod state;
+pub mod system_preferences;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod view;
@@ -167,18 +169,21 @@ pub use schedule::{TimerHandle, after, every, run_on_ui_thread};
 pub use state::{
     Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId, generate_state_id,
 };
+pub use system_preferences::{ReduceMotion, SystemPreferences, update_system_preferences};
 pub use view::{View, ViewExt, ViewKey};
+pub use views::AnyView;
+pub use views::Refreshable;
 pub use views::modifiers::{
-    AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, Background, Border,
-    Clip, Focusable, Frame, OffsetView, OnKey, OnMouseButton, OnMouseDelta, Opacity, Padding,
-    SafeArea, SetSize, TransformView, TransitionView,
+    AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, AspectRatio,
+    Background, Border, Clip, ContentMode, Focusable, Frame, OffsetView, OnKey, OnMouseButton,
+    OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransformView, TransitionView,
 };
 pub use views::{
     Alert, AlertButton, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation,
-    GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
-    ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select,
-    SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView,
-    Table, TableColumn, TableSort, Toast, ToastTone, Toggle, TreeView, VectorImageData,
+    Drawing, GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource,
+    ListView, ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility,
+    Select, SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle,
+    TabView, Table, TableColumn, TableSort, Toast, ToastTone, Toggle, TreeView, VectorImageData,
     VectorTriangle, VerticalSizeClass, WindowSizeClass,
 };
 pub use views::{
@@ -192,8 +197,6 @@ pub use views::{
     PickerStyle, SearchField, Spinner, StepValue, Stepper,
 };
 pub use views::{DraggableView, DropDestinationView};
-pub use views::Refreshable;
-pub use views::{SwipeAction, SwipeActions, SwipeActionsView};
 pub use views::{
     EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,
     TextSelection, TextStyleSpan, TextView, TextViewHit, TextViewRenderObject, TextViewScroll,
@@ -205,6 +208,7 @@ pub use views::{
 };
 pub use views::{ImageError, ImagePhase, ImagePhases};
 pub use views::{Markdown, MarkdownView, RichText, TextAlignment, TextSelectionEnabled, TextSpan};
+pub use views::{SwipeAction, SwipeActions, SwipeActionsView};
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
 
 pub use scarlet_ui_macros::preview;
@@ -255,29 +259,31 @@ pub mod prelude {
     pub use crate::platform::{
         PlatformWindowDefaults, WindowDecoration, WindowFrame, WindowTitleBar,
     };
-    pub use crate::renderer::{CompositorBackendKind, RendererBackendKind};
+    pub use crate::renderer::{CompositorBackendKind, PaintContext, RendererBackendKind};
     pub use crate::scene::{
         Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId,
     };
     pub use crate::schedule::{TimerHandle, after, every, run_on_ui_thread};
     pub use crate::state::{Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId};
+    pub use crate::system_preferences::{ReduceMotion, SystemPreferences};
     pub use crate::view::{View, ViewExt, ViewKey};
+    pub use crate::views::AnyView;
     pub use crate::views::modifiers::AccessibilityChildren;
     pub use crate::views::modifiers::SafeArea;
     pub use crate::views::modifiers::{
-        Background, Border, Clip, Focusable, Frame, OnKey, OnMouseButton, OnMouseDelta,
-        OnMouseMove, Padding,
+        Background, Border, Clip, ContentMode, Focusable, Frame, OnKey, OnMouseButton,
+        OnMouseDelta, OnMouseMove, Padding,
     };
     pub use crate::views::{
         Alert, AlertButton, ImagePhase, Markdown, MarkdownView, RichText, TextAlignment, TextSpan,
         Toast, ToastTone,
     };
     pub use crate::views::{
-        BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
-        HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView, ProgressView,
-        ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select, SelectStyle,
-        Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView, Table,
-        TableColumn, TableSort, Toggle, TreeView, VectorImageData, VectorTriangle,
+        BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, Drawing, GridView,
+        HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
+        ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select,
+        SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView,
+        Table, TableColumn, TableSort, Toggle, TreeView, VectorImageData, VectorTriangle,
         VerticalSizeClass, WindowSizeClass,
     };
     pub use crate::views::{
@@ -287,7 +293,6 @@ pub mod prelude {
         SplitAxisPolicy, SplitView, Surface, SurfaceRole, SurfaceStyle, Text, TextField, TextStyle,
         TextTone, VStack, Window, WindowContentLayout, WindowShadow, ZStack,
     };
-    pub use crate::views::{SwipeAction, SwipeActions};
     pub use crate::views::{
         Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, NumberField, Picker,
         PickerStyle, SearchField, Spinner, Stepper,
@@ -298,6 +303,7 @@ pub mod prelude {
         WrapMode,
     };
     pub use crate::views::{Menu, MenuAction, MenuBar, MenuItem, MenuItemContent};
+    pub use crate::views::{SwipeAction, SwipeActions};
     pub use crate::views::{
         TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width,
     };

@@ -31,6 +31,17 @@ pub struct RenderFailure {
     pub reason: String,
 }
 
+impl RenderFailure {
+    /// For the crates of the platforms.
+    #[doc(hidden)]
+    pub fn new(kind: RenderFailureKind, reason: impl Into<String>) -> Self {
+        Self {
+            kind,
+            reason: reason.into(),
+        }
+    }
+}
+
 impl fmt::Display for RenderFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(

@@ -148,7 +148,7 @@ that delivers the result, and code that compared times into a timer.
 - `Text`, [`RichText`, `MarkdownView`](RICH_TEXT.md)
 - `Button`
 - `Toggle`, `Slider`, `Select`, and the other [controls for forms](CONTROLS.md)
-- `CanvasView`
+- [`Drawing`](DRAWING.md), `CanvasView`
 - [`ScrollView`](SCROLLING.md)
 - [`ListView`, `GridView`, `LazyVStack`](LISTS.md), [`Table`](TABLES.md)
 - [`Image`](IMAGES.md)
@@ -159,3 +159,28 @@ that delivers the result, and code that compared times into a timer.
 - `VStack`, `HStack`, `ZStack`, and `FlowStack`, which begins a new line where the first is full
 - `GeometryReader`, whose content depends on the room there is
 - `NavigationView`, `NavigationLink`
+
+### Different views in one place
+
+`AnyView` holds a view of any type, for an `if` with two kinds of content or a
+function that returns one of several panels:
+
+```rust
+use scarlet_ui_core::prelude::*;
+
+fn tracks(names: &[&str]) -> AnyView {
+    if names.is_empty() {
+        AnyView::new(Text::new("No tracks").tone(TextTone::Secondary))
+    } else {
+        let rows: Vec<_> = names.iter().map(|name| Text::new(*name).key(*name)).collect();
+        AnyView::new(VStack::new(rows))
+    }
+}
+```
+
+It adds nothing to the tree. When the type of the content changes, the content is
+replaced and its state is gone. A stack also takes a `Vec<Box<dyn View>>`, a list of
+views of different types.
+
+An application that has an `AnyView` of its own and imports it with `*` next to
+the prelude gets the error E0659. Import it by name, or use this one.

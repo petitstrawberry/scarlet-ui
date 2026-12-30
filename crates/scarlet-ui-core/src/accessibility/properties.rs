@@ -166,6 +166,14 @@ pub struct AccessibilityActionRequest {
     pub action: AccessibilityAction,
 }
 
+impl AccessibilityActionRequest {
+    /// For the crates of the platforms.
+    #[doc(hidden)]
+    pub const fn new(target: AccessibilityId, action: AccessibilityAction) -> Self {
+        Self { target, action }
+    }
+}
+
 /// A number within bounds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AccessibilityRange {
@@ -176,6 +184,18 @@ pub struct AccessibilityRange {
     pub step: f32,
 }
 
+impl AccessibilityRange {
+    /// A value between `min` and `max` that one increment changes by `step`.
+    pub const fn new(value: f32, min: f32, max: f32, step: f32) -> Self {
+        Self {
+            value,
+            min,
+            max,
+            step,
+        }
+    }
+}
+
 /// The scroll offset and its largest value on each axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AccessibilityScroll {
@@ -183,11 +203,28 @@ pub struct AccessibilityScroll {
     pub max: Point,
 }
 
+impl AccessibilityScroll {
+    /// Content scrolled by `offset`, which can go up to `max`.
+    pub const fn new(offset: Point, max: Point) -> Self {
+        Self { offset, max }
+    }
+}
+
 /// Text that can be read by character, and its selection.
 #[derive(Clone, Debug)]
 pub struct AccessibilityText {
     pub document: TextDocument,
     pub selection: TextSelection,
+}
+
+impl AccessibilityText {
+    /// A text and what is selected in it.
+    pub const fn new(document: TextDocument, selection: TextSelection) -> Self {
+        Self {
+            document,
+            selection,
+        }
+    }
 }
 
 impl PartialEq for AccessibilityText {

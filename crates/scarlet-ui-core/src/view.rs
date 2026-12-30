@@ -489,6 +489,75 @@ pub trait ViewExt: View {
         crate::views::modifiers::OnGeometryChange::new(self, project, action)
     }
 
+    /// Run `action` when this view has come into the window and has been laid
+    /// out for the first time.
+    ///
+    /// It runs once each time the view is inserted, not each time it is
+    /// described. A view in a lazy list appears when its row is made, which is
+    /// a little before it can be seen. States that the action sets are shown in
+    /// a later update if they change more than the drawing.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let loaded = State::new(StateId::new(1), false);
+    /// let view = Text::new("Results").on_appear({
+    ///     let loaded = loaded.clone();
+    ///     move || loaded.set(true)
+    /// });
+    /// ```
+    fn on_appear(self, action: impl Fn() + 'static) -> crate::views::modifiers::OnAppear<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::OnAppear::new(self, action)
+    }
+
+    /// Run `action` when this view has left the window, after its removal
+    /// animation if there is one.
+    ///
+    /// A view that comes back while it is still being removed has neither left
+    /// nor appeared again. Closing the window counts as leaving.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let playing = State::new(StateId::new(1), true);
+    /// let player = Text::new("Player").on_disappear(move || playing.set(false));
+    /// ```
+    fn on_disappear(self, action: impl Fn() + 'static) -> crate::views::modifiers::OnDisappear<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::OnDisappear::new(self, action)
+    }
+
+    /// Run `action` with the old and the new value when `value` is not the one
+    /// of the last description.
+    ///
+    /// It does not run for the first value; use [`on_appear`](Self::on_appear)
+    /// as well for that. The value is compared when the view is described, so
+    /// it has to come from a state that the surrounding view depends on. A
+    /// number that is NaN differs from itself, and is reported each time.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let query = State::new(StateId::new(1), String::new());
+    /// let field = TextField::new(query.clone())
+    ///     .on_change_of(query.get(), |old, new| println!("{old} -> {new}"));
+    /// ```
+    fn on_change_of<T: PartialEq + Clone + 'static>(
+        self,
+        value: T,
+        action: impl Fn(&T, &T) + 'static,
+    ) -> crate::views::modifiers::OnChangeOf<Self, T>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::OnChangeOf::new(self, value, action)
+    }
+
     /// Assign stable sibling identity to this view.
     ///
     /// Keys are only needed when children of the same parent can be inserted,
@@ -581,6 +650,48 @@ pub trait ViewExt: View {
         Self: Sized,
     {
         crate::views::Frame::height(self, height)
+    }
+
+    /// Give this view a ratio of width to height
+    ///
+    /// It gets the largest size of that ratio that fits in the offered space,
+    /// or with [`ContentMode::Fill`] the smallest that covers it. In a space of
+    /// other proportions that has to be taken whole, such as a `frame` with both
+    /// sides, it is centered. If only one side of the space is limited, as in a
+    /// `ScrollView`, the other follows from it.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// // 320 by 180.
+    /// let screen = Rectangle::new()
+    ///     .aspect_ratio(16.0 / 9.0, ContentMode::Fit)
+    ///     .frame_width(320.0);
+    /// // Covers 120 by 120, without what extends past it.
+    /// let tile = Text::new("Tile")
+    ///     .aspect_ratio(16.0 / 9.0, ContentMode::Fill)
+    ///     .frame(120.0, 120.0)
+    ///     .clip();
+    /// // The proportions of the text, as large as the space allows.
+    /// let own = Text::new("Text").aspect_ratio(None, ContentMode::Fit);
+    /// ```
+    ///
+    /// # Arguments
+    /// * `ratio` - Width divided by height, or `None` for the ratio of the size
+    ///   that the view chooses by itself. Without a finite ratio above zero,
+    ///   the view is laid out as without this modifier
+    /// * `mode` - Whether to fit in the space or to cover it
+    ///
+    /// [`ContentMode::Fill`]: crate::views::ContentMode::Fill
+    fn aspect_ratio(
+        self,
+        ratio: impl Into<Option<f32>>,
+        mode: crate::views::ContentMode,
+    ) -> crate::views::AspectRatio<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::AspectRatio::new(self, ratio.into(), mode)
     }
 
     /// Set size constraints for this view
@@ -1022,6 +1133,20 @@ pub trait ViewExt: View {
     {
         let color = color.into();
         crate::environment::EnvironmentView::changing(self, move |outer| outer.with_tint(color))
+    }
+
+    /// Decide whether this view and everything inside it keeps movement to a
+    /// minimum, whatever the system says.
+    ///
+    /// `false` is for movement that is what the view is about, such as in a
+    /// game. See [`ReduceMotion`](crate::ReduceMotion) for what it changes.
+    fn reduce_motion(self, reduces: bool) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::environment::EnvironmentView::changing(self, move |outer| {
+            outer.with_reduced_motion(reduces)
+        })
     }
 
     /// Change the look of what appears above the window from inside this view:

@@ -71,6 +71,8 @@ impl ElementTree {
             let ctx = MountContext::new(self.pipeline_id);
             new_root.mount(&ctx);
         }
+        // The new root notices by now what these change.
+        crate::after_update::run_after_removal();
     }
 
     /// Return the owner pipeline ID.
@@ -84,6 +86,7 @@ impl ElementTree {
             root.unmount();
         }
         self.root = None;
+        crate::after_update::run_after_removal();
     }
 
     /// Get the root Element
@@ -101,10 +104,13 @@ impl ElementTree {
 
     /// Layout the entire tree
     ///
-    /// This performs a layout pass starting from the root.
+    /// This performs a layout pass starting from the root, and then runs the
+    /// actions that wait for its end, such as those of `on_appear`.
     pub fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         let pass = layout_state::begin_pass();
-        self.layout_reusing(constraints, false, pass)
+        let size = self.layout_reusing(constraints, false, pass);
+        crate::after_update::run_after_update();
+        size
     }
 
     /// Layout the tree again, except where the last layout still holds. All
@@ -117,7 +123,9 @@ impl ElementTree {
         self.layout_reusing(constraints, true, pass)
     }
 
-    fn layout_reusing(
+    /// Layout the tree in the middle of an update. The caller has to see to it
+    /// that what waits for the end of the update runs.
+    pub(crate) fn layout_reusing(
         &mut self,
         constraints: crate::element::LayoutConstraints,
         reuse: bool,
