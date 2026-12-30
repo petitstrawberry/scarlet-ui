@@ -1,4 +1,4 @@
-use super::{Control, ControlView, Interaction, draw_label, fitting, label_width};
+use super::{Control, ControlView, Interaction, draw_label, fitting, label_width, scaled};
 use crate::accessibility::{
     AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityPart,
     AccessibilityProperties, AccessibilityRole,
@@ -11,7 +11,7 @@ use crate::geometry::{Offset, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
-use crate::views::{Select, SelectStyle, style};
+use crate::views::{Select, SelectStyle, motion, style};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -194,7 +194,9 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ControlView for Choices<T> {
         ChoicesControl {
             picker: self.0.clone(),
             chosen,
-            slide: AnimatedValue::new(chosen.unwrap_or(0) as f32),
+            pill: [0, 1].map(|_| AnimatedValue::new(chosen.unwrap_or(0) as f32)),
+            dot: AnimatedValue::new(1.0),
+            left: None,
             cell: Size::ZERO,
         }
     }
@@ -226,13 +228,17 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Picker<T> {
 pub(super) struct ChoicesControl<T: Clone + PartialEq + Send + Sync + 'static> {
     picker: Picker<T>,
     chosen: Option<usize>,
-    /// Where the pill of a segmented picker is, counted in segments.
-    slide: AnimatedValue<f32>,
+    /// The segments that the left and the right end of the pill of a segmented
+    /// picker are in. The end in front moves faster, so the pill stretches.
+    pill: [AnimatedValue<f32>; 2],
+    /// How much of the chosen radio button is filled, from 0 to 1.
+    dot: AnimatedValue<f32>,
+    /// The radio button that was chosen before, which empties meanwhile.
+    left: Option<usize>,
     /// The size of one segment or row.
     cell: Size,
 }
 
-const SLIDE: Animation = Animation::ease_out(Duration::from_millis(160));
 const SEGMENT_PADDING: f32 = 12.0;
 const TRACK_HEIGHT: f32 = 24.0;
 const TRACK_RADIUS: f32 = 7.0;
@@ -242,6 +248,20 @@ const CIRCLE: f32 = 16.0;
 impl<T: Clone + PartialEq + Send + Sync + 'static> ChoicesControl<T> {
     fn is_radio(&self) -> bool {
         self.picker.style == PickerStyle::Radio
+    }
+
+    fn slide_to(&mut self, segment: f32, animates: bool) {
+        let front = Animation::spring(Duration::from_millis(280), 0.8);
+        let back = Animation::spring(Duration::from_millis(400), 0.8);
+        let goes_right = segment > *self.pill[0].target();
+        let ends = if goes_right {
+            [back, front]
+        } else {
+            [front, back]
+        };
+        for (end, animation) in self.pill.iter_mut().zip(ends) {
+            motion::move_to(end, segment, animates.then_some(animation));
+        }
     }
 
     fn cell_at(&self, at: Point) -> Option<usize> {
@@ -271,22 +291,27 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ChoicesControl<T> {
         let ink = palette.text_primary();
         ctx.fill_rounded_rect(track, TRACK_RADIUS, ink.with_opacity(0.08));
         let count = self.picker.options.len();
-        let slide = self.slide.value();
+        // It may swing past the track, but does not leave it.
+        let first = self.pill[0].value().max(0.0);
+        let end = (self.pill[1].value() + 1.0).min(count as f32);
         for index in 1..count {
             // No line next to the pill.
-            if (index as f32 - slide).abs() < 0.99 || (index as f32 - 1.0 - slide).abs() < 0.99 {
+            if index as f32 > first - 0.99 && (index as f32) < end + 0.99 {
                 continue;
             }
             let x = bounds.left() + index as f32 * self.cell.width - 0.5;
             let line = Rect::from_xywh(x, top + 6.0, 1.0, TRACK_HEIGHT - 12.0);
             ctx.fill_rect(line, ink.with_opacity(0.14));
         }
-        if self.chosen.is_some() {
+        if let Some(chosen) = self.chosen {
+            // It fills the track while it is held.
+            let is_held = self.cell_rect(bounds, chosen).contains(state.give_at);
+            let gap = 2.0 - if is_held { 1.5 * state.give } else { 0.0 };
             let pill = Rect::from_xywh(
-                bounds.left() + slide * self.cell.width + 2.0,
-                top + 2.0,
-                self.cell.width - 4.0,
-                TRACK_HEIGHT - 4.0,
+                bounds.left() + first * self.cell.width + gap,
+                top + gap,
+                (end - first) * self.cell.width - 2.0 * gap,
+                TRACK_HEIGHT - 2.0 * gap,
             );
             let shadow = Color::BLACK.with_opacity(0.12);
             let offset = Offset::new(0.0, 0.5);
@@ -342,13 +367,28 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ChoicesControl<T> {
                 Rect::from_xywh(center.x - radius, center.y - radius, side, side)
             };
             let radius = CIRCLE / 2.0;
-            if self.chosen == Some(index) {
-                ctx.fill_rounded_rect(circle(radius), radius, state.accent(&palette));
-                ctx.fill_rounded_rect(circle(3.0), 3.0, Color::WHITE);
+            let is_under = row.contains(state.give_at);
+            let scale = 1.0 - if is_under { 0.1 * state.give } else { 0.0 };
+            let amount = if self.chosen == Some(index) {
+                self.dot.value()
+            } else if self.left == Some(index) {
+                (1.0 - self.dot.value()).max(0.0)
             } else {
+                0.0
+            };
+            if amount != 1.0 {
+                let radius = radius * scale;
                 ctx.fill_rounded_rect(circle(radius), radius, state.face(&palette, row));
                 let edge = palette.text_primary().with_opacity(0.28);
                 ctx.stroke_rounded_rect(circle(radius), radius, 1.0, edge);
+            }
+            if amount > 0.0 {
+                let accent = state.accent(&palette);
+                let accent = accent.with_opacity(accent.a * (2.0 * amount).min(1.0));
+                let whole = scaled(circle(radius), scale * (0.5 + 0.5 * amount));
+                ctx.fill_rounded_rect(whole, whole.size.width / 2.0, accent);
+                let dot = 3.0 * scale * amount;
+                ctx.fill_rounded_rect(circle(dot), dot, Color::WHITE);
             }
             let x = row.left() + CIRCLE + style::CONTROL_GAP;
             let label = fitting(label, row.right() - x);
@@ -439,15 +479,23 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Control for ChoicesControl<T>
         }
     }
 
+    fn gives_way(&self) -> bool {
+        true
+    }
+
     fn is_moving(&self) -> bool {
-        self.slide.is_active()
+        self.dot.is_active() || self.pill.iter().any(AnimatedValue::is_active)
     }
 
     fn advance(&mut self, elapsed: Option<Duration>) -> bool {
-        match elapsed {
-            Some(elapsed) => self.slide.advance(elapsed),
-            None => self.slide.finish(),
+        let mut moved = motion::advance(&mut self.dot, elapsed);
+        for end in &mut self.pill {
+            moved |= motion::advance(end, elapsed);
         }
+        if !self.dot.is_active() {
+            self.left = None;
+        }
+        moved
     }
 
     fn replace(&mut self, new: Self) -> bool {
@@ -458,9 +506,17 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Control for ChoicesControl<T>
             || self.picker.style != new.picker.style
             || self.picker.label != new.picker.label;
         if let Some(chosen) = new.chosen {
-            let animates = same_options && self.chosen.is_some() && !self.is_radio();
-            self.slide
-                .retarget(chosen as f32, animates.then_some(SLIDE));
+            let animates = same_options && self.chosen.is_some();
+            if self.is_radio() {
+                if self.chosen != Some(chosen) {
+                    self.left = self.chosen.filter(|_| animates);
+                    self.dot = AnimatedValue::new(if animates { 0.0 } else { 1.0 });
+                    let fill = Animation::spring(Duration::from_millis(340), 0.7);
+                    motion::move_to(&mut self.dot, 1.0, Some(fill));
+                }
+            } else {
+                self.slide_to(chosen as f32, animates);
+            }
         }
         self.chosen = new.chosen;
         self.picker = new.picker;

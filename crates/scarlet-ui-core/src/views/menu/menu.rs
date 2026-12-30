@@ -9,6 +9,7 @@ use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics;
 use crate::renderer::PaintContext;
 use crate::view::View;
+use crate::views::motion::Reveal;
 use crate::views::style;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -625,23 +626,79 @@ impl crate::element::ElementRenderObject for MenuRenderObject {
         true
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
-        let palette = ColorPalette::current();
-        let text_color = palette.text_primary();
-        let hover_color = palette.menu_hover();
-        let separator_color = palette.divider();
-        let item_height = self.effective_item_height();
+    fn update(&mut self, new_view: &dyn View) -> crate::element::UpdateResult {
+        let Some(menu) = new_view.as_any().downcast_ref::<Menu>() else {
+            return crate::element::UpdateResult::Replaced;
+        };
+        self.items = menu.items.clone();
+        self.requested_item_height = menu.item_height;
+        self.width = menu.width;
+        self.hovered_index = self.hovered_index.filter(|index| *index < self.items.len());
+        self.size = Size::new(
+            self.width,
+            self.items
+                .iter()
+                .map(|item| {
+                    if matches!(item.action, MenuAction::Separator) {
+                        MENU_SEPARATOR_ROW_HEIGHT
+                    } else {
+                        self.effective_item_height()
+                    }
+                })
+                .sum::<f32>()
+                + MENU_EDGE_PADDING * 2.0,
+        );
+        crate::element::UpdateResult::Updated
+    }
 
-        let rect = Rect::new(origin, self.size);
+    fn update_needs_layout(&self) -> bool {
+        true
+    }
+
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+        self.paint_surface(ctx, Rect::new(origin, self.size));
+        self.paint_items(ctx, origin);
+        true
+    }
+}
+
+impl MenuRenderObject {
+    /// The menu while it grows out of an `anchor`, uncovering its items, or
+    /// fades away.
+    pub(crate) fn paint_revealed(
+        &self,
+        ctx: &mut PaintContext,
+        origin: Point,
+        anchor: Rect,
+        reveal: &Reveal,
+    ) {
+        let panel = reveal.panel(Rect::new(origin, self.size), anchor);
+        let opacity = ctx.push_subtree_opacity(reveal.opacity());
+        self.paint_surface(ctx, panel);
+        ctx.push_rounded_clip(panel, style::surface_radius(style::SurfaceRole::Floating));
+        self.paint_items(ctx, origin);
+        ctx.pop_clip();
+        ctx.restore_subtree_opacity(opacity);
+    }
+
+    fn paint_surface(&self, ctx: &mut PaintContext, rect: Rect) {
         let radius = style::surface_radius(style::SurfaceRole::Floating);
         style::elevation_shadow(
             ctx,
             rect,
             radius,
-            palette.shadow(),
+            ColorPalette::current().shadow(),
             style::ElevationRole::Floating,
         );
         style::paint_menu_material(ctx, rect, radius);
+    }
+
+    fn paint_items(&self, ctx: &mut PaintContext, origin: Point) {
+        let palette = ColorPalette::current();
+        let text_color = palette.text_primary();
+        let hover_color = palette.menu_hover();
+        let separator_color = palette.divider();
+        let item_height = self.effective_item_height();
 
         let mut current_y = MENU_EDGE_PADDING;
         let font_size = MENU_FONT_SIZE;
@@ -754,37 +811,6 @@ impl crate::element::ElementRenderObject for MenuRenderObject {
             }
             current_y += item_height;
         }
-
-        true
-    }
-
-    fn update(&mut self, new_view: &dyn View) -> crate::element::UpdateResult {
-        let Some(menu) = new_view.as_any().downcast_ref::<Menu>() else {
-            return crate::element::UpdateResult::Replaced;
-        };
-        self.items = menu.items.clone();
-        self.requested_item_height = menu.item_height;
-        self.width = menu.width;
-        self.hovered_index = self.hovered_index.filter(|index| *index < self.items.len());
-        self.size = Size::new(
-            self.width,
-            self.items
-                .iter()
-                .map(|item| {
-                    if matches!(item.action, MenuAction::Separator) {
-                        MENU_SEPARATOR_ROW_HEIGHT
-                    } else {
-                        self.effective_item_height()
-                    }
-                })
-                .sum::<f32>()
-                + MENU_EDGE_PADDING * 2.0,
-        );
-        crate::element::UpdateResult::Updated
-    }
-
-    fn update_needs_layout(&self) -> bool {
-        true
     }
 }
 

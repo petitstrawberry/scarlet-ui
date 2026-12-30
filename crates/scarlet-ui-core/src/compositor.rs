@@ -68,7 +68,7 @@ impl Compositor {
         Point::new(absolute_origin.x + offset.x, absolute_origin.y + offset.y)
     }
 
-    fn is_expanded_select(&self, element: &dyn Element) -> bool {
+    fn shows_select_popup(&self, element: &dyn Element) -> bool {
         element
             .render_object()
             .and_then(|render_object| {
@@ -76,7 +76,7 @@ impl Compositor {
                     .as_any()
                     .downcast_ref::<crate::views::SelectRenderObject>()
             })
-            .is_some_and(|select| select.is_expanded())
+            .is_some_and(|select| select.shows_popup())
     }
 
     /// Set the output scale and recreate the physical window buffer.
@@ -296,7 +296,7 @@ impl Compositor {
             return;
         };
 
-        if !self.is_expanded_select(element)
+        if !self.shows_select_popup(element)
             && let Some(buffer) = element.get_buffer()
         {
             let buffer_origin = Self::element_buffer_origin(element, absolute_origin);
@@ -352,7 +352,7 @@ impl Compositor {
             return;
         };
 
-        if !self.is_expanded_select(element)
+        if !self.shows_select_popup(element)
             && let Some(buffer) = element.get_buffer()
         {
             let buffer_origin = Self::element_buffer_origin(element, absolute_origin);
@@ -423,7 +423,7 @@ impl Compositor {
             self.composite_select_overlays(child.as_ref(), absolute_origin, None);
         }
         // Selects are window overlays, independent from ancestor scroll clips.
-        if self.is_expanded_select(element)
+        if self.shows_select_popup(element)
             && let Some(buffer) = element.get_buffer()
         {
             let origin = Self::element_buffer_origin(element, absolute_origin);
@@ -455,7 +455,7 @@ impl Compositor {
                 None,
             );
         }
-        if self.is_expanded_select(element)
+        if self.shows_select_popup(element)
             && let Some(buffer) = element.get_buffer()
         {
             let bounds = self.element_paint_bounds(element, absolute_origin);

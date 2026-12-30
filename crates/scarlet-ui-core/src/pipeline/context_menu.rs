@@ -6,13 +6,18 @@ use crate::event::{Event, FocusEvent, KeyCode, KeyEvent, MouseButton, MouseEvent
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::views::menu::MenuRenderObject;
+use crate::views::motion::Reveal;
 use crate::views::{Menu, MenuAction};
 use alloc::vec::Vec;
+use core::time::Duration;
 
 pub(super) struct ContextMenuPopup {
     menu: Menu,
     renderer: MenuRenderObject,
     origin: Point,
+    /// Where it was asked for, and what it grows out of.
+    point: Point,
+    reveal: Reveal,
     viewport: Size,
     environment: Values,
     pressed: Option<usize>,
@@ -30,10 +35,14 @@ impl ContextMenuPopup {
                 .max(0.0)
                 .min((viewport.height - size.height).max(0.0)),
         );
+        let mut reveal = Reveal::new(false);
+        reveal.set_open(true, true);
         Self {
             menu,
             renderer,
             origin,
+            point,
+            reveal,
             viewport,
             environment,
             pressed: None,
@@ -41,7 +50,39 @@ impl ContextMenuPopup {
     }
     pub fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>) {
         let _scope = self.environment.enter();
-        self.renderer.paint(ctx, self.origin);
+        if self.reveal.is_moving() {
+            let anchor = Rect::new(self.point, Size::ZERO);
+            self.renderer
+                .paint_revealed(ctx, self.origin, anchor, &self.reveal);
+        } else {
+            self.renderer.paint(ctx, self.origin);
+        }
+    }
+    /// Fade away. It takes no input any more.
+    pub fn close(&mut self) {
+        self.reveal.set_open(false, true);
+    }
+    pub fn is_visible(&self) -> bool {
+        self.reveal.is_visible()
+    }
+    pub fn is_moving(&self) -> bool {
+        self.reveal.is_moving()
+    }
+    /// Return what has to be painted again, if anything.
+    pub fn advance(&mut self, elapsed: Option<Duration>) -> Option<Rect> {
+        let full = Rect::new(self.origin, self.renderer.size());
+        let swing = self.reveal.overshoot(full);
+        if !self.reveal.advance(elapsed) {
+            return None;
+        }
+        let shadow = self.renderer.paint_outsets();
+        let (left, top) = (shadow.left + swing.left, shadow.top + swing.top);
+        Some(Rect::from_xywh(
+            full.left() - left,
+            full.top() - top,
+            full.size.width + left + shadow.right + swing.right,
+            full.size.height + top + shadow.bottom + swing.bottom,
+        ))
     }
     #[allow(deprecated)]
     pub fn composite(&mut self, buffer: &mut crate::buffer::Buffer) {
@@ -51,7 +92,8 @@ impl ContextMenuPopup {
         self.renderer.render();
         drop(scope);
         if let Some(source) = self.renderer.get_buffer() {
-            buffer.composite(source, self.origin.x as i32, self.origin.y as i32, 1.0);
+            let (x, y) = (self.origin.x as i32, self.origin.y as i32);
+            buffer.composite(source, x, y, self.reveal.opacity());
         }
     }
     fn actionable(&self, index: usize) -> bool {
@@ -372,6 +414,9 @@ mod integration_tests {
                 keycode: KeyCode::Escape,
                 modifiers: crate::event::KeyModifiers::default(),
             }));
+            assert!(!pipeline.context_menu_is_open());
+            pipeline.advance_visual_animations(Duration::from_secs(1));
+            assert!(!pipeline.has_visual_animation());
             let closed = pipeline.render().expect("closed frame").as_slice().to_vec();
             let mismatch = closed.iter().zip(&before).position(|(a, b)| a != b);
             assert_eq!(closed.len(), before.len());
@@ -452,5 +497,76 @@ mod integration_tests {
             }))
         );
         assert!(!pipeline.context_menu_swallow_release);
+    }
+
+    fn window() -> RenderingPipeline {
+        let mut pipeline = RenderingPipeline::new();
+        let blue = Rectangle::new().fill(Color::BLUE);
+        pipeline.set_root(blue.frame(300., 200.).create_element());
+        pipeline.layout_initial();
+        pipeline.resize(Size::new(300., 200.));
+        pipeline.render();
+        pipeline
+    }
+
+    fn open(pipeline: &mut RenderingPipeline) {
+        let menu = Menu::new(vec![MenuItemContent::new("Run")]);
+        pipeline.open_context_menu_at(menu, Point::new(80., 60.));
+    }
+
+    /// Present, and check that nothing old is left. Return the pixels and
+    /// whether only a part was drawn.
+    fn frame(pipeline: &mut RenderingPipeline) -> (Vec<u8>, bool) {
+        let (buffer, damage) = pipeline.render_with_damage().expect("a frame");
+        let is_partial = damage.is_some_and(|damage| {
+            assert!(!damage.is_empty());
+            damage.iter().map(|rect| rect.2 * rect.3).sum::<u32>() < 300 * 200
+        });
+        let part = buffer.data().to_vec();
+        pipeline.request_redraw();
+        let whole = pipeline.render().unwrap().data().to_vec();
+        assert!(part == whole, "something old is left");
+        (part, is_partial)
+    }
+
+    #[test]
+    fn a_menu_grows_and_fades_and_only_its_place_is_drawn() {
+        let mut pipeline = window();
+        let empty = frame_after_redraw(&mut pipeline);
+        open(&mut pipeline);
+        let first = frame(&mut pipeline).0;
+        assert!(first != empty, "the first frame shows it");
+        let mut last = first;
+        while pipeline.has_visual_animation() {
+            pipeline.advance_visual_animations(Duration::from_millis(40));
+            let (next, is_partial) = frame(&mut pipeline);
+            assert!(is_partial && next != last);
+            last = next;
+        }
+        let mut still = window();
+        crate::without_animation(|| open(&mut still));
+        assert!(!still.has_visual_animation());
+        assert!(last == frame_after_redraw(&mut still));
+
+        pipeline.handle_event(&Event::Keyboard(KeyEvent::Pressed {
+            keycode: KeyCode::Escape,
+            modifiers: crate::event::KeyModifiers::default(),
+        }));
+        assert!(!pipeline.context_menu_is_open());
+        let leaving = frame(&mut pipeline).0;
+        assert!(leaving != last && leaving != empty);
+        // It is only a picture. Another one can open meanwhile.
+        open(&mut pipeline);
+        assert!(pipeline.context_menu_is_open());
+        frame(&mut pipeline);
+        crate::without_animation(|| pipeline.close_context_menu());
+        pipeline.advance_visual_animations(Duration::from_secs(1));
+        assert!(frame_after_redraw(&mut pipeline) == empty);
+        assert!(!pipeline.has_visual_animation() && !pipeline.has_dirty());
+    }
+
+    fn frame_after_redraw(pipeline: &mut RenderingPipeline) -> Vec<u8> {
+        pipeline.request_redraw();
+        pipeline.render().unwrap().data().to_vec()
     }
 }

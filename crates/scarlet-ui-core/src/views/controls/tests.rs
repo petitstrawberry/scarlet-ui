@@ -14,17 +14,17 @@ use core::cell::RefCell;
 const WIDTH: usize = 360;
 const HEIGHT: usize = 260;
 
-fn state<T: Clone + 'static>(value: T) -> State<T> {
+pub(super) fn state<T: Clone + 'static>(value: T) -> State<T> {
     State::new(generate_state_id(), value)
 }
 
-struct Host {
-    pipeline: RenderingPipeline,
-    screen: Vec<u32>,
+pub(super) struct Host {
+    pub(super) pipeline: RenderingPipeline,
+    pub(super) screen: Vec<u32>,
 }
 
 impl Host {
-    fn new(content: impl View + Clone) -> Self {
+    pub(super) fn new(content: impl View + Clone) -> Self {
         let mut pipeline = RenderingPipeline::new();
         let window = Window::new("Test", content.padding(20.0)).decorated(false);
         pipeline.set_root(
@@ -55,7 +55,7 @@ impl Host {
 
     /// Present, and check that nothing old is left where only a part was drawn.
     /// Return whether anything changed.
-    fn frame(&mut self) -> bool {
+    pub(super) fn frame(&mut self) -> bool {
         let before = self.screen.clone();
         if let Some(screen) = self.snapshot() {
             self.screen = screen;
@@ -66,13 +66,13 @@ impl Host {
         before != self.screen
     }
 
-    fn tick(&mut self, ms: u64) -> bool {
+    pub(super) fn tick(&mut self, ms: u64) -> bool {
         self.pipeline
             .advance_visual_animations(Duration::from_millis(ms));
         self.frame()
     }
 
-    fn key(&mut self, keycode: KeyCode) -> bool {
+    pub(super) fn key(&mut self, keycode: KeyCode) -> bool {
         let modifiers = KeyModifiers::empty();
         let pressed = Event::Keyboard(KeyEvent::Pressed { keycode, modifiers });
         let handled = self.pipeline.handle_event(&pressed);
@@ -83,12 +83,12 @@ impl Host {
         handled
     }
 
-    fn mouse(&mut self, event: MouseEvent) {
+    pub(super) fn mouse(&mut self, event: MouseEvent) {
         self.pipeline.handle_event(&Event::Mouse(event));
         self.frame();
     }
 
-    fn press_at(&mut self, at: Point) {
+    pub(super) fn press_at(&mut self, at: Point) {
         let (x, y) = (at.x as i32, at.y as i32);
         self.mouse(MouseEvent::Moved { x, y });
         self.mouse(MouseEvent::ButtonPressed {
@@ -99,7 +99,7 @@ impl Host {
         });
     }
 
-    fn release_at(&mut self, at: Point) {
+    pub(super) fn release_at(&mut self, at: Point) {
         self.mouse(MouseEvent::ButtonReleased {
             button: MouseButton::Left,
             x: at.x as i32,
@@ -114,7 +114,7 @@ impl Host {
         self.release_at(at);
     }
 
-    fn find(&self, role: AccessibilityRole, label: &str) -> AccessibilityNode {
+    pub(super) fn find(&self, role: AccessibilityRole, label: &str) -> AccessibilityNode {
         let tree = self.pipeline.accessibility_tree();
         let found = (tree.nodes.iter())
             .find(|node| node.properties.role == role && node.properties.label == label);

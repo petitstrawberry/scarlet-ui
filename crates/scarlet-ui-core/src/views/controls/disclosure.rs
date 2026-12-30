@@ -11,7 +11,7 @@ use crate::geometry::{Alignment, EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State};
 use crate::view::{View, ViewExt};
-use crate::views::{VStack, style};
+use crate::views::{VStack, motion, style};
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -211,15 +211,12 @@ impl Control for HeaderControl {
     }
 
     fn advance(&mut self, elapsed: Option<Duration>) -> bool {
-        match elapsed {
-            Some(elapsed) => self.turn.advance(elapsed),
-            None => self.turn.finish(),
-        }
+        motion::advance(&mut self.turn, elapsed)
     }
 
     fn replace(&mut self, new: Self) -> bool {
         let changed = self.is_expanded != new.is_expanded || self.view.label != new.view.label;
-        self.turn.retarget(turn(new.is_expanded), Some(TURN));
+        motion::move_to(&mut self.turn, turn(new.is_expanded), Some(TURN));
         self.is_expanded = new.is_expanded;
         self.view = new.view;
         changed
