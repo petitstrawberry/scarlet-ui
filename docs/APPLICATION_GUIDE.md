@@ -148,7 +148,7 @@ that delivers the result, and code that compared times into a timer.
 - `Text`, [`RichText`, `MarkdownView`](RICH_TEXT.md)
 - `Button`
 - `Toggle`, `Slider`, `Select`, and the other [controls for forms](CONTROLS.md)
-- `CanvasView`
+- [`Drawing`](DRAWING.md), `CanvasView`
 - [`ScrollView`](SCROLLING.md)
 - [`ListView`, `GridView`, `LazyVStack`](LISTS.md), [`Table`](TABLES.md)
 - [`Image`](IMAGES.md)
