@@ -10,8 +10,8 @@ use core::any::{Any, TypeId};
 
 use crate::after_update::after_update;
 use crate::element::{
-    Element, ElementId, LayoutConstraints, LayoutState, RenderElement, Space, UpdateResult,
-    update_child,
+    Element, ElementId, LayoutConstraints, LayoutState, RenderElement, ScrollAnchor, Space,
+    UpdateResult, update_child,
 };
 use crate::environment::Values;
 use crate::geometry::{EdgeInsets, GeometryProxy, Point, Rect, Size};
@@ -812,6 +812,19 @@ impl Element for PreferenceReaderElement {
         (self.children.iter_mut()).fold(false, |changed, child| {
             child.set_viewport_hint(viewport) || changed
         })
+    }
+
+    // Scrolling stays with the content. What is shown moves only after it.
+    fn scroll_anchor(&self, viewport: Rect) -> Option<ScrollAnchor> {
+        self.content().scroll_anchor(viewport)
+    }
+
+    fn scroll_anchor_within(&self, viewport: Rect) -> Option<(ElementId, ScrollAnchor)> {
+        let Some(key) = self.content().view_key().cloned() else {
+            return self.content().scroll_anchor_within(viewport);
+        };
+        let position = Point::ZERO;
+        Some((self.id, ScrollAnchor { key, position }))
     }
 
     fn bounds(&self) -> Rect {

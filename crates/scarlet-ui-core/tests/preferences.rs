@@ -1168,3 +1168,143 @@ fn many_changes_in_a_row_leave_nothing_out_of_place() {
         }
     }
 }
+
+#[test]
+fn scrolling_stays_with_the_content_when_marks_have_keys() {
+    let keyed_rows = |first: Leaf| {
+        let first = AnyView::new(first.key(0_u32));
+        let rows = (1..12).map(|id| AnyView::new(spot(id, 60.0, 30.0).key(id)));
+        AnyView::new(VStack::new(
+            std::iter::once(first).chain(rows).collect::<Vec<_>>(),
+        ))
+    };
+    let below = |content: AnyView| {
+        AnyView::new(content.background_preference::<Spots, _>(|spots, _| marks(spots)))
+    };
+    // A reader around all rows, or one around the key of each.
+    let around_all = |first: Leaf| below(keyed_rows(first));
+    let around_each = |first: Leaf| {
+        let first = below(AnyView::new(first.key(0_u32)));
+        let rows = (1..12).map(|id| below(AnyView::new(spot(id, 60.0, 30.0).key(id))));
+        AnyView::new(VStack::new(
+            std::iter::once(first).chain(rows).collect::<Vec<_>>(),
+        ))
+    };
+    let contents: [&dyn Fn(Leaf) -> AnyView; 3] = [&keyed_rows, &around_all, &around_each];
+    for content in contents {
+        let first = Leaf::new(100, 50.0, 60.0);
+        let content = content(first.clone());
+        let mut host = Host::new(ScrollView::new(content).frame(180.0, 100.0));
+        host.scroll(-95.0);
+        host.frame();
+        let before = host.leaves()[&2];
+        assert_eq!(before.top(), -5.0);
+        // Something above what is seen grows.
+        first.size.set(Size::new(50.0, 100.0));
+        host.frame();
+        assert_eq!(host.leaves()[&2], before);
+    }
+}
+
+#[test]
+fn views_that_are_made_in_a_layout_count_at_once() {
+    for retained in [true, false] {
+        let count = state(0_u32);
+        let inner = count.clone();
+        let content = GeometryReader::new(move |_| {
+            described(&inner, |count| {
+                let spot = (count > 0).then(|| spot(1, 40.0, 20.0));
+                VStack::new((Leaf::new(50, 10.0, 5.0 + count as f32), spot))
+            })
+        });
+        let content = VStack::new((content,)).frame(150.0, 100.0);
+        let content = content.overlay_preference::<Spots, _>(|spots, _| {
+            let spots = spots.clone();
+            GeometryReader::new(move |_| marks(&spots))
+        });
+        let mut host = Host::with_retained(content, retained);
+        for new in [1, 2, 0, 5] {
+            count.set(new);
+            host.pipeline.render_for_present().unwrap();
+            let leaves = host.leaves();
+            assert_eq!(leaves.contains_key(&1), new > 0);
+            assert_eq!(leaves.get(&1), leaves.get(&(MARK + 1)));
+            // A geometry reader asks for one more frame, also without this.
+            let frame = host.frame();
+            host.pipeline.request_redraw();
+            assert!(frame == host.frame(), "stale pixels");
+        }
+    }
+}
+
+#[test]
+fn a_reader_in_a_sheet_works_and_the_window_does_not_get_its_values() {
+    let open = state(false);
+    let leaf = Leaf::new(1, 30.0, 20.0);
+    let (inside, outside) = (Calls::default(), Calls::default());
+    let (calls, shown) = (inside.clone(), leaf.clone());
+    let content = Leaf::new(5, 60.0, 60.0).sheet(open.clone(), move || {
+        AnyView::new(calls.mark(shown.spot().padding(10.0)))
+    });
+    let mut host = Host::new(outside.mark(content));
+    open.set(true);
+    for _ in 0..40 {
+        host.frame();
+        let leaves = host.leaves();
+        assert!(leaves.contains_key(&1));
+        assert_eq!(leaves.get(&1), leaves.get(&(MARK + 1)));
+        host.advance(20);
+    }
+    leaf.size.set(Size::new(50.0, 40.0));
+    host.frame();
+    let leaves = host.leaves();
+    assert_eq!(leaves[&1].size, Size::new(50.0, 40.0));
+    assert_eq!(leaves[&1], leaves[&(MARK + 1)]);
+    assert!(outside.last_ids().is_empty());
+}
+
+#[test]
+fn marks_follow_headers_that_stay_in_view() {
+    for retained in [true, false] {
+        let calls = Calls::default();
+        let rows = LazyVStack::new(40, 30.0, |index| spot(index as u32, 50.0, 30.0))
+            .section_headers([0, 4, 9], 20.0, |section| {
+                spot(100 + section as u32, 80.0, 20.0)
+            });
+        let content = ScrollView::new(rows).frame(120.0, 90.0);
+        let mut host = Host::with_retained(calls.mark(content), retained);
+        host.expect_marks();
+        for delta in [-15.0, -70.0, -40.0, 25.0, -120.0] {
+            host.scroll(delta);
+            host.right_frame();
+        }
+    }
+}
+
+#[test]
+fn a_transition_around_a_reader_takes_what_is_shown_along() {
+    let shown = state(true);
+    let content = described(&shown, |shown| {
+        let read = spot(1, 50.0, 30.0).overlay_preference::<Spots, _>(|spots, _| {
+            let mut mark = Leaf::new(MARK + 1, 50.0, 30.0);
+            mark.color = Color::RED;
+            spots.first().map(|_| mark)
+        });
+        VStack::new((shown.then(|| read.transition(Transition::opacity())),))
+    });
+    let mut host = Host::new(content);
+    assert_eq!(host.pixel(25, 15), Color::RED.to_bgra());
+    let animation = Animation::linear(Duration::from_millis(100));
+    with_animation(animation, || shown.set(false));
+    host.frame();
+    host.advance(50);
+    let half = {
+        host.frame();
+        host.pixel(25, 15)
+    };
+    assert_ne!(half, Color::RED.to_bgra());
+    assert_ne!(half, Color::WHITE.to_bgra());
+    host.advance(60);
+    let frame = host.frame();
+    assert!(frame.iter().all(|pixel| *pixel == Color::WHITE.to_bgra()));
+}
