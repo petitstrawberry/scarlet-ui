@@ -152,8 +152,16 @@ impl<B: Behaviour> HostRenderObject<B> {
     /// The content is what the pointer meets, so the events come from there.
     fn mouse(&mut self, event: &MouseEvent) -> bool {
         match event {
-            MouseEvent::Entered { .. } | MouseEvent::Moved { .. } => {
+            MouseEvent::Entered { .. } => {
                 self.change(|state| state.hovered = true);
+                false
+            }
+            MouseEvent::Moved { x, y } => {
+                // It also comes from outside while the pointer is held.
+                let at = Point::new(*x, *y);
+                if self.hit_test(at) && self.accepts_point(at) {
+                    self.change(|state| state.hovered = true);
+                }
                 false
             }
             MouseEvent::Exited { .. } => {
@@ -314,6 +322,10 @@ impl<B: Behaviour> ElementRenderObject for HostRenderObject<B> {
         let focused = focused && self.state.enabled;
         if !focused {
             self.held_key = None;
+            // Like the standard button. A switch keeps a press of the pointer.
+            if self.behaviour.activates() && !self.behaviour.activates_on_key_down() {
+                self.held = Default::default();
+            }
             self.show_press();
         }
         self.change(|state| {
@@ -354,7 +366,11 @@ impl<B: Behaviour> ElementRenderObject for HostRenderObject<B> {
     }
 
     fn keeps_touch_press_within_bounds(&self) -> bool {
-        self.behaviour.activates()
+        // As the standard button, but not the standard toggle.
+        self.state.enabled
+            && self.behaviour.activates()
+            && !self.behaviour.activates_on_key_down()
+            && self.behaviour.press_repeat().is_none()
     }
 
     fn press_repeat(&self) -> Option<(Duration, Duration)> {

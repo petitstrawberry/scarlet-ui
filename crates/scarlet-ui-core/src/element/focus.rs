@@ -25,7 +25,11 @@ pub(crate) fn focused_descendant_path(element: &dyn Element) -> Option<Vec<usize
 pub(crate) fn restore_focus_at_path(element: &mut dyn Element, path: &[usize]) -> bool {
     if path.is_empty() {
         if !element.accepts_keyboard_focus() {
-            return false;
+            // The one that takes it can be a part of what is here now.
+            return match element.children_mut() {
+                [only] => restore_focus_at_path(only.as_mut(), path),
+                _ => false,
+            };
         }
         return element.handle_event(&Event::Focus(FocusEvent::Gained), Phase::Target);
     }
