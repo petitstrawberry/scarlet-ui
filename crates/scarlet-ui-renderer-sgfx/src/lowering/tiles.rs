@@ -23,8 +23,6 @@ const MAX_TILES: usize = 128;
 const MAX_TILE_DEPTH: usize = 8;
 /// Changed regions of a tile that are drawn on their own.
 const MAX_TILE_PASSES: usize = 4;
-/// Snapped positions that a tile remembers without looking at all it shows.
-const MAX_KEPT_DEPENDENCIES: usize = 256;
 
 // Failed cold tiles must not be retried at the same density every frame.
 // Plans hold weak recordings; immutable revisions and DPI changes get a new plan.
@@ -48,8 +46,6 @@ pub(super) struct Tile {
     extent: u32,
     /// How many extents it is wide.
     columns: u32,
-    snap: [usize; 2],
-    snap_dependencies: Vec<(Point, f32)>,
     phase: [u32; 2],
     x: i32,
     y: i32,
@@ -276,49 +272,6 @@ impl Grid {
         }
         work
     }
-}
-
-// Only truncating image/icon origins need a sign-dependent key. Text rounds
-// on the physical grid and is invariant under integer translations, including
-// when it crosses the window origin.
-// Only `selected` paint reaches the tile, so nothing else can depend on it.
-fn snap_dependencies(
-    selected: &PaintContext<'_>,
-    tile: FloatRect,
-    scale: u32,
-) -> Vec<(Point, f32)> {
-    let factor = scale as f32 / 1000.;
-    let intersects = |rect: FloatRect| {
-        // Include both signs of physical truncation and fractional coverage.
-        FloatRect::new(rect.x - 2., rect.y - 2., rect.width + 4., rect.height + 4.)
-            .intersect(tile)
-            .is_some()
-    };
-    selected
-        .commands()
-        .iter()
-        .filter_map(|command| match command {
-            PaintCommand::DrawIcon { rect, .. }
-            | PaintCommand::DrawBuffer { dst: rect, .. }
-            | PaintCommand::DrawBufferRect { dst: rect, .. } => {
-                intersects(FloatRect::from_logical(*rect, 1.)).then_some((rect.origin, factor))
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-fn snap_signature(dependencies: &[(Point, f32)], origin: Point, phase: [f32; 2]) -> [usize; 2] {
-    let mut snap = [0; 2];
-    for (point, unit) in dependencies {
-        for (axis, value, origin) in [(0, point.x, origin.x), (1, point.y, origin.y)] {
-            let phased = (value + phase[axis]) * unit;
-            if on_pixel(phased).is_none() && value + origin < 0. {
-                snap[axis] += 1;
-            }
-        }
-    }
-    snap
 }
 
 impl Tile {
@@ -944,7 +897,6 @@ impl SgfxPaintEncoder {
                 && tile.padding == padding
                 && tile.extent == extent
                 && tile.columns == columns
-                && tile.snap == snap_signature(&tile.snap_dependencies, scene_origin, phase_values)
                 && tile.phase == phase
                 && tile.x >= x0
                 && tile.x < x1
@@ -1024,8 +976,6 @@ impl SgfxPaintEncoder {
                         && tile.padding == padding
                         && tile.extent == extent
                         && tile.columns == columns
-                        && tile.snap
-                            == snap_signature(&tile.snap_dependencies, scene_origin, phase_values)
                         && tile.phase == phase
                         && tile.x == x
                         && tile.y == y
@@ -1084,8 +1034,6 @@ impl SgfxPaintEncoder {
                             padding,
                             extent,
                             columns,
-                            snap: [0; 2],
-                            snap_dependencies: Vec::new(),
                             phase,
                             x,
                             y,
@@ -1179,11 +1127,7 @@ impl SgfxPaintEncoder {
                         areas
                     };
                     let tile = &mut self.raster_tiles[slot];
-                    let known = match damage {
-                        Some(_) => tile.snap_dependencies.len(),
-                        None => 0,
-                    };
-                    let in_parts = !separate && !own_tiles && known <= MAX_KEPT_DEPENDENCIES;
+                    let in_parts = !separate && !own_tiles;
                     // Otherwise the tile ends up whole, but only what changed is
                     // drawn. That is not enough if a part was never filled.
                     if !in_parts && tile.filled != whole {
@@ -1191,7 +1135,6 @@ impl SgfxPaintEncoder {
                     }
                     if damage.is_none() {
                         tile.filled = UNFILLED;
-                        tile.snap_dependencies.clear();
                     }
                     let mut filled = if gradual && in_parts {
                         filled_with(tile.filled, shown, size)
@@ -1257,7 +1200,6 @@ impl SgfxPaintEncoder {
                         .commands()
                         .iter()
                         .any(|c| matches!(c, PaintCommand::DrawDisplayList { .. }));
-                    let is_partial = partial.is_some();
                     let areas = partial.unwrap_or_else(|| {
                         areas_of(match damage {
                             None => alloc::vec![tile_bounds],
@@ -1347,26 +1289,6 @@ impl SgfxPaintEncoder {
                         self.layer_plan(list, scale).extent = extent;
                         return self.lower_cached_layer(executor, list, origin, scale, clips, full);
                     }
-                    let mut dependencies = snap_dependencies(
-                        &selected,
-                        FloatRect::new(
-                            (x as f32 * side[0] as f32 - padding as f32) / factor,
-                            (y as f32 * side[1] as f32 - padding as f32) / factor,
-                            tile_width,
-                            tile_height,
-                        ),
-                        scale,
-                    );
-                    if is_partial {
-                        // What was there may be gone by now. Keeping it can only
-                        // draw the tile again when that was not needed.
-                        for kept in &self.raster_tiles[slot].snap_dependencies {
-                            if !dependencies.contains(kept) {
-                                dependencies.push(*kept);
-                            }
-                        }
-                    }
-                    let snap = snap_signature(&dependencies, scene_origin, phase_values);
                     self.raster_tiles[slot] = Tile {
                         list: list.identity(),
                         cache_identity: list.cache_identity(),
@@ -1375,8 +1297,6 @@ impl SgfxPaintEncoder {
                         padding,
                         extent,
                         columns,
-                        snap,
-                        snap_dependencies: dependencies,
                         phase,
                         x,
                         y,
@@ -1840,7 +1760,7 @@ mod tests {
         let image = Arc::new(Buffer::from_logical_dimensions_with_scale(4, 4, 1000));
         let mut paint = PaintContext::new();
         paint.fill_rect(Rect::from_xywh(0., 0., 200., 1000.), UiColor::WHITE);
-        for index in 0..MAX_KEPT_DEPENDENCIES + 40 {
+        for index in 0..300 {
             let (column, row) = (index % 20, index / 20);
             paint.draw_buffer_rect_shared(
                 Rect::from_xywh(column as f32 * 10., row as f32 * 10., 4., 4.),
@@ -1856,7 +1776,6 @@ mod tests {
         };
         frame(&mut renderer, &mut trace, &list, 0.).unwrap();
         let tile = &renderer.raster_tiles[0];
-        assert!(tile.snap_dependencies.len() > MAX_KEPT_DEPENDENCIES);
         assert_eq!(tile.filled.height, FILL_STEP);
         let texture = tile.texture;
         trace.targets.clear();
@@ -1923,8 +1842,6 @@ mod tests {
                 padding: 0,
                 extent: SIDE,
                 columns: 1,
-                snap: [0; 2],
-                snap_dependencies: Vec::new(),
                 phase: [0; 2],
                 x: 0,
                 y: 0,
@@ -2177,6 +2094,39 @@ mod tests {
                 assert_eq!(tiles.count() == 0, pixel != 80, "{pixel} at {scale}");
                 trace.targets.clear();
             }
+        }
+    }
+
+    #[test]
+    fn icons_that_leave_the_window_keep_their_tiles() {
+        let mut paint = PaintContext::new();
+        paint.fill_rect(Rect::from_xywh(0., 0., 480., 2000.), UiColor::WHITE);
+        for row in 0..40 {
+            // At most scales it is not on a whole pixel.
+            let rect = Rect::from_xywh(5., row as f32 * 44. + 10.3, 24., 24.);
+            let icon = scarlet_ui_core::icon::ALL_ICONS[20];
+            paint.draw_icon(rect, icon, Default::default(), UiColor::RED);
+        }
+        let list = paint.into_cached_layer(Rect::from_xywh(0., 0., 480., 2000.));
+        for scale in [1000, 1250, 1500, 1750, 2000] {
+            let mut renderer = SgfxPaintEncoder::new(480, 300, false).unwrap();
+            let target = renderer.target_texture(0).unwrap();
+            let mut drawn = 0;
+            for pixels in 0..200 {
+                let mut trace = Trace {
+                    allow_glyph_uploads: true,
+                    ..Default::default()
+                };
+                let mut paint = PaintContext::new();
+                let y = -(pixels as f32) * 1000. / scale as f32;
+                paint.draw_display_list(Point::new(0., y), list.clone());
+                let (background, damage) = (UiColor::WHITE, [(0, 0, 480, 300)]);
+                renderer
+                    .encode_frame(&mut trace, 0, None, &paint, background, scale, &damage)
+                    .unwrap();
+                drawn += trace.targets.iter().filter(|t| **t != target).count();
+            }
+            assert_eq!(drawn, 1, "the only tile that is visible, at {scale}");
         }
     }
 

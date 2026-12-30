@@ -361,15 +361,13 @@ fn what_is_halfway_between_pixels_moves_with_the_page() {
                     .count()
             };
             assert_eq!(different(&used, &flat), 0, "tiles, {pixels} of {scale}");
-            // The same picture as in the beginning, but for where it is. Icons
-            // that begin outside of the window are rounded to the other side.
+            // The same picture as in the beginning, but for where it is.
             let first = first.get_or_insert_with(|| flat.clone());
-            let edge = 40;
-            for y in edge..side - pixels {
+            for y in 0..side - pixels {
                 let row = |picture: &[u8], x: usize, y: usize| {
-                    picture[(y * side + x) * 4..][..(side - pixels - edge) * 4].to_vec()
+                    picture[(y * side + x) * 4..][..(side - pixels) * 4].to_vec()
                 };
-                let (now, then) = (row(&flat, edge, y), row(first, pixels + edge, y + pixels));
+                let (now, then) = (row(&flat, 0, y), row(first, pixels, y + pixels));
                 assert_eq!(different(&now, &then), 0, "line {y}, {pixels} of {scale}");
             }
         }

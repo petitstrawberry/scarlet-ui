@@ -73,6 +73,12 @@ pub fn on_pixel(physical: f32) -> Option<f32> {
     ((physical - nearest).abs() < PIXEL_SLACK).then_some(nearest)
 }
 
+/// The pixel that an image or an icon at a physical coordinate begins at.
+#[doc(hidden)]
+pub fn pixel_below(physical: f32) -> f32 {
+    on_pixel(physical).unwrap_or_else(|| libm::floorf(physical))
+}
+
 /// Where to put a picture that is drawn on its own, on the output pixel grid, and
 /// the fraction of a pixel that is left to draw in the picture. In logical pixels.
 #[doc(hidden)]

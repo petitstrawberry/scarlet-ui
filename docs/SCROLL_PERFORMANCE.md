@@ -295,7 +295,8 @@ This is so at all output scales, also at 1.25, 1.5 or 1.75. A tile covers whole
 logical pixels only if the scale is a whole number. At the others, a place such as
 `2 × 1.25 = 2.5` is halfway between two pixels. Text goes to the next one from there
 on, with a small tolerance, and edges that are on a pixel but for a rounding error
-count as on it. So a page looks the same at each position, and what is in its tiles
+count as on it. Images and icons go to the pixel before, also those that begin
+outside of the window. So a page looks the same at each position, and what is in its tiles
 can be used again. GPU tests compare pages from tiles with pages without them at 1,
 1.25, 1.5, 1.75 and 2.
 
