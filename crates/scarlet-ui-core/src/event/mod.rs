@@ -159,6 +159,32 @@ pub enum Event {
 }
 
 impl Event {
+    /// Whether every coordinate and distance is a number.
+    pub(crate) fn has_finite_coordinates(&self) -> bool {
+        match self {
+            Self::Mouse(event) => match *event {
+                MouseEvent::Moved { x, y }
+                | MouseEvent::Entered { x, y }
+                | MouseEvent::Exited { x, y }
+                | MouseEvent::RelativeMotion { dx: x, dy: y }
+                | MouseEvent::ButtonPressed { x, y, .. }
+                | MouseEvent::ButtonReleased { x, y, .. }
+                | MouseEvent::ButtonCancelled { x, y, .. } => x.is_finite() && y.is_finite(),
+                MouseEvent::Wheel {
+                    delta_x,
+                    delta_y,
+                    x,
+                    y,
+                    ..
+                } => [delta_x, delta_y, x, y].into_iter().all(f32::is_finite),
+            },
+            Self::TouchFrame(frame) => {
+                (frame.changes.iter()).all(|change| change.x.is_finite() && change.y.is_finite())
+            }
+            _ => true,
+        }
+    }
+
     /// Motion may batch platform metadata refreshes, but must still be dispatched
     /// sample by sample: touch recognition and fling velocity need its history.
     pub(crate) fn is_continuous_motion(&self) -> bool {
@@ -183,6 +209,11 @@ impl Event {
 
 /// Mouse events.
 ///
+/// Positions and distances are in logical pixels, with fractions: on a display
+/// with a scale of 2, the pointer moves in steps of half a pixel. A view gets
+/// positions in its own coordinates. A platform adapter must leave out an event
+/// with a coordinate that is not finite.
+///
 /// Platform adapters that map a direct-touch contact into this compatibility
 /// stream must end the contact with `ButtonReleased` or `ButtonCancelled`,
 /// followed immediately by `Exited` at the terminal location. This guarantees
@@ -191,28 +222,28 @@ impl Event {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MouseEvent {
     /// Mouse moved
-    Moved { x: i32, y: i32 },
+    Moved { x: f32, y: f32 },
     /// Mouse entered an element
-    Entered { x: i32, y: i32 },
+    Entered { x: f32, y: f32 },
     /// Mouse exited an element
-    Exited { x: i32, y: i32 },
+    Exited { x: f32, y: f32 },
 
     /// Pointer motion relative to its previous position while pointer lock is active.
-    RelativeMotion { dx: i32, dy: i32 },
+    RelativeMotion { dx: f32, dy: f32 },
 
     /// Mouse button pressed
     ButtonPressed {
         button: MouseButton,
-        x: i32,
-        y: i32,
+        x: f32,
+        y: f32,
         click_count: u8,
     },
 
     /// Mouse button released
     ButtonReleased {
         button: MouseButton,
-        x: i32,
-        y: i32,
+        x: f32,
+        y: f32,
         click_count: u8,
     },
 
@@ -220,7 +251,7 @@ pub enum MouseEvent {
     ///
     /// Direct-touch adapters emit this before the terminal [`Self::Exited`]
     /// event, so controls clear pressed state without committing an action.
-    ButtonCancelled { button: MouseButton, x: i32, y: i32 },
+    ButtonCancelled { button: MouseButton, x: f32, y: f32 },
 
     /// Mouse wheel scrolled.
     ///
@@ -228,10 +259,10 @@ pub enum MouseEvent {
     /// applies the user's scroll-direction preference before delivery, and
     /// ScarletUI adapters preserve that normalized direction.
     Wheel {
-        delta_x: i32,
-        delta_y: i32,
-        x: i32,
-        y: i32,
+        delta_x: f32,
+        delta_y: f32,
+        x: f32,
+        y: f32,
         phase: WheelPhase,
         source: ScrollSource,
     },

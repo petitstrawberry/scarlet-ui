@@ -176,7 +176,7 @@ fn find<'a>(element: &'a dyn Element, name: &str) -> Option<&'a dyn Element> {
         .find_map(|child| find(child.as_ref(), name))
 }
 
-fn press(pipeline: &mut RenderingPipeline, x: i32, y: i32) {
+fn press(pipeline: &mut RenderingPipeline, x: f32, y: f32) {
     for event in [
         MouseEvent::Moved { x, y },
         MouseEvent::ButtonPressed {
@@ -198,7 +198,7 @@ fn press(pipeline: &mut RenderingPipeline, x: i32, y: i32) {
 
 std::thread_local! {
     static HITS: Cell<usize> = const { Cell::new(0) };
-    static MOVES: RefCell<Vec<(i32, i32)>> = const { RefCell::new(Vec::new()) };
+    static MOVES: RefCell<Vec<(f32, f32)>> = const { RefCell::new(Vec::new()) };
 }
 
 #[test]
@@ -213,12 +213,12 @@ fn input_follows_transformed_content() {
     });
     // Drawn as 30 by 60 around (60, 60).
     for (x, y, hits) in [
-        (60, 60, 1),
-        (60, 33, 2),
-        (46, 88, 3),
-        (42, 60, 3),
-        (78, 60, 3),
-        (60, 92, 3),
+        (60.0, 60.0, 1),
+        (60.0, 33.0, 2),
+        (46.0, 88.0, 3),
+        (42.0, 60.0, 3),
+        (78.0, 60.0, 3),
+        (60.0, 92.0, 3),
     ] {
         press(&mut pipeline, x, y);
         assert_eq!(HITS.get(), hits, "at {x},{y}");
@@ -231,7 +231,7 @@ fn input_follows_transformed_content() {
                 .scale_effect(0.0),
         )
     });
-    press(&mut pipeline, 60, 60);
+    press(&mut pipeline, 60.0, 60.0);
     assert_eq!(HITS.get(), 0);
 }
 
@@ -247,12 +247,19 @@ fn handlers_receive_coordinates_of_the_untransformed_view() {
         )
     });
     // Turned clockwise and doubled: the view's top left is at the top right.
-    for (x, y) in [(79, 20), (79, 98), (41, 21)] {
+    for (x, y) in [(79.0, 20.0), (79.0, 98.0), (41.0, 21.0)] {
         pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x, y }));
     }
     let mut moves = MOVES.take();
     moves.dedup();
-    assert_eq!(moves, [(0, 0), (39, 0), (0, 19)]);
+    for (index, (x, y)) in [(0.0, 0.5), (39.0, 0.5), (0.5, 19.5)]
+        .into_iter()
+        .enumerate()
+    {
+        assert!((moves[index].0 - x).abs() < 0.001, "{moves:?}");
+        assert!((moves[index].1 - y).abs() < 0.001, "{moves:?}");
+    }
+    assert_eq!(moves.len(), 3);
 }
 
 #[test]
@@ -274,7 +281,7 @@ fn a_rotated_slider_tracks_mouse_and_touch_along_its_own_axis() {
         );
         pipeline.layout_initial();
         frame(&mut pipeline);
-        for (step, y) in [60, 80, 100].into_iter().enumerate() {
+        for (step, y) in [60.0, 80.0, 100.0].into_iter().enumerate() {
             if touch {
                 let phase = [TouchPhase::Down, TouchPhase::Move, TouchPhase::Move][step];
                 let time_ns = step as u64 * 16_000_000;
@@ -288,7 +295,7 @@ fn a_rotated_slider_tracks_mouse_and_touch_along_its_own_axis() {
                         time_ns,
                         id: 1,
                         phase,
-                        x: 60,
+                        x: 60.0,
                         y,
                         pressure: None,
                         touch_major: None,
@@ -297,12 +304,12 @@ fn a_rotated_slider_tracks_mouse_and_touch_along_its_own_axis() {
             } else if step == 0 {
                 pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
                     button: MouseButton::Left,
-                    x: 60,
+                    x: 60.0,
                     y,
                     click_count: 1,
                 }));
             } else {
-                pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 60, y }));
+                pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 60.0, y }));
             }
         }
         value.get()
@@ -510,7 +517,7 @@ fn select_popups_and_text_carets_report_window_positions() {
     );
     pipeline.layout_initial();
     frame(&mut pipeline);
-    press(&mut pipeline, 60, 60);
+    press(&mut pipeline, 60.0, 60.0);
     let root = pipeline.element_tree().root().unwrap();
     assert!(find(root, "").is_some());
     let state = pipeline.element_tree().focused_text_input_state().unwrap();

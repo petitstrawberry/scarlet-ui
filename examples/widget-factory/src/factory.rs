@@ -265,13 +265,13 @@ impl Specimen {
             self.refresh_frame();
         }
     }
-    fn point(&self, x: i32, y: i32) -> Point {
+    fn point(&self, x: f32, y: f32) -> Point {
         Point::new(
-            (x as f32 / self.paper_width()).clamp(0.0, 1.0),
-            (y as f32 / Self::PAPER_HEIGHT).clamp(0.0, 1.0),
+            (x / self.paper_width()).clamp(0.0, 1.0),
+            (y / Self::PAPER_HEIGHT).clamp(0.0, 1.0),
         )
     }
-    fn begin_stroke(&self, x: i32, y: i32) {
+    fn begin_stroke(&self, x: f32, y: f32) {
         let mut strokes = self.strokes.get();
         if strokes.len() >= 128 || strokes.iter().map(|s| s.points.len()).sum::<usize>() >= 4096 {
             return;
@@ -285,7 +285,7 @@ impl Specimen {
         self.strokes.set(strokes);
         self.refresh_frame();
     }
-    fn extend_stroke(&self, x: i32, y: i32) {
+    fn extend_stroke(&self, x: f32, y: f32) {
         if !self.active.get() {
             return;
         }
@@ -2806,14 +2806,14 @@ mod tests {
             for event in [
                 MouseEvent::ButtonPressed {
                     button: MouseButton::Left,
-                    x: 180,
-                    y: 16,
+                    x: 180.0,
+                    y: 16.0,
                     click_count: 1,
                 },
                 MouseEvent::ButtonReleased {
                     button: MouseButton::Left,
-                    x: 180,
-                    y: 16,
+                    x: 180.0,
+                    y: 16.0,
                     click_count: 1,
                 },
             ] {
@@ -3093,10 +3093,10 @@ mod tests {
                         ) {
                             return element.handle_event(
                                 &Event::Mouse(MouseEvent::Wheel {
-                                    delta_x: 0,
-                                    delta_y: -10_000,
-                                    x: 4,
-                                    y: 120,
+                                    delta_x: 0.0,
+                                    delta_y: -10_000.0,
+                                    x: 4.0,
+                                    y: 120.0,
                                     phase: scarlet_ui::event::WheelPhase::Started,
                                     source: scarlet_ui::event::ScrollSource::Trackpad,
                                 }),
@@ -3427,10 +3427,10 @@ mod tests {
                 root.layout(LayoutConstraints::tight(app.content_width(), 180.0));
                 root.children_mut()[0].handle_event(
                     &Event::Mouse(MouseEvent::Wheel {
-                        delta_x: 0,
-                        delta_y: -10_000,
-                        x: 4,
-                        y: 80,
+                        delta_x: 0.0,
+                        delta_y: -10_000.0,
+                        x: 4.0,
+                        y: 80.0,
                         phase: scarlet_ui::event::WheelPhase::Started,
                         source: scarlet_ui::event::ScrollSource::Trackpad,
                     }),
@@ -3471,8 +3471,8 @@ mod tests {
             p.render_with_damage();
         }
         fn click(p: &mut RenderingPipeline, r: Rect) {
-            let x = (r.origin.x + r.size.width / 2.) as i32;
-            let y = (r.origin.y + r.size.height / 2.) as i32;
+            let x = r.origin.x + r.size.width / 2.;
+            let y = r.origin.y + r.size.height / 2.;
             event(p, MouseEvent::Moved { x, y });
             event(
                 p,
@@ -3528,8 +3528,8 @@ mod tests {
         click(&mut p, buttons[4]);
         assert_eq!(app.color.get(), 2);
         let slider = rects::<scarlet_ui::views::SliderRenderObject>(&p)[0];
-        let x = (slider.origin.x + slider.size.width * 0.85) as i32;
-        let y = (slider.origin.y + slider.size.height / 2.) as i32;
+        let x = slider.origin.x + slider.size.width * 0.85;
+        let y = slider.origin.y + slider.size.height / 2.;
         event(
             &mut p,
             MouseEvent::ButtonPressed {
@@ -3550,8 +3550,8 @@ mod tests {
         );
         assert!(app.line_width.get() > 5.);
         let paper = rects::<scarlet_ui::SgfxCanvasRenderObject>(&p)[0];
-        let x = paper.origin.x as i32 + 35;
-        let y = paper.origin.y as i32 + 40;
+        let x = paper.origin.x + 35.0;
+        let y = paper.origin.y + 40.0;
         event(
             &mut p,
             MouseEvent::ButtonPressed {
@@ -3565,16 +3565,16 @@ mod tests {
         event(
             &mut p,
             MouseEvent::Moved {
-                x: x + 35,
-                y: y + 20,
+                x: x + 35.0,
+                y: y + 20.0,
             },
         );
         event(
             &mut p,
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 500,
-                y: y + 30,
+                x: 500.0,
+                y: y + 30.0,
                 click_count: 1,
             },
         );
@@ -3590,8 +3590,8 @@ mod tests {
         p.render_with_damage();
         assert_eq!(app.strokes.get(), drawn);
         let paper = rects::<scarlet_ui::SgfxCanvasRenderObject>(&p)[0];
-        let x = paper.origin.x as i32 + 20;
-        let y = paper.origin.y as i32 + 20;
+        let x = paper.origin.x + 20.0;
+        let y = paper.origin.y + 20.0;
         event(
             &mut p,
             MouseEvent::ButtonPressed {
@@ -3614,8 +3614,8 @@ mod tests {
         event(
             &mut p,
             MouseEvent::Moved {
-                x: x + 70,
-                y: y + 20,
+                x: x + 70.0,
+                y: y + 20.0,
             },
         );
         assert_eq!(app.strokes.get(), canceled);
@@ -3660,7 +3660,7 @@ mod tests {
                 .find_map(|child| paper_origin(child.as_ref(), origin))
         }
         let paper = paper_origin(pipeline.element_tree().root().unwrap(), Point::ZERO).unwrap();
-        let start = ((paper.x + 20.0) as i32, (paper.y + 20.0) as i32);
+        let start = (paper.x + 20.0, paper.y + 20.0);
         let mut serial = 0;
         let mut send = |id, phase, x, y| {
             serial += 1;
@@ -3688,35 +3688,35 @@ mod tests {
             app.strokes.get()[3].points[0],
             Point::new(20.0 / 376.0, 20.0 / 184.0)
         );
-        send(1, TouchPhase::Move, 90, 100);
+        send(1, TouchPhase::Move, 90.0, 100.0);
         assert!(
             app.active.get(),
             "awarded drag keeps drawing after press cancellation"
         );
-        send(1, TouchPhase::Up, 450, 250);
+        send(1, TouchPhase::Up, 450.0, 250.0);
         assert!(!app.active.get());
         assert_eq!(
             app.strokes.get()[3].points.last(),
             Some(&Point::new(1.0, 1.0))
         );
         let released = app.strokes.get();
-        send(1, TouchPhase::Move, 100, 100);
+        send(1, TouchPhase::Move, 100.0, 100.0);
         assert_eq!(app.strokes.get(), released);
 
         // A second finger outside the paper must cancel even a pending stroke.
         send(2, TouchPhase::Down, start.0, start.1);
-        send(3, TouchPhase::Down, 20, 250);
+        send(3, TouchPhase::Down, 20.0, 250.0);
         assert!(!app.active.get());
         let interrupted = app.strokes.get();
-        send(2, TouchPhase::Move, 150, 120);
-        send(3, TouchPhase::Up, 20, 250);
-        send(2, TouchPhase::Up, 150, 120);
+        send(2, TouchPhase::Move, 150.0, 120.0);
+        send(3, TouchPhase::Up, 20.0, 250.0);
+        send(2, TouchPhase::Up, 150.0, 120.0);
         assert_eq!(app.strokes.get(), interrupted);
-        send(4, TouchPhase::Down, 40, 80);
-        send(4, TouchPhase::Move, 80, 110);
-        send(4, TouchPhase::Cancel, 80, 110);
+        send(4, TouchPhase::Down, 40.0, 80.0);
+        send(4, TouchPhase::Move, 80.0, 110.0);
+        send(4, TouchPhase::Cancel, 80.0, 110.0);
         let canceled = app.strokes.get();
-        send(4, TouchPhase::Move, 120, 130);
+        send(4, TouchPhase::Move, 120.0, 130.0);
         assert_eq!(app.strokes.get(), canceled);
         assert!(!app.active.get());
         assert_eq!(app.touch_id.get(), None);
@@ -3730,14 +3730,14 @@ mod tests {
             color: Specimen::COLORS[0],
             width: 3.0,
         }]);
-        app.begin_stroke(10, 10);
+        app.begin_stroke(10.0, 10.0);
         assert!(!app.active.get());
         assert_eq!(app.strokes.get().len(), 1);
         app.active.set(true);
-        app.extend_stroke(20, 20);
+        app.extend_stroke(20.0, 20.0);
         assert_eq!(app.strokes.get()[0].points.len(), 4096);
         app.clear();
-        app.begin_stroke(10, 10);
+        app.begin_stroke(10.0, 10.0);
         assert!(app.active.get());
         assert_eq!(app.strokes.get()[0].points.len(), 1);
         assert_eq!(app.frame.get().draw_count(), 1);
@@ -3762,7 +3762,7 @@ mod tests {
                 .iter()
                 .find_map(|child| find_element(child.as_ref(), predicate))
         }
-        fn sidebar_label(pipeline: &RenderingPipeline, label: &str) -> (i32, i32) {
+        fn sidebar_label(pipeline: &RenderingPipeline, label: &str) -> (f32, f32) {
             let tree = pipeline.element_tree();
             let id = find_element(tree.root().unwrap(), &|element| {
                 element.type_name_debug().contains("NavigationSidebar")
@@ -3781,7 +3781,7 @@ mod tests {
                 .iter()
                 .find_map(|command| match command {
                     PaintCommand::DrawText { text, position, .. } if text == label => {
-                        Some((position.x as i32 + 4, position.y as i32 + 8))
+                        Some((position.x + 4.0, position.y + 8.0))
                     }
                     _ => None,
                 })
@@ -3796,7 +3796,7 @@ mod tests {
                 })
             })
         }
-        fn click(pipeline: &mut RenderingPipeline, (x, y): (i32, i32)) {
+        fn click(pipeline: &mut RenderingPipeline, (x, y): (f32, f32)) {
             for event in [
                 MouseEvent::Moved { x, y },
                 MouseEvent::ButtonPressed {
@@ -3843,7 +3843,7 @@ mod tests {
                 .position();
             Point::new(origin.x + pos.x, origin.y + pos.y)
         });
-        click(&mut pipeline, (origin.x as i32 + 40, origin.y as i32 + 45));
+        click(&mut pipeline, (origin.x + 40.0, origin.y + 45.0));
         for event in [
             KeyEvent::Pressed {
                 keycode: KeyCode::End,
@@ -3937,18 +3937,18 @@ mod tests {
             assert_eq!(render_object.effective_axis(), SplitAxis::Vertical);
 
             let initial_extent = render_object.first_extent();
-            let divider_y = initial_extent.round() as i32;
+            let divider_y = initial_extent.round();
             assert!(render_object.handle_event(
                 &Event::Mouse(MouseEvent::ButtonPressed {
                     button: MouseButton::Left,
-                    x: 20,
+                    x: 20.0,
                     y: divider_y,
                     click_count: 1,
                 }),
                 Phase::Target,
             ));
             assert!(render_object.handle_event(
-                &Event::Mouse(MouseEvent::Moved { x: 20, y: 100 }),
+                &Event::Mouse(MouseEvent::Moved { x: 20.0, y: 100.0 }),
                 Phase::Target,
             ));
             assert!(render_object.first_extent() > initial_extent + 20.0);
@@ -4023,7 +4023,7 @@ mod tests {
         use scarlet_ui::event::{Event, MouseButton, MouseEvent};
         use scarlet_ui::renderer::{PaintCommand, PaintContext};
         use scarlet_ui::{ComponentElement, RenderingPipeline, SceneBuilder};
-        fn label_position(element: &dyn Element, parent: Point) -> Option<(i32, i32)> {
+        fn label_position(element: &dyn Element, parent: Point) -> Option<(f32, f32)> {
             let origin = Point::new(
                 parent.x + element.position().x,
                 parent.y + element.position().y,
@@ -4033,7 +4033,7 @@ mod tests {
                 element.render_object().unwrap().paint(&mut ctx, origin);
                 return ctx.commands().iter().find_map(|command| match command {
                     PaintCommand::DrawText { text, position, .. } if text == "Controls" => {
-                        Some((position.x as i32 + 4, position.y as i32 + 8))
+                        Some((position.x + 4.0, position.y + 8.0))
                     }
                     _ => None,
                 });
@@ -4160,11 +4160,11 @@ mod tests {
             original[0].1.size.height > size.height,
             "the layer covers the entire scroll content"
         );
-        for delta in [-4, -4, -40] {
+        for delta in [-4.0, -4.0, -40.0] {
             pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-                x: 100,
-                y: 100,
-                delta_x: 0,
+                x: 100.0,
+                y: 100.0,
+                delta_x: 0.0,
                 delta_y: delta,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
@@ -4201,7 +4201,7 @@ mod tests {
             (element.children().iter()).find_map(|child| label(child.as_ref(), origin))
         }
         let size = Size::new(860., 560.);
-        for scrolled in [500, 580] {
+        for scrolled in [500.0, 580.0] {
             let app = WidgetFactory::new();
             app.viewport.set(size);
             app.navigation().selected_index_state().set(2);
@@ -4218,9 +4218,9 @@ mod tests {
             pipeline.layout_initial();
             pipeline.render_for_present().unwrap();
             pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-                x: size.width as i32 - 100,
-                y: 300,
-                delta_x: 0,
+                x: size.width - 100.0,
+                y: 300.0,
+                delta_x: 0.0,
                 delta_y: -scrolled,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,

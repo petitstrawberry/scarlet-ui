@@ -24,7 +24,7 @@ fn at_top(view: impl View + Clone) -> impl View + Clone {
 
 fn move_to(host: &mut Host, at: Point) {
     let (x, y) = (at.x as i32, at.y as i32);
-    host.mouse(MouseEvent::Moved { x, y });
+    host.mouse(MouseEvent::Moved { x: x as f32, y: y as f32 });
 }
 
 fn beside(at: Point, x: f32, y: f32) -> Point {
@@ -116,10 +116,10 @@ fn a_finger_drags_what_a_pointer_does() {
             &Event::TouchGesture(TouchGesture::Drag {
                 id,
                 phase,
-                x,
-                y: 10,
-                delta_x: 0,
-                delta_y: 0,
+                x: x as f32,
+                y: 10.0,
+                delta_x: 0.0,
+                delta_y: 0.0,
             }),
             Phase::Target,
         )
@@ -276,8 +276,8 @@ fn only_the_picker_is_drawn_again_during_a_drag() {
     host.pipeline.set_paint_backend(Box::new(Commands));
     let press = MouseEvent::ButtonPressed {
         button: MouseButton::Left,
-        x: area.center().x as i32,
-        y: area.center().y as i32,
+        x: area.center().x,
+        y: area.center().y,
         click_count: 1,
     };
     host.pipeline.handle_event(&Event::Mouse(press));
@@ -285,8 +285,8 @@ fn only_the_picker_is_drawn_again_during_a_drag() {
         // Without the check of the whole picture, which draws everything.
         let at = beside(area.center(), x, 0.0);
         host.pipeline.handle_event(&Event::Mouse(MouseEvent::Moved {
-            x: at.x as i32,
-            y: at.y as i32,
+            x: at.x,
+            y: at.y,
         }));
         host.pipeline.render_for_present().unwrap();
     };
@@ -421,10 +421,10 @@ fn a_time_is_clicked_dragged_and_turned() {
     assert_eq!(at.get(), time(23, 28));
     let (x, y) = (minutes.x as i32, minutes.y as i32);
     host.mouse(MouseEvent::Wheel {
-        delta_x: 0,
-        delta_y: -40,
-        x,
-        y,
+        delta_x: 0.0,
+        delta_y: -40.0,
+        x: x as f32,
+        y: y as f32,
         source: ScrollSource::Wheel,
         phase: crate::event::WheelPhase::Moved,
     });
@@ -651,10 +651,10 @@ fn a_touchpad_moves_a_column_the_way_a_drag_does() {
     at.set(time(9, 30));
     host.frame();
     host.mouse(MouseEvent::Wheel {
-        delta_x: 0,
-        delta_y: 60,
-        x: minutes.x as i32,
-        y: minutes.y as i32,
+        delta_x: 0.0,
+        delta_y: 60.0,
+        x: minutes.x,
+        y: minutes.y,
         source: ScrollSource::Trackpad,
         phase: crate::event::WheelPhase::Moved,
     });

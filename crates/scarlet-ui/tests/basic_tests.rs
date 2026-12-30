@@ -192,7 +192,7 @@ mod tests {
         use scarlet_ui::prelude::*;
 
         let _event = Event::PointerLockChanged { locked: true };
-        let _motion = MouseEvent::RelativeMotion { dx: 3, dy: -2 };
+        let _motion = MouseEvent::RelativeMotion { dx: 3.0, dy: -2.0 };
         let _view = Text::new("pointer target")
             .on_mouse_delta(|_, _| {})
             .on_mouse_button(|button, pressed| matches!(button, MouseButton::Left) && pressed);

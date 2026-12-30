@@ -55,7 +55,7 @@ fn main() {
     let args: Vec<_> = std::env::args().collect();
     let case = args.get(1).cloned().unwrap_or("plain".into());
     let seconds: f64 = args.get(2).map(|s| s.parse().unwrap()).unwrap_or(10.);
-    let delta: i32 = args.get(3).map(|s| s.parse().unwrap()).unwrap_or(128);
+    let delta: f32 = args.get(3).map(|s| s.parse().unwrap()).unwrap_or(128.0);
     let update_every: usize = args.get(4).map(|s| s.parse().unwrap()).unwrap_or(0);
     let covers: Rc<Vec<_>> = Rc::new(
         (0..64)
@@ -142,9 +142,9 @@ fn main() {
             items.set(model);
         }
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            x: 700,
-            y: 400,
-            delta_x: 0,
+            x: 700.0,
+            y: 400.0,
+            delta_x: 0.0,
             delta_y: if (count / 300) % 2 == 0 {
                 -delta
             } else {

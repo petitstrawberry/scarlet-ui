@@ -45,11 +45,11 @@ impl Host {
         self.tree = self.pipeline.accessibility_tree();
     }
 
-    fn wheel(&mut self, delta_y: i32) {
+    fn wheel(&mut self, delta_y: f32) {
         self.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            x: 50,
-            y: 100,
-            delta_x: 0,
+            x: 50.0,
+            y: 100.0,
+            delta_x: 0.0,
             delta_y: -delta_y,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
@@ -116,17 +116,17 @@ fn scrolling_moves_what_is_visible_by_what_was_scrolled() {
         assert_eq!(before[0].0, 0);
         for step in 0..60 {
             // Down, up a little, far down and back.
-            let delta = [30, -20, 90, 10, -70, 60][step % 6];
+            let delta = [30.0, -20.0, 90.0, 10.0, -70.0, 60.0][step % 6];
             host.wheel(delta);
             let after = host.check(|id| id + 1);
             if before[0].0 > 0 && after[0].0 > 0 {
-                check_moved(&before, &after, -(delta as f32));
+                check_moved(&before, &after, -delta);
             }
             before = after;
         }
-        host.wheel(1_000_000);
-        host.wheel(1_000_000);
-        host.wheel(1_000_000);
+        host.wheel(1_000_000.0);
+        host.wheel(1_000_000.0);
+        host.wheel(1_000_000.0);
         let rows = host.check(|id| id + 1);
         assert_eq!(rows.last().unwrap().0, 199);
         let end = host
@@ -139,11 +139,11 @@ fn scrolling_moves_what_is_visible_by_what_was_scrolled() {
         // All the way back past items that have not been built.
         for _ in 0..30 {
             let before = host.check(|id| id + 1);
-            host.wheel(-45);
+            host.wheel(-45.0);
             check_moved(&before, &host.check(|id| id + 1), 45.0);
         }
-        host.wheel(-1_000_000);
-        host.wheel(-1_000_000);
+        host.wheel(-1_000_000.0);
+        host.wheel(-1_000_000.0);
         assert_eq!(host.check(|id| id + 1)[0].0, 0);
     }
 }
@@ -175,7 +175,7 @@ fn items_added_above_leave_the_visible_ones_in_place() {
     let ids = State::new(generate_state_id(), (100..200).collect::<Vec<_>>());
     let mut host = Host::new(Chat(ids.clone()));
     for _ in 0..10 {
-        host.wheel(100);
+        host.wheel(100.0);
     }
     let before = host.check(|id| id + 1);
     assert!(before[0].0 > 110, "{before:?}");

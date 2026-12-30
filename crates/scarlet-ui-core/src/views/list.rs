@@ -629,10 +629,10 @@ mod tests {
         pipeline.render_with_damage();
         assert_eq!(scroll_geometry::<usize>(&pipeline).1.height, 2000.);
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -100_000,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -100_000.0,
+            x: 20.0,
+            y: 20.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -659,10 +659,10 @@ mod tests {
         }
         assert_eq!(scroll_geometry::<usize>(&pipeline).1.height, 3000.);
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -100_000,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -100_000.0,
+            x: 20.0,
+            y: 20.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -693,10 +693,10 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render_with_damage();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -100_000,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -100_000.0,
+            x: 20.0,
+            y: 20.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -768,10 +768,10 @@ mod tests {
         }
         clones.store(0, Ordering::Relaxed);
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -600,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -600.0,
+            x: 20.0,
+            y: 20.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -847,10 +847,10 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -400,
-            x: 100,
-            y: 400,
+            delta_x: 0.0,
+            delta_y: -400.0,
+            x: 100.0,
+            y: 400.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -899,10 +899,10 @@ mod tests {
         pipeline.render();
         let id = find_scroll_id(pipeline.element_tree().root().unwrap()).unwrap();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: -400,
-            delta_y: 0,
-            x: 400,
-            y: 50,
+            delta_x: -400.0,
+            delta_y: 0.0,
+            x: 400.0,
+            y: 50.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -962,10 +962,10 @@ mod tests {
         )
         .expect("list should contain a ScrollView element");
         let wheel = Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -400,
-            x: 10,
-            y: 10,
+            delta_x: 0.0,
+            delta_y: -400.0,
+            x: 10.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         });
@@ -1041,10 +1041,10 @@ mod anchor_tests {
         pipeline.layout_initial();
         pipeline.render_with_damage();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            x: 20,
-            y: 20,
-            delta_x: 0,
-            delta_y: -400,
+            x: 20.0,
+            y: 20.0,
+            delta_x: 0.0,
+            delta_y: -400.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));

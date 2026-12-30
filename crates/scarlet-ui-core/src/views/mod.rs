@@ -9,6 +9,8 @@ mod button;
 mod canvas;
 pub mod containers;
 mod content_shell;
+#[cfg(test)]
+mod control_tests;
 pub(crate) mod controls;
 mod divider;
 pub(crate) mod drag_drop;

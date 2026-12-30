@@ -407,7 +407,7 @@ impl ControlRenderObject {
     }
 
     fn take_mouse(&mut self, event: &MouseEvent) -> bool {
-        let at = |x: &i32, y: &i32| Point::new(*x as f32, *y as f32);
+        let at = |x: &f32, y: &f32| Point::new(*x, *y);
         match event {
             MouseEvent::Entered { x, y } | MouseEvent::Moved { x, y } => {
                 self.hovered = Some(at(x, y));
@@ -455,7 +455,7 @@ impl ControlRenderObject {
                 ..
             } => {
                 let in_steps = *source == ScrollSource::Wheel;
-                return self.control.wheel(at(x, y), *delta_y as f32, in_steps);
+                return self.control.wheel(at(x, y), *delta_y, in_steps);
             }
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
@@ -571,7 +571,7 @@ impl ElementRenderObject for ControlRenderObject {
                 y,
                 ..
             }) if phase == Phase::Target && self.enabled => {
-                let at = Point::new(*x as f32, *y as f32);
+                let at = Point::new(*x, *y);
                 self.drag(Holder::Touch(*id), at, *step)
             }
             _ => false,

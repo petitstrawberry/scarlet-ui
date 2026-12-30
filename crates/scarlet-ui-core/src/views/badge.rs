@@ -468,7 +468,7 @@ mod tests {
         host.click(AccessibilityRole::Button, "Inbox");
         assert_eq!(presses.get(), 1);
         count.set(0);
-        host.mouse(MouseEvent::Moved { x: 1, y: 1 });
+        host.mouse(MouseEvent::Moved { x: 1.0, y: 1.0 });
         host.tick(1000);
         host.tick(1000);
         let mut other = Host::new(VStack::new((
@@ -476,7 +476,7 @@ mod tests {
             IconView::new(Icon::Home),
         )));
         other.click(AccessibilityRole::Button, "Inbox");
-        other.mouse(MouseEvent::Moved { x: 1, y: 1 });
+        other.mouse(MouseEvent::Moved { x: 1.0, y: 1.0 });
         other.tick(1000);
         other.tick(1000);
         assert!(host.screen == other.screen);

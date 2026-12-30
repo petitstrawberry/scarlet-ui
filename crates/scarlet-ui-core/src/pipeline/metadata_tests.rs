@@ -102,19 +102,19 @@ fn slider_motion_and_noop_rebuild_do_not_rescan_focus_popups_or_sibling_metadata
         .unwrap();
     let mouse = |x| {
         Event::Mouse(MouseEvent::Moved {
-            x: origin.x as i32 + x,
-            y: origin.y as i32 + 10,
+            x: origin.x + x,
+            y: origin.y + 10.0,
         })
     };
     p.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
         button: MouseButton::Left,
-        x: origin.x as i32 + 60,
-        y: origin.y as i32 + 10,
+        x: origin.x + 60.0,
+        y: origin.y + 10.0,
         click_count: 1,
     }));
     p.render_for_present().unwrap();
     // Reconcile the newly acquired focus once, then every motion is pure paint.
-    for x in [70, 90, 110, 130] {
+    for x in [70.0, 90.0, 110.0, 130.0] {
         p.reset_paint_test_counters();
         p.retained_paint.sync_visits = 0;
         p.retained_paint.indexed_syncs = 0;

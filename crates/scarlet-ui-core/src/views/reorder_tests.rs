@@ -66,11 +66,11 @@ impl List {
         self.host.frame();
     }
 
-    fn scroll(&mut self, by: i32) {
+    fn scroll(&mut self, by: f32) {
         self.host.send(MouseEvent::Wheel {
-            x: 50,
-            y: 100,
-            delta_x: 0,
+            x: 50.0,
+            y: 100.0,
+            delta_x: 0.0,
             delta_y: -by,
             source: ScrollSource::Trackpad,
             phase: WheelPhase::Moved,
@@ -91,27 +91,27 @@ fn rows_make_room_while_one_is_dragged() {
     let mut list = list(4);
     list.selected.set(Some(1));
     // A click has the list take the focus.
-    list.host.press(50, 20);
-    list.host.release(50, 20);
-    list.host.move_to(299, 199);
+    list.host.press(50.0, 20.0);
+    list.host.release(50.0, 20.0);
+    list.host.move_to(299.0, 199.0);
     let before = list.host.screen.clone();
-    list.host.press(50, 20);
-    list.host.move_to(50, 30);
+    list.host.press(50.0, 20.0);
+    list.host.move_to(50.0, 30.0);
     assert_eq!(list.first(4), [0, 1, 2, 3]);
-    list.host.move_to(50, 60);
+    list.host.move_to(50.0, 60.0);
     assert_eq!(list.first(4), [1, 0, 2, 3]);
-    list.host.move_to(50, 100);
+    list.host.move_to(50.0, 100.0);
     assert_eq!(list.first(4), [1, 2, 0, 3]);
     assert_eq!(list.selected.get(), Some(0), "it stays with its item");
     assert!(list.moves.borrow().is_empty());
-    list.host.release(50, 100);
+    list.host.release(50.0, 100.0);
     list.host.tick(500);
     assert_eq!(*list.moves.borrow(), [(0, 2)]);
     assert_eq!(list.first(4), [1, 2, 0, 3]);
     // Back again, and all looks as before: nothing is left translucent.
-    list.host.drag((50, 100), (50, 10));
+    list.host.drag((50.0, 100.0), (50.0, 10.0));
     assert_eq!(list.first(4), [0, 1, 2, 3]);
-    list.host.move_to(299, 199);
+    list.host.move_to(299.0, 199.0);
     list.host.frame();
     assert!(list.host.screen == before);
 }
@@ -120,8 +120,8 @@ fn rows_make_room_while_one_is_dragged() {
 fn a_cancelled_drag_puts_the_item_back() {
     let mut list = list(4);
     list.selected.set(Some(0));
-    list.host.press(50, 20);
-    list.host.move_to(50, 100);
+    list.host.press(50.0, 20.0);
+    list.host.move_to(50.0, 100.0);
     assert_eq!(list.first(4), [1, 2, 0, 3].map(|item| item));
     assert_eq!(list.selected.get(), Some(2));
     let escape = KeyEvent::Pressed {
@@ -138,7 +138,7 @@ fn a_cancelled_drag_puts_the_item_back() {
 #[test]
 fn below_the_last_row_is_the_end() {
     let mut list = list(3);
-    list.host.drag((50, 20), (50, 180));
+    list.host.drag((50.0, 20.0), (50.0, 180.0));
     assert_eq!(list.first(3), [1, 2, 0]);
     assert_eq!(*list.moves.borrow(), [(0, 2)]);
 }
@@ -148,27 +148,27 @@ fn a_drag_at_the_edge_goes_far_and_the_list_does_not_jump() {
     let mut list = list(100);
     list.selected.set(Some(0));
     list.host.frame();
-    list.host.press(50, 60);
-    list.host.move_to(50, 80);
-    list.host.move_to(50, 198);
+    list.host.press(50.0, 60.0);
+    list.host.move_to(50.0, 80.0);
+    list.host.move_to(50.0, 198.0);
     for _ in 0..60 {
         list.host.tick(16);
     }
-    list.host.move_to(50, 100);
+    list.host.move_to(50.0, 100.0);
     let at = list.items.get().iter().position(|item| *item == 1).unwrap();
     assert!(at > 8, "{at}");
     let top = list.top();
     assert_eq!(list.selected.get(), Some(0));
-    list.host.release(50, 100);
+    list.host.release(50.0, 100.0);
     list.host.tick(500);
     assert_eq!(list.top(), top, "no jump to the selection");
     // Up over the selection, which is far away.
     list.selected.set(Some(at - 1));
     list.host.frame();
     let top = list.top();
-    list.host.press(50, 100);
-    list.host.move_to(50, 60);
-    list.host.release(50, 60);
+    list.host.press(50.0, 100.0);
+    list.host.move_to(50.0, 60.0);
+    list.host.release(50.0, 60.0);
     list.host.tick(500);
     assert_eq!(list.top(), top);
     // Choosing another one scrolls there as ever.
@@ -180,8 +180,8 @@ fn a_drag_at_the_edge_goes_far_and_the_list_does_not_jump() {
 #[test]
 fn alt_and_the_arrow_keys_move_the_selected_item() {
     let mut list = list(3);
-    list.host.press(50, 20);
-    list.host.release(50, 20);
+    list.host.press(50.0, 20.0);
+    list.host.release(50.0, 20.0);
     list.selected.set(Some(0));
     list.host.frame();
     list.alt(KeyCode::Down);
@@ -197,17 +197,17 @@ fn alt_and_the_arrow_keys_move_the_selected_item() {
 fn a_list_with_keys_does_not_scroll_along_with_the_dragged_item() {
     let mut list = list_of(100, |view| view.item_key(|item| (*item).into()));
     let top = list.row(0);
-    list.scroll(400);
+    list.scroll(400.0);
     assert_eq!(list.row(10), top);
     // The topmost visible row, which the list keeps in its place otherwise.
-    list.host.press(50, 20);
-    list.host.move_to(50, 60);
+    list.host.press(50.0, 20.0);
+    list.host.move_to(50.0, 60.0);
     list.lay_out();
     assert_eq!(list.row(11), top);
-    list.host.move_to(50, 100);
+    list.host.move_to(50.0, 100.0);
     assert_eq!(list.row(11), top);
     assert_eq!(list.items.get()[10..14], [11, 12, 10, 13]);
-    list.host.release(50, 100);
+    list.host.release(50.0, 100.0);
     list.host.tick(500);
     assert_eq!(*list.moves.borrow(), [(10, 12)]);
     // What is seen stays when the application adds something above it.

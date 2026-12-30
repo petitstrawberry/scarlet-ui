@@ -332,7 +332,7 @@ pub(crate) fn handle_text_view_mouse(
     match *event {
         MouseEvent::Moved { x, y } | MouseEvent::Entered { x, y } if !render_object.dragging => {
             if let Some(callback) = &view.on_hover {
-                callback(render_object.hit_at_point(Point::new(x as f32, y as f32)));
+                callback(render_object.hit_at_point(Point::new(x, y)));
             }
         }
         MouseEvent::Exited { .. } => {
@@ -354,7 +354,7 @@ pub(crate) fn handle_text_view_mouse(
             }
             if render_object.pointer_modifiers.primary()
                 && let Some(callback) = &view.on_modified_click
-                && let Some(hit) = render_object.hit_at_point(Point::new(x as f32, y as f32))
+                && let Some(hit) = render_object.hit_at_point(Point::new(x, y))
             {
                 render_object.dragging = false;
                 callback(hit);
@@ -398,8 +398,8 @@ pub(crate) fn handle_text_view_mouse(
 pub(crate) fn handle_text_view_touch(
     view: &TextView,
     render_object: &mut TextViewRenderObject,
-    x: i32,
-    y: i32,
+    x: f32,
+    y: f32,
     select_word: bool,
 ) -> bool {
     let handled = handle_primary_click(view, render_object, x, y, if select_word { 2 } else { 1 });
@@ -483,8 +483,8 @@ fn handle_primary_shortcut(
 fn handle_primary_click(
     view: &TextView,
     render_object: &mut TextViewRenderObject,
-    x: i32,
-    y: i32,
+    x: f32,
+    y: f32,
     click_count: u8,
 ) -> bool {
     render_object.set_focused(true);
@@ -502,7 +502,7 @@ fn handle_primary_click(
                 caret: position,
             };
             render_object.dragging = true;
-            render_object.drag_pointer = Some(Point::new(x as f32, y as f32));
+            render_object.drag_pointer = Some(Point::new(x, y));
         }
         2 => {
             render_object.selection = word_selection(render_object, position.byte);
@@ -522,22 +522,22 @@ fn handle_primary_click(
 fn handle_drag_selection(
     view: &TextView,
     render_object: &mut TextViewRenderObject,
-    x: i32,
-    y: i32,
+    x: f32,
+    y: f32,
 ) -> bool {
     if !render_object.dragging {
         return false;
     }
-    render_object.drag_pointer = Some(Point::new(x as f32, y as f32));
+    render_object.drag_pointer = Some(Point::new(x, y));
     let layout = &render_object.layout;
     // Capture already delivers the original drag outside the widget. Clamp
     // only its text hit, retaining the real pointer for edge scrolling.
     let point = Point::new(
-        (x as f32).clamp(
+        x.clamp(
             layout.text_origin_x,
             (render_object.size.width - render_object.padding).max(layout.text_origin_x),
         ),
-        (y as f32).clamp(
+        y.clamp(
             render_object.padding,
             (render_object.visible_bottom() - render_object.padding - 0.01)
                 .max(render_object.padding),
@@ -577,7 +577,7 @@ pub(crate) fn advance_text_selection_drag(
         return false;
     }
     if let Some(point) = render_object.drag_pointer {
-        handle_drag_selection(view, render_object, point.x as i32, point.y as i32);
+        handle_drag_selection(view, render_object, point.x, point.y);
     }
     true
 }
@@ -621,13 +621,13 @@ pub(crate) fn handle_text_view_scroll_gesture(
 fn scroll_view(
     view: &TextView,
     render_object: &mut TextViewRenderObject,
-    delta_x: i32,
-    delta_y: i32,
+    delta_x: f32,
+    delta_y: f32,
 ) -> bool {
     let previous = render_object.scroll;
     let requested = super::TextViewScroll {
-        x: render_object.scroll.x - delta_x as f32,
-        y: render_object.scroll.y - delta_y as f32,
+        x: render_object.scroll.x - delta_x,
+        y: render_object.scroll.y - delta_y,
     };
     set_scroll(view, render_object, requested);
     render_object.scroll != previous
@@ -694,8 +694,8 @@ fn set_scroll(
 }
 
 /// The position nearest to a click, which may be beside or below the text.
-fn hit_test_mouse(render_object: &TextViewRenderObject, x: i32, y: i32) -> Option<TextPosition> {
-    let point = Point::new(x as f32, y as f32);
+fn hit_test_mouse(render_object: &TextViewRenderObject, x: f32, y: f32) -> Option<TextPosition> {
+    let point = Point::new(x, y);
     render_object
         .layout
         .hit_test_clamped(point)

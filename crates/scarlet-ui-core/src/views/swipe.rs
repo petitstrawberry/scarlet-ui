@@ -352,8 +352,8 @@ impl SwipeRenderObject {
             .collect()
     }
 
-    fn button_at(&self, x: i32, y: i32) -> Option<usize> {
-        let point = Point::new(x as f32, y as f32);
+    fn button_at(&self, x: f32, y: f32) -> Option<usize> {
+        let point = Point::new(x, y);
         self.buttons().iter().position(|rect| rect.contains(point))
     }
 
@@ -383,7 +383,7 @@ impl SwipeRenderObject {
                     }
                     self.begin(Pusher::Trackpad);
                 }
-                self.push(Pusher::Trackpad, *delta_x as f32);
+                self.push(Pusher::Trackpad, *delta_x);
             }
             WheelPhase::Ended => self.end(Pusher::Trackpad, false),
             WheelPhase::Cancelled => self.end(Pusher::Trackpad, true),
@@ -470,7 +470,7 @@ impl ElementRenderObject for SwipeRenderObject {
         else {
             return false;
         };
-        let (x, y) = (delta_x as f32, delta_y as f32);
+        let (x, y) = (delta_x, delta_y);
         let direction = if self.is_shut() {
             x
         } else {
@@ -499,7 +499,7 @@ impl ElementRenderObject for SwipeRenderObject {
                         if self.gesture.is_none() {
                             self.begin(by);
                         }
-                        self.push(by, *delta_x as f32);
+                        self.push(by, *delta_x);
                     }
                     GesturePhase::Ended => self.end(by, false),
                     GesturePhase::Cancelled => self.end(by, true),

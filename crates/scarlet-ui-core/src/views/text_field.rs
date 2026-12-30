@@ -1268,8 +1268,8 @@ pub(crate) fn handle_text_field_mouse(
 pub(crate) fn handle_text_field_touch(
     field: &TextField,
     render_object: &mut TextFieldRenderObject,
-    x: i32,
-    y: i32,
+    x: f32,
+    y: f32,
     select_word: bool,
 ) -> bool {
     if press_clear(field, render_object, x, y) {
@@ -1284,10 +1284,10 @@ pub(crate) fn handle_text_field_touch(
 fn press_clear(
     field: &TextField,
     render_object: &mut TextFieldRenderObject,
-    x: i32,
-    y: i32,
+    x: f32,
+    y: f32,
 ) -> bool {
-    let at = Point::new(x as f32, y as f32);
+    let at = Point::new(x, y);
     let is_button = (render_object.clear_rect()).is_some_and(|button| button.contains(at));
     if is_button {
         render_object.set_focused(true);
@@ -1447,8 +1447,8 @@ fn move_caret(
 
 fn handle_primary_click(
     render_object: &mut TextFieldRenderObject,
-    x: i32,
-    y: i32,
+    x: f32,
+    y: f32,
     click_count: u8,
 ) -> bool {
     render_object.set_focused(true);
@@ -1483,7 +1483,7 @@ fn handle_primary_click(
     true
 }
 
-fn handle_drag_selection(render_object: &mut TextFieldRenderObject, x: i32, y: i32) -> bool {
+fn handle_drag_selection(render_object: &mut TextFieldRenderObject, x: f32, y: f32) -> bool {
     if !render_object.dragging {
         return false;
     }
@@ -1494,8 +1494,8 @@ fn handle_drag_selection(render_object: &mut TextFieldRenderObject, x: i32, y: i
     true
 }
 
-fn hit_test_mouse(render_object: &TextFieldRenderObject, x: i32, _y: i32) -> Option<TextPosition> {
-    let x = (x as f32).max(render_object.layout.text_origin_x);
+fn hit_test_mouse(render_object: &TextFieldRenderObject, x: f32, _y: f32) -> Option<TextPosition> {
+    let x = x.max(render_object.layout.text_origin_x);
     let y = render_object.layout.padding + render_object.layout.line_height * 0.5;
     render_object
         .layout
@@ -2125,7 +2125,7 @@ mod tests {
             &MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
                 x: text_x("ab"),
-                y: 10,
+                y: 10.0,
                 click_count: 1,
             }
         ));
@@ -2145,7 +2145,7 @@ mod tests {
             &field,
             &mut render_object,
             text_x("ab"),
-            10,
+            10.0,
             false,
         ));
         assert_eq!(render_object.selection, TextSelection::collapsed(2));
@@ -2165,7 +2165,7 @@ mod tests {
             &MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
                 x: text_x("a"),
-                y: 10,
+                y: 10.0,
                 click_count: 1,
             }
         ));
@@ -2176,7 +2176,7 @@ mod tests {
             &mut render_object,
             &MouseEvent::Moved {
                 x: text_x("abcd"),
-                y: 10,
+                y: 10.0,
             }
         ));
 
@@ -2189,7 +2189,7 @@ mod tests {
             &MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
                 x: text_x("abcd"),
-                y: 10,
+                y: 10.0,
                 click_count: 1,
             }
         ));
@@ -2208,7 +2208,7 @@ mod tests {
             &MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
                 x: text_x("hello wo"),
-                y: 10,
+                y: 10.0,
                 click_count: 2,
             }
         ));
@@ -2233,8 +2233,8 @@ mod tests {
         );
     }
 
-    fn text_x(prefix: &str) -> i32 {
-        (8.0 + crate::graphics::measure_text_sized(prefix, 14.0).0 as f32) as i32
+    fn text_x(prefix: &str) -> f32 {
+        8.0 + crate::graphics::measure_text_sized(prefix, 14.0).0 as f32
     }
 
     fn secure_field(text: &str) -> (State<String>, TextField, TextFieldRenderObject) {
@@ -2291,12 +2291,12 @@ mod tests {
         delete_surrounding_text(&view, &mut object, 3, 3);
         assert_eq!(state.get(), "👍🏽");
         // The pointer, too, and a double click does not show where words end.
-        let x = object.layout.text_origin_x as i32;
-        assert!(handle_primary_click(&mut object, x + 100, 20, 1));
+        let x = object.layout.text_origin_x;
+        assert!(handle_primary_click(&mut object, x + 100.0, 20.0, 1));
         assert_eq!(object.selection.caret.byte, state.get().len());
-        assert!(handle_primary_click(&mut object, x, 20, 1));
+        assert!(handle_primary_click(&mut object, x, 20.0, 1));
         assert_eq!(object.selection.caret.byte, 0);
-        assert!(handle_primary_click(&mut object, x, 20, 2));
+        assert!(handle_primary_click(&mut object, x, 20.0, 2));
         assert_eq!(object.selection.caret.byte, state.get().len());
         object.set_preedit_state("ab", 1, 1, &[]);
         assert_eq!(object.preedit, "••");

@@ -208,7 +208,7 @@ impl EventDispatcher {
             Event::Mouse(MouseEvent::Moved { x, y } | MouseEvent::Entered { x, y })
                 if contact.is_none() =>
             {
-                self.move_drag(element_tree, Point::new(*x as f32, *y as f32));
+                self.move_drag(element_tree, Point::new(*x, *y));
             }
             Event::Mouse(MouseEvent::Exited { .. }) if contact.is_none() => {
                 self.set_drag_target(None);
@@ -220,7 +220,7 @@ impl EventDispatcher {
                 y,
                 ..
             }) if contact.is_none() => {
-                self.move_drag(element_tree, Point::new(*x as f32, *y as f32));
+                self.move_drag(element_tree, Point::new(*x, *y));
                 self.drop_drag(element_tree);
             }
             Event::Mouse(
@@ -243,7 +243,7 @@ impl EventDispatcher {
                     if Some(change.id) != contact {
                         continue;
                     }
-                    let at = Point::new(change.x as f32, change.y as f32);
+                    let at = Point::new(change.x, change.y);
                     match change.phase {
                         TouchPhase::Move => self.move_drag(element_tree, at),
                         TouchPhase::Up => {
@@ -272,7 +272,7 @@ impl EventDispatcher {
         };
         match event {
             Event::Mouse(MouseEvent::Moved { x, y }) if armed.contact.is_none() => {
-                let at = Point::new(*x as f32, *y as f32);
+                let at = Point::new(*x, *y);
                 if distance(at, armed.at) < SLOP {
                     return false;
                 }
@@ -296,10 +296,8 @@ impl EventDispatcher {
                         change.id != contact.id && change.phase == TouchPhase::Down
                             || change.id == contact.id
                                 && (change.phase != TouchPhase::Move
-                                    || distance(
-                                        Point::new(change.x as f32, change.y as f32),
-                                        armed.at,
-                                    ) >= LIFT_SLOP)
+                                    || distance(Point::new(change.x, change.y), armed.at)
+                                        >= LIFT_SLOP)
                     })
                 {
                     self.drags.armed = None;
@@ -335,11 +333,11 @@ impl EventDispatcher {
                     element_tree,
                     &MouseEvent::ButtonCancelled {
                         button: MouseButton::Left,
-                        x: armed.at.x as i32,
-                        y: armed.at.y as i32,
+                        x: armed.at.x,
+                        y: armed.at.y,
                     },
                 );
-                self.update_hover_path(element_tree, None, armed.at.x as i32, armed.at.y as i32);
+                self.update_hover_path(element_tree, None, armed.at.x, armed.at.y);
             }
             Some((contact, _)) => {
                 let cancel = TouchChange {
@@ -629,8 +627,8 @@ impl EventDispatcher {
                 &Event::TouchGesture(TouchGesture::ScrollMomentum {
                     id: 0,
                     phase,
-                    delta_x: -by.x as i32,
-                    delta_y: -by.y as i32,
+                    delta_x: -by.x,
+                    delta_y: -by.y,
                 }),
                 Phase::Target,
             )

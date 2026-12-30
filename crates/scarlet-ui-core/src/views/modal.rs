@@ -894,8 +894,8 @@ impl ModalLayerRenderObject {
         true
     }
 
-    fn is_outside(&self, x: i32, y: i32) -> bool {
-        !self.panel.contains(Point::new(x as f32, y as f32))
+    fn is_outside(&self, x: f32, y: f32) -> bool {
+        !self.panel.contains(Point::new(x, y))
     }
 
     fn clicked_outside(&self) -> bool {

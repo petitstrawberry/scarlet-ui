@@ -7,36 +7,16 @@ use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{EdgeInsets, Offset, Point, Rect, Size};
-use crate::os::Mutex;
 use crate::renderer::PaintContext;
 use crate::state::{Binding, State};
 use crate::view::View;
 use crate::views::{motion, style};
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 use core::ops::Range;
 use core::time::Duration;
-
-static SLIDER_DRAGGING_REGISTRY: Mutex<BTreeMap<crate::state::StateId, State<bool>>> =
-    Mutex::new(BTreeMap::new());
-
-fn slider_dragging_state(value_state: &State<f32>) -> State<bool> {
-    if value_state.is_derived() {
-        // Nothing would find it again; the render object knows of its drag.
-        return State::initial(crate::state::generate_state_id());
-    }
-    let id = value_state.id();
-    let mut registry = SLIDER_DRAGGING_REGISTRY.lock();
-    if let Some(state) = registry.get(&id) {
-        return state.clone();
-    }
-    let state: State<bool> = State::initial(crate::state::generate_state_id());
-    registry.insert(id, state.clone());
-    state
-}
 
 /// Slider View
 #[derive(Clone)]
@@ -53,13 +33,12 @@ impl Slider {
     /// Create a new Slider
     pub fn new(value: impl Into<Binding<f32>>) -> Self {
         let value = value.into().into_state();
-        let dragging = slider_dragging_state(&value);
         Self {
             value,
             enabled: true,
             min: 0.0,
             max: 1.0,
-            dragging,
+            dragging: State::default(),
             on_change: None,
         }
     }
@@ -89,7 +68,8 @@ impl Slider {
         self
     }
 
-    /// Set dragging state store
+    /// Set the state that tells whether the slider is dragged. Without one, that
+    /// is known only to the slider itself.
     pub fn dragging_state(mut self, dragging: State<bool>) -> Self {
         self.dragging = dragging;
         self
@@ -144,7 +124,8 @@ impl Slider {
         (self.max - self.min) / 100.0
     }
 
-    /// Get dragging state
+    /// Get dragging state. Unless it was set with [`Slider::dragging_state`], it
+    /// belongs to this description and its clones, and not to one made later.
     pub fn get_dragging(&self) -> &State<bool> {
         &self.dragging
     }
@@ -542,6 +523,10 @@ impl ElementRenderObject for SliderRenderObject {
                 self.focused = false;
                 self.mouse_dragging = false;
                 self.active_touch_id = None;
+                if self.dragging && slider.dragging.get() {
+                    // No release will come to say so.
+                    slider.dragging.set(false);
+                }
                 self.dragging = false;
             }
             let new_min = slider.min;
