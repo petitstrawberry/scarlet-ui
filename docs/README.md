@@ -15,6 +15,7 @@ The repository files below are the documentation sources; the website imports th
 - [Sheets, alerts, popovers and tooltips](SHEETS_AND_ALERTS.md): content above the window, dismissal, and focus.
 - [Drawing](DRAWING.md): shapes, circles, lines and arcs with soft edges, and what they cost.
 - [Images](IMAGES.md): JPEG, PNG and SVG pictures, reading in the background, sizes, one-color shapes, and what is supported.
+- [Images of other graphics APIs](EXTERNAL_SURFACES.md): showing a video or a 3D scene without a copy, its size, and what is shown where this is not possible.
 - [Drag and drop](DRAG_AND_DROP.md): dragging values between views, reordering, and scrolling while dragging.
 - [Keyboard](KEYBOARD.md): moving with Tab, shortcuts, and selecting in lists with the arrow keys.
 - [Scrolling](SCROLLING.md): content of any height, views that fill space, and a given content size.
