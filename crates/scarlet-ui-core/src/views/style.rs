@@ -460,6 +460,14 @@ pub(crate) fn control_height() -> f32 {
     }
 }
 
+/// Room for a finger in touch mode, around something that can look smaller.
+pub(crate) fn touch_target(size: f32) -> f32 {
+    match current_input_environment().interaction_mode() {
+        InteractionMode::Pointer => size,
+        InteractionMode::Touch => size.max(44.0),
+    }
+}
+
 pub(crate) fn control_padding(explicit: Option<f32>) -> EdgeInsets {
     if let Some(padding) = explicit {
         return EdgeInsets::new(padding, padding, padding, padding);

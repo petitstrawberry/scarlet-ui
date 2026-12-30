@@ -203,7 +203,7 @@ pub use views::{
 };
 pub use views::{
     Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, NumberField, Picker,
-    PickerStyle, SearchField, Spinner, StepValue, Stepper,
+    PickerStyle, RangeSlider, SearchField, Spinner, StepValue, Stepper,
 };
 pub use views::{DraggableView, DropDestinationView};
 pub use views::{
@@ -297,7 +297,7 @@ pub mod prelude {
     };
     pub use crate::views::{
         Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, NumberField, Picker,
-        PickerStyle, SearchField, Spinner, Stepper,
+        PickerStyle, RangeSlider, SearchField, Spinner, Stepper,
     };
     pub use crate::views::{
         EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,

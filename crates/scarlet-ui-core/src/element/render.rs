@@ -1893,6 +1893,14 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         }
     }
 
+    fn move_focus_within(&mut self, backwards: bool) -> bool {
+        let moved = (self.shared_control_mut()).is_some_and(|control| control.next_part(backwards));
+        if moved {
+            crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+        }
+        moved
+    }
+
     fn wants_keyboard_focus(&self) -> bool {
         if self.control_is_disabled() {
             return false;
@@ -2647,7 +2655,12 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             if _phase == Phase::Target
                 && let Some(control) = self.shared_control_mut()
             {
-                return control.handle_keyboard(*key_event);
+                let handled = control.handle_keyboard(*key_event);
+                if handled {
+                    // Also what is not a state can look different.
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                }
+                return handled;
             }
             if _phase == Phase::Target
                 && let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>()

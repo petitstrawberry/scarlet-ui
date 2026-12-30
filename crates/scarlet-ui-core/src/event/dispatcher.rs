@@ -1525,6 +1525,16 @@ impl EventDispatcher {
                             .downcast_ref::<crate::views::modifiers::FocusableRenderObject>()
                             .is_some_and(|control| control.accepts_tab_input())
                 });
+            // A control with several parts goes through them first.
+            if self
+                .current_focus_path(element_tree)
+                .and_then(|path| path.last().copied())
+                .and_then(|id| element_tree.find_event_target(id))
+                .is_some_and(|element| element.move_focus_within(modifiers.shift))
+            {
+                self.keyboard_navigation = true;
+                return true;
+            }
             // Multiline editors and embedded controls can own Tab input.
             // Other controls participate in the window's focus order.
             if !accepts_tab_input && self.advance_keyboard_focus(element_tree, modifiers.shift) {

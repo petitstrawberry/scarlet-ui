@@ -30,8 +30,8 @@ pub mod navigation;
 mod number_field;
 mod optional;
 mod press;
-mod reaction;
 mod progress;
+mod reaction;
 #[cfg(test)]
 pub(crate) mod rebuilt;
 mod rectangle;
@@ -66,7 +66,7 @@ pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, C
 pub use content_shell::ContentShell;
 pub use controls::{
     Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, Picker, PickerStyle,
-    Spinner, StepValue, Stepper,
+    RangeSlider, Spinner, StepValue, Stepper,
 };
 pub use divider::{Divider, DividerOrientation, DividerRenderObject};
 pub use drag_drop::{DraggableView, DropDestinationView};

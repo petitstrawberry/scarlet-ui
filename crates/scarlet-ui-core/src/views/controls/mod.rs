@@ -8,16 +8,18 @@ mod disclosure;
 #[cfg(test)]
 mod motion_tests;
 mod picker;
+mod range_slider;
 mod spinner;
 mod stepper;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 pub use calendar::{Calendar, DatePicker};
 pub use checkbox::Checkbox;
 pub use date::{CalendarFormat, Date};
 pub use disclosure::DisclosureGroup;
 pub use picker::{Picker, PickerStyle};
+pub use range_slider::RangeSlider;
 pub use spinner::Spinner;
 pub use stepper::{StepValue, Stepper};
 
@@ -28,7 +30,10 @@ use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
-use crate::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase};
+use crate::event::{
+    Event, GesturePhase, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase,
+    ScrollSource, TouchDragAxis, TouchGesture,
+};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
@@ -107,6 +112,43 @@ pub(crate) trait Control: Any {
         false
     }
 
+    /// Take a character that was typed.
+    fn type_char(&mut self, _c: char) -> bool {
+        false
+    }
+
+    /// Go on to the next part that takes the keys, or back to the one before.
+    /// Return false after the last one, so that Tab leaves the control.
+    fn next_part(&mut self, _backwards: bool) -> bool {
+        false
+    }
+
+    /// The direction in which a press at a point drags something, instead of
+    /// activating the control where it ends.
+    fn drag_axis(&self, _at: Point) -> Option<TouchDragAxis> {
+        None
+    }
+
+    /// Follow a drag, which starts with the press of a button or with the first
+    /// motion of a finger.
+    fn drag(&mut self, _at: Point, _phase: GesturePhase) {}
+
+    /// Take a turn of the wheel at a point, in pixels, or a whole step up or
+    /// down for a wheel that has steps.
+    fn wheel(&mut self, _at: Point, _delta: f32, _in_steps: bool) -> bool {
+        false
+    }
+
+    /// What it draws outside its bounds, such as the focus ring.
+    fn outsets(&self) -> EdgeInsets {
+        EdgeInsets::all(4.0)
+    }
+
+    /// Whether it draws glass.
+    fn reads_backdrop(&self) -> bool {
+        false
+    }
+
     /// Whether holding the pointer down acts at once, and again and again.
     fn repeats(&self) -> bool {
         false
@@ -177,6 +219,13 @@ pub(crate) trait ControlView: View + Clone {
     }
 }
 
+/// What drags a part of a control.
+#[derive(Clone, Copy, PartialEq)]
+enum Holder {
+    Mouse,
+    Touch(u64),
+}
+
 pub(crate) struct ControlRenderObject {
     control: Box<dyn Control>,
     enabled: bool,
@@ -188,6 +237,7 @@ pub(crate) struct ControlRenderObject {
     /// Where the pointer or a finger was last while the control is held.
     held_at: Point,
     pressed: PressSources,
+    dragged_by: Option<Holder>,
     give: Animated<f32>,
     /// How long a press that repeats still waits.
     repeat_in: Option<Duration>,
@@ -207,6 +257,7 @@ impl ControlRenderObject {
             hovered: None,
             held_at: Point::ZERO,
             pressed: PressSources::default(),
+            dragged_by: None,
             give: Animated::new(0.0),
             repeat_in: None,
             activation_key: None,
@@ -217,6 +268,10 @@ impl ControlRenderObject {
 
     pub(crate) fn is_enabled(&self) -> bool {
         self.enabled
+    }
+
+    pub(crate) fn is_dragging(&self) -> bool {
+        self.dragged_by.is_some()
     }
 
     pub(crate) fn is_focused(&self) -> bool {
@@ -233,6 +288,9 @@ impl ControlRenderObject {
     fn release(&mut self) {
         self.hovered = None;
         self.pressed = PressSources::default();
+        if self.dragged_by.take().is_some() {
+            self.control.drag(self.held_at, GesturePhase::Cancelled);
+        }
         self.follow_press();
         self.repeat_in = None;
         self.set_focused(false);
@@ -240,7 +298,7 @@ impl ControlRenderObject {
 
     fn follow_press(&mut self) {
         if self.control.gives_way() {
-            let pressed = self.pressed.is_pressed();
+            let pressed = self.pressed.is_pressed() || self.dragged_by.is_some();
             let give = if pressed { 1.0 } else { 0.0 };
             let press = motion::press_animation(pressed);
             motion::move_to(&mut self.give, give, Some(press));
@@ -253,6 +311,30 @@ impl ControlRenderObject {
         }
         self.pressed.set_touch(id, pressed && self.enabled);
         self.follow_press();
+    }
+
+    /// Let `holder` drag what is at a point.
+    fn drag(&mut self, holder: Holder, at: Point, phase: GesturePhase) -> bool {
+        if phase == GesturePhase::Started {
+            if self.dragged_by.is_some() || self.control.drag_axis(at).is_none() {
+                return false;
+            }
+            self.dragged_by = Some(holder);
+        } else if self.dragged_by != Some(holder) {
+            return false;
+        }
+        self.held_at = at;
+        if matches!(phase, GesturePhase::Ended | GesturePhase::Cancelled) {
+            self.dragged_by = None;
+        }
+        self.control.drag(at, phase);
+        self.follow_press();
+        true
+    }
+
+    /// Move the focus within the control. Return whether it stayed there.
+    pub(crate) fn next_part(&mut self, backwards: bool) -> bool {
+        self.enabled && self.control.next_part(backwards)
     }
 
     fn remeasure(&mut self) {
@@ -298,6 +380,7 @@ impl ControlRenderObject {
             KeyEvent::Char {
                 c: ' ' | '\r' | '\n',
             } => true,
+            KeyEvent::Char { c } => self.control.type_char(c),
             KeyEvent::Pressed { keycode, modifiers } if plain(modifiers) => {
                 self.control.key(keycode)
             }
@@ -316,6 +399,9 @@ impl ControlRenderObject {
         match event {
             MouseEvent::Entered { x, y } | MouseEvent::Moved { x, y } => {
                 self.hovered = Some(at(x, y));
+                if self.drag(Holder::Mouse, at(x, y), GesturePhase::Moved) {
+                    return true;
+                }
                 if self.pressed.is_mouse_pressed() {
                     self.held_at = at(x, y);
                 }
@@ -333,6 +419,9 @@ impl ControlRenderObject {
             } => {
                 self.held_at = at(x, y);
                 self.pressed.set_mouse(true);
+                if self.drag(Holder::Mouse, at(x, y), GesturePhase::Started) {
+                    return true;
+                }
                 if self.control.repeats() {
                     self.control.activate(Some(self.held_at));
                     self.repeat_in = Some(REPEAT_DELAY);
@@ -344,6 +433,17 @@ impl ControlRenderObject {
             } => {
                 self.pressed.set_mouse(false);
                 self.repeat_in = None;
+                self.drag(Holder::Mouse, self.held_at, GesturePhase::Cancelled);
+            }
+            MouseEvent::Wheel {
+                delta_y,
+                x,
+                y,
+                source,
+                ..
+            } => {
+                let in_steps = *source == ScrollSource::Wheel;
+                return self.control.wheel(at(x, y), *delta_y as f32, in_steps);
             }
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
@@ -354,6 +454,9 @@ impl ControlRenderObject {
                 let pressed = self.pressed.is_mouse_pressed();
                 self.pressed.set_mouse(false);
                 self.repeat_in = None;
+                if self.drag(Holder::Mouse, at(x, y), GesturePhase::Ended) {
+                    return true;
+                }
                 if pressed && !self.control.repeats() && self.hit_test(at(x, y)) {
                     self.control.activate(Some(at(x, y)));
                 }
@@ -424,7 +527,7 @@ impl ElementRenderObject for ControlRenderObject {
         let place = |at: Point| Point::new(at.x + origin.x, at.y + origin.y);
         let state = Interaction {
             hovered: self.hovered.map(place),
-            pressed: self.pressed.is_pressed().then(|| place(self.held_at)),
+            pressed: (self.pressed.is_pressed() || self.is_dragging()).then(|| place(self.held_at)),
             give: self.give.value(),
             give_at: place(self.held_at),
             focus_ring: self.focus_ring && self.focused,
@@ -435,13 +538,30 @@ impl ElementRenderObject for ControlRenderObject {
     }
 
     fn paint_outsets(&self) -> EdgeInsets {
-        // The focus ring.
-        EdgeInsets::all(4.0)
+        self.control.outsets()
+    }
+
+    fn reads_backdrop(&self) -> bool {
+        self.control.reads_backdrop()
+    }
+
+    fn touch_drag_axis(&self, at: Point) -> Option<TouchDragAxis> {
+        self.control.drag_axis(at).filter(|_| self.enabled)
     }
 
     fn handle_event(&mut self, event: &Event, phase: Phase) -> bool {
         match event {
             Event::Mouse(event) if phase == Phase::Target => self.handle_mouse(event),
+            Event::TouchGesture(TouchGesture::Drag {
+                id,
+                phase: step,
+                x,
+                y,
+                ..
+            }) if phase == Phase::Target && self.enabled => {
+                let at = Point::new(*x as f32, *y as f32);
+                self.drag(Holder::Touch(*id), at, *step)
+            }
             _ => false,
         }
     }
