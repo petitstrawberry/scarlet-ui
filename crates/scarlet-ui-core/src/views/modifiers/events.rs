@@ -12,7 +12,9 @@ use crate::geometry::Size;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use alloc::boxed::Box;
+use alloc::rc::{Rc, Weak};
 use core::any::Any;
+use core::cell::RefCell;
 
 /// Click event modifier - adds click handler to any view
 #[derive(Clone)]
@@ -115,12 +117,17 @@ fn update_focusable_render_object<V: View>(
     if was_enabled && !enabled && asked {
         // It no longer counts as focused, so nothing else would say so. Left
         // alone, the state would take the focus back later.
-        let state = view.focused.clone();
+        let state = Rc::new(RefCell::new(view.focused.clone()));
+        render_object.giving_up = Rc::downgrade(&state);
         after_update(Box::new(move || {
+            let state = state.borrow().clone();
             if state.get() {
                 state.set(false);
             }
         }));
+    } else if let Some(state) = render_object.giving_up.upgrade() {
+        // Described again before that. A list hands its focus on to a new state.
+        state.replace(view.focused.clone());
     }
     let same = core::mem::replace(&mut render_object.was_focused, focused) == focused
         && was_enabled == enabled
@@ -143,6 +150,8 @@ pub struct FocusableRenderObject {
     /// At the last update.
     was_focused: bool,
     enabled: bool,
+    /// The state that becomes `false` after this update, as the view was disabled.
+    giving_up: Weak<RefCell<State<bool>>>,
     tab_input: bool,
     text_input: Option<State<Option<TextInputElementState>>>,
     size: Size,
@@ -155,6 +164,7 @@ impl FocusableRenderObject {
             was_focused: focused.get(),
             focused,
             enabled: true,
+            giving_up: Weak::new(),
             tab_input: false,
             text_input: None,
             size: Size::ZERO,
