@@ -43,11 +43,11 @@ fn languages(variable: impl Fn(&str) -> Option<String>) -> Vec<String> {
         return Vec::new();
     };
     let list = variable("LANGUAGE").unwrap_or_default();
-    let mut languages = Vec::new();
-    for name in list.split(':').chain([locale.as_str()]) {
-        if let Some(tag) = language_tag(name)
-            && !languages.contains(&tag)
-        {
+    let mut languages: Vec<String> = list.split(':').filter_map(language_tag).collect();
+    // The list usually names the language of the locale already.
+    if let Some(tag) = language_tag(&locale) {
+        let language = |tag: &str| tag.split('-').next().map(str::to_owned);
+        if !(languages.iter()).any(|listed| language(listed) == language(&tag)) {
             languages.push(tag);
         }
     }
@@ -162,6 +162,14 @@ mod tests {
         assert_eq!(
             languages_with(&[("LANG", "pt_BR.UTF-8"), ("LANGUAGE", "pt_BR:pt:en")]),
             ["pt-BR", "pt", "en"]
+        );
+        assert_eq!(
+            languages_with(&[("LANG", "de_DE.UTF-8"), ("LANGUAGE", "de:en")]),
+            ["de", "en"]
+        );
+        assert_eq!(
+            languages_with(&[("LANG", "de_DE.UTF-8"), ("LANGUAGE", "fr")]),
+            ["fr", "de-DE"]
         );
         assert_eq!(languages_with(&[("LANG", "de_DE@euro")]), ["de-DE"]);
     }
