@@ -45,7 +45,8 @@ same items, so nothing has to change yet. The older paths go away before 2.0.
 | `DamageRect` | `compositor` | `platform` |
 | `RendererBackendKind`, `CompositorBackendKind` | `renderer` | `platform` |
 
-Those of them that are also at the root or in the prelude leave these too.
+What moves to `backend` also leaves the root and the prelude. `RendererBackendKind`
+and `CompositorBackendKind` leave the prelude only. `PaintContext` stays in it.
 
 `backend` may change in any 2.x release. The [draft of the 2.0
 contract](2.0-contract.md) says what that means.
