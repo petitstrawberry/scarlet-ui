@@ -334,6 +334,11 @@ fn a_known_offer_is_not_laid_out_again_and_the_last_one_is_kept() {
             let mut child = children.get(0).unwrap();
             child.measure(loose(30.0));
             child.measure(loose(20.0));
+            // This looks at the layout for the last offer, too.
+            child.measure(loose(30.0));
+            let object = child.render_object::<LeafObject>().unwrap();
+            assert_eq!(object.size, Size::new(30.0, 30.0));
+            child.measure(loose(20.0));
             Size::new(60.0, 60.0)
         },
         |_, children| {
@@ -407,6 +412,8 @@ fn unusual_offers_and_answers_do_no_harm() {
         (loose(wide), (12.0, 13.0), (12.0, 13.0)),
         (loose(wide), (nan, 13.0), (0.0, 13.0)),
         (loose(50.0), (-4.0, 90.0), (0.0, 50.0)),
+        (loose(50.0), (wide, -wide), (50.0, 0.0)),
+        (LayoutConstraints::tight(wide, 9.0), (4.0, 4.0), (4.0, 9.0)),
         (tight, (nan, 90.0), (30.0, 20.0)),
         // A minimum above the maximum, and numbers that no size has.
         (
@@ -427,6 +434,9 @@ fn unusual_offers_and_answers_do_no_harm() {
                 let mut child = children.get(0).unwrap();
                 child.measure(LayoutConstraints::new(9.0, 2.0, nan, -1.0));
                 assert_eq!(child.size(), Size::new(9.0, 0.0));
+                // It cannot be infinite.
+                child.measure(LayoutConstraints::tight(wide, wide));
+                assert_eq!(child.size(), Size::new(5.0, 5.0));
                 Size::new(answer.0, answer.1)
             },
             move |_, children| {

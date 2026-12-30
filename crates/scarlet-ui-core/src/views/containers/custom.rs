@@ -82,7 +82,8 @@ pub trait Layout: Clone + 'static {
         *cache = Self::Cache::default();
     }
 
-    /// Choose the size for an offer. The result is limited to the offer.
+    /// Choose the size for an offer. The result is limited to the offer. Where
+    /// the offer has no limit, an infinite result counts as the minimum.
     ///
     /// An offer can be infinite, for example inside a scroll view. A frame of a
     /// fixed size offers up to that size and aligns what is chosen. If this
@@ -109,8 +110,8 @@ pub trait Layout: Clone + 'static {
     }
 
     /// Whether `other` arranges children in the same way. Then describing the
-    /// view again needs no layout. For a `PartialEq` type return
-    /// `self == other`.
+    /// view again needs no layout, and this one is kept instead of `other`. For
+    /// a `PartialEq` type return `self == other`.
     fn is_same_as(&self, other: &Self) -> bool {
         let _ = other;
         false
@@ -306,6 +307,16 @@ impl LayoutChild<'_> {
         size
     }
 
+    /// Lay the child out for the last offer, if that was not the last layout.
+    fn settle(&mut self) {
+        if let Some((offer, _)) = self.state.wanted
+            && self.state.given != Some(offer)
+        {
+            self.record.layout(self.element, offer);
+            self.state.given = Some(offer);
+        }
+    }
+
     /// Put the child at `origin` with the size it was last measured at.
     pub fn place(&mut self, origin: Point) {
         self.state.origin = Some(origin);
@@ -326,6 +337,9 @@ impl LayoutChild<'_> {
 
     /// The value set with [`layout_value`](crate::ViewExt::layout_value), or
     /// the default.
+    ///
+    /// Content that is only described when it is laid out, such as that of a
+    /// `GeometryReader`, has to be measured first.
     pub fn value<K: LayoutValueKey>(&self) -> K::Value {
         self.watching.set(true);
         find_value::<K>(self.element).map_or_else(K::default_value, Clone::clone)
@@ -349,7 +363,7 @@ impl LayoutChild<'_> {
     /// after changes that need none: a `TextView` takes a new text, selection
     /// or scroll offset without one. Describe the layout again when such a
     /// value changes.
-    pub fn render_object<R: ElementRenderObject>(&self) -> Option<&R> {
+    pub fn render_object<R: ElementRenderObject>(&mut self) -> Option<&R> {
         fn find<R: ElementRenderObject>(element: &dyn Element) -> Option<&R> {
             (element.render_object())
                 .and_then(|object| object.as_any().downcast_ref())
@@ -359,6 +373,7 @@ impl LayoutChild<'_> {
                 })
         }
         self.watching.set(true);
+        self.settle();
         find(self.element)
     }
 
@@ -404,7 +419,14 @@ fn find_value<K: LayoutValueKey>(mut element: &dyn Element) -> Option<&K::Value>
 /// The same offer without numbers that no size has.
 fn usable(offer: LayoutConstraints) -> LayoutConstraints {
     // NaN is not the larger one.
-    let (min_width, min_height) = (offer.min_width.max(0.0), offer.min_height.max(0.0));
+    let minimum = |min: f32| {
+        if min < f32::INFINITY {
+            min.max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let (min_width, min_height) = (minimum(offer.min_width), minimum(offer.min_height));
     LayoutConstraints::new(
         min_width,
         offer.max_width.max(min_width),
@@ -497,8 +519,12 @@ impl<L: Layout> ElementRenderObject for LayoutRenderObject<L> {
             .layout
             .size(constraints, &mut children, &mut self.cache);
         let extent = |chosen: f32, min: f32, max: f32| {
-            let chosen = if chosen.is_finite() { chosen } else { min };
-            chosen.max(min).min(max)
+            let limited = chosen.min(max).max(min);
+            if limited.is_finite() && !chosen.is_nan() {
+                limited
+            } else {
+                min
+            }
         };
         self.size = Size::new(
             extent(chosen.width, constraints.min_width, constraints.max_width),
@@ -512,17 +538,12 @@ impl<L: Layout> ElementRenderObject for LayoutRenderObject<L> {
         self.layout.place(bounds, &mut children, &mut self.cache);
 
         for mut child in children.iter_mut() {
-            let (offer, size) = match child.state.wanted {
-                Some(wanted) => wanted,
-                None => {
-                    let offer = LayoutConstraints::loose(self.size.width, self.size.height);
-                    (offer, child.measure(offer))
-                }
+            let size = match child.state.wanted {
+                Some((_, size)) => size,
+                None => child.measure(LayoutConstraints::loose(self.size.width, self.size.height)),
             };
             // Another offer was tried after the one it is to be shown with.
-            if child.state.given != Some(offer) {
-                child.record.layout(child.element, offer);
-            }
+            child.settle();
             let origin = child.state.origin.unwrap_or_else(|| {
                 if crate::debug::is_enabled() {
                     crate::logln!("A layout did not place {}", child.element.type_name_debug());

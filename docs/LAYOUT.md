@@ -139,7 +139,8 @@ Some rules:
 - `place_in(rect)` offers a child exactly the size of the rectangle and places it
   there. A child that you do not place is centered.
 - An offer can be infinite, as in a scroll view, and it can have a minimum. What
-  you choose is limited to it.
+  you choose is limited to it. An infinite size in a direction without a limit
+  counts as the minimum.
 - In a frame of a given size, the layout chooses its size and is aligned in the
   frame, as a stack is. Return true from `fills` for one that takes all the space
   it is offered.
@@ -161,8 +162,10 @@ the same way. Without it, each description runs the layout again.
 `.layout_value::<Key>(..)` gives a view a value for the layout around it, such as
 its angle above. Modifiers around it do not hide it: in
 `view.layout_value::<Angle>(a).padding(4.0)` the layout still finds it. A stack
-does, as the value is then for the stack. A layout that asks for values runs again
-after each layout inside its children.
+does, as the value is then for the stack. A `GeometryReader` describes its content
+only when it is laid out, so measure such a child before you ask for a value from
+inside it. A layout that asks for values runs again after each layout inside its
+children.
 
 ### More than a size
 
