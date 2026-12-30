@@ -2,6 +2,7 @@
 //!
 //! Provides event modifiers for any view.
 
+use crate::after_update::after_update;
 use crate::element::{
     Element, ElementRenderObject, RenderElement, TextInputElementState, UpdateResult,
 };
@@ -76,6 +77,8 @@ impl<V: View + Clone> View for Focusable<V> {
                 let mut object = FocusableRenderObject::new(view.focused.clone());
                 object.text_input = view.text_input.clone();
                 object.tab_input = view.tab_input;
+                object.enabled = IsEnabled::current();
+                object.was_focused &= object.enabled;
                 object
             },
             update_focusable_render_object::<V>,
@@ -105,8 +108,22 @@ fn update_focusable_render_object<V: View>(
 ) -> UpdateResult {
     // Focus draws nothing here, but moving it concerns the pipeline. So does
     // an editor, which reports where its text is.
-    let focused = view.focused.get();
+    let enabled = IsEnabled::current();
+    let asked = view.focused.get();
+    let focused = asked && enabled;
+    let was_enabled = core::mem::replace(&mut render_object.enabled, enabled);
+    if was_enabled && !enabled && asked {
+        // It no longer counts as focused, so nothing else would say so. Left
+        // alone, the state would take the focus back later.
+        let state = view.focused.clone();
+        after_update(Box::new(move || {
+            if state.get() {
+                state.set(false);
+            }
+        }));
+    }
     let same = core::mem::replace(&mut render_object.was_focused, focused) == focused
+        && was_enabled == enabled
         && render_object.tab_input == view.tab_input
         && render_object.text_input.is_none()
         && view.text_input.is_none();
@@ -125,6 +142,7 @@ pub struct FocusableRenderObject {
     focused: State<bool>,
     /// At the last update.
     was_focused: bool,
+    enabled: bool,
     tab_input: bool,
     text_input: Option<State<Option<TextInputElementState>>>,
     size: Size,
@@ -136,6 +154,7 @@ impl FocusableRenderObject {
         Self {
             was_focused: focused.get(),
             focused,
+            enabled: true,
             tab_input: false,
             text_input: None,
             size: Size::ZERO,
@@ -146,9 +165,15 @@ impl FocusableRenderObject {
         self.tab_input
     }
 
-    /// Return whether this object is currently focused.
+    /// Whether no surrounding view is disabled.
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Return whether this object is currently focused. A disabled one is not,
+    /// even if its state asks for the focus.
     pub fn is_focused(&self) -> bool {
-        self.focused.get()
+        self.enabled && self.focused.get()
     }
 
     pub(crate) fn text_input_state(&self) -> Option<TextInputElementState> {
@@ -158,9 +183,11 @@ impl FocusableRenderObject {
         self.text_input.as_ref()?.get()
     }
 
-    /// Apply a focus event.
+    /// Apply a focus event. Returns `false` if this is disabled and cannot take
+    /// the focus.
     pub fn handle_focus(&self, event: FocusEvent) -> bool {
         match event {
+            FocusEvent::Gained if !self.enabled => return false,
             FocusEvent::Gained => self.focused.set(true),
             FocusEvent::Lost => self.focused.set(false),
         }

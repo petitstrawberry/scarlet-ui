@@ -94,7 +94,8 @@ This is for rows that are not controls themselves. A button in a row is a stop o
 its own, and has the focus after a click on it.
 
 `Table` does this by itself. Views that take keys in another way can use
-`focusable` with `on_key`.
+`focusable` with `on_key`. While something around them is `disabled`, they do not
+take the focus, and one that had it sets its state to `false`.
 
 ## Keys for a render object
 

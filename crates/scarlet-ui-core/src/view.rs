@@ -1030,6 +1030,10 @@ pub trait ViewExt: View {
 
     /// Make this view accept keyboard focus.
     ///
+    /// Inside a [`disabled`](Self::disabled) view it does not take the focus.
+    /// If it had the focus, `focused` becomes `false`. Setting `focused` to
+    /// `true` meanwhile focuses the view once it is enabled.
+    ///
     /// # Arguments
     /// * `focused` - State that tracks whether the view is focused.
     fn focusable(
@@ -1213,7 +1217,7 @@ pub trait ViewExt: View {
     }
 
     /// Disable the buttons, toggles, sliders, text fields, selects and
-    /// `on_click` actions in this view.
+    /// `on_click` actions in this view, and the focus of `focusable` views.
     ///
     /// A control is enabled only if nothing around it is disabled, and it is
     /// not disabled by itself. A sheet that is presented from inside stays

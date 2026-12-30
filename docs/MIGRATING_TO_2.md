@@ -62,3 +62,14 @@ use scarlet_ui::backend::RecordedPaint;
 
 `PaintContext` still has these methods itself, so the compiler may call this
 import unused until they are gone.
+
+## `focusable` in a disabled view
+
+A view with `focusable` inside a view with `.disabled(true)` no longer takes the
+focus, like the standard controls. If it had the focus, its state
+becomes `false`, and enabling it does not bring the focus back. To keep the focus
+on such a view, disable only what is inside it:
+
+```rust
+content.disabled(true).focusable(focused)
+```

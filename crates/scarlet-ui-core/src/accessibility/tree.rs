@@ -371,7 +371,10 @@ impl Collector {
                     .properties
                     .actions
                     .union(AccessibilityActions::SHOW_MENU);
-            } else if any.is::<FocusableRenderObject>() {
+            } else if any
+                .downcast_ref::<FocusableRenderObject>()
+                .is_some_and(FocusableRenderObject::is_enabled)
+            {
                 let node = Self::single(id, bounds, start, out);
                 node.properties.actions =
                     node.properties.actions.union(AccessibilityActions::FOCUS);
