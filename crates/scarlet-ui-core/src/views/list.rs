@@ -17,6 +17,7 @@ use alloc::collections::BTreeSet;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::cell::Cell;
 
 type RowBuilder<T> = Rc<dyn Fn(usize, T, Option<usize>) -> Box<dyn View>>;
 
@@ -41,6 +42,7 @@ pub struct ListView<T: Clone + 'static> {
     reorderable: bool,
     on_reorder: Option<Rc<dyn Fn(usize, usize)>>,
     several: Option<Rc<dyn Several>>,
+    refresh: Option<super::refresh::Refresh>,
 }
 
 impl<T: Clone + 'static> ListView<T> {
@@ -81,6 +83,7 @@ impl<T: Clone + 'static> ListView<T> {
             reorderable: false,
             on_reorder: None,
             several: None,
+            refresh: None,
         }
     }
 
@@ -141,6 +144,17 @@ impl<T: Clone + 'static> ListView<T> {
     /// a click.
     pub fn keyboard_selection(mut self, enabled: bool) -> Self {
         self.keyboard_selection = enabled;
+        self
+    }
+
+    /// Let people refresh the items by pulling the list down from its top, as with
+    /// [`ScrollView::refreshable`](super::ScrollView::refreshable).
+    pub fn refreshable(
+        mut self,
+        refreshing: impl Into<Binding<bool>>,
+        action: impl Fn() + 'static,
+    ) -> Self {
+        self.refresh = Some(super::refresh::Refresh::new(refreshing, action));
         self
     }
 
@@ -403,9 +417,20 @@ fn build_list_scroll<T: Clone + 'static>(
     view: &ListView<T>,
     content: impl View + Clone,
 ) -> Box<dyn View> {
+    super::refresh::around(view.refresh.as_ref(), |scrolled| {
+        build_list_viewport(view, content, scrolled)
+    })
+}
+
+fn build_list_viewport<T: Clone + 'static>(
+    view: &ListView<T>,
+    content: impl View + Clone,
+    scrolled: Option<Rc<Cell<f32>>>,
+) -> Box<dyn View> {
     let row_height = view.row_height;
     let reorder = view.reorder();
     let scroll = ScrollView::new(content)
+        .report_scrolled(scrolled)
         .movable_items(reorder.as_ref().map(|_| view.items.id()))
         .content_bottom_inset(view.content_bottom_inset)
         .scroll_to_index_state(view.selected.clone(), row_height)

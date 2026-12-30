@@ -37,6 +37,7 @@ mod reaction;
 #[cfg(test)]
 pub(crate) mod rebuilt;
 mod rectangle;
+mod refresh;
 mod reorder;
 mod rich_text;
 mod scroll;
@@ -97,6 +98,7 @@ pub use navigation::{
 pub use number_field::NumberField;
 pub use progress::{ProgressView, ProgressViewRenderObject};
 pub use rectangle::{Rectangle, RectangleRenderObject};
+pub use refresh::Refreshable;
 pub(crate) use rich_text::{LinkRenderObject, RichTextRenderObject};
 pub use rich_text::{RichText, TextAlignment, TextSpan};
 pub use scroll::{

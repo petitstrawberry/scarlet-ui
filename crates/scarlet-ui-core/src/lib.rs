@@ -206,6 +206,7 @@ pub use views::{
     PickerStyle, SearchField, Spinner, StepValue, Stepper,
 };
 pub use views::{DraggableView, DropDestinationView};
+pub use views::Refreshable;
 pub use views::{SwipeAction, SwipeActions, SwipeActionsView};
 pub use views::{
     EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,

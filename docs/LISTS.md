@@ -168,6 +168,32 @@ Scrolling the list works as before, and so does a view in the row that scrolls
 sideways. Rows that people [move](#changing-the-order) can have commands too. In
 browsers, trackpads cannot be told from wheels, so there it takes a finger.
 
+## Refreshing
+
+`refreshable` lets people pull a list down beyond its top to load the newest items.
+`ScrollView`, `GridView`, `Table` and `TreeView` have it as well:
+
+```rust
+let list = list.refreshable(refreshing.clone(), move || {
+    let (songs, refreshing) = (songs.clone(), refreshing.clone());
+    std::thread::spawn(move || {
+        let newest = fetch_songs(0);
+        run_on_ui_thread(move || {
+            songs.set(newest);
+            refreshing.set(false);
+        });
+    });
+});
+```
+
+`refreshing` is a `State<bool>`, which becomes true when the list has been pulled
+far enough, before the function is called. A spinner turns above the items until
+the application sets it to false, also after a failure. Setting it to true shows
+the spinner without calling the function.
+
+It works with a finger and with two on a trackpad, though not with trackpads in
+browsers. Offer a button or a [shortcut](KEYBOARD.md) for everybody else.
+
 ## Footer
 
 `footer` shows a view below the last item, which scrolls with the items. Use it

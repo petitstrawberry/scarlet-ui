@@ -20,6 +20,7 @@ use alloc::collections::BTreeSet;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::cell::Cell;
 
 type CellBuilder<T> = Rc<dyn Fn(usize, T, Option<usize>) -> Box<dyn View>>;
 
@@ -48,6 +49,7 @@ pub struct GridView<T: Clone + 'static> {
     keyboard_selection: bool,
     activate: Option<Rc<dyn Fn(usize)>>,
     several: Option<Rc<dyn Several>>,
+    refresh: Option<super::refresh::Refresh>,
 }
 
 impl<T: Clone + 'static> GridView<T> {
@@ -93,6 +95,7 @@ impl<T: Clone + 'static> GridView<T> {
             keyboard_selection: false,
             activate: None,
             several: None,
+            refresh: None,
         }
     }
 
@@ -205,6 +208,17 @@ impl<T: Clone + 'static> GridView<T> {
     /// a click.
     pub fn keyboard_selection(mut self, enabled: bool) -> Self {
         self.keyboard_selection = enabled;
+        self
+    }
+
+    /// Let people refresh the items by pulling the grid down from its top, as with
+    /// [`ScrollView::refreshable`](super::ScrollView::refreshable).
+    pub fn refreshable(
+        mut self,
+        refreshing: impl Into<Binding<bool>>,
+        action: impl Fn() + 'static,
+    ) -> Self {
+        self.refresh = Some(super::refresh::Refresh::new(refreshing, action));
         self
     }
 
@@ -923,8 +937,19 @@ fn build_grid_scroll<T: Clone + 'static>(
     view: &GridView<T>,
     content: impl View + Clone,
 ) -> Box<dyn View> {
+    super::refresh::around(view.refresh.as_ref(), |scrolled| {
+        build_grid_viewport(view, content, scrolled)
+    })
+}
+
+fn build_grid_viewport<T: Clone + 'static>(
+    view: &GridView<T>,
+    content: impl View + Clone,
+    scrolled: Option<Rc<Cell<f32>>>,
+) -> Box<dyn View> {
     let keyboard_selection = view.keyboard_selection || view.several.is_some();
     let scroll = ScrollView::new(content)
+        .report_scrolled(scrolled)
         .content_bottom_inset(view.content_bottom_inset)
         .scrollbar_visibility(ScrollbarVisibility::Automatic);
     if view.reveal_selection || keyboard_selection {

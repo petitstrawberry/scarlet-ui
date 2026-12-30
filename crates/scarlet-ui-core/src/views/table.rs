@@ -362,6 +362,7 @@ pub struct Table<T: Clone + 'static, K: Ord + Clone + Send + 'static> {
     columns: Rc<[TableColumn<T>]>,
     sort: Option<State<Option<TableSort>>>,
     reach_end: Option<super::list_end::ReachEnd>,
+    refresh: Option<super::refresh::Refresh>,
     shared: Rc<Shared<T, K>>,
 }
 
@@ -375,6 +376,7 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Clone for Table<T, K> 
             columns: self.columns.clone(),
             sort: self.sort.clone(),
             reach_end: self.reach_end.clone(),
+            refresh: self.refresh.clone(),
             shared: Rc::new(Shared::new(self.shared.options())),
         }
     }
@@ -393,6 +395,7 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
             columns: columns.into().into(),
             sort: None,
             reach_end: None,
+            refresh: None,
             shared: Rc::new(Shared::new(Options {
                 selection: Selection::None,
                 selecting: None,
@@ -485,6 +488,17 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
         self
     }
 
+    /// Let people refresh the items by pulling the table down from its top, as with
+    /// [`ScrollView::refreshable`](super::ScrollView::refreshable).
+    pub fn refreshable(
+        mut self,
+        refreshing: impl Into<Binding<bool>>,
+        action: impl Fn() + 'static,
+    ) -> Self {
+        self.refresh = Some(super::refresh::Refresh::new(refreshing, action));
+        self
+    }
+
     fn sort_state(&self) -> &State<Option<TableSort>> {
         self.sort.as_ref().unwrap_or(&self.shared.sort)
     }
@@ -523,13 +537,15 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
             reach_end: self.reach_end.clone(),
         };
         let keys = self.shared.clone();
-        Box::new(
-            ScrollView::new(content.focusable(self.shared.focused.0.clone()))
+        super::refresh::around(self.refresh.as_ref(), |scrolled| {
+            let rows = ScrollView::new(content.focusable(self.shared.focused.0.clone()))
                 .both_axes()
                 .scroll_to_vertical_range_state(self.shared.reveal.clone())
                 .scrollbar_visibility(ScrollbarVisibility::Automatic)
-                .on_key(move |event| keys.key(event)),
-        )
+                .report_scrolled(scrolled)
+                .on_key(move |event| keys.key(event));
+            Box::new(rows)
+        })
     }
 }
 

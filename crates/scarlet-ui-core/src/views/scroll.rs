@@ -16,7 +16,7 @@ use crate::event::{Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, Wh
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive, LayerPrimitiveKind};
 use crate::renderer::PaintContext;
-use crate::state::{Listenable, State, StateId};
+use crate::state::{Binding, Listenable, State, StateId};
 use crate::view::View;
 use crate::views::modifiers::RepaintBoundary;
 use crate::views::style;
@@ -25,6 +25,7 @@ use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::cell::Cell;
 use core::marker::PhantomData;
 
 const DEFAULT_AXIS_LOCK_RATIO: f32 = 1.35;
@@ -147,6 +148,8 @@ pub struct ScrollView<V: View> {
     exclusive_axis_lock_min_delta: f32,
     scrollbar_visibility: ScrollbarVisibility,
     scrollbar_color: Option<AdaptiveColor>,
+    /// Told how far the content is scrolled down.
+    scrolled: Option<Rc<Cell<f32>>>,
     selection_index_state: Option<State<Option<usize>>>,
     /// A list with movable items, whose selection goes along with them.
     movable_items: Option<StateId>,
@@ -183,6 +186,7 @@ impl<V: View> ScrollView<V> {
             exclusive_axis_lock_min_delta: DEFAULT_EXCLUSIVE_AXIS_LOCK_MIN_DELTA,
             scrollbar_visibility: ScrollbarVisibility::default(),
             scrollbar_color: None,
+            scrolled: None,
             selection_index_state: None,
             movable_items: None,
             selection_range_state: None,
@@ -520,6 +524,50 @@ impl<V: View> ScrollView<V> {
         self
     }
 
+    /// Let people refresh what is shown by pulling it down from its top, with a
+    /// finger or with two on a trackpad.
+    ///
+    /// Once it is pulled far enough, `refreshing` becomes true and `action` runs
+    /// on the UI thread, where it must not wait. A spinner turns above the
+    /// content until the application sets the state to false. It does as well if
+    /// the application sets the state to true by itself.
+    ///
+    /// ```no_run
+    /// # use scarlet_ui_core::prelude::*;
+    /// # fn fetch() -> Vec<String> { Vec::new() }
+    /// # fn example(news: State<Vec<String>>, refreshing: State<bool>, page: Text) {
+    /// let done = refreshing.clone();
+    /// let page = ScrollView::new(page).refreshable(refreshing, move || {
+    ///     let (news, done) = (news.clone(), done.clone());
+    ///     std::thread::spawn(move || {
+    ///         let latest = fetch();
+    ///         scarlet_ui_core::run_on_ui_thread(move || {
+    ///             news.set(latest);
+    ///             done.set(false);
+    ///         });
+    ///     });
+    /// });
+    /// # }
+    /// ```
+    pub fn refreshable(
+        self,
+        refreshing: impl Into<Binding<bool>>,
+        action: impl Fn() + 'static,
+    ) -> super::Refreshable<Self>
+    where
+        V: Clone + 'static,
+    {
+        let scrolled = Rc::new(Cell::new(0.0));
+        let content = self.report_scrolled(Some(scrolled.clone()));
+        super::refresh::Refresh::new(refreshing, action).around(content, scrolled)
+    }
+
+    /// Keep how far the content is scrolled down where others can read it.
+    pub(super) fn report_scrolled(mut self, scrolled: Option<Rc<Cell<f32>>>) -> Self {
+        self.scrolled = scrolled;
+        self
+    }
+
     pub(super) fn movable_items(mut self, items: Option<StateId>) -> Self {
         self.movable_items = items;
         self
@@ -749,6 +797,7 @@ pub struct ScrollViewRenderObject<V: View> {
     /// What stays in place when something above it changes, and what holds it.
     anchor: Option<(crate::element::ElementId, crate::element::ScrollAnchor)>,
     movable_items: Option<StateId>,
+    scrolled: Option<Rc<Cell<f32>>>,
     /// How often people had moved the items when the anchor was taken.
     anchor_moves: usize,
     _marker: PhantomData<V>,
@@ -811,6 +860,7 @@ impl<V: View> ScrollViewRenderObject<V> {
             selection_scroll_pending: false,
             anchor: None,
             movable_items: None,
+            scrolled: None,
             anchor_moves: 0,
             _marker: PhantomData,
         }
@@ -852,6 +902,7 @@ impl<V: View> ScrollViewRenderObject<V> {
         render_object.selection_target = view.current_selection_target(Size::ZERO);
         render_object.selection_scroll_pending = render_object.selection_target.is_some();
         render_object.movable_items = view.movable_items;
+        render_object.scrolled = view.scrolled.clone();
         render_object
     }
 
@@ -904,6 +955,9 @@ impl<V: View> ScrollViewRenderObject<V> {
     fn clamp_offsets(&mut self) {
         self.offset_x = clamp_f32(self.offset_x, 0.0, self.max_offset_x());
         self.offset_y = clamp_f32(self.offset_y, 0.0, self.max_offset_y());
+        if let Some(scrolled) = &self.scrolled {
+            scrolled.set(self.offset_y);
+        }
     }
 
     fn set_offset(&mut self, x: f32, y: f32) -> bool {
@@ -1520,6 +1574,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         self.selection_range_resolver = scroll_view.selection_range_resolver.clone();
         self.selection_target = scroll_view.current_selection_target(self.viewport_size);
         self.movable_items = scroll_view.movable_items;
+        self.scrolled = scroll_view.scrolled.clone();
         let followed = scroll_view.movable_items.is_some_and(|items| {
             super::reorder::selection_followed(
                 items,

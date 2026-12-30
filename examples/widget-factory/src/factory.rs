@@ -986,6 +986,7 @@ pub(crate) struct WidgetFactory {
     song: State<Option<usize>>,
     chosen_songs: State<BTreeSet<&'static str>>,
     choosing_songs: State<bool>,
+    refreshing_songs: State<bool>,
     places: State<Vec<&'static str>>,
     open_places: State<BTreeSet<&'static str>>,
     place: State<Option<&'static str>>,
@@ -1051,6 +1052,7 @@ impl WidgetFactory {
             song: State::new(StateId::new(48), Some(0)),
             chosen_songs: State::new(StateId::new(49), BTreeSet::from(["Overture"])),
             choosing_songs: State::new(StateId::new(50), false),
+            refreshing_songs: State::new(StateId::new(54), false),
             places: State::new(StateId::new(53), vec!["Earth", "Moon"]),
             open_places: State::new(StateId::new(51), BTreeSet::from(["Earth", "Europe"])),
             place: State::new(StateId::new(52), Some("Lisbon")),
@@ -1279,7 +1281,7 @@ impl WidgetFactory {
 
     fn song_list(&self) -> impl View + Clone + use<> {
         let width = self.demo_width(240.0);
-        let removed = self.songs.clone();
+        let (removed, restored) = (self.songs.clone(), self.songs.clone());
         let songs = ListView::new(
             self.songs.clone(),
             self.song.clone(),
@@ -1308,10 +1310,15 @@ impl WidgetFactory {
         )
         .multiple_selection(self.chosen_songs.clone(), |song| *song)
         .selecting(self.choosing_songs.clone())
-        .reorderable(true);
+        .reorderable(true)
+        // The check box below ends it.
+        .refreshable(self.refreshing_songs.clone(), move || {
+            restored.set(SONGS.to_vec());
+        });
         vstack![
             songs.frame(width, 150.0),
             Checkbox::new("Select by tapping", self.choosing_songs.clone()),
+            Checkbox::new("Refreshing", self.refreshing_songs.clone()),
         ]
         .spacing(8.0)
         .alignment(Alignment::Leading)

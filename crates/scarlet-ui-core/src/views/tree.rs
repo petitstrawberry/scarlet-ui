@@ -1,6 +1,7 @@
 //! Items that contain others, shown below each other and indented.
 
 use super::controls::disclosure::{ARROW, TURN, paint_arrow, turn};
+use super::refresh::{self, Refresh};
 use super::selection::{Notify, RowSelection, Rows, Selection, Selector, is_command};
 use super::selection_keys::Layout;
 use super::{LazyVStack, ScrollView, ScrollbarVisibility, motion, style};
@@ -169,6 +170,7 @@ struct Options<K> {
     selecting: Option<State<bool>>,
     activate: Option<Rc<dyn Fn(&K)>>,
     row_height: Option<f32>,
+    refresh: Option<Refresh>,
 }
 
 /// What a mounted tree remembers and its parts have in common.
@@ -198,6 +200,7 @@ impl<K: Clone> Clone for Options<K> {
             selecting: self.selecting.clone(),
             activate: self.activate.clone(),
             row_height: self.row_height,
+            refresh: self.refresh.clone(),
         }
     }
 }
@@ -489,6 +492,7 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> TreeView<T, K> {
             selecting: None,
             activate: None,
             row_height: None,
+            refresh: None,
         };
         Self {
             items: items.into().into_state(),
@@ -534,6 +538,16 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> TreeView<T, K> {
         self.with(|_, options| options.activate = Some(Rc::new(activate)))
     }
 
+    /// Let people refresh the items by pulling the tree down from its top, as
+    /// with [`ScrollView::refreshable`](super::ScrollView::refreshable).
+    pub fn refreshable(
+        self,
+        refreshing: impl Into<Binding<bool>>,
+        action: impl Fn() + 'static,
+    ) -> Self {
+        self.with(|_, options| options.refresh = Some(Refresh::new(refreshing, action)))
+    }
+
     /// Set the height of every row. The default is 28, and 44 where people use
     /// their fingers.
     pub fn row_height(self, height: f32) -> Self {
@@ -572,14 +586,19 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> View for TreeView<T, K
                     arranged: shared.arranged.get(),
                 };
                 let keys = shared.clone();
-                vec![Box::new(
-                    ScrollView::new(content)
-                        .both_axes()
-                        .scroll_to_vertical_range_state(shared.reveal.clone())
-                        .scrollbar_visibility(ScrollbarVisibility::Automatic)
-                        // Before the scroll view, which has a use for some.
-                        .on_key(move |event| keys.key(event))
-                        .focusable(shared.focused.0.clone()),
+                vec![refresh::around(
+                    shared.options.refresh.as_ref(),
+                    |scrolled| {
+                        let rows = ScrollView::new(content)
+                            .both_axes()
+                            .scroll_to_vertical_range_state(shared.reveal.clone())
+                            .scrollbar_visibility(ScrollbarVisibility::Automatic)
+                            .report_scrolled(scrolled)
+                            // Before the scroll view, which has a use for some.
+                            .on_key(move |event| keys.key(event))
+                            .focusable(shared.focused.0.clone());
+                        Box::new(rows)
+                    },
                 )]
             },
         ))

@@ -18,7 +18,7 @@ The repository files below are the documentation sources; the website imports th
 - [Drag and drop](DRAG_AND_DROP.md): dragging values between views, reordering, and scrolling while dragging.
 - [Keyboard](KEYBOARD.md): moving with Tab, shortcuts, and selecting in lists with the arrow keys.
 - [Scrolling](SCROLLING.md): content of any height, views that fill space, and a given content size.
-- [Lists and grids](LISTS.md): long collections, items of different heights, selecting several, commands beside a row, loading more at the end, footers, and changing the order.
+- [Lists and grids](LISTS.md): long collections, items of different heights, selecting several, commands beside a row, refreshing, loading more at the end, footers, and changing the order.
 - [Tables](TABLES.md): columns, sorting, column widths, and row selection.
 - [Trees](TREES.md): items that contain others, what is expanded, and loading it on demand.
 - [Platforms and backends](PLATFORM_GUIDE.md): feature selection, SGFX dependencies, crate layout, and platform integration.
