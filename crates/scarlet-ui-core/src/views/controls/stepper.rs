@@ -242,13 +242,16 @@ impl<T: StepValue> Control for StepperControl<T> {
             ctx.fill_rect(half, state.face(&palette, reach));
             let center = Point::new(half.left() + HALF / 2.0, half.top() + HEIGHT / 2.0);
             let color = state.text_color(&palette);
+            // The sign gets smaller under a press, and swings back.
+            let is_under = reach.contains(state.give_at);
+            let arm = 5.0 - if is_under { 1.5 * state.give } else { 0.0 };
             let bar =
                 |w: f32, h: f32| Rect::from_xywh(center.x - w / 2.0, center.y - h / 2.0, w, h);
-            ctx.fill_rect(bar(10.0, 1.5), color);
+            ctx.fill_rect(bar(2.0 * arm, 1.5), color);
             if index == 1 {
                 // Above and below the other bar, as the color may be translucent.
-                for y in [center.y - 5.0, center.y + 0.75] {
-                    ctx.fill_rect(Rect::from_xywh(center.x - 0.75, y, 1.5, 4.25), color);
+                for y in [center.y - arm, center.y + 0.75] {
+                    ctx.fill_rect(Rect::from_xywh(center.x - 0.75, y, 1.5, arm - 0.75), color);
                 }
             }
         }
@@ -282,6 +285,10 @@ impl<T: StepValue> Control for StepperControl<T> {
     }
 
     fn repeats(&self) -> bool {
+        true
+    }
+
+    fn gives_way(&self) -> bool {
         true
     }
 

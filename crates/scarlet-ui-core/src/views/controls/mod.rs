@@ -5,6 +5,8 @@ mod calendar;
 mod checkbox;
 mod date;
 mod disclosure;
+#[cfg(test)]
+mod motion_tests;
 mod picker;
 mod spinner;
 mod stepper;
@@ -20,6 +22,7 @@ pub use spinner::Spinner;
 pub use stepper::{StepValue, Stepper};
 
 use crate::accessibility::{AccessibilityAction, AccessibilityActions, AccessibilityInfo};
+use crate::animation::Animated;
 use crate::color::{Color, ColorPalette};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
@@ -29,6 +32,7 @@ use crate::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEve
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
+use crate::views::motion;
 use crate::views::press::PressSources;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -46,6 +50,10 @@ pub(crate) struct Interaction {
     pub hovered: Option<Point>,
     /// Where the control is held down.
     pub pressed: Option<Point>,
+    /// How far the control gives way, and where it does. From 0 to 1, and a
+    /// little below 0 while it springs back.
+    pub give: f32,
+    pub give_at: Point,
     pub focus_ring: bool,
     pub enabled: bool,
 }
@@ -101,6 +109,11 @@ pub(crate) trait Control: Any {
 
     /// Whether holding the pointer down acts at once, and again and again.
     fn repeats(&self) -> bool {
+        false
+    }
+
+    /// Whether this gives way under a press, as told by [`Interaction::give`].
+    fn gives_way(&self) -> bool {
         false
     }
 
@@ -175,6 +188,7 @@ pub(crate) struct ControlRenderObject {
     /// Where the pointer or a finger was last while the control is held.
     held_at: Point,
     pressed: PressSources,
+    give: Animated<f32>,
     /// How long a press that repeats still waits.
     repeat_in: Option<Duration>,
     activation_key: Option<KeyCode>,
@@ -193,6 +207,7 @@ impl ControlRenderObject {
             hovered: None,
             held_at: Point::ZERO,
             pressed: PressSources::default(),
+            give: Animated::new(0.0),
             repeat_in: None,
             activation_key: None,
             focused: false,
@@ -218,13 +233,26 @@ impl ControlRenderObject {
     fn release(&mut self) {
         self.hovered = None;
         self.pressed = PressSources::default();
+        self.follow_press();
         self.repeat_in = None;
         self.set_focused(false);
     }
 
+    fn follow_press(&mut self) {
+        if self.control.gives_way() {
+            let pressed = self.pressed.is_pressed();
+            let give = if pressed { 1.0 } else { 0.0 };
+            let press = motion::press_animation(pressed);
+            motion::move_to(&mut self.give, give, Some(press));
+        }
+    }
+
     pub(crate) fn set_touch_pressed(&mut self, id: u64, at: Point, pressed: bool) {
-        self.held_at = at;
+        if pressed {
+            self.held_at = at;
+        }
         self.pressed.set_touch(id, pressed && self.enabled);
+        self.follow_press();
     }
 
     fn remeasure(&mut self) {
@@ -278,9 +306,12 @@ impl ControlRenderObject {
     }
 
     pub(crate) fn handle_mouse(&mut self, event: &MouseEvent) -> bool {
-        if !self.enabled {
-            return false;
-        }
+        let handled = self.enabled && self.take_mouse(event);
+        self.follow_press();
+        handled
+    }
+
+    fn take_mouse(&mut self, event: &MouseEvent) -> bool {
         let at = |x: &i32, y: &i32| Point::new(*x as f32, *y as f32);
         match event {
             MouseEvent::Entered { x, y } | MouseEvent::Moved { x, y } => {
@@ -358,15 +389,17 @@ impl ElementRenderObject for ControlRenderObject {
     }
 
     fn has_visual_animation(&self) -> bool {
-        self.control.is_moving()
+        self.control.is_moving() || self.give.is_active()
     }
 
     fn advance_visual_animation(&mut self, elapsed: Duration) -> bool {
-        self.control.advance(Some(elapsed))
+        let moved = self.control.advance(Some(elapsed));
+        self.give.advance(elapsed) || moved
     }
 
     fn finish_visual_animation(&mut self) -> bool {
-        self.control.advance(None)
+        let moved = self.control.advance(None);
+        self.give.finish() || moved
     }
 
     fn update_needs_layout(&self) -> bool {
@@ -392,6 +425,8 @@ impl ElementRenderObject for ControlRenderObject {
         let state = Interaction {
             hovered: self.hovered.map(place),
             pressed: self.pressed.is_pressed().then(|| place(self.held_at)),
+            give: self.give.value(),
+            give_at: place(self.held_at),
             focus_ring: self.focus_ring && self.focused,
             enabled: self.enabled,
         };
@@ -432,6 +467,17 @@ impl ElementRenderObject for ControlRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
+}
+
+/// A rectangle with its size multiplied, around the same center.
+pub(crate) fn scaled(rect: Rect, scale: f32) -> Rect {
+    if scale == 1.0 {
+        return rect;
+    }
+    let center = rect.center();
+    let size = Size::new(rect.size.width * scale, rect.size.height * scale);
+    let left = center.x - size.width / 2.0;
+    Rect::new(Point::new(left, center.y - size.height / 2.0), size)
 }
 
 /// A line of text at a point, in the middle of `height`.
