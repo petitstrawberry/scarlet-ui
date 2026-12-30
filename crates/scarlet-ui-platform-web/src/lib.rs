@@ -10,6 +10,7 @@ mod menu;
 mod notification;
 mod paint;
 mod safe_area;
+mod system;
 pub use safe_area::{SafeAreaMode, browser_safe_area_insets};
 mod text_edit;
 mod text_input;
@@ -28,8 +29,9 @@ use scarlet_ui_core::{
     renderer::{PaintBackend, RendererBackendKind},
 };
 pub use scarlet_ui_renderer_sgfx::{
-    SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject,
-    SgfxCanvasVertex, SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
+    ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SgfxCanvas, SgfxCanvasDraw,
+    SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxFrameLease,
+    SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
 };
 use std::{
     any::Any,
@@ -570,6 +572,9 @@ impl WebWindow {
             })?;
         }
         if let Some(browser) = web_sys::window() {
+            for (target, kind, read) in system::watch(&browser) {
+                window.listen_lifecycle(target, kind, move |_| read())?;
+            }
             for kind in ["dragover", "drop"] {
                 window.listen_lifecycle(browser.clone().into(), kind, |event| {
                     file_drop::keep_page(&event)

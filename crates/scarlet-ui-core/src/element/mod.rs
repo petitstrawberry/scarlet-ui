@@ -25,7 +25,7 @@ pub use hstack::HStackElement;
 pub use id::ElementId;
 pub(crate) use layout_state::LayoutState;
 use offers::Offers;
-pub(crate) use reconcile::{ChildSlot, release_removed, update_child, update_children};
+pub(crate) use reconcile::{ChildSlot, Describing, release_removed, update_child, update_children};
 pub(crate) use render::ChildViews;
 pub use render::{RenderElement, RenderObject as ElementRenderObject, ScrollOffsetUpdate};
 pub(crate) use space::{Space, children_at, is_hit, point_for_children, subtree_transform};

@@ -6,7 +6,7 @@ use crate::element::ElementId;
 use crate::geometry::{Alignment, EdgeInsets};
 use crate::pipeline::{MountContext, PipelineId};
 use crate::view::ViewExt;
-use crate::views::{Frame, Spacer, Text};
+use crate::views::{ContentMode, Frame, Spacer, Text};
 use alloc::rc::Rc;
 
 /// A view of a type that is only known here, with or without its modifiers.
@@ -85,7 +85,7 @@ fn chain(shape: u32, random: &mut Random, transparent: bool) -> Erased {
         _ => erase(Rc::new(Text::new("text"))),
     };
     for _ in 0..2 + kinds.below(4) {
-        view = match kinds.below(5) {
+        view = match kinds.below(6) {
             0 => {
                 let [left, right, top, bottom] = [(); 4].map(|()| random.length() / 6.0);
                 let insets = EdgeInsets::new(top, right, bottom, left);
@@ -98,6 +98,11 @@ fn chain(shape: u32, random: &mut Random, transparent: bool) -> Erased {
             3 => erase(Rc::new(
                 Frame::width(view, f32::INFINITY).min_height(random.length()),
             )),
+            4 => {
+                let ratio = Some(random.length() / 30.0).filter(|_| random.below(4) != 0);
+                let mode = [ContentMode::Fit, ContentMode::Fill][random.below(2) as usize];
+                erase(Rc::new(view.aspect_ratio(ratio, mode)))
+            }
             _ => erase(Rc::new(view.frame(random.length(), random.length()))),
         };
     }

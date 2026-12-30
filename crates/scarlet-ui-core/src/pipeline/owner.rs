@@ -223,6 +223,8 @@ pub struct PipelineOwner {
     /// Elements that need rebuilding (State changed)
     dirty_build: BTreeSet<ElementId>,
     build_transactions: BTreeMap<ElementId, crate::animation::Transaction>,
+    /// The next build passes over nothing for being the same as before.
+    describes_all: bool,
     /// Elements that need relayouting
     dirty_layout: BTreeSet<ElementId>,
     /// Elements that need repainting
@@ -271,6 +273,7 @@ impl PipelineOwner {
             pipeline_id,
             dirty_build: BTreeSet::new(),
             build_transactions: BTreeMap::new(),
+            describes_all: false,
             dirty_layout: BTreeSet::new(),
             dirty_paint: BTreeSet::new(),
             dirty_self_paint: BTreeSet::new(),
@@ -320,6 +323,12 @@ impl PipelineOwner {
     /// Mark an element as needing a rebuild
     pub fn mark_needs_build(&mut self, id: ElementId) {
         self.mark_dirty(id, DirtyPhase::Build);
+    }
+
+    /// Describe an element and everything inside it anew.
+    pub(crate) fn mark_needs_full_build(&mut self, id: ElementId) {
+        self.describes_all = true;
+        self.mark_needs_build(id);
     }
 
     /// Mark an element as needing layout
@@ -395,6 +404,8 @@ impl PipelineOwner {
         // not turn a leaf repaint into a whole-scene fact scan.
 
         // 1. Build Phase: Rebuild Elements whose State changed
+        // Layout describes the items of lazy views.
+        let describing = crate::element::Describing::new(core::mem::take(&mut self.describes_all));
         self.flush_build(element_tree);
         self.sync_presentations(element_tree);
         self.collect_global_dirty();
@@ -408,8 +419,10 @@ impl PipelineOwner {
         // 2. Layout Phase: Recalculate layout
         let geometry =
             self.flush_layout(element_tree, window_size) || !self.dirty_children.is_empty();
+        drop(describing);
         self.place_anchored(element_tree);
         crate::animation::clear_layout_animation(self.pipeline_id);
+        crate::after_update::run_after_update();
         if !self.dirty_children.is_empty() {
             crate::element::invalidate_scroll_structure();
         } else if geometry {
@@ -790,7 +803,7 @@ impl PipelineOwner {
             if core::mem::replace(&mut self.laid_out_fonts, fonts) == fonts {
                 element_tree.relayout(constraints, pass);
             } else {
-                element_tree.layout(constraints);
+                element_tree.layout_reusing(constraints, false, pass);
             }
             if let Some(root) = element_tree.root() {
                 self.dirty_paint.insert(root.id());
