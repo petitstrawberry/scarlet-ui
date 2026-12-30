@@ -1114,4 +1114,71 @@ mod custom_objects {
         char(&mut pipeline, 'x');
         pad.expect(&[]);
     }
+
+    /// Its object is made again for each description.
+    #[derive(Clone)]
+    struct Remade(Pad);
+
+    impl View for Remade {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(RenderElement::new_with_builder(self.clone(), |view| {
+                RemadeObject(PadObject {
+                    pad: view.0.clone(),
+                    focused: false,
+                    size: Size::ZERO,
+                })
+            }))
+        }
+        fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+            vec![&self.0.enabled]
+        }
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+    }
+
+    struct RemadeObject(PadObject);
+
+    impl ElementRenderObject for RemadeObject {
+        fn accepts_focus(&self) -> bool {
+            self.0.accepts_focus()
+        }
+        fn has_focus(&self) -> bool {
+            self.0.has_focus()
+        }
+        fn focus_changed(&mut self, focused: bool, visible: bool) -> bool {
+            self.0.focus_changed(focused, visible)
+        }
+        fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+            self.0.layout(constraints)
+        }
+        fn size(&self) -> Size {
+            self.0.size()
+        }
+        fn render(&mut self) {}
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn core::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn an_object_that_is_made_again_keeps_the_focus() {
+        let pad = Pad::new(true);
+        let mut pipeline = pipeline(VStack::new((Remade(pad.clone()), Spacer::new())));
+        assert!(tab(&mut pipeline, false));
+        pipeline.render_for_present().unwrap();
+        pad.expect(&["focus true false", "focus true true"]);
+        pad.enabled.set(true);
+        pipeline.render_for_present().unwrap();
+        assert!(focused(&pipeline).is_some());
+        pad.expect(&["focus true false"]);
+        // Nor does one get it that no longer wants it.
+        pad.enabled.set(false);
+        pipeline.render_for_present().unwrap();
+        assert_eq!(focused(&pipeline), None);
+        pad.expect(&[]);
+    }
 }

@@ -115,5 +115,9 @@ Shift+Tab always move on.
   compare first, as setting an equal value notifies too.
 - An object that stops accepting the focus, because it is disabled for example,
   has to say `false` in `has_focus` as well.
+- Take a new description in `update`. An object that is made again instead gets
+  the focus again, with `visible` as `false` if its element stays.
+- An object that is removed while it has the focus is only told if its removal is
+  animated.
 - Do not put `focusable` around such an object. The two would be separate stops
   for Tab.

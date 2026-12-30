@@ -1616,7 +1616,11 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 let Some(builder) = self.render_object_builder else {
                     return (UpdateResult::Replaced, true);
                 };
+                let had_focus = self.render_object.has_focus();
                 self.render_object = builder(&self.view);
+                if had_focus && self.render_object.accepts_focus() {
+                    self.render_object.focus_changed(true, false);
+                }
                 (UpdateResult::Updated, true)
             }
             UpdateResult::Updated => {
