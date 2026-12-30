@@ -59,9 +59,17 @@ export function coloredPixels(image, rectangle, predicate) {
 export const red = (r, g, b) => r > 170 && g < 95 && b < 105;
 export const dark = (r, g, b) => r < 150 && g < 150 && b < 150;
 
+function redExtent(image, {x, y, width, height}) {
+  const hasRed=col=>coloredPixels(image,{x:col,y,width:1,height},red).count>0;
+  let left=x, right=x+width-1;
+  while(left<=right && !hasRed(left)) left++;
+  while(right>left && !hasRed(right)) right--;
+  return right-left+1;
+}
+
 // Locate the enabled Toggle's compact accent track in the content column.
-// Slider/ProgressView tracks are wider and thinner; navigation is excluded by
-// the caller. Returning its own bounds keeps the off assertion just as strict.
+// Slider/ProgressView tracks are wider and thinner, a row of badges is wider;
+// navigation is excluded by the caller. Returning its own bounds keeps the off assertion just as strict.
 export function togglePixels(image, rectangle) {
   let band;
   const candidates=[];
@@ -75,7 +83,8 @@ export function togglePixels(image, rectangle) {
       if(band.height>=10 && band.height<=22) {
         const area={...rectangle,...band};
         const pixels=coloredPixels(image,area,red);
-        if(pixels.count>60 && pixels.count<800) candidates.push({...pixels,area});
+        const compact=redExtent(image,area)<=44;
+        if(compact && pixels.count>60 && pixels.count<800) candidates.push({...pixels,area});
       }
       band=undefined;
     }
