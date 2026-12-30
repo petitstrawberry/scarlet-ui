@@ -232,6 +232,15 @@ try {
     throw Error('Specimen pixel assertion timed out: '+name);
   }
   const whole=frame=>({x:4,y:4,width:frame.width-8,height:frame.height-8});
+  // A picture that later ones are compared with must not be of a running fade.
+  async function settledSpecimen(name,predicate) {
+    let last=await specimenPixels(name,predicate);
+    return specimenPixels(name,frame=> {
+      const still=frame.width===last.width&&frame.height===last.height&&frame.data.equals(last.data);
+      last=frame;
+      return still&&predicate(frame);
+    });
+  }
   const initial=await specimenPixels('specimen-initial',frame=>hasTextOnWhite(frame,whole(frame),100));
   // The paper is a real SGFX surface. Its overlay forwards pointer input only;
   // use ordinary world-coordinate mouse/touch input, never forced canvas clicks.
@@ -297,7 +306,7 @@ try {
       finally { await touch.detach(); }
     }
   }
-  const adjusted=await specimenPixels('sketch-simulated-touch',frame=>
+  const adjusted=await settledSpecimen('sketch-simulated-touch',frame=>
     coloredPixels(frame,paper,green).count>100&&coloredPixels(frame,paper,blue).count>=thinBlue);
   await canvas.focus();
   await page.keyboard.press('Tab');
