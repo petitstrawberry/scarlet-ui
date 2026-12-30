@@ -454,4 +454,39 @@ mod tests {
             assert!(host.screen == blank);
         }
     }
+
+    #[test]
+    fn a_badge_on_a_group_leaves_what_is_inside() {
+        let row = VStack::new((Text::new("Inbox"), Text::new("Today")));
+        let host = Host::new(row.badge(3));
+        host.find(AccessibilityRole::Text, "Inbox");
+        host.find(AccessibilityRole::Text, "Today");
+        let badge = host.find(AccessibilityRole::Group, "3");
+        assert_eq!(badge.children.len(), 2);
+    }
+
+    #[test]
+    fn a_long_name_ends_before_the_badge() {
+        for style in [
+            NavigationSidebarStyle::Floating,
+            NavigationSidebarStyle::Simple,
+        ] {
+            let link = |label: &str| NavigationLink::new(label, || Text::new("Page")).badge(100);
+            let screen = |label: &str| {
+                let view = NavigationView::new((link(label), link("Files")))
+                    .sidebar_style(style)
+                    .sidebar_width(140.0)
+                    .presentation(NavigationPresentation::Sidebar);
+                let host = Host::new(view);
+                (host.screen.clone(), tab(&host, label).bounds)
+            };
+            let long = "Messages from everybody in the house";
+            let ((short, bounds), (long, _)) = (screen("M"), screen(long));
+            let from = bounds.right() as usize - 12 - Badge::count(100).size().width as usize - 1;
+            for y in bounds.top() as usize..bounds.bottom() as usize {
+                let row = y * 360 + from..y * 360 + bounds.right() as usize;
+                assert!(short[row.clone()] == long[row], "{style:?} at {y}");
+            }
+        }
+    }
 }

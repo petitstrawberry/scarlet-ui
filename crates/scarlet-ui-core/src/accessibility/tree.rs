@@ -351,14 +351,18 @@ impl Collector {
             } else if let Some(BadgeRenderObject { badge, .. }) = any.downcast_ref()
                 && badge.is_shown()
             {
-                let properties = &mut Self::single(id, bounds, start, out).properties;
+                let node = Self::single(id, bounds, start, out);
+                let is_group = !node.children.is_empty();
+                let properties = &mut node.properties;
                 let is_plain = matches!(
                     properties.role,
                     AccessibilityRole::Group | AccessibilityRole::Image
                 );
                 if is_plain && properties.label.is_empty() {
                     // Such as an icon, which is left out without a name.
-                    properties.role = AccessibilityRole::Text;
+                    if !is_group {
+                        properties.role = AccessibilityRole::Text;
+                    }
                     properties.label = badge.spoken();
                 } else {
                     if !properties.value.is_empty() {

@@ -11,10 +11,11 @@ use crate::icon::{Icon, IconStyle};
 use crate::renderer::PaintContext;
 use crate::state::State;
 use crate::view::View;
-use crate::views::Badge;
 use crate::views::navigation::view::{NavigationPresentation, NavigationSidebarStyle};
 use crate::views::reaction::{self, Mark, Press, Slide, Span};
 use crate::views::style;
+use crate::views::text_fit::{Truncation, shorten};
+use crate::views::{Badge, badge};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -748,6 +749,17 @@ impl NavigationSidebarRenderObject {
         }
     }
 
+    /// The label of a row, shortened if its badge needs the room.
+    fn row_label(&self, index: usize, left: f32, row: Rect) -> String {
+        let label = &self.labels[index];
+        let Some(badge) = self.badge(index) else {
+            return label.clone();
+        };
+        let room = row.right() - 12.0 - badge.size().width - badge::GAP - left;
+        let measure = graphics::TextMeasure::new(label, self.font_size);
+        shorten(label, &measure, room, Truncation::Tail)
+    }
+
     /// Paint the badge of a row at its end.
     fn paint_row_badge(&self, ctx: &mut PaintContext<'_>, index: usize, row: Rect) {
         if let Some(badge) = self.badge(index) {
@@ -1088,7 +1100,7 @@ impl NavigationSidebarRenderObject {
                 graphics::measure_text_sized(&self.labels[index], self.font_size);
             ctx.draw_text(
                 Point::new(text_x, row.origin.y + (36.0 - text_height as f32) * 0.5),
-                self.labels[index].to_owned(),
+                self.row_label(index, text_x, row),
                 color,
                 self.font_size,
             );
@@ -1234,9 +1246,15 @@ impl NavigationSidebarRenderObject {
             } else {
                 origin.y + y + (self.item_height - text_height as f32) * 0.5
             };
+            let row = Rect::from_xywh(origin.x + x, origin.y + y, item_width, item_height);
+            let label = if is_bottom_bar {
+                self.labels[index].clone()
+            } else {
+                self.row_label(index, text_x, row)
+            };
             ctx.draw_text(
                 Point::new(text_x, text_y),
-                self.labels[index].to_owned(),
+                label,
                 text_color,
                 self.font_size,
             );
@@ -1245,7 +1263,6 @@ impl NavigationSidebarRenderObject {
                 let text = Rect::new(content.text_origin, size);
                 self.paint_bar_badge(ctx, index, content.icon_origin, text);
             } else {
-                let row = Rect::from_xywh(origin.x + x, origin.y + y, item_width, item_height);
                 self.paint_row_badge(ctx, index, row);
             }
         }
