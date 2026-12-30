@@ -281,3 +281,65 @@ fn a_wheel_closes_an_open_row() {
     rest(&mut host);
     assert_eq!(places(&host), [0.0; 3]);
 }
+
+#[test]
+fn an_open_row_follows_its_width_and_buttons() {
+    let count = state(2);
+    let (width, shown) = (state(300.0), count.clone());
+    #[derive(Clone)]
+    struct Row(State<f32>, State<usize>);
+    impl View for Row {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(crate::ComponentElement::new_with_builder(
+                self.clone(),
+                |row| {
+                    let names = ["First of them", "Second of them", "Third of them"];
+                    let actions = names.map(|name| SwipeAction::new(name, || {}));
+                    let actions = SwipeActions::new().trailing(actions[..row.1.get()].to_vec());
+                    let content = Rectangle::new().swipe_actions(actions);
+                    Box::new(content.frame(row.0.get(), 40.0))
+                },
+            ))
+        }
+        fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+            vec![&self.0, &self.1]
+        }
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+    let row = Row(width.clone(), shown).frame(300.0, 300.0);
+    let mut host = Host::new(row);
+    let place = |host: &Host| places(host)[0];
+    swipe(&mut host, 150, 250, 100);
+    let two = place(&host);
+    assert!((-240.0..-150.0).contains(&two), "{two}");
+    count.set(1);
+    host.frame();
+    rest(&mut host);
+    let one = place(&host);
+    assert_eq!(
+        one,
+        libm::roundf(-button_width(&SwipeAction::new("First of them", || {})))
+    );
+    count.set(2);
+    host.frame();
+    rest(&mut host);
+    assert_eq!(place(&host), two);
+    // Part of a narrower row remains.
+    width.set(200.0);
+    host.frame();
+    assert_eq!(place(&host), -160.0);
+    width.set(300.0);
+    host.frame();
+    assert_eq!(place(&host), two);
+    count.set(0);
+    host.frame();
+    rest(&mut host);
+    assert_eq!(place(&host), 0.0);
+    // It stays shut when they come back.
+    count.set(2);
+    host.frame();
+    rest(&mut host);
+    assert_eq!(place(&host), 0.0);
+}

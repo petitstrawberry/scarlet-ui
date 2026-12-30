@@ -161,6 +161,8 @@ impl<V: View + Clone> View for SwipeActionsView<V> {
                 object.enabled = IsEnabled::current();
                 if !object.enabled {
                     object.settle(0.0);
+                } else if let Some(open) = object.moved_open_offset() {
+                    object.settle(open);
                 }
                 if object.offset.value() == 0.0 {
                     // Nothing of it is visible.
@@ -225,6 +227,17 @@ impl SwipeRenderObject {
         let widths = self.side(side).iter().map(button_width).sum::<f32>();
         // Something of the row has to remain, to push it back.
         widths.min(self.size.width * 0.8) * side.signum()
+    }
+
+    /// Where an open row belongs now, if its width or the buttons are not what
+    /// they were when it was opened.
+    fn moved_open_offset(&self) -> Option<f32> {
+        let target = *self.offset.target();
+        if target == 0.0 || self.gesture.is_some() {
+            return None;
+        }
+        let open = self.open_offset(target);
+        (open != target).then_some(open)
     }
 
     fn is_open(&self) -> bool {
@@ -400,6 +413,9 @@ impl ElementRenderObject for SwipeRenderObject {
         children: &mut [Box<dyn Element>],
     ) -> Size {
         self.size = (children.first_mut()).map_or(Size::ZERO, |child| child.layout(constraints));
+        if let Some(open) = self.moved_open_offset() {
+            self.offset = AnimatedValue::new(open);
+        }
         self.place(children);
         self.size
     }
