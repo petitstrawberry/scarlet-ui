@@ -1146,6 +1146,15 @@ impl PlatformWindow for WebWindow {
     fn set_opaque(&mut self, _: bool) -> Result<()> {
         Ok(())
     }
+    fn set_palette(&mut self, palette: &scarlet_ui_core::color::ColorPalette) {
+        self.menus.borrow_mut().set_palette(palette);
+        // Lets the page color what it shows around the canvas.
+        let scheme = match palette.scheme() {
+            scarlet_ui_core::color::ColorScheme::Light => "light",
+            scarlet_ui_core::color::ColorScheme::Dark => "dark",
+        };
+        let _ = self.canvas.set_attribute("data-color-scheme", scheme);
+    }
     fn set_menu_model(&mut self, model: &scarlet_ui_core::menu_model::MenuBarModel) -> Result<()> {
         self.menus.borrow_mut().set_model(model);
         Ok(())

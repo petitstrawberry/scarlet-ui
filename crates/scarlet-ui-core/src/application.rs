@@ -10,6 +10,7 @@ use core::marker::PhantomData;
 use core::time::Duration;
 
 use crate::clock::Instant;
+use crate::color::ColorPalette;
 use crate::command::{self, ApplicationCommand};
 use crate::element::{Element, ElementId, LayoutConstraints, UpdateResult, WindowSizeLimits};
 use crate::error::{Error, RenderFailure, RenderFailureKind, Result};
@@ -551,6 +552,7 @@ impl ApplicationRunner {
             published_json: (!has_menu).then(String::new),
             ..WindowMenuSync::default()
         };
+        menu_sync.show_palette(window.as_mut(), &window_info.palette);
         menu_sync.refresh(window.as_mut(), window_info.menu_bar.as_ref());
 
         if !limits.resizable {
@@ -1039,9 +1041,18 @@ struct WindowMenuSync {
     desired_json: String,
     desired_model: Option<menu_model::MenuBarModel>,
     published_json: Option<String>,
+    published_palette: Option<ColorPalette>,
 }
 
 impl WindowMenuSync {
+    /// Tell the window its colors, unless it knows them.
+    fn show_palette(&mut self, window: &mut dyn PlatformWindow, palette: &ColorPalette) {
+        if self.published_palette.as_ref() != Some(palette) {
+            window.set_palette(palette);
+            self.published_palette = Some(palette.clone());
+        }
+    }
+
     fn refresh(
         &mut self,
         window: &mut dyn PlatformWindow,
@@ -1201,6 +1212,10 @@ fn present_window<A: Application>(app: &mut A, slot: &mut WindowSlot<A>) -> Resu
         .element_tree()
         .root()
         .and_then(find_window_info);
+    if let Some(info) = &info {
+        slot.menu_sync
+            .show_palette(slot.window.as_mut(), &info.palette);
+    }
     slot.menu_sync.refresh(
         slot.window.as_mut(),
         info.as_ref().and_then(|info| info.menu_bar.as_ref()),
@@ -2619,6 +2634,7 @@ mod tests {
 
     #[derive(Default)]
     struct EnvironmentRunnerProbe {
+        palettes: Vec<ColorPalette>,
         presents: [Vec<InputEnvironment>; 2],
         present_sizes: [Vec<(u32, u32)>; 2],
         resize_requests: [Vec<(u32, u32)>; 2],
@@ -2994,6 +3010,10 @@ mod tests {
             Ok(())
         }
 
+        fn set_palette(&mut self, palette: &ColorPalette) {
+            self.probe.borrow_mut().palettes.push(palette.clone());
+        }
+
         fn wants_menu_model_updates(&self) -> bool {
             self.probe.borrow().use_menu_models
         }
@@ -3048,6 +3068,31 @@ mod tests {
         let updates = &probe.borrow().model_updates[0];
         assert_eq!(updates.len(), 4);
         assert_eq!(updates.last().unwrap(), &MenuBarModel::default().to_json());
+    }
+
+    #[test]
+    fn a_window_tells_its_colors_once_and_after_each_change() {
+        use crate::color::ColorScheme;
+        let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe::default()));
+        let mut window = EnvironmentTestWindow {
+            index: 0,
+            size: Size::new(120.0, 80.0),
+            probe: probe.clone(),
+        };
+        let mut sync = WindowMenuSync::default();
+        let light = || Window::new("Colors", Text::new("Document"));
+        let dark = || light().color_scheme(ColorScheme::Dark);
+        for view in [light(), light(), dark(), dark(), light()] {
+            sync.show_palette(
+                &mut window,
+                &view.create_element().get_window_info().unwrap().palette,
+            );
+        }
+        let schemes: Vec<_> = (probe.borrow().palettes.iter())
+            .map(|palette| palette.scheme())
+            .collect();
+        use ColorScheme::{Dark, Light};
+        assert_eq!(schemes, [Light, Dark, Light]);
     }
 
     #[derive(Clone, Default)]

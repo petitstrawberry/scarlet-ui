@@ -809,6 +809,14 @@ pub(crate) fn item_highlight(ctx: &mut PaintContext<'_>, rect: Rect, color: Colo
     ctx.fill_rounded_rect(rect, radius_for(rect, metrics().item_radius), color);
 }
 
+/// The part of a slider or progress bar that is not filled.
+pub(crate) fn track_color(palette: &ColorPalette) -> Color {
+    palette
+        .text_primary()
+        .with_opacity(0.13)
+        .blend_over(surface_color(palette, SurfaceRole::Section))
+}
+
 pub(crate) fn track(ctx: &mut PaintContext<'_>, rect: Rect, color: Color) {
     ctx.fill_rounded_rect(
         rect,
@@ -1013,6 +1021,24 @@ mod tests {
             surface_color(&palette, SurfaceRole::Floating),
             palette.surface()
         );
+    }
+
+    #[test]
+    fn sections_and_tracks_differ_from_the_window_around_them() {
+        for palette in [ColorPalette::light(), ColorPalette::dark()] {
+            let apart = |color: Color, from: Color| {
+                [(color.r, from.r), (color.g, from.g), (color.b, from.b)]
+                    .into_iter()
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f32::max)
+            };
+            let window = palette.color(crate::color::SystemColor::WindowBackground);
+            let section = surface_color(&palette, SurfaceRole::Section);
+            assert!(apart(section, window) > 0.03, "{section:?} on {window:?}");
+            for ground in [window, section, palette.surface()] {
+                assert!(apart(track_color(&palette), ground) > 0.08, "{ground:?}");
+            }
+        }
     }
 
     #[test]

@@ -67,12 +67,28 @@ impl scarlet_ui::ElementRenderObject for MaterialBackdropRender {
             self.size.height,
         );
         ctx.push_rounded_clip(panel, 20.0);
-        ctx.fill_rect(panel, Color::rgb(218, 225, 237));
-        let colors = [
-            Color::rgb(168, 198, 207),
-            Color::rgb(213, 183, 181),
-            Color::rgb(186, 185, 214),
-        ];
+        // The text on it is dark in the light scheme and light in the dark one.
+        let (ground, colors, line_color) = match ColorPalette::current().scheme() {
+            ColorScheme::Light => (
+                Color::rgb(218, 225, 237),
+                [
+                    Color::rgb(168, 198, 207),
+                    Color::rgb(213, 183, 181),
+                    Color::rgb(186, 185, 214),
+                ],
+                Color::WHITE.with_opacity(0.30),
+            ),
+            ColorScheme::Dark => (
+                Color::rgb(36, 41, 52),
+                [
+                    Color::rgb(38, 72, 84),
+                    Color::rgb(92, 56, 54),
+                    Color::rgb(62, 58, 98),
+                ],
+                Color::WHITE.with_opacity(0.12),
+            ),
+        };
+        ctx.fill_rect(panel, ground);
         let cell = panel.size.width / 3.0;
         for index in 0..3 {
             let x = panel.origin.x + cell * index as f32;
@@ -82,10 +98,7 @@ impl scarlet_ui::ElementRenderObject for MaterialBackdropRender {
             // distinguishable from an ordinary translucent colored rectangle.
             for line in 0..7 {
                 let y = panel.origin.y + 14.0 + line as f32 * 19.0;
-                ctx.fill_rect(
-                    Rect::from_xywh(x + 10.0, y, cell - 20.0, 1.0),
-                    Color::WHITE.with_opacity(0.30),
-                );
+                ctx.fill_rect(Rect::from_xywh(x + 10.0, y, cell - 20.0, 1.0), line_color);
             }
         }
         ctx.pop_clip();
@@ -135,6 +148,8 @@ fn tab_bar_placement_for_selection(selection: usize) -> TabBarPlacement {
 // Decorations use current UTF-8 byte offsets, not stale positions from the
 // initial document. Editing or deleting a heading/TODO updates its paint only.
 fn text_decorations(text: &str) -> (Vec<TextStyleSpan>, Vec<TextDiagnosticSpan>) {
+    let heading = AdaptiveColor::new(Color::rgb(52, 100, 180), Color::rgb(126, 176, 255)).current();
+    let todo = AdaptiveColor::new(Color::rgb(200, 75, 40), Color::rgb(255, 138, 101)).current();
     let mut headings = Vec::new();
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
@@ -142,7 +157,7 @@ fn text_decorations(text: &str) -> (Vec<TextStyleSpan>, Vec<TextDiagnosticSpan>)
         if content.starts_with("# ") {
             headings.push(TextStyleSpan {
                 range: offset..offset + content.len(),
-                color: Color::rgb(52u8, 100u8, 180u8),
+                color: heading,
             });
         }
         offset += line.len();
@@ -151,7 +166,7 @@ fn text_decorations(text: &str) -> (Vec<TextStyleSpan>, Vec<TextDiagnosticSpan>)
         .match_indices("TODO")
         .map(|(start, word)| TextDiagnosticSpan {
             range: start..start + word.len(),
-            color: Color::rgb(200u8, 75u8, 40u8),
+            color: todo,
         })
         .collect();
     (headings, diagnostics)
@@ -1625,9 +1640,12 @@ impl WidgetFactory {
 
     fn rectangle(&self) -> impl View + Clone + use<> {
         Rectangle::new()
-            .fill(Color::rgb(235u8, 242u8, 255u8))
+            .fill(AdaptiveColor::new(
+                Color::rgb(235, 242, 255),
+                Color::rgb(38, 50, 78),
+            ))
             .corner_radius(8.0)
-            .border(1.0, Color::rgb(105u8, 135u8, 210u8))
+            .border(1.0, Color::rgb(105, 135, 210))
             .frame(self.demo_width(220.0), 28.0)
     }
 
@@ -1737,11 +1755,11 @@ impl WidgetFactory {
             Text::new("Track List")
                 .font_size(13.0)
                 .padding(10.0)
-                .background(Color::rgb(240u8, 243u8, 248u8)),
+                .background(SystemColor::BackgroundTertiary),
             Text::new("Arrange")
                 .font_size(13.0)
                 .padding(10.0)
-                .background(Color::rgb(252u8, 252u8, 253u8)),
+                .background(SystemColor::BackgroundSecondary),
         )
         .fraction(0.34)
         .min_first(min_first)
@@ -2136,7 +2154,7 @@ impl WidgetFactory {
                 card("Glass only").glass(material).corner_radius(12.0),
                 card("Shadow only")
                     .surface_shadow(ElevationRole::Raised)
-                    .fill(Color::WHITE)
+                    .fill(SystemColor::Surface)
                     .corner_radius(12.0),
             ]
             .spacing(12.0)
@@ -2153,7 +2171,10 @@ impl WidgetFactory {
             RichText::new("Any ")
                 .span(TextSpan::new("size").font_size(26.0).weight(FontWeight::Semibold))
                 .text(", ")
-                .span(TextSpan::new("color").color(Color::rgb(200, 40, 90)))
+                .span(TextSpan::new("color").color(AdaptiveColor::new(
+                    Color::rgb(200, 40, 90),
+                    Color::rgb(255, 120, 160),
+                )))
                 .text(" or ")
                 .span(TextSpan::new("highlight").background(Color::rgba(255, 200, 0, 110)))
                 .text(" on one baseline."),

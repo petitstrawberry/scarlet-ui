@@ -135,7 +135,7 @@ impl ProgressViewRenderObject {
                 y,
                 width,
                 height,
-                style::surface_color(&palette, style::SurfaceRole::Section),
+                style::track_color(&palette),
             );
             canvas.fill_rect(
                 0,
@@ -216,7 +216,7 @@ impl ElementRenderObject for ProgressViewRenderObject {
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
         let palette = ColorPalette::current();
-        let bg_color = style::surface_color(&palette, style::SurfaceRole::Section);
+        let bg_color = style::track_color(&palette);
         let fill_color = palette.primary();
         let rect = self.track_rect(origin);
         style::track(ctx, rect, bg_color);
