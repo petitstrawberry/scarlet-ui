@@ -42,10 +42,16 @@ impl core::fmt::Debug for SgfxFrameLease {
 /// This is the lightweight path for an image produced by Vulkan, a video
 /// decoder, or another GPU API. Unlike [`crate::SgfxCanvas`], it does not
 /// allocate or render an intermediate canvas target. The active platform
-/// backend must know how to import the [`SgfxTexture`]'s external image.
+/// backend must know how to import the [`SgfxTexture`]'s external image. Where
+/// it does not, the view shows its [`placeholder`](Self::placeholder) and the
+/// rest of the window is drawn as usual.
+///
+/// The view is as large as [`new`](Self::new) says and shrinks if there is less
+/// room. With [`resizable`](Self::resizable) it takes all of the room.
 #[derive(Clone, Debug)]
 pub struct ExternalGpuSurface {
     size: Size,
+    resizable: bool,
     source: ExternalGpuSurfaceSource,
     placeholder: Color,
     damage: Option<State<Option<Rect>>>,
@@ -93,6 +99,7 @@ impl ExternalGpuSurface {
     pub fn new(width: f32, height: f32, texture: Arc<SgfxTexture>) -> Self {
         Self {
             size: Size::new(width, height),
+            resizable: false,
             source: ExternalGpuSurfaceSource::Snapshot(texture),
             placeholder: Color::rgb(0.025, 0.035, 0.055),
             damage: None,
@@ -109,11 +116,37 @@ impl ExternalGpuSurface {
     pub fn from_state(width: f32, height: f32, texture: State<Arc<SgfxTexture>>) -> Self {
         Self {
             size: Size::new(width, height),
+            resizable: false,
             source: ExternalGpuSurfaceSource::State(ExternalTextureState(texture)),
             placeholder: Color::rgb(0.025, 0.035, 0.055),
             damage: None,
             lease: None,
         }
+    }
+
+    /// Take all of the space that is offered instead of the size given to
+    /// [`new`](Self::new), and scale the image to it.
+    ///
+    /// On an axis without a limit, such as the height inside a vertical scroll
+    /// view, the given size counts. The proportions of the image are not kept.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use scarlet_ui_core::color::Color;
+    /// use scarlet_ui_renderer_sgfx::{ExternalGpuSurface, SgfxTexture};
+    ///
+    /// // What the platform needs to find the image.
+    /// #[derive(Debug)]
+    /// struct SharedImage(u64);
+    ///
+    /// let texture = SgfxTexture::external_bgra8(1280, 720, Arc::new(SharedImage(7)));
+    /// let video = ExternalGpuSurface::new(640.0, 360.0, texture)
+    ///     .resizable()
+    ///     .placeholder(Color::BLACK);
+    /// ```
+    pub fn resizable(mut self) -> Self {
+        self.resizable = true;
+        self
     }
 
     /// Set the color used when the active paint backend cannot draw the image.
@@ -154,6 +187,8 @@ impl View for ExternalGpuSurface {
         Box::new(scarlet_ui_core::element::RenderElement::new(
             self.clone(),
             ExternalGpuSurfaceRenderObject {
+                wanted: self.size,
+                resizable: self.resizable,
                 size: self.size,
                 source: self.source.clone(),
                 placeholder: self.placeholder,
@@ -177,6 +212,10 @@ impl View for ExternalGpuSurface {
 
 /// Render object used by [`ExternalGpuSurface`].
 pub struct ExternalGpuSurfaceRenderObject {
+    /// The size that the view asks for.
+    wanted: Size,
+    resizable: bool,
+    /// The size that the last layout gave.
     size: Size,
     source: ExternalGpuSurfaceSource,
     placeholder: Color,
@@ -212,13 +251,16 @@ impl ElementRenderObject for ExternalGpuSurfaceRenderObject {
         ))
     }
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
-        let width = self
-            .size
-            .width
+        let wanted = |offered: f32, given: f32| {
+            if self.resizable && offered.is_finite() {
+                offered
+            } else {
+                given
+            }
+        };
+        let width = wanted(constraints.max_width, self.wanted.width)
             .clamp(constraints.min_width, constraints.max_width);
-        let height = self
-            .size
-            .height
+        let height = wanted(constraints.max_height, self.wanted.height)
             .clamp(constraints.min_height, constraints.max_height);
         self.size = Size::new(width, height);
         self.size
@@ -226,6 +268,14 @@ impl ElementRenderObject for ExternalGpuSurfaceRenderObject {
 
     fn size(&self) -> Size {
         self.size
+    }
+
+    fn fill_width(&self) -> bool {
+        self.resizable
+    }
+
+    fn fill_height(&self) -> bool {
+        self.resizable
     }
 
     fn render(&mut self) {}
@@ -260,7 +310,8 @@ impl ElementRenderObject for ExternalGpuSurfaceRenderObject {
         let Some(surface) = new_view.as_any().downcast_ref::<ExternalGpuSurface>() else {
             return UpdateResult::Replaced;
         };
-        self.size = surface.size;
+        self.wanted = surface.size;
+        self.resizable = surface.resizable;
         self.source = surface.source.clone();
         self.placeholder = surface.placeholder;
         self.damage = surface.damage.clone();
@@ -307,6 +358,85 @@ mod tests {
         );
         damage.set(None);
         assert_eq!(render.self_paint_bounds(Point::ZERO), None);
+    }
+
+    #[test]
+    fn a_surface_grows_back_when_its_space_does() {
+        #[derive(Debug)]
+        struct Image;
+        let texture = SgfxTexture::external_bgra8(16, 16, Arc::new(Image));
+        let view = ExternalGpuSurface::new(320.0, 240.0, texture);
+        let mut element = view.create_element();
+        for (space, size) in [
+            ((400.0, 300.0), (320.0, 240.0)),
+            ((100.0, 80.0), (100.0, 80.0)),
+            ((400.0, 100.0), (320.0, 100.0)),
+            ((400.0, 300.0), (320.0, 240.0)),
+        ] {
+            let constraints = LayoutConstraints::loose(space.0, space.1);
+            assert_eq!(element.layout(constraints), Size::new(size.0, size.1));
+        }
+    }
+
+    #[test]
+    fn a_resizable_surface_takes_the_space_on_axes_with_a_limit() {
+        #[derive(Debug)]
+        struct Image;
+        let texture = SgfxTexture::external_bgra8(16, 16, Arc::new(Image));
+        let view = ExternalGpuSurface::new(320.0, 240.0, texture).resizable();
+        let mut element = view.create_element();
+        for (space, size) in [
+            ((800.0, 600.0), (800.0, 600.0)),
+            ((100.0, 80.0), (100.0, 80.0)),
+            ((500.0, f32::INFINITY), (500.0, 240.0)),
+            ((f32::INFINITY, f32::INFINITY), (320.0, 240.0)),
+        ] {
+            let constraints = LayoutConstraints::loose(space.0, space.1);
+            assert_eq!(element.layout(constraints), Size::new(size.0, size.1));
+        }
+    }
+
+    #[test]
+    fn a_resizable_surface_shares_a_stack_with_other_views() {
+        use scarlet_ui_core::view::ViewExt;
+        use scarlet_ui_core::views::{ScrollView, Spacer, VStack};
+        #[derive(Debug)]
+        struct Image;
+        fn size_in(element: &dyn Element) -> Option<Size> {
+            element
+                .render_object()
+                .filter(|object| object.as_any().is::<ExternalGpuSurfaceRenderObject>())
+                .map(|object| object.size())
+                .or_else(|| {
+                    element
+                        .children()
+                        .iter()
+                        .find_map(|child| size_in(child.as_ref()))
+                })
+        }
+        let texture = SgfxTexture::external_bgra8(16, 16, Arc::new(Image));
+        let surface = ExternalGpuSurface::new(100.0, 60.0, texture);
+        let stack = |surface: ExternalGpuSurface| {
+            VStack::new((Spacer::new().frame(20.0, 30.0), surface)).spacing(0.0)
+        };
+        let window = LayoutConstraints::tight(300.0, 200.0);
+
+        let mut element = stack(surface.clone()).create_element();
+        element.layout(window);
+        assert_eq!(size_in(element.as_ref()), Some(Size::new(100.0, 60.0)));
+        // The same element after its view was described anew.
+        for (view, size) in [
+            (surface.clone().resizable(), Size::new(300.0, 170.0)),
+            (surface.clone(), Size::new(100.0, 60.0)),
+        ] {
+            element.update(&stack(view));
+            element.layout(window);
+            assert_eq!(size_in(element.as_ref()), Some(size));
+        }
+
+        let mut scrolled = ScrollView::new(surface.resizable()).create_element();
+        scrolled.layout(LayoutConstraints::tight(300.0, 40.0));
+        assert_eq!(size_in(scrolled.as_ref()), Some(Size::new(300.0, 60.0)));
     }
 
     #[test]
