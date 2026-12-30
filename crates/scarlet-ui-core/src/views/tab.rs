@@ -862,6 +862,15 @@ impl TabViewRenderObject {
         }
     }
 
+    /// The mark on glass. It is denser below a pointer, but not while it is a
+    /// lens.
+    fn selected_material_color(&self, tone: f32) -> Color {
+        let is_hovered = self.hovered_index == Some(self.selected());
+        let density = if is_hovered { 1.2 - 0.2 * tone } else { 1.0 };
+        self.selected_color
+            .with_opacity((self.selected_color.a * density).min(1.0))
+    }
+
     /// The tabs while the selection is held or on its way.
     fn paint_moving_tabs(&self, ctx: &mut PaintContext, origin: Point, bar: Rect, mark: Mark) {
         let face = self.mark_rect(bar, mark);
@@ -872,7 +881,11 @@ impl TabViewRenderObject {
             12.0
         };
         let radius = style::radius_for(face, radius);
-        let lens = if has_glass { mark.opacity() } else { 0.0 };
+        let (lens, tone) = if has_glass {
+            (mark.opacity(), mark.tone)
+        } else {
+            (0.0, 0.0)
+        };
         self.paint_labels(ctx, origin, self.text_color, |tab| {
             !reaction::covers(face, tab)
         });
@@ -883,12 +896,13 @@ impl TabViewRenderObject {
                 style::radius_for(bar, self.tab_bar_height * 0.5),
                 color,
             );
-            reaction::paint_lens_body(ctx, face, lens, self.selected_color, bar);
+            let mark_color = self.selected_material_color(tone);
+            reaction::paint_lens_body(ctx, face, (lens, tone), mark_color, bar);
         } else {
             ctx.fill_rounded_rect(face, radius, self.selected_color);
         }
         let mut labels = PaintContext::new();
-        let color = reaction::lens_label(self.selected_text_color, lens);
+        let color = reaction::lens_label(self.selected_text_color, tone);
         self.paint_labels(&mut labels, origin, color, |tab| {
             tab.left() < face.right() && tab.right() > face.left()
         });
@@ -1244,18 +1258,11 @@ impl ElementRenderObject for TabViewRenderObject {
             );
             let pressed = self.pressed_index() == Some(index);
             if index == selected {
-                let fill = if self.material.is_some() {
-                    self.selected_color.with_opacity(
-                        (self.selected_color.a
-                            * if pressed {
-                                1.6
-                            } else if self.hovered_index == Some(index) {
-                                1.2
-                            } else {
-                                1.0
-                            })
-                        .min(1.0),
-                    )
+                let fill = if self.material.is_some() && pressed {
+                    self.selected_color
+                        .with_opacity((self.selected_color.a * 1.6).min(1.0))
+                } else if self.material.is_some() {
+                    self.selected_material_color(0.0)
                 } else if pressed {
                     self.selected_color.darken(0.04)
                 } else {

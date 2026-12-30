@@ -839,6 +839,15 @@ impl NavigationSidebarRenderObject {
         )
     }
 
+    /// The mark of the selection in the bottom bar. It is denser below a
+    /// pointer, but not while it is a lens.
+    fn bottom_mark_color(&self, tone: f32) -> Color {
+        let is_hovered = self.hovered_index == Some(self.selected_index.get());
+        let hover = if is_hovered { 1.0 - tone } else { 0.0 };
+        let opacity = 0.075 + 0.035 * hover;
+        ColorPalette::current().primary().with_opacity(opacity)
+    }
+
     fn paint_glass_bottom_bar(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         let palette = ColorPalette::current();
         let bounds = self.glass_bottom_panel(origin);
@@ -887,9 +896,7 @@ impl NavigationSidebarRenderObject {
                 ctx.fill_rounded_rect(
                     face,
                     style::radius_for(face, FLOATING_BAR_RADIUS - 4.0),
-                    palette
-                        .primary()
-                        .with_opacity(if hovered { 0.11 } else { 0.075 }),
+                    self.bottom_mark_color(0.0),
                 );
             } else if hovered {
                 ctx.fill_rounded_rect(
@@ -951,9 +958,15 @@ impl NavigationSidebarRenderObject {
             style::radius_for(panel, FLOATING_BAR_RADIUS),
             style::GlassMaterial::regular().tint,
         );
-        reaction::paint_lens_body(ctx, lens, lift, primary.with_opacity(0.075), bar);
+        reaction::paint_lens_body(
+            ctx,
+            lens,
+            (lift, mark.tone),
+            self.bottom_mark_color(mark.tone),
+            bar,
+        );
         let mut labels = PaintContext::new();
-        let color = reaction::lens_label(primary, lift);
+        let color = reaction::lens_label(primary, mark.tone);
         self.paint_bottom_items(&mut labels, origin, color, |item| {
             item.left() < lens.right() && item.right() > lens.left()
         });

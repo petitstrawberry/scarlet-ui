@@ -6199,7 +6199,6 @@ mod tests {
         assert!(ctx.is_empty());
     }
 
-    #[cfg(feature = "std")]
     #[test]
     #[ignore = "Manual visual inspection: writes scarlet_paint_test.ppm in the temp directory"]
     fn visual_dump() {

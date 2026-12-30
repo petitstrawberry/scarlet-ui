@@ -4393,7 +4393,7 @@ mod control_state_tests {
     }
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod viewport_tests {
     use super::*;
     use crate::{
