@@ -13,6 +13,8 @@ mod rendering;
 mod retained_paint;
 mod tree_metadata;
 
+#[doc(inline)]
+pub use crate::renderer::PresentedFrame;
 pub use owner::{
     DirtyPhase, MountContext, PipelineId, PipelineOwner, mark_element_children_changed,
     mark_element_dirty, mark_element_needs_composite, mark_element_needs_layout,

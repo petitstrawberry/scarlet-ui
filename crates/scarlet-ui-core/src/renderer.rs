@@ -618,6 +618,9 @@ impl<'a> PaintBuffer<'a> {
     }
 }
 
+/// What a view is drawn on. It records what to paint, in logical pixels.
+///
+/// What is drawn later is on top of what was drawn before.
 pub struct PaintContext<'a> {
     commands: Vec<PaintCommand>,
     buffers: Vec<PaintBuffer<'a>>,
