@@ -788,7 +788,18 @@ impl SgfxPaintEncoder {
         };
         let visible_tiles = grid.count() * i64::from(columns);
         if visible_tiles > BASE_TILES as i64 {
-            return Ok(None);
+            // A large window. Another row has to fit in as well, or the tiles that
+            // scroll out of view would be all there is for the ones that come.
+            let row = i64::from(grid.x[1] - grid.x[0]) * i64::from(columns);
+            let others = (self.raster_tiles.iter())
+                .filter(|tile| {
+                    tile.cache_identity != list.cache_identity()
+                        && tile.used + 1 >= self.frame_serial
+                })
+                .map(|tile| i64::from(tile.room));
+            if visible_tiles + row + others.sum::<i64>() > MAX_TILES as i64 {
+                return Ok(None);
+            }
         }
         // As much of the layer as the visible tiles cover.
         let covered = grid.covered(factor, phase_values);
@@ -2031,6 +2042,57 @@ mod tests {
                 trace.targets.clear();
             }
         }
+    }
+
+    /// Draw a page and get how many times something was drawn into a tile.
+    fn scrolled_tiles(
+        renderer: &mut SgfxPaintEncoder,
+        layers: &[(Point, &Arc<DisplayList>)],
+        size: (u32, u32),
+        scale: u32,
+    ) -> usize {
+        let target = renderer.target_texture(0).unwrap();
+        let mut trace = Trace::default();
+        let mut paint = PaintContext::new();
+        for (origin, list) in layers {
+            paint.draw_display_list(*origin, Arc::clone(list));
+        }
+        let damage = [(0, 0, size.0, size.1)];
+        renderer
+            .encode_frame(&mut trace, 0, None, &paint, UiColor::WHITE, scale, &damage)
+            .unwrap();
+        (trace.targets.iter())
+            .filter(|drawn| **drawn != target)
+            .count()
+    }
+
+    #[test]
+    fn a_page_in_a_large_window_has_tiles() {
+        let size = (5120, 2600);
+        let mut renderer = SgfxPaintEncoder::new(size.0, size.1, false).unwrap();
+        let list = glass_page(2560., 6000.);
+        let mut draw =
+            |y: f32| scrolled_tiles(&mut renderer, &[(Point::new(0., y), &list)], size, 2000);
+        assert!(draw(-20.) > BASE_TILES);
+        for step in 1..10 {
+            assert_eq!(draw(-20. - step as f32), 0, "nothing new is visible");
+        }
+        // Up and down again, which has to be there still.
+        draw(-320.);
+        draw(-20.);
+        assert_eq!(draw(-320.), 0);
+        assert!(renderer.raster_tiles.len() <= MAX_TILES);
+
+        // Two pages that do not fit in together do not take tiles from each other.
+        let mut renderer = SgfxPaintEncoder::new(size.0, size.1, false).unwrap();
+        let other = glass_page(2560., 6000.);
+        let mut drawn = Vec::new();
+        for step in 0..10 {
+            let origin = Point::new(0., -20. - step as f32);
+            let layers = [(origin, &list), (origin, &other)];
+            drawn.push(scrolled_tiles(&mut renderer, &layers, size, 2000));
+        }
+        assert_eq!(drawn[2..], [0; 8]);
     }
 
     #[test]
