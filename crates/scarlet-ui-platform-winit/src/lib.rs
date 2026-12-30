@@ -61,15 +61,20 @@ mod clipboard;
 mod display_link;
 #[cfg(target_os = "macos")]
 mod file_dialog;
+mod file_drop;
 #[cfg(any(target_os = "macos", test))]
 mod frame_pacing;
 #[cfg(target_os = "macos")]
 mod native_menu;
 #[cfg(target_os = "macos")]
 mod native_move;
+#[cfg(feature = "notifications")]
+mod notification;
 #[cfg(feature = "sgfx")]
 mod sgfx_renderer;
+mod system;
 mod tablet_mode;
+mod window_memory;
 
 use tablet_mode::parse_tablet_mode_override;
 
@@ -240,6 +245,29 @@ impl PlatformBackend for WinitBackend {
         )?))
     }
 
+    #[cfg(feature = "notifications")]
+    fn show_notification(
+        &mut self,
+        notification: scarlet_ui_core::notification::Notification,
+        receipt: scarlet_ui_core::notification::NotificationHandle,
+    ) {
+        let app_id = self.shared.app_id.borrow().clone();
+        notification::show(app_id, notification, receipt);
+    }
+
+    fn create_remembered_window(
+        &mut self,
+        request: WindowCreateRequest,
+        key: &str,
+    ) -> Result<Box<dyn PlatformWindow>> {
+        Ok(Box::new(WinitPlatformWindow::create_with_active_loop(
+            self.shared.clone(),
+            request,
+            Some(key),
+            None,
+        )?))
+    }
+
     #[cfg(target_os = "macos")]
     fn run_event_loop(
         &mut self,
@@ -312,6 +340,10 @@ struct WinitEventState {
     next_native_touch_serial: u64,
     native_touch_clock: Instant,
     queue: VecDeque<Event>,
+    file_drops: file_drop::FileDrops,
+    /// The window was moved or resized.
+    frame_changed: bool,
+    wants_attention: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -440,6 +472,9 @@ impl WinitEventState {
             next_native_touch_serial: 1,
             native_touch_clock: Instant::now(),
             queue: VecDeque::new(),
+            file_drops: file_drop::FileDrops::default(),
+            frame_changed: false,
+            wants_attention: false,
         }
     }
 
@@ -848,6 +883,12 @@ struct WinitSharedState {
     native_loop_active: Cell<bool>,
     windows: RefCell<BTreeMap<WindowId, WinitWindowEntry>>,
     pointer_lock_owner: RefCell<Option<WindowId>>,
+    system: system::SystemWatch,
+    /// The files that keep the frames of the open windows.
+    remembered: RefCell<Vec<std::path::PathBuf>>,
+    /// As given for the first window.
+    #[cfg(feature = "notifications")]
+    app_id: RefCell<alloc::string::String>,
     #[cfg(target_os = "macos")]
     menus: RefCell<native_menu::NativeMenus>,
 }
@@ -860,9 +901,62 @@ impl WinitSharedState {
             native_loop_active: Cell::new(false),
             windows: RefCell::new(BTreeMap::new()),
             pointer_lock_owner: RefCell::new(None),
+            system: system::SystemWatch::new(),
+            remembered: RefCell::new(Vec::new()),
+            #[cfg(feature = "notifications")]
+            app_id: RefCell::default(),
             #[cfg(target_os = "macos")]
             menus: RefCell::new(native_menu::NativeMenus::default()),
         }
+    }
+
+    /// The monitors that are there now.
+    #[cfg(not(target_os = "macos"))]
+    fn monitors(self: &Rc<Self>) -> Vec<window_memory::Monitor> {
+        /// Only a running event loop tells them.
+        struct Ask(WinitPumpHandler, Vec<window_memory::Monitor>);
+        impl ApplicationHandler for Ask {
+            fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+                self.0.resumed(event_loop);
+            }
+            fn window_event(
+                &mut self,
+                event_loop: &ActiveEventLoop,
+                window_id: WindowId,
+                event: WindowEvent,
+            ) {
+                self.0.window_event(event_loop, window_id, event);
+            }
+            fn device_event(
+                &mut self,
+                event_loop: &ActiveEventLoop,
+                device_id: DeviceId,
+                event: DeviceEvent,
+            ) {
+                self.0.device_event(event_loop, device_id, event);
+            }
+            fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+                self.0.about_to_wait(event_loop);
+                self.1 = event_loop
+                    .available_monitors()
+                    .map(|monitor| window_memory::Monitor::describe(&monitor))
+                    .collect();
+            }
+        }
+        let shared = self.clone();
+        let mut ask = Ask(WinitPumpHandler { shared }, Vec::new());
+        let _ = self
+            .event_loop
+            .borrow_mut()
+            .pump_app_events(Some(Duration::ZERO), &mut ask);
+        ask.1
+    }
+
+    /// The monitors that are there now. The event loop only tells them while it
+    /// runs, which it does not before the first window.
+    #[cfg(target_os = "macos")]
+    fn monitors(&self) -> Vec<window_memory::Monitor> {
+        window_memory::Monitor::all()
     }
 
     fn window_entry(
@@ -970,6 +1064,29 @@ impl PlatformBackend for WinitCallbackBackend<'_> {
         Ok(Box::new(WinitPlatformWindow::create_with_active_loop(
             self.shared.clone(),
             request,
+            None,
+            Some(self.event_loop),
+        )?))
+    }
+    #[cfg(feature = "notifications")]
+    fn show_notification(
+        &mut self,
+        notification: scarlet_ui_core::notification::Notification,
+        receipt: scarlet_ui_core::notification::NotificationHandle,
+    ) {
+        let app_id = self.shared.app_id.borrow().clone();
+        notification::show(app_id, notification, receipt);
+    }
+
+    fn create_remembered_window(
+        &mut self,
+        request: WindowCreateRequest,
+        key: &str,
+    ) -> Result<Box<dyn PlatformWindow>> {
+        Ok(Box::new(WinitPlatformWindow::create_with_active_loop(
+            self.shared.clone(),
+            request,
+            Some(key),
             Some(self.event_loop),
         )?))
     }
@@ -1120,7 +1237,9 @@ impl ApplicationHandler for WinitPumpHandler {
                 mark_pointer_lock_released(&mut state);
                 state.push(Event::Quit);
             }
+            WindowEvent::Moved(_) => state.frame_changed = true,
             WindowEvent::Resized(size) => {
+                state.frame_changed = true;
                 let logical_width = physical_to_logical_len(size.width, state.scale_factor);
                 let logical_height = physical_to_logical_len(size.height, state.scale_factor);
                 state.push(Event::Resize {
@@ -1143,7 +1262,13 @@ impl ApplicationHandler for WinitPumpHandler {
                 #[cfg(target_os = "macos")]
                 self.shared.menus.borrow_mut().refresh();
                 state.window_focused = focused;
-                if !focused {
+                if focused && core::mem::take(&mut state.wants_attention) {
+                    // On X11 the mark stays until someone takes it away.
+                    window.request_user_attention(None);
+                }
+                if focused {
+                    self.shared.system.window_focused();
+                } else {
                     state.reconcile_pointer_buttons(0);
                     state.cancel_native_touches();
                     state.wheel_delta = WheelDeltaAccumulator::default();
@@ -1155,6 +1280,7 @@ impl ApplicationHandler for WinitPumpHandler {
                     state.discard_pending_empty_preedit();
                 }
             }
+            WindowEvent::ThemeChanged(theme) => system::window_theme(Some(theme)),
             WindowEvent::ModifiersChanged(modifiers) => {
                 state.push_modifiers(map_modifiers(modifiers.state()));
             }
@@ -1374,6 +1500,9 @@ impl ApplicationHandler for WinitPumpHandler {
                     spans: Vec::new(),
                 });
             }
+            WindowEvent::HoveredFile(path) => state.file_drops.hover(path),
+            WindowEvent::DroppedFile(path) => state.file_drops.drop(path),
+            WindowEvent::HoveredFileCancelled => state.file_drops.leave(),
             _ => {}
         }
     }
@@ -1445,6 +1574,8 @@ pub struct WinitPlatformWindow {
     ime_allowed: bool,
     surface_id: u32,
     event_batch_open: bool,
+    pointer: file_drop::Pointer,
+    memory: Option<window_memory::WindowMemory>,
     #[cfg(target_os = "macos")]
     display_link: Option<display_link::DisplayLink>,
 }
@@ -1522,18 +1653,23 @@ fn window_attributes(request: &WindowCreateRequest) -> Result<WindowAttributes> 
 
 impl WinitPlatformWindow {
     fn create(shared: Rc<WinitSharedState>, request: WindowCreateRequest) -> Result<Self> {
-        Self::create_with_active_loop(shared, request, None)
+        Self::create_with_active_loop(shared, request, None, None)
     }
 
     fn create_with_active_loop(
         shared: Rc<WinitSharedState>,
         mut request: WindowCreateRequest,
+        remember: Option<&str>,
         active_loop: Option<&ActiveEventLoop>,
     ) -> Result<Self> {
         // Window creation while the native loop is borrowed must use the
         // scoped callback backend and its ActiveEventLoop.
         if active_loop.is_none() && shared.native_loop_active.get() {
             return Err(Error::WindowCreationFailed);
+        }
+        #[cfg(feature = "notifications")]
+        if shared.app_id.borrow().is_empty() {
+            *shared.app_id.borrow_mut() = request.app_id.clone();
         }
         request.decoration = request.decoration.resolve_with(WindowDecoration::SYSTEM);
         validate_window_decoration(request.decoration)?;
@@ -1548,6 +1684,19 @@ impl WinitPlatformWindow {
         let mut attributes = window_attributes(&request)?;
         if let Some(position) = requested_position {
             attributes = attributes.with_position(position);
+        }
+        let mut memory =
+            remember.and_then(|key| window_memory::WindowMemory::new(&request.app_id, key));
+        let mut placed = false;
+        if let Some(memory) = &memory {
+            let is_first = !shared
+                .remembered
+                .borrow()
+                .iter()
+                .any(|path| path == memory.path());
+            let monitors = shared.monitors();
+            (attributes, placed) =
+                memory.apply(attributes, &request.size_limits, &monitors, is_first);
         }
         #[cfg(feature = "accessibility")]
         if accessibility::NEEDS_HIDDEN_WINDOW {
@@ -1584,10 +1733,13 @@ impl WinitPlatformWindow {
             window.set_visible(true);
         }
         window.set_ime_allowed(false);
-        if matches!(
-            placement,
-            scarlet_ui_core::platform::WindowPlacement::Centered
-        ) && let Some(monitor) = window.current_monitor()
+        system::window_theme(window.theme());
+        if !placed
+            && matches!(
+                placement,
+                scarlet_ui_core::platform::WindowPlacement::Centered
+            )
+            && let Some(monitor) = window.current_monitor()
         {
             let monitor_position = monitor.position();
             let monitor_size = monitor.size();
@@ -1627,6 +1779,11 @@ impl WinitPlatformWindow {
                 }
             }
         };
+        if let Some(memory) = &mut memory {
+            memory.opened(&window, request.size.width, request.size.height);
+            let path = memory.path().to_owned();
+            shared.remembered.borrow_mut().push(path);
+        }
         let surface_id = next_surface_id();
         let state = Rc::new(RefCell::new(WinitEventState::new(scale_factor)));
         #[cfg(target_os = "macos")]
@@ -1672,6 +1829,8 @@ impl WinitPlatformWindow {
             ime_allowed: false,
             surface_id,
             event_batch_open: false,
+            pointer: file_drop::Pointer::default(),
+            memory,
             #[cfg(target_os = "macos")]
             display_link: display_link::DisplayLink::new(&window, pacing),
             window,
@@ -1708,6 +1867,32 @@ impl WinitPlatformWindow {
 
     pub(crate) fn set_observed_logical_size(&mut self, size: Size) {
         self.current_size = size;
+    }
+
+    /// Keep the frame of a remembered window once it rests.
+    fn remember_frame(&mut self) {
+        let Some(memory) = &mut self.memory else {
+            return;
+        };
+        if core::mem::take(&mut self.state.borrow_mut().frame_changed) {
+            memory.touch();
+        }
+        memory.save_settled(&self.window);
+    }
+
+    /// Keep the last frame of a window that is about to close.
+    fn save_frame(&mut self) {
+        let Some(mut memory) = self.memory.take() else {
+            return;
+        };
+        if self.state.borrow().frame_changed {
+            memory.touch();
+        }
+        memory.save(&self.window);
+        let mut remembered = self.shared.remembered.borrow_mut();
+        if let Some(index) = remembered.iter().position(|path| path == memory.path()) {
+            remembered.swap_remove(index);
+        }
     }
 
     fn release_pointer_lock(&mut self) {
@@ -1774,10 +1959,14 @@ impl PlatformWindow for WinitPlatformWindow {
         Ok(())
     }
 
-    #[cfg(target_os = "macos")]
     fn has_pending_work(&self) -> bool {
-        let link = self.display_link.as_ref();
-        link.is_some_and(|link| link.pacing().is_granted())
+        #[cfg(target_os = "macos")]
+        if (self.display_link.as_ref()).is_some_and(|link| link.pacing().is_granted()) {
+            return true;
+        }
+        // Nothing tells that the pointer moved with files from outside.
+        self.state.borrow().file_drops.is_hovering()
+            || (self.memory.as_ref()).is_some_and(|memory| memory.is_waiting())
     }
 
     fn poll_event(&mut self) -> Option<Event> {
@@ -1794,6 +1983,7 @@ impl PlatformWindow for WinitPlatformWindow {
         if event.is_none() {
             if self.event_batch_open {
                 self.event_batch_open = false;
+                self.remember_frame();
                 return None;
             }
             self.pump_events();
@@ -1801,6 +1991,7 @@ impl PlatformWindow for WinitPlatformWindow {
             event = self.state.borrow_mut().pop();
             if event.is_none() {
                 self.event_batch_open = false;
+                self.remember_frame();
             }
         }
         if let Some(Event::Resize { width, height }) = event {
@@ -1810,6 +2001,24 @@ impl PlatformWindow for WinitPlatformWindow {
         } else {
             event
         }
+    }
+
+    fn poll_file_drag(&mut self) -> Option<scarlet_ui_core::file_drop::FileDrag> {
+        let Self {
+            state,
+            pointer,
+            window,
+            ..
+        } = self;
+        let mut state = state.borrow_mut();
+        let drag = state.file_drops.poll(|| pointer.position(window));
+        if pointer.let_go() {
+            state.file_drops.leave();
+        }
+        if !state.file_drops.is_hovering() {
+            pointer.forget();
+        }
+        drag
     }
 
     fn wait_for_event(&mut self, timeout: Duration) {
@@ -1910,6 +2119,7 @@ impl PlatformWindow for WinitPlatformWindow {
 
     fn close(&mut self) -> Result<()> {
         self.release_pointer_lock();
+        self.save_frame();
         self.window.set_visible(false);
         if self.shared.native_loop_active.get() {
             return Ok(());
@@ -1980,6 +2190,18 @@ impl PlatformWindow for WinitPlatformWindow {
     fn focus(&mut self) -> Result<()> {
         self.window.focus_window();
         Ok(())
+    }
+
+    fn request_attention(&mut self) -> bool {
+        if self.window.has_focus() {
+            // X11 would keep the mark until the window lost the focus and got
+            // it again.
+            return true;
+        }
+        self.window
+            .request_user_attention(Some(::winit::window::UserAttentionType::Informational));
+        self.state.borrow_mut().wants_attention = true;
+        true
     }
 
     fn request_move(&mut self) -> Result<()> {
@@ -2164,6 +2386,7 @@ impl PlatformWindow for WinitPlatformWindow {
 
 impl Drop for WinitPlatformWindow {
     fn drop(&mut self) {
+        self.save_frame();
         self.shared.remove_window(self.window.id());
     }
 }

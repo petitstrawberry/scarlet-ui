@@ -14,6 +14,24 @@ pub struct TextSelection {
 }
 
 impl TextSelection {
+    /// Select from `anchor`, which stays, to `caret`, which moves.
+    pub const fn new(anchor: TextPosition, caret: TextPosition) -> Self {
+        Self { anchor, caret }
+    }
+
+    /// Select a range of bytes, with the caret at its end.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let word = TextSelection::range(2..7);
+    /// assert_eq!(word.caret, TextPosition::new(7));
+    /// assert_eq!(word.normalized_range(), Some(2..7));
+    /// ```
+    pub fn range(range: Range<usize>) -> Self {
+        Self::new(TextPosition::new(range.start), TextPosition::new(range.end))
+    }
+
     /// Create a collapsed selection at a byte offset.
     ///
     /// # Arguments

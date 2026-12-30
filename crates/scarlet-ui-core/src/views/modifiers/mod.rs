@@ -5,6 +5,7 @@
 mod accessibility;
 mod alignment;
 mod animation_scope;
+mod aspect_ratio;
 mod background;
 mod border;
 mod chain;
@@ -13,6 +14,7 @@ mod events;
 mod frame;
 mod geometry;
 mod keyboard_shortcut;
+mod lifecycle;
 mod padding;
 mod presentation;
 mod repaint_boundary;
@@ -24,6 +26,7 @@ pub(crate) use accessibility::{AccessibilityAttributes, AccessibilityRenderObjec
 pub use accessibility::{AccessibilityChildren, AccessibilityView};
 pub use alignment::{AlignmentFrame, AlignmentRenderObject};
 pub use animation_scope::AnimationScope;
+pub use aspect_ratio::{AspectRatio, AspectRatioRenderObject, ContentMode};
 pub use background::{Background, BackgroundRenderObject};
 pub use border::{Border, BorderRenderObject};
 pub(crate) use chain::ChainRenderObject;
@@ -40,6 +43,7 @@ pub use frame::{Frame, FrameRenderObject};
 pub use geometry::{OnGeometryChange, OnGeometryChangeRenderObject};
 pub use keyboard_shortcut::KeyboardShortcut;
 pub(crate) use keyboard_shortcut::for_each_shortcut;
+pub use lifecycle::{OnAppear, OnChangeOf, OnDisappear};
 pub use padding::{Padding, PaddingRenderObject};
 pub use presentation::{
     OffsetRenderObject, OffsetView, Opacity, OpacityRenderObject, TransformRenderObject,

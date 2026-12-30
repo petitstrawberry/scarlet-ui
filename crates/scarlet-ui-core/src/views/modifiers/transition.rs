@@ -1,17 +1,22 @@
 //! Insertion and removal transitions.
 
 use crate::animation::{
-    Animated, Transition,
+    Animated, Animation, Transition,
     transition::{Effect, IDENTITY, Presentation},
 };
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
     UpdateResult,
 };
+use crate::environment::EnvironmentKey;
 use crate::geometry::{Affine, Point, Size};
+use crate::system_preferences::ReduceMotion;
 use crate::view::View;
 use alloc::boxed::Box;
 use core::{any::Any, time::Duration};
+
+/// Takes the place of movement where motion is reduced.
+const FADE: Animation = Animation::ease_out(Duration::from_millis(150));
 
 /// A view that animates when it is inserted into or removed from its parent.
 #[derive(Clone)]
@@ -38,7 +43,12 @@ impl<V: View + Clone> View for TransitionView<V> {
             |render, view| {
                 // Only the next insertion or removal reads the description.
                 render.transition = view.transition;
-                UpdateResult::NoChange
+                let moves = render.presentation.value()[1..] != IDENTITY[1..];
+                if moves && crate::views::motion::arrive(&mut render.presentation) {
+                    UpdateResult::Updated
+                } else {
+                    UpdateResult::NoChange
+                }
             },
             |view| &view.inner,
         ))
@@ -74,26 +84,37 @@ impl TransitionRenderObject {
         }
     }
 
-    fn animate(&mut self, target: Presentation, effect: Effect) {
+    /// What to show of an insertion or removal: only a fade if it moves and
+    /// motion is reduced. The second value is the animation to use then.
+    fn reduced(mut effect: Effect) -> (Effect, Option<Animation>) {
+        let moves = effect.hidden[1..] != IDENTITY[1..];
+        if !moves || !ReduceMotion::current() {
+            return (effect, None);
+        }
+        effect.hidden = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        (effect, Some(FADE))
+    }
+
+    fn animate(&mut self, target: Presentation, effect: Effect, instead: Option<Animation>) {
         let transaction = crate::animation::current_transaction();
         let animation = effect
             .animation
             .filter(|_| !transaction.disables_animations)
             .or(transaction.effective_animation())
-            .map(|animation| animation.once());
+            .map(|animation| instead.unwrap_or(animation).once());
         self.presentation.retarget(target, animation);
     }
 
     pub(crate) fn begin_insertion(&mut self) {
-        let effect = self.transition.insertion;
+        let (effect, instead) = Self::reduced(self.transition.insertion);
         self.presentation = Animated::new(effect.hidden);
         self.anchor = effect.anchor.unwrap_or_default().unit_point();
-        self.animate(IDENTITY, effect);
+        self.animate(IDENTITY, effect, instead);
     }
 
     /// Start leaving. Returns false when there is no motion to wait for.
     pub(crate) fn begin_removal(&mut self) -> bool {
-        let effect = self.transition.removal;
+        let (effect, instead) = Self::reduced(self.transition.removal);
         if effect.hidden == IDENTITY {
             return false;
         }
@@ -101,14 +122,15 @@ impl TransitionRenderObject {
         if !self.presentation.is_active() {
             self.anchor = effect.anchor.unwrap_or_default().unit_point();
         }
-        self.animate(effect.hidden, effect);
+        self.animate(effect.hidden, effect, instead);
         self.leaving = self.presentation.is_active();
         self.leaving
     }
 
     pub(crate) fn cancel_removal(&mut self) {
         self.leaving = false;
-        self.animate(IDENTITY, self.transition.insertion);
+        let (effect, instead) = Self::reduced(self.transition.insertion);
+        self.animate(IDENTITY, effect, instead);
     }
 
     /// Displayed translation, including any part relative to the view's size.

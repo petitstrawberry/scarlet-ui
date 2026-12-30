@@ -66,6 +66,25 @@ pub struct FileDialogFilter {
     pub name: String,
     pub extensions: Vec<String>,
 }
+impl FileDialogFilter {
+    /// Files with one of these extensions.
+    ///
+    /// ```
+    /// use scarlet_ui_core::file_dialog::FileDialogFilter;
+    ///
+    /// let audio = FileDialogFilter::new("Audio", ["wav", "flac"]);
+    /// assert_eq!(audio.extensions.len(), 2);
+    /// ```
+    pub fn new<E: Into<String>>(
+        name: impl Into<String>,
+        extensions: impl IntoIterator<Item = E>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            extensions: extensions.into_iter().map(Into::into).collect(),
+        }
+    }
+}
 /// Whether the provider must apply the extension filters to its chooser UI.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FileDialogFilterPolicy {
@@ -308,6 +327,12 @@ impl Drop for RunnerDialogGuard {
     fn drop(&mut self) {
         for request in take_requests() {
             request.handle.complete(Err(FileDialogError::OwnerClosed));
+        }
+        // Nor may another runner show what this one was asked for.
+        for (_, receipt) in crate::notification::take_requests() {
+            receipt.complete(Err(crate::notification::NotificationError::Platform(
+                "the application ended".into(),
+            )));
         }
     }
 }

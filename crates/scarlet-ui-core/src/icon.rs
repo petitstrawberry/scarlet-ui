@@ -249,6 +249,17 @@ pub struct IconMaskKey {
     pub style: IconStyle,
 }
 
+impl IconMaskKey {
+    #[doc(hidden)]
+    pub const fn new(icon: Icon, pixel_size: u16, style: IconStyle) -> Self {
+        Self {
+            icon,
+            pixel_size,
+            style,
+        }
+    }
+}
+
 /// Cached alpha-only icon raster.
 #[derive(Clone, Debug)]
 pub struct RasterizedIcon {

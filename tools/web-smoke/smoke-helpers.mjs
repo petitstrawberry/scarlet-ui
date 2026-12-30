@@ -33,6 +33,20 @@ export function changedPixels(a, b, rectangle) {
   return changed;
 }
 
+/**
+ * Tells whether a picture stands still: the last three are the same to the
+ * byte. Take one that later pictures are compared with only then, not from a
+ * running fade or movement. A slow machine can draw a movement twice alike.
+ */
+export function standsStill() {
+  let last, same=0;
+  return frame=> {
+    same=last&&frame.width===last.width&&frame.data.equals(last.data) ? same+1 : 0;
+    last=frame;
+    return same>=2;
+  };
+}
+
 export function coloredPixels(image, rectangle, predicate) {
   let count = 0, sumX = 0, sumY = 0;
   const {x, y, width, height} = rectangle;

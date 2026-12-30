@@ -18,9 +18,10 @@ use crate::pipeline::PipelineId;
 use crate::views::menu::MenuRenderObject;
 use crate::views::navigation::NavigationSidebarRenderObject;
 use crate::views::{
-    Badge, Button, CanvasRenderObject, IconView, Image, Menu, MenuAction, MenuItem, ProgressView,
-    Select, SelectRenderObject, Slider, SliderRenderObject, Text, TextField, TextFieldRenderObject,
-    TextRenderObject, TextView, TextViewRenderObject, Toggle, ToggleRenderObject,
+    Badge, Button, CanvasRenderObject, DrawingRenderObject, IconView, Image, Menu, MenuAction,
+    MenuItem, ProgressView, Select, SelectRenderObject, Slider, SliderRenderObject, Text,
+    TextField, TextFieldRenderObject, TextRenderObject, TextView, TextViewRenderObject, Toggle,
+    ToggleRenderObject,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -93,7 +94,11 @@ pub(super) fn describe(view: &dyn Any, object: &dyn Any) -> Option<Accessibility
                 .into(),
         );
     }
-    if view.is::<Image>() || view.is::<IconView>() || object.is::<CanvasRenderObject>() {
+    if view.is::<Image>()
+        || view.is::<IconView>()
+        || object.is::<CanvasRenderObject>()
+        || object.is::<DrawingRenderObject>()
+    {
         return Some(AccessibilityProperties::new(AccessibilityRole::Image).into());
     }
     if let (Some(toggle), Some(object)) = (

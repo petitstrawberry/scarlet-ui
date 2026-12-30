@@ -9,10 +9,12 @@ use crate::event::{
     Event, FocusEvent, GesturePhase, KeyCode, KeyEvent, MouseButton, MouseEvent, Phase,
     TouchChange, TouchFrame, TouchGesture, TouchPhase,
 };
+use crate::file_drop::FileDrag;
 use crate::geometry::{Point, Rect};
 use crate::views::controls::ControlRenderObject;
 use crate::views::drag_drop::{
-    Destination, DragPreview, DraggableRenderObject, DropDestinationRenderObject,
+    Destination, DragItem, DragPreview, DraggableRenderObject, DropDestinationRenderObject,
+    ForeignFiles,
 };
 use crate::views::modal::Follow;
 use alloc::rc::Rc;
@@ -47,7 +49,10 @@ struct Armed {
 }
 
 struct Session {
-    preview: DragPreview,
+    item: Rc<dyn DragItem>,
+    /// Files from another application have none. That one shows the drag, and
+    /// keeps the pointer to itself.
+    preview: Option<DragPreview>,
     contact: Option<u64>,
     at: Point,
     target: Option<(ElementId, Rc<dyn Destination>)>,
@@ -111,7 +116,7 @@ fn edge_speed(at: f32, start: f32, end: f32) -> f32 {
 impl EventDispatcher {
     /// What the window should show at the pointer.
     pub(crate) fn drag_preview(&self) -> Option<&DragPreview> {
-        self.drags.session.as_ref().map(|session| &session.preview)
+        self.drags.session.as_ref()?.preview.as_ref()
     }
 
     pub(super) fn drag_needs_ticks(&self) -> bool {
@@ -188,6 +193,13 @@ impl EventDispatcher {
                     .any(|change| change.phase == TouchPhase::Down));
             if begins {
                 self.drags.session = None;
+            }
+            return false;
+        }
+        if session.preview.is_none() {
+            // The buttons are up again, though nothing told how it ended.
+            if matches!(event, Event::Mouse(MouseEvent::ButtonPressed { .. })) {
+                self.cancel_drag(element_tree);
             }
             return false;
         }
@@ -352,14 +364,15 @@ impl EventDispatcher {
             .looks_like_source()
             .then(|| Point::new(armed.at.x - origin.x, armed.at.y - origin.y));
         self.drags.session = Some(Session {
-            preview: DragPreview {
+            item: item.clone(),
+            preview: Some(DragPreview {
                 serial: self.drags.serial,
                 source: armed.source,
                 item: item.clone(),
                 environment,
                 size,
                 follow: Follow { at: armed.at, grab },
-            },
+            }),
             contact: armed.contact.map(|(contact, _)| contact.id),
             at: armed.at,
             target: None,
@@ -371,12 +384,68 @@ impl EventDispatcher {
         item.set_active(true);
     }
 
+    /// Follow files that another application drags over the window. Returns
+    /// whether a view would take or took them.
+    pub(crate) fn drag_files(&mut self, element_tree: &mut ElementTree, drag: FileDrag) -> bool {
+        let foreign = |drags: &Drags| {
+            drags
+                .session
+                .as_ref()
+                .is_some_and(|session| session.preview.is_none())
+        };
+        let (files, at, dropped) = match drag {
+            FileDrag::Moved { files, at } => (files, at, false),
+            // A browser may announce files for a picture of a page and then
+            // have none. Views are promised something to take.
+            FileDrag::Dropped { files, at } if !files.files().is_empty() => (files, at, true),
+            FileDrag::Dropped { .. } | FileDrag::Left => {
+                if foreign(&self.drags) {
+                    self.cancel_drag(element_tree);
+                }
+                return false;
+            }
+        };
+        let item: Rc<dyn DragItem> = Rc::new(ForeignFiles(files));
+        if foreign(&self.drags) {
+            if let Some(session) = &mut self.drags.session {
+                // After the drop more may be known about them.
+                session.item = item;
+            }
+        } else {
+            self.cancel_drag(element_tree);
+            self.hide_tooltip(element_tree);
+            self.drags.session = Some(Session {
+                item,
+                preview: None,
+                contact: None,
+                at,
+                target: None,
+                at_edge: false,
+                scrolling: None,
+                rest: Point::ZERO,
+                returning: None,
+            });
+        }
+        self.move_drag(element_tree, at);
+        let taken = self
+            .drags
+            .session
+            .as_ref()
+            .is_some_and(|session| session.target.is_some());
+        if dropped {
+            self.drop_drag(element_tree);
+        }
+        taken
+    }
+
     fn move_drag(&mut self, element_tree: &mut ElementTree, at: Point) {
         let Some(session) = &mut self.drags.session else {
             return;
         };
         session.at = at;
-        session.preview.follow.at = at;
+        if let Some(preview) = &mut session.preview {
+            preview.follow.at = at;
+        }
         self.retarget_drag(element_tree);
         let at_edge = self
             .drag_scrollers(element_tree)
@@ -401,7 +470,7 @@ impl EventDispatcher {
         else {
             return;
         };
-        let item = session.preview.item.clone();
+        let item = session.item.clone();
         let target = self
             .hit_test_with_path_ids(element_tree, session.at)
             .and_then(|path| {
@@ -424,7 +493,7 @@ impl EventDispatcher {
         let Some(session) = &mut self.drags.session else {
             return;
         };
-        let item = session.preview.item.clone();
+        let item = session.item.clone();
         // Also when it is the same one, which may have been described anew.
         let previous = core::mem::replace(&mut session.target, target.clone());
         if previous.as_ref().map(|(id, _)| *id) == target.as_ref().map(|(id, _)| *id) {
@@ -461,8 +530,8 @@ impl EventDispatcher {
                 Point::new(flat.x - space.origin.x, flat.y - space.origin.y)
             });
         destination.set_targeted(false);
-        destination.take(session.preview.item.payload(), at);
-        session.preview.item.set_active(false);
+        destination.take(session.item.payload(), at);
+        session.item.set_active(false);
     }
 
     /// End the drag without a drop.
@@ -481,22 +550,18 @@ impl EventDispatcher {
         let Some(session) = &mut self.drags.session else {
             return;
         };
-        let item = session.preview.item.clone();
+        let item = session.item.clone();
         let from = session.at;
         // The view may have moved since. Without it there is no way back.
-        let home = element_tree
-            .find_path_ids(session.preview.source)
-            .and_then(|path| {
-                let space = Self::path_spaces(element_tree, &path).last().copied()?;
-                let size = element_tree
-                    .find_element(session.preview.source)?
-                    .bounds()
-                    .size;
-                Some(space.to_window(Rect::new(space.origin, size)))
-            });
+        let home = session.preview.as_ref().and_then(|preview| {
+            let path = element_tree.find_path_ids(preview.source)?;
+            let space = Self::path_spaces(element_tree, &path).last().copied()?;
+            let size = element_tree.find_element(preview.source)?.bounds().size;
+            let home = space.to_window(Rect::new(space.origin, size));
+            Some((home, preview.follow.grab))
+        });
         match home {
-            Some(home) => {
-                let grab = session.preview.follow.grab;
+            Some((home, grab)) => {
                 let to = grab.map_or(home.center(), |grab| {
                     Point::new(home.left() + grab.x, home.top() + grab.y)
                 });
@@ -613,10 +678,13 @@ impl EventDispatcher {
             }
             let left = 1.0 - returning.elapsed.as_secs_f32() / RETURN.as_secs_f32();
             let left = left * left * left;
-            session.preview.follow.at = Point::new(
+            let at = Point::new(
                 returning.to.x + (returning.from.x - returning.to.x) * left,
                 returning.to.y + (returning.from.y - returning.to.y) * left,
             );
+            if let Some(preview) = &mut session.preview {
+                preview.follow.at = at;
+            }
             return true;
         }
         if !session.at_edge {

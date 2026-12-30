@@ -4,6 +4,7 @@ use once_cell::race::OnceBox;
 
 use crate::color::{AdaptiveColor, ColorPalette, ColorScheme, SystemColor};
 use crate::element::{ComponentElement, Element};
+use crate::system_preferences::ReduceMotion;
 use crate::view::View;
 use crate::views::surface::{PanelStyle, SurfaceStyle};
 use alloc::boxed::Box;
@@ -202,6 +203,28 @@ impl Values {
 
     pub(crate) fn with_tint(self, tint: AdaptiveColor) -> Self {
         self.with_colors(|colors| colors.tint = Some(tint))
+    }
+
+    pub(crate) fn with_reduced_motion(self, reduces: bool) -> Self {
+        self.with_comparable::<ReduceMotion>(reduces)
+    }
+
+    /// Let what an element sets in motion outside of any description, when it
+    /// gets an event for example, follow what surrounds it. Nothing else of
+    /// that shows.
+    pub(crate) fn enter_for_motion(&self) -> Scope {
+        if self.is_empty() {
+            return Scope(None);
+        }
+        let reduces = self
+            .find(TypeId::of::<ReduceMotion>())
+            .and_then(|value| value.downcast_ref::<bool>());
+        match reduces {
+            Some(reduces) if *reduces != ReduceMotion::current() => {
+                Scope(Some(replace(current().with_reduced_motion(*reduces))))
+            }
+            _ => Scope(None),
+        }
     }
 
     /// Choose the look of what appears above the window from here.

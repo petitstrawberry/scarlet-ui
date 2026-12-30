@@ -38,8 +38,10 @@ extern crate scarlet_ui_macros;
 
 pub mod accessibility;
 mod activity;
+mod after_update;
 pub mod animation;
 pub mod application;
+pub mod backend;
 pub mod buffer;
 pub mod clipboard;
 mod clock;
@@ -47,11 +49,13 @@ pub mod color;
 pub mod command;
 pub mod compositor;
 pub mod debug;
+pub mod drawing;
 pub mod element;
 pub mod environment;
 pub mod error;
 pub mod event;
 pub mod file_dialog;
+pub mod file_drop;
 pub mod geometry;
 pub mod glass;
 pub mod graphics;
@@ -63,6 +67,7 @@ mod id;
 pub mod input_environment;
 pub mod macros;
 pub mod menu_model;
+pub mod notification;
 mod os;
 pub mod pipeline;
 pub mod platform;
@@ -73,6 +78,7 @@ pub mod renderer;
 pub mod scene;
 mod schedule;
 pub mod state;
+pub mod system_preferences;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod view;
@@ -116,7 +122,7 @@ pub use color::system::{
 pub use color::{
     AdaptiveColor, Color, ColorPalette, ColorScheme, SemanticColor, SystemColor, SystemColors,
 };
-pub use command::{dismiss_window, open_new_window, open_url, open_window};
+pub use command::{dismiss_window, open_new_window, open_url, open_window, request_attention};
 pub use compositor::Compositor;
 pub use element::{
     ComponentElement, DirtyFlags, Element, ElementId, ElementRenderObject, ElementTree,
@@ -128,6 +134,7 @@ pub use event::{
     Event, EventDispatcher, FocusEvent, GamepadButton, GamepadEvent, InputEvent, KeyCode, KeyEvent,
     LifecycleEvent, MouseButton, MouseEvent, ScrollSource, Shortcut, WheelPhase,
 };
+pub use file_drop::{DroppedFile, DroppedFiles, FileReadError};
 pub use geometry::{
     Affine, Alignment, EdgeInsets, GeometryProxy, Offset, Point, Rect, SafeAreaEdges, Size,
 };
@@ -146,6 +153,7 @@ pub use input_environment::{
     InputEnvironment, InteractionMode, WindowingMode, current_input_environment,
 };
 pub use menu_model::{MenuBarModel, MenuEntry, MenuItemModel};
+pub use notification::{Notification, NotificationError, NotificationHandle, NotificationResult};
 pub use pipeline::{
     DirtyPhase, MountContext, PipelineId, PipelineOwner, RenderingPipeline, StateRegistry,
 };
@@ -163,16 +171,18 @@ pub use schedule::{TimerHandle, after, every, run_on_ui_thread};
 pub use state::{
     Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId, generate_state_id,
 };
+pub use system_preferences::{ReduceMotion, SystemPreferences, update_system_preferences};
 pub use view::{View, ViewExt, ViewKey};
+pub use views::AnyView;
 pub use views::modifiers::{
-    AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, Background, Border,
-    Clip, Focusable, Frame, OffsetView, OnKey, OnMouseButton, OnMouseDelta, Opacity, Padding,
-    SafeArea, SetSize, TransformView, TransitionView,
+    AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, AspectRatio,
+    Background, Border, Clip, ContentMode, Focusable, Frame, OffsetView, OnKey, OnMouseButton,
+    OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransformView, TransitionView,
 };
 pub use views::{
     Alert, AlertButton, Badge, BadgeView, BitmapImage, CanvasView, ContentShell, Divider,
-    DividerOrientation, GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit,
-    ImageSource, ListView, ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection,
+    DividerOrientation, Drawing, GridView, HeaderBar, HorizontalSizeClass, IconView, Image,
+    ImageFit, ImageSource, ListView, ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection,
     ScrollbarVisibility, Select, SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem,
     TabPane, TabStyle, TabView, Table, TableColumn, TableSort, Toast, ToastTone, Toggle,
     VectorImageData, VectorTriangle, VerticalSizeClass, WindowSizeClass,
@@ -218,7 +228,9 @@ pub mod prelude {
     pub use crate::color::{
         AdaptiveColor, Color, ColorPalette, ColorScheme, SemanticColor, SystemColor,
     };
-    pub use crate::command::{dismiss_window, open_new_window, open_url, open_window};
+    pub use crate::command::{
+        dismiss_window, open_new_window, open_url, open_window, request_attention,
+    };
     pub use crate::element::{
         DirtyFlags, Element, ElementId, ElementRenderObject, LayoutConstraints,
     };
@@ -228,6 +240,7 @@ pub mod prelude {
         Event, FocusEvent, GamepadButton, GamepadEvent, KeyEvent, LifecycleEvent, MouseButton,
         MouseEvent, ScrollSource, Shortcut, WheelPhase,
     };
+    pub use crate::file_drop::{DroppedFile, DroppedFiles, FileReadError};
     pub use crate::geometry::*;
     pub use crate::glass::{
         GlassLens, GlassQuality, glass_lens, glass_quality, set_glass_lens, set_glass_quality,
@@ -243,29 +256,32 @@ pub mod prelude {
         InputEnvironment, InteractionMode, WindowingMode, current_input_environment,
     };
     pub use crate::menu_model::{MenuBarModel, MenuEntry, MenuItemModel};
+    pub use crate::notification::{Notification, NotificationError};
     pub use crate::platform::{
         PlatformWindowDefaults, WindowDecoration, WindowFrame, WindowTitleBar,
     };
-    pub use crate::renderer::{CompositorBackendKind, RendererBackendKind};
+    pub use crate::renderer::{CompositorBackendKind, PaintContext, RendererBackendKind};
     pub use crate::scene::{
         Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId,
     };
     pub use crate::schedule::{TimerHandle, after, every, run_on_ui_thread};
     pub use crate::state::{Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId};
+    pub use crate::system_preferences::{ReduceMotion, SystemPreferences};
     pub use crate::view::{View, ViewExt, ViewKey};
+    pub use crate::views::AnyView;
     pub use crate::views::modifiers::AccessibilityChildren;
     pub use crate::views::modifiers::SafeArea;
     pub use crate::views::modifiers::{
-        Background, Border, Clip, Focusable, Frame, OnKey, OnMouseButton, OnMouseDelta,
-        OnMouseMove, Padding,
+        Background, Border, Clip, ContentMode, Focusable, Frame, OnKey, OnMouseButton,
+        OnMouseDelta, OnMouseMove, Padding,
     };
     pub use crate::views::{
         Alert, AlertButton, ImagePhase, Markdown, MarkdownView, RichText, TextAlignment, TextSpan,
         Toast, ToastTone,
     };
     pub use crate::views::{
-        Badge, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView,
-        HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
+        Badge, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, Drawing,
+        GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
         ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select,
         SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView,
         Table, TableColumn, TableSort, Toggle, VectorImageData, VectorTriangle, VerticalSizeClass,

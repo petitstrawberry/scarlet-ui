@@ -4,7 +4,9 @@
 //! The type of the view tells the whole chain, so one element computes them
 //! together instead of a tree of elements with one child each.
 
-use super::{AlignmentRenderObject, FrameRenderObject, PaddingRenderObject};
+use super::{
+    AlignmentRenderObject, AspectRatioRenderObject, FrameRenderObject, PaddingRenderObject,
+};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
@@ -61,6 +63,7 @@ pub enum LayoutStep {
     Padding(PaddingRenderObject),
     Alignment(AlignmentRenderObject),
     Frame(FrameRenderObject),
+    AspectRatio(AspectRatioRenderObject),
 }
 
 impl LayoutStep {
@@ -69,6 +72,7 @@ impl LayoutStep {
             Self::Padding(step) => step.arrange(constraints, content),
             Self::Alignment(step) => step.arrange(constraints, content),
             Self::Frame(step) => step.arrange(constraints, content),
+            Self::AspectRatio(step) => step.arrange(constraints, content),
         }
     }
 
@@ -78,6 +82,8 @@ impl LayoutStep {
             // It takes the space to align its content in.
             Self::Alignment(_) => (false, false),
             Self::Frame(step) => step.hugs(content),
+            // The space decides its size.
+            Self::AspectRatio(_) => (false, false),
         }
     }
 
@@ -86,6 +92,7 @@ impl LayoutStep {
             Self::Padding(step) => step,
             Self::Alignment(step) => step,
             Self::Frame(step) => step,
+            Self::AspectRatio(step) => step,
         }
     }
 
@@ -94,6 +101,7 @@ impl LayoutStep {
             Self::Padding(step) => step,
             Self::Alignment(step) => step,
             Self::Frame(step) => step,
+            Self::AspectRatio(step) => step,
         }
     }
 }
@@ -177,12 +185,12 @@ impl ChainRenderObject {
         result
     }
 
-    /// Whether a frame decides that this takes all the offered width.
+    /// Whether a frame or a ratio decides that this takes all the offered width.
     pub(crate) fn explicit_fill_width(&self) -> Option<bool> {
         self.explicit_dimension(FrameRenderObject::width_value)
     }
 
-    /// Whether a frame decides that this takes all the offered height.
+    /// Whether a frame or a ratio decides that this takes all the offered height.
     pub(crate) fn explicit_fill_height(&self) -> Option<bool> {
         self.explicit_dimension(FrameRenderObject::height_value)
     }
@@ -193,13 +201,11 @@ impl ChainRenderObject {
     }
 
     fn explicit_dimension(&self, value: fn(&FrameRenderObject) -> Option<f32>) -> Option<bool> {
-        self.steps
-            .iter()
-            .find_map(|placed| match &placed.step {
-                LayoutStep::Frame(frame) => value(frame),
-                _ => None,
-            })
-            .map(|value| !value.is_finite())
+        self.steps.iter().find_map(|placed| match &placed.step {
+            LayoutStep::Frame(frame) => value(frame).map(|value| !value.is_finite()),
+            LayoutStep::AspectRatio(step) if step.sets_size() => Some(false),
+            _ => None,
+        })
     }
 
     fn any_step(&mut self, mut action: impl FnMut(&mut dyn ElementRenderObject) -> bool) -> bool {

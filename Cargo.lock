@@ -2668,6 +2668,7 @@ dependencies = [
  "scarlet-ui-renderer-sgfx",
  "sgfx-backend-wgpu",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
 ]
@@ -2683,6 +2684,7 @@ dependencies = [
  "accesskit_windows",
  "arboard",
  "block2",
+ "libc",
  "objc2 0.5.2",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
@@ -2695,7 +2697,10 @@ dependencies = [
  "sgfx",
  "softbuffer",
  "unicode-segmentation",
+ "windows-sys 0.61.2",
  "winit",
+ "x11rb",
+ "zbus",
 ]
 
 [[package]]

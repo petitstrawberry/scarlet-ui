@@ -128,9 +128,13 @@ jobs:
           cargo test --locked --verbose
           -p scarlet-ui-core -p scarlet-scroll-motion
           -p scarlet-ui-icons-tabler -p scarlet-ui-macros -p scarlet-ui
-          -p scarlet-ui-platform-winit -p scarlet-ui-renderer-sgfx
+          -p scarlet-ui-platform-winit
           -p scarlet-ui-renderer-wgpu -p scarlet-ui-widget-factory
           --features scarlet-ui/preview
+      - name: Run renderer tests
+        # One GPU fixture after the other, as on Linux above. Each opens its own
+        # device, and drivers can crash when several do that at once.
+        run: cargo test --locked --verbose -p scarlet-ui-renderer-sgfx -- --test-threads=1
       - name: Test preview macro registration examples
         run: cargo test --locked -p scarlet-ui-macros --features preview --doc
 

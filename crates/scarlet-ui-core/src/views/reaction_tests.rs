@@ -446,6 +446,70 @@ fn a_tap_and_a_change_from_elsewhere_slide_the_selection() {
 }
 
 #[test]
+fn a_press_only_lights_a_button_where_motion_is_reduced() {
+    crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
+    let (clicks, layouts) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let mut host = Host::new(buttons(&clicks, &layouts, true));
+    let (x, y) = host.center(AccessibilityRole::Button, "Press");
+    host.move_to(x, y);
+    host.settle();
+    let rest = host.screen.clone();
+    host.down(x, y);
+    host.run(4);
+    assert!(!host.is_moving());
+    let (left, top, right, bottom) = host.changed_since(&rest).expect("it is lit");
+    let tree = host.pipeline.accessibility_tree();
+    let mut nodes = tree.nodes.iter();
+    let button = nodes.find(|node| node.properties.label == "Press").unwrap();
+    let bounds = button.bounds;
+    // Its contact shadow reaches a little beyond it, mostly below.
+    let place = Rect::from_xywh(
+        bounds.left() - 1.0,
+        bounds.top() - 1.0,
+        bounds.size.width + 2.0,
+        bounds.size.height + 3.0,
+    );
+    let changed = (left, top, right, bottom);
+    assert!(
+        left as f32 >= place.left() && (right as f32) < place.right(),
+        "it does not grow: {changed:?} {bounds:?}"
+    );
+    assert!(
+        top as f32 >= place.top() && (bottom as f32) < place.bottom(),
+        "it does not grow: {changed:?} {bounds:?}"
+    );
+    host.up(x, y);
+    assert_eq!(clicks.get(), 1);
+    host.run(8);
+    assert!(host.is_moving(), "the light fades");
+    host.settle();
+    assert_eq!(host.screen, rest);
+}
+
+#[test]
+fn a_bar_without_motion_still_selects_what_is_dragged_to() {
+    crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
+    for kind in [Bar::Tabs, Bar::Bottom] {
+        let (mut host, selected) = bar(kind, 0);
+        selected.set(1);
+        host.frame();
+        assert!(!host.is_moving(), "the mark is there at once");
+        selected.set(0);
+        host.frame();
+        let (x, y) = host.tab("One");
+        let (to, _) = host.tab("Three");
+        host.down(x, y);
+        for step in 1..=4 {
+            host.move_to(x + (to - x) * step / 4, y);
+            host.frame();
+            assert!(!host.is_moving());
+        }
+        host.up(to, y);
+        assert_eq!(selected.get(), 2);
+    }
+}
+
+#[test]
 fn the_color_of_a_released_lens_melts_into_the_resting_mark() {
     for kind in [Bar::Bottom, Bar::Tabs] {
         let (mut host, _) = bar(kind, 0);

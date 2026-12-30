@@ -14,9 +14,7 @@ use scarlet_ui::file_dialog::*;
 let mut options = FileDialog::new(FileDialogMode::OpenMultiple);
 options.title = "Import audio".into();
 options.initial_directory = Some(std::env::current_dir()?.into());
-options.filters = vec![FileDialogFilter {
-    name: "WAV audio".into(), extensions: vec!["wav".into()],
-}];
+options.filters = vec![FileDialogFilter::new("WAV audio", ["wav"])];
 let receipt = options.show(context.window_id);
 // Runs later on the UI thread:
 receipt.on_complete(move |result| match result {
