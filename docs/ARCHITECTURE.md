@@ -131,6 +131,10 @@ Pointer hover and button capture are separate runtime concepts:
   selection, or release action. Platform adapters use it for interrupted touch
   contacts and equivalent native cancellation paths.
 
+Places and distances in events are logical pixels with their fractions. A
+platform adapter converts them from physical pixels without rounding, sends each
+wheel distance as it is, and leaves out what is not finite.
+
 Compatibility note: `ButtonCancelled` extends the public `MouseEvent` enum.
 Downstream exhaustive matches must add a cancellation arm; treating it like a
 normal `ButtonReleased` is incorrect because release handlers can commit an
