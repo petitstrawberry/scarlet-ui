@@ -17,6 +17,9 @@ use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
 
+mod samples;
+use samples::Samples;
+
 // Real scene content behind the stock controls. Changing the save counter
 // changes this scene so stale/flattened backdrop caches are visible immediately.
 #[derive(Clone)]
@@ -1262,6 +1265,7 @@ pub(crate) struct WidgetFactory {
     text_document: State<TextDocument>,
     text_selection: State<TextSelection>,
     system: SystemPanel,
+    samples: Samples,
     cube_canvas: SgfxCanvasHandle,
     cube_frame: State<Arc<SgfxCanvasFrame>>,
     cube_mesh: Arc<SgfxMesh>,
@@ -1294,8 +1298,8 @@ impl WidgetFactory {
             ),
             cards: State::new(StateId::new(42), CARDS.to_vec()),
             dragged_card: State::new(StateId::new(43), None),
-            dropped: State::new(StateId::new(49), Dropped::default()),
-            notified: State::new(StateId::new(50), String::new()),
+            dropped: State::new(StateId::new(67), Dropped::default()),
+            notified: State::new(StateId::new(68), String::new()),
             order: State::new(
                 StateId::new(44),
                 Order {
@@ -1349,6 +1353,7 @@ impl WidgetFactory {
             ),
             text_selection: State::new(StateId::new(25), TextSelection::collapsed(0)),
             system: SystemPanel::new(),
+            samples: Samples::new(),
             cube_canvas: SgfxCanvasHandle::new(),
             cube_frame: State::new(StateId::new(26), cube_frame(0, 0.0, Arc::clone(&cube_mesh))),
             cube_mesh,
@@ -2101,6 +2106,7 @@ impl WidgetFactory {
             Divider::new().frame(self.row_width(), 1.0),
             Text::new("Other controls").text_style(TextStyle::Headline),
             self.row("Button", self.button()),
+            self.more_controls(),
             self.row("Toggle", self.toggle()),
             self.row("Slider", self.slider()),
             self.row("ProgressView", self.progress()),
@@ -2167,11 +2173,74 @@ impl WidgetFactory {
                 },
             ),
             self.row_top("Settings", NotificationSettings::new(&self.notifications)),
+            self.more_inputs(),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
         .padding(self.page_padding());
         self.scroll_page(content)
+    }
+
+    // These come before the other controls of the page: the browser test looks
+    // for the toggle at its end, where nothing else may move.
+    fn more_controls(&self) -> impl View + Clone + use<> {
+        let samples = &self.samples;
+        let width = self.demo_width(320.0);
+        vstack![
+            self.row("Spinner", Samples::spinners()),
+            self.row_top("Button styles", samples.button_styles()),
+            self.row("Toasts", samples.toasts()),
+            self.row("Popover styles", samples.popover_styles()),
+            self.row("Context menu", samples.context_menu(width)),
+            self.row("Hover", samples.hover(width)),
+        ]
+        .spacing(16.0)
+        .alignment(Alignment::Leading)
+    }
+
+    fn more_inputs(&self) -> impl View + Clone + use<> {
+        let samples = &self.samples;
+        let width = self.demo_width(320.0);
+        vstack![
+            self.row_top("Choices", samples.choices()),
+            self.row("Decimals", samples.decimals()),
+            self.row_top("Calendar", samples.calendar()),
+            self.row_top("Grid", samples.grid(self.demo_width(420.0))),
+            self.row_top("List with sections", samples.sections(width)),
+            self.row_top("Focus and keys", samples.board()),
+            self.row_top("Keyboard shortcut", samples.shortcut()),
+            self.row_top("File dialog", samples.file_dialogs(width)),
+        ]
+        .spacing(16.0)
+        .alignment(Alignment::Leading)
+    }
+
+    fn more_display(&self) -> impl View + Clone + use<> {
+        let samples = &self.samples;
+        let width = self.demo_width(320.0);
+        vstack![
+            self.row_top("TabView, simple", Samples::simple_tabs(width)),
+            self.row_top("TabPane", samples.tab_pane(width)),
+            self.row_top("ContentShell", Samples::shell(width)),
+            self.row_top("LazyVStack", Samples::lazy_stack(width)),
+            self.row_top("FlowStack", Samples::tags(width)),
+            self.row("GeometryReader", Samples::geometry_reader(width)),
+            self.row("Divider, vertical", Samples::vertical_dividers()),
+            self.row_top("Text options", Samples::text_options(width)),
+            self.row_top("TextGrid", samples.terminal()),
+            self.row_top("Image fit", Samples::image_fits()),
+            self.row_top("Image loading", Samples::image_loading()),
+            self.row_top("Clip", Samples::clips()),
+            self.row_top("Scale and rotation", samples.effects()),
+            self.row_top("Transition", samples.transitions()),
+            self.row_top("Animation", samples.curves(width)),
+            self.row_top("CanvasView", Samples::pixels()),
+            self.row_top("Elevation", Samples::elevations()),
+            self.row_top("Color schemes", samples.color_schemes()),
+            self.row_top("System colors", Samples::system_colors(width)),
+        ]
+        .spacing(16.0)
+        .alignment(Alignment::Leading)
     }
 
     fn icons(&self) -> impl View + Clone + use<> {
@@ -2325,6 +2394,7 @@ impl WidgetFactory {
             self.row_top("ScrollView x", self.horizontal_scroll_view()),
             self.row_top("ScrollView y", self.vertical_scroll_view()),
             self.configurable_layouts(),
+            self.more_display(),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
@@ -2425,9 +2495,10 @@ impl View for WidgetFactory {
 impl Application for WidgetFactory {
     fn on_window_created(
         &mut self,
-        _: &scarlet_ui::WindowContext,
+        context: &scarlet_ui::WindowContext,
         window: &mut dyn scarlet_ui::platform::PlatformWindow,
     ) {
+        self.samples.set_window(context.window_id);
         let size = window.size();
         let safe = window.safe_area_insets();
         self.viewport.set(Size::new(
@@ -2995,9 +3066,11 @@ mod tests {
             {
                 return Some(Rect::new(origin, element.bounds().size));
             }
+            // The chrome comes after the page, which has a header as a sample.
             element
                 .children()
                 .iter()
+                .rev()
                 .find_map(|child| bounds::<T>(child.as_ref(), origin))
         }
         fn page_bounds(element: &dyn Element, parent: Point) -> Option<Rect> {
@@ -3309,12 +3382,39 @@ mod tests {
                 (
                     "Controls",
                     Box::new(app.controls_page()),
-                    &["Button", "Toggle", "Slider", "ProgressView"],
+                    &[
+                        "Button",
+                        "Spinner",
+                        "Button styles",
+                        "Toasts",
+                        "Popover styles",
+                        "Context menu",
+                        "Hover",
+                        "Toggle",
+                        "Slider",
+                        "ProgressView",
+                        "Gauge",
+                        "Badge",
+                    ],
                 ),
                 (
                     "Inputs",
                     Box::new(app.inputs_page()),
-                    &["TextField", "Select", "Slider", "TextView"],
+                    &[
+                        "TextField",
+                        "Select",
+                        "Slider",
+                        "TextView",
+                        "Settings",
+                        "Choices",
+                        "Decimals",
+                        "Calendar",
+                        "Grid",
+                        "List with sections",
+                        "Focus and keys",
+                        "Keyboard shortcut",
+                        "File dialog",
+                    ],
                 ),
                 (
                     "Display",
@@ -3333,6 +3433,25 @@ mod tests {
                         "SplitView",
                         "Tab bar",
                         "TabView",
+                        "TabView, simple",
+                        "TabPane",
+                        "ContentShell",
+                        "LazyVStack",
+                        "FlowStack",
+                        "GeometryReader",
+                        "Divider, vertical",
+                        "Text options",
+                        "TextGrid",
+                        "Image fit",
+                        "Image loading",
+                        "Clip",
+                        "Scale and rotation",
+                        "Transition",
+                        "Animation",
+                        "CanvasView",
+                        "Elevation",
+                        "Color schemes",
+                        "System colors",
                     ],
                 ),
             ];
