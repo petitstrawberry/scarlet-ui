@@ -693,10 +693,12 @@ fn set_scroll(
     render_object.publish_caret_rect();
 }
 
+/// The position nearest to a click, which may be beside or below the text.
 fn hit_test_mouse(render_object: &TextViewRenderObject, x: i32, y: i32) -> Option<TextPosition> {
     let point = Point::new(x as f32, y as f32);
     render_object
-        .hit_test(point)
+        .layout
+        .hit_test_clamped(point)
         .map(|position| render_object.text_document.clamp_position(position))
 }
 

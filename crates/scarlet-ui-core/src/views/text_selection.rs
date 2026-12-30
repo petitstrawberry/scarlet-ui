@@ -569,6 +569,19 @@ mod tests {
     }
 
     #[test]
+    fn a_selection_can_start_below_the_last_line() {
+        let mut text = Fixture::new(Text::new("one\ntwo"), 200.0);
+        text.text().handle_mouse(&MouseEvent::ButtonPressed {
+            button: MouseButton::Left,
+            x: 3,
+            y: 500,
+            click_count: 1,
+        });
+        text.drag(0);
+        assert_eq!(text.selected(), "one\ntwo");
+    }
+
+    #[test]
     fn keys_extend_the_selection_and_losing_focus_ends_it() {
         let mut text = Fixture::new(Text::new("日本 e\u{301}t👩‍👩‍👧\nnext"), 500.0);
         text.text().handle_focus(FocusEvent::Gained);
