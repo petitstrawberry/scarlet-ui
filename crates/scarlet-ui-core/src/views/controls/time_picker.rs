@@ -724,10 +724,11 @@ impl Control for ColumnsControl {
 
     fn wheel(&mut self, at: Point, delta: f32, in_steps: bool) -> bool {
         let column = self.column_at(at.x);
+        // As everywhere else, up brings what is above.
         let rows = if in_steps {
-            delta.partial_cmp(&0.0).map_or(0, |order| order as i32)
+            0.0_f32.partial_cmp(&delta).map_or(0, |order| order as i32)
         } else {
-            self.scrolled += delta / row_height();
+            self.scrolled -= delta / row_height();
             let rows = libm::truncf(self.scrolled);
             self.scrolled -= rows;
             rows as i32
@@ -798,7 +799,12 @@ impl Control for ColumnsControl {
                 Unit::Minute => i32::from(number) / self.step(),
                 _ => i32::from(number),
             };
-            self.choose(column, row, shown, glide(1.0));
+            // The first digit alone can be out of the range, which would also
+            // change the other parts.
+            let time = self.time_at(unit, row);
+            if is_whole || self.view.options.within(time) == time {
+                self.choose(column, row, shown, glide(1.0));
+            }
         }
         if is_whole {
             self.next_part(false);

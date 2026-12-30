@@ -421,7 +421,7 @@ fn a_time_is_clicked_dragged_and_turned() {
     let (x, y) = (minutes.x as i32, minutes.y as i32);
     host.mouse(MouseEvent::Wheel {
         delta_x: 0,
-        delta_y: 40,
+        delta_y: -40,
         x,
         y,
         source: ScrollSource::Wheel,
@@ -575,6 +575,60 @@ fn tab_enters_a_control_at_the_part_it_comes_to_first() {
     }
     host.key(KeyCode::Right);
     assert_eq!((lower.get(), upper.get()), (10.0, 95.0));
+}
+
+#[test]
+fn the_first_digit_of_an_hour_does_not_lose_the_minutes() {
+    let at = state(time(9, 30));
+    let picker = TimePicker::new(at.clone()).range(time(6, 0)..=time(22, 0));
+    let mut host = open_times(picker);
+    host.key(KeyCode::Tab);
+    type_text(&mut host, "21");
+    assert_eq!(at.get(), time(21, 30));
+}
+
+#[test]
+fn a_touchpad_moves_a_column_the_way_a_drag_does() {
+    let at = state(time(9, 30));
+    let mut host = open_times(TimePicker::new(at.clone()));
+    let minutes = host.find(SPIN, "Minute").bounds.center();
+    host.press_at(minutes);
+    move_to(&mut host, beside(minutes, 0.0, 60.0));
+    host.release_at(beside(minutes, 0.0, 60.0));
+    let dragged = at.get();
+    assert!(dragged < time(9, 30));
+    at.set(time(9, 30));
+    host.frame();
+    host.mouse(MouseEvent::Wheel {
+        delta_x: 0,
+        delta_y: 60,
+        x: minutes.x as i32,
+        y: minutes.y as i32,
+        source: ScrollSource::Trackpad,
+        phase: crate::event::WheelPhase::Moved,
+    });
+    host.tick(1000);
+    assert_eq!(at.get(), time(9, 28));
+}
+
+#[test]
+fn a_date_time_with_a_range_is_dragged_through() {
+    let day = |day| Date::new(2028, 2, day).unwrap();
+    let at = state(DateTime::new(day(10), time(12, 30)));
+    let picker = DateTimePicker::new(at.clone())
+        .range(DateTime::new(day(10), time(9, 0))..=DateTime::new(day(12), time(17, 0)))
+        .labels("Day", "Hour");
+    let mut host = Host::new(at_top(picker));
+    host.click(Button, "Hour");
+    let hours = host.find(SPIN, "Hour").bounds.center();
+    host.press_at(hours);
+    for step in 1..=6 {
+        move_to(&mut host, beside(hours, 0.0, step as f32 * 10.0));
+    }
+    assert_eq!(at.get().time, time(10, 30));
+    move_to(&mut host, beside(hours, 0.0, -60.0));
+    host.release_at(beside(hours, 0.0, -60.0));
+    assert_eq!(at.get().time, time(14, 30));
 }
 
 #[test]
