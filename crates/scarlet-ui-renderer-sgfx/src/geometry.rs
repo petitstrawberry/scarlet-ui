@@ -2700,29 +2700,35 @@ fn rounded_inset_points(rect: FloatRect, radius: f32, inset: f32, segments: usiz
     )
 }
 
+/// Arcs begin and end exactly beside, above or below their centers, and centers
+/// never pass each other. Otherwise the arcs of a capsule could meet with a tiny
+/// edge that goes backwards, and a clip has nothing inside of such an edge.
 fn rounded_rect_points_with_segments(rect: FloatRect, radius: f32, segments: usize) -> Vec<Point2> {
-    let centers = [
-        (rect.x + radius, rect.y + radius, core::f32::consts::PI),
-        (
-            rect.right() - radius,
-            rect.y + radius,
-            core::f32::consts::FRAC_PI_2 * 3.0,
-        ),
-        (rect.right() - radius, rect.bottom() - radius, 0.0),
-        (
-            rect.x + radius,
-            rect.bottom() - radius,
-            core::f32::consts::FRAC_PI_2,
-        ),
+    let (left, top) = (rect.x + radius, rect.y + radius);
+    let right = (rect.right() - radius).max(left);
+    let bottom = (rect.bottom() - radius).max(top);
+    // The center, and the directions to where the arc begins and ends.
+    let arcs = [
+        (left, top, [-1.0, 0.0], [0.0, -1.0]),
+        (right, top, [0.0, -1.0], [1.0, 0.0]),
+        (right, bottom, [1.0, 0.0], [0.0, 1.0]),
+        (left, bottom, [0.0, 1.0], [-1.0, 0.0]),
     ];
     let mut points = Vec::new();
     let _ = points.try_reserve(segments.saturating_add(1).saturating_mul(4));
-    for (center_x, center_y, start_angle) in centers {
+    for (center_x, center_y, start, end) in arcs {
         for index in 0..=segments {
-            let angle = start_angle + core::f32::consts::FRAC_PI_2 * index as f32 / segments as f32;
+            let (from, to) = if index == 0 {
+                (1.0, 0.0)
+            } else if index == segments {
+                (0.0, 1.0)
+            } else {
+                let angle = core::f32::consts::FRAC_PI_2 * index as f32 / segments as f32;
+                (cosine(angle), sine(angle))
+            };
             points.push(Point2::new(
-                center_x + radius * cosine(angle),
-                center_y + radius * sine(angle),
+                center_x + radius * (from * start[0] + to * end[0]),
+                center_y + radius * (from * start[1] + to * end[1]),
             ));
         }
     }
@@ -3488,6 +3494,41 @@ mod tests {
                 "capsule must retain interior at {x}"
             );
         }
+    }
+
+    #[test]
+    fn a_capsule_far_from_the_origin_keeps_what_is_in_its_halves() {
+        // One step of a coordinate beyond 1024 is larger than what counts as the
+        // same point near the origin.
+        let bounds = FloatRect::new(0.0, 0.0, 8192.0, 8192.0);
+        let mut lost = 0;
+        for step in 0..4000 {
+            let part = step as f32;
+            let (x, y) = (700.0 + part * 0.137, 500.0 + part * 0.731);
+            let (long, short) = (66.0 + part * 0.0031, 52.0 + part * 0.0017);
+            for (width, height) in [(long, short), (short, long), (short, short)] {
+                let mut tess = Tessellator::new(2000, 8192, 8192, bounds).unwrap();
+                tess.push_clip(Rect::from_xywh(x, y, width, height), 1000.0)
+                    .unwrap();
+                let middle = Point2::new(2.0 * x + width, 2.0 * y + height);
+                let along = if width > height {
+                    [30.0, 0.0]
+                } else {
+                    [0.0, 30.0]
+                };
+                for side in [-1.0, 1.0] {
+                    let glyph = FloatRect::new(
+                        middle.x + side * along[0] - 4.0,
+                        middle.y + side * along[1] - 4.0,
+                        8.0,
+                        8.0,
+                    );
+                    let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+                    lost += usize::from(tess.textured_rect(glyph, uv).unwrap().is_none());
+                }
+            }
+        }
+        assert_eq!(lost, 0);
     }
 
     #[test]
