@@ -140,6 +140,12 @@ impl AspectRatioRenderObject {
         UpdateResult::Updated
     }
 
+    /// Whether the size follows from the ratio. Content that fills the space then
+    /// does so within that size, and a stack must not stretch this view for it.
+    pub(crate) fn sets_size(&self) -> bool {
+        self.ratio != Ratio::Invalid
+    }
+
     /// The size for the content, or `None` if it has no usable ratio.
     fn target(&self, constraints: LayoutConstraints, content: &mut dyn Content) -> Option<Size> {
         let width = Some(constraints.max_width).filter(|width| width.is_finite());

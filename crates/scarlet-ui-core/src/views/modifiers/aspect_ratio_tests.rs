@@ -5,7 +5,7 @@ use crate::state::{State, generate_state_id};
 use crate::testing::layout_probe::LayoutProbe;
 use crate::view::ViewExt;
 use crate::views::rebuilt::Rebuilt;
-use crate::views::{Rectangle, Text, VStack, Window};
+use crate::views::{HStack, Rectangle, Text, VStack, Window};
 use ContentMode::{Fill, Fit};
 use alloc::rc::Rc;
 use core::cell::Cell;
@@ -287,6 +287,63 @@ fn overflowing_content_can_be_hit() {
     let mut element = Rectangle::new().aspect_ratio(1.0, Fit).create_element();
     element.layout(offer);
     assert!(element.keeps_hits_inside());
+}
+
+/// Content that fills the space must not make a stack stretch the view.
+#[test]
+fn a_stack_leaves_filling_content_at_its_ratio() {
+    let screen = |chained: bool| -> Shared {
+        let fill = Rectangle::new().frame(f32::INFINITY, f32::INFINITY);
+        // In a chain, and as an element of its own.
+        if chained {
+            Shared(Rc::new(fill.aspect_ratio(2.0, Fit)))
+        } else {
+            Shared(Rc::new(fill.clip().aspect_ratio(2.0, Fit)))
+        }
+    };
+    for chained in [true, false] {
+        let element = screen(chained).create_element();
+        assert!(!element.fill_width() && !element.fill_height());
+        for offer in [
+            LayoutConstraints::loose(300.0, 800.0),
+            LayoutConstraints::new(0.0, 300.0, 800.0, ANY),
+        ] {
+            let stack = VStack::new((screen(chained), leaf())).spacing(0.0);
+            let mut element = stack.create_element();
+            element.layout(offer);
+            let bounds = [0, 1].map(|at| element.children()[at].bounds());
+            assert_eq!(bounds[0].size, Size::new(300.0, 150.0), "{offer:?}");
+            assert_eq!(bounds[1].origin.y, 150.0);
+        }
+        let stack = HStack::new((leaf(), screen(chained), leaf())).spacing(0.0);
+        let mut element = stack.create_element();
+        element.layout(LayoutConstraints::loose(300.0, 40.0));
+        assert_eq!(
+            element.children()[1].bounds(),
+            Rect::from_xywh(10.0, 0.0, 80.0, 40.0)
+        );
+        assert_eq!(element.children()[2].bounds().origin.x, 90.0);
+    }
+    // A frame around it decides, and so does the content without a ratio.
+    let fill = || Rectangle::new().frame(f32::INFINITY, f32::INFINITY);
+    let outside = fill().aspect_ratio(2.0, Fit).frame_width(f32::INFINITY);
+    let element = outside.create_element();
+    assert!(element.fill_width() && !element.fill_height());
+    let element = fill().aspect_ratio(0.0, Fit).create_element();
+    assert!(element.fill_width() && element.fill_height());
+}
+
+#[derive(Clone)]
+struct Shared(Rc<dyn View>);
+
+impl View for Shared {
+    fn create_element(&self) -> Box<dyn Element> {
+        self.0.create_element()
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self.0.as_any()
+    }
 }
 
 fn own_size(pipeline: &mut RenderingPipeline) -> Size {
