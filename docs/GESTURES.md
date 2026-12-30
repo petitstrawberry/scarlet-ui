@@ -118,11 +118,16 @@ there needs a shorter time.
   drag with a distance of 0 is always first.
 - A button, a toggle, a link or an `on_click` inside the view keeps its click.
   Dragging or holding it is for the gesture around it, and then it is not clicked.
-- A slider, a text field, a scroll bar and selectable text use the press for
-  themselves. Gestures around them do not hear of it.
+- A slider and a scroll bar use the press for themselves, and with a mouse so do a
+  text field and selectable text. Gestures around them do not hear of it. A finger
+  that moves on a text drags the view around it.
+- A drag gesture uses the press of the mouse. What is around it and acts on the
+  press, such as a list that selects several rows, does not hear of it. In a row,
+  put the gesture on a handle and not on the whole row.
 - An `on_click` around a tap gesture runs as well.
-- Between a gesture and a `draggable`, the inner one has the mouse. A finger that
-  moves at once makes the gesture, and one that rests first lifts the item.
+- Between a drag gesture and a `draggable`, the inner one has the mouse. If the
+  `draggable` is the inner one, a finger that moves at once makes the gesture, and
+  one that rests first lifts the item. If the gesture is, it has the finger too.
 
 ## Keyboard and screen readers
 

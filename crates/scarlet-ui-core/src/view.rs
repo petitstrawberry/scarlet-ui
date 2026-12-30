@@ -1197,11 +1197,11 @@ pub trait ViewExt: View {
     /// the window loses the focus, a second finger comes down, or this view is
     /// disabled or removed.
     ///
-    /// Buttons in this view can still be clicked, and sliders, text fields and
-    /// other controls that are dragged themselves keep their own drag. To carry
-    /// a value to another view, use [`draggable`](Self::draggable). A drag
-    /// cannot be made with the keyboard or a screen reader, so offer the same in
-    /// another way as well.
+    /// Buttons in this view can still be clicked. Sliders and other controls that
+    /// are dragged themselves keep their own drag, and a text keeps that of the
+    /// mouse. To carry a value to another view, use [`draggable`](Self::draggable).
+    /// A drag cannot be made with the keyboard or a screen reader, so offer the
+    /// same in another way as well.
     ///
     /// ```rust
     /// use scarlet_ui_core::prelude::*;
