@@ -45,9 +45,9 @@ impl Default for TextEditing {
 
 /// A browser copies text that is only selectable without a clipboard service.
 /// Its own text input takes care of what can be edited.
-const BROWSER_COPIES: bool = cfg!(all(feature = "std", target_arch = "wasm32"));
+const BROWSER_COPIES: bool = cfg!(target_arch = "wasm32");
 
-#[cfg(all(feature = "std", target_arch = "wasm32"))]
+#[cfg(target_arch = "wasm32")]
 fn copy_in_browser(text: &str) {
     // Missing on pages without a secure connection. A refusal ends as a
     // message in the console of the browser.
@@ -215,7 +215,7 @@ impl RenderingPipeline {
             return;
         }
         let Some(clipboard) = &self.text_editing.clipboard else {
-            #[cfg(all(feature = "std", target_arch = "wasm32"))]
+            #[cfg(target_arch = "wasm32")]
             if request.action == TextEditAction::Copy
                 && let Some(range) = request.snapshot.selection.normalized_range()
                 && let Some(text) = request.snapshot.document.as_str().get(range)
@@ -374,7 +374,7 @@ impl RenderingPipeline {
     }
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::clipboard::ClipboardProvider;

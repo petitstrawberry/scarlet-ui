@@ -11,7 +11,7 @@ fn shown(host: &Host) -> Vec<String> {
 }
 
 fn wait(host: &mut Host, ms: u64) {
-    std::thread::sleep(Duration::from_millis(ms));
+    crate::schedule::test_clock::advance(Duration::from_millis(ms));
     crate::schedule::run_due();
     host.settle();
 }
@@ -23,6 +23,8 @@ fn everywhere(clicks: &Log) -> impl View + Clone + use<> {
 }
 
 fn host(toasts: &State<Vec<Toast>>, below: &Log) -> Host {
+    // Only `wait` lets time pass.
+    crate::schedule::test_clock::advance(Duration::ZERO);
     Host::new(everywhere(below).toasts(toasts.clone()))
 }
 

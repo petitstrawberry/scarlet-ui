@@ -330,56 +330,17 @@ impl Drop for Scope {
     }
 }
 
-#[cfg(feature = "std")]
 std::thread_local! {
     static CURRENT: core::cell::RefCell<Values> = const { core::cell::RefCell::new(Values::NONE) };
 }
 
-// See `animation::CURRENT` for why the legacy runtime uses the process id.
-#[cfg(not(feature = "std"))]
-static CURRENT: crate::os::Mutex<alloc::collections::BTreeMap<u32, OfTask>> =
-    crate::os::Mutex::new(alloc::collections::BTreeMap::new());
-
-#[cfg(not(feature = "std"))]
-struct OfTask(Values);
-
-// SAFETY: An entry of the map is only added, cloned and removed by the task
-// whose id is its key, so its reference counts are never shared.
-#[cfg(not(feature = "std"))]
-unsafe impl Send for OfTask {}
-
 /// The environment of the view that is being described.
 pub(crate) fn current() -> Values {
-    #[cfg(feature = "std")]
-    {
-        CURRENT.with(|current| current.borrow().clone())
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        CURRENT
-            .lock()
-            .get(&std::task::getpid())
-            .map(|values| values.0.clone())
-            .unwrap_or_default()
-    }
+    CURRENT.with(|current| current.borrow().clone())
 }
 
 fn replace(values: Values) -> Values {
-    #[cfg(feature = "std")]
-    {
-        CURRENT.with(|current| current.replace(values))
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        let mut current = CURRENT.lock();
-        let task = std::task::getpid();
-        let outer = if values.is_empty() {
-            current.remove(&task)
-        } else {
-            current.insert(task, OfTask(values))
-        };
-        outer.map(|values| values.0).unwrap_or_default()
-    }
+    CURRENT.with(|current| current.replace(values))
 }
 
 /// A view with a changed environment. Created with

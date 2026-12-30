@@ -123,6 +123,25 @@ impl<V: View + Clone, T: Clone + 'static> DragItem for DraggableView<V, T> {
     }
 }
 
+/// Files that another application drags over the window, and also shows.
+pub(crate) struct ForeignFiles(pub crate::file_drop::DroppedFiles);
+
+impl DragItem for ForeignFiles {
+    fn payload(&self) -> &dyn Any {
+        &self.0
+    }
+
+    fn preview(&self, _: Size) -> Box<dyn View> {
+        Box::new(crate::views::Spacer::new())
+    }
+
+    fn looks_like_source(&self) -> bool {
+        false
+    }
+
+    fn set_active(&self, _: bool) {}
+}
+
 /// The element of a [`DraggableView`]. It holds no copy of the view, which
 /// matters only once a drag begins.
 pub(crate) struct DraggableRenderObject {

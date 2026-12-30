@@ -141,7 +141,7 @@ impl LayoutCache {
         self.bytes += bytes;
     }
 }
-// Lazy allocation keeps the no_std path and avoids a process-global font owner.
+// Lazy allocation avoids a process-global font owner.
 static LAYOUTS: Mutex<Option<LayoutCache>> = Mutex::new(None);
 struct PlanEntry {
     face: usize,
@@ -206,7 +206,7 @@ fn shape_uncached(text: &str, size: f32, stack: &FontStack) -> ShapedText {
                     &line[run_start..byte],
                     run_start + line_start,
                     run_is_plain,
-                    run_font,
+                    (run_font, stack.variant),
                     run_slot,
                     size,
                     &mut x,
@@ -225,7 +225,7 @@ fn shape_uncached(text: &str, size: f32, stack: &FontStack) -> ShapedText {
                 &line[run_start..],
                 run_start + line_start,
                 run_is_plain,
-                run_font,
+                (run_font, stack.variant),
                 run_slot,
                 size,
                 &mut x,
@@ -325,7 +325,7 @@ fn shape_run(
     start: usize,
     // Whether the font has a glyph for each character itself.
     plain: bool,
-    font: &FontFace,
+    (font, variant): (&FontFace, FontVariant),
     slot: u8,
     size: f32,
     x: &mut f32,
@@ -333,6 +333,9 @@ fn shape_run(
     result: &mut ShapedText,
 ) {
     result.prefix_widths[start..=start + text.len()].fill(*x);
+    if slot == provided::SLOT {
+        return provided::shape_run(text, start, variant, size, x, y, result);
+    }
     #[cfg(test)]
     let plain = plain && !WHOLE.with(|whole| whole.get());
     if plain && let Some(boundaries) = &font.facts().boundaries {
@@ -457,7 +460,7 @@ mod tests {
             FontFace::from_slice(bytes).unwrap(),
             FontFace::from_vec(bytes.to_vec()).unwrap()
         ];
-        #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fonts.push(
             FontFace::from_collection(
                 include_bytes!("../testing/fonts/shaping-collection.ttc").to_vec(),
@@ -482,7 +485,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn concurrent_clones_share_the_face_and_release_it_with_the_font() {
         let font =

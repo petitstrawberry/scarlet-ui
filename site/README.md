@@ -53,7 +53,7 @@ scroll motion, winit platform and SGFX renderer library documentation with
 `--locked --lib --no-deps --no-default-features` and the facade features
 `std,platform-winit,preview`. This is a native-host reference, including optional
 preview APIs, not a promise of Web or Scarlet backend coverage. `--all-features`
-is invalid because backend and std/legacy features are mutually exclusive.
+is invalid because backend features are mutually exclusive.
 
 The build runs Cargo in native mode (without `--target`) so proc-macro and
 ordinary library docs share one search index. It clears `CARGO_BUILD_TARGET`
