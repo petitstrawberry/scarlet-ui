@@ -26,6 +26,8 @@ pub(super) trait Several: Any {
     fn count(&self) -> usize;
     fn contains(&self, index: usize) -> bool;
     fn current(&self) -> Option<usize>;
+    /// Whether a plain click adds an item or removes it.
+    fn is_selecting(&self) -> bool;
     fn choose(&self, index: usize);
     fn go_to(&self, index: usize, extend: bool);
     fn press(&self, index: Option<usize>, modifiers: KeyModifiers);
@@ -103,6 +105,10 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Several for Keyed<T, K
 
     fn current(&self) -> Option<usize> {
         self.selector.current(&self.items)
+    }
+
+    fn is_selecting(&self) -> bool {
+        self.selector.is_selecting()
     }
 
     fn choose(&self, index: usize) {
@@ -346,7 +352,9 @@ impl SelectionAreaRenderObject {
 
     fn press(&self, x: i32, y: i32, modifiers: KeyModifiers, clicks: u8) {
         let item = self.item_at(Point::new(x as f32, y as f32));
-        if let (2, Some(activate), Some(index)) = (clicks, &self.activate, item) {
+        if let (2, Some(activate), Some(index)) = (clicks, &self.activate, item)
+            && !self.several.is_selecting()
+        {
             activate(index);
             return;
         }

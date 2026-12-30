@@ -271,7 +271,11 @@ impl<T, K: Ord + Clone + Send + 'static> Shared<T, K> {
         }
         let rows = self.rows.borrow().clone();
         match self.row_at(y) {
-            Some(row) if clicks == 2 && self.activate.is_some() => self.activate(&rows.key(row)),
+            Some(row)
+                if clicks == 2 && self.activate.is_some() && !self.selector.is_selecting() =>
+            {
+                self.activate(&rows.key(row));
+            }
             row => self.selector.press(&*rows, row, modifiers),
         }
         true

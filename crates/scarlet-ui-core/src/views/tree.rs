@@ -347,7 +347,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> Shared<T, K> {
                 self.set_expanded(&nodes, row, !nodes.list[row].expanded);
                 return;
             }
-            if clicks == 2 {
+            if clicks == 2 && !self.selector.is_selecting() {
                 self.activate(&nodes, row);
                 return;
             }
