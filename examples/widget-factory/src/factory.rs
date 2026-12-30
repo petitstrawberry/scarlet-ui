@@ -98,10 +98,7 @@ impl scarlet_ui::ElementRenderObject for MaterialBackdropRender {
             // distinguishable from an ordinary translucent colored rectangle.
             for line in 0..7 {
                 let y = panel.origin.y + 14.0 + line as f32 * 19.0;
-                ctx.fill_rect(
-                    Rect::from_xywh(x + 10.0, y, cell - 20.0, 1.0),
-                    line_color,
-                );
+                ctx.fill_rect(Rect::from_xywh(x + 10.0, y, cell - 20.0, 1.0), line_color);
             }
         }
         ctx.pop_clip();
@@ -151,8 +148,7 @@ fn tab_bar_placement_for_selection(selection: usize) -> TabBarPlacement {
 // Decorations use current UTF-8 byte offsets, not stale positions from the
 // initial document. Editing or deleting a heading/TODO updates its paint only.
 fn text_decorations(text: &str) -> (Vec<TextStyleSpan>, Vec<TextDiagnosticSpan>) {
-    let heading =
-        AdaptiveColor::new(Color::rgb(52, 100, 180), Color::rgb(126, 176, 255)).current();
+    let heading = AdaptiveColor::new(Color::rgb(52, 100, 180), Color::rgb(126, 176, 255)).current();
     let todo = AdaptiveColor::new(Color::rgb(200, 75, 40), Color::rgb(255, 138, 101)).current();
     let mut headings = Vec::new();
     let mut offset = 0;
