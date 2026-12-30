@@ -196,11 +196,13 @@ impl View for SelectableItem {
                 several: view.several.clone(),
                 index: view.index,
                 describes: view.describes,
+                enabled: IsEnabled::current(),
                 size: Size::ZERO,
             },
             |object, view| {
                 object.several = view.several.clone();
                 object.index = view.index;
+                object.enabled = IsEnabled::current();
                 UpdateResult::NoChange
             },
             |view| vec![(view.build)(view.selected.is_selected())],
@@ -220,6 +222,7 @@ struct SelectableItemRenderObject {
     several: Rc<dyn Several>,
     index: usize,
     describes: bool,
+    enabled: bool,
     size: Size,
 }
 
@@ -253,13 +256,14 @@ impl ElementRenderObject for SelectableItemRenderObject {
         }
         let mut properties = AccessibilityProperties::new(AccessibilityRole::ListItem)
             .selected(self.several.contains(self.index))
+            .disabled(!self.enabled)
             .actions(AccessibilityActions::ACTIVATE);
         properties.position = Some((self.index, self.several.count()));
         Some(properties.into())
     }
 
     fn perform_accessibility_action(&mut self, _: u32, action: &AccessibilityAction) -> bool {
-        let activate = *action == AccessibilityAction::Activate;
+        let activate = self.enabled && *action == AccessibilityAction::Activate;
         if activate && self.index < self.several.count() {
             self.several.choose(self.index);
         }

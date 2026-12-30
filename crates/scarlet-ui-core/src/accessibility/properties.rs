@@ -326,6 +326,8 @@ pub(crate) struct ListItems {
     pub actions: AccessibilityActions,
     /// None when the list has no selection at all.
     pub selected: Option<IsSelected>,
+    /// Whether the items are there to look at only.
+    pub disabled: bool,
     /// What else there is to say about an item.
     pub describe: Option<DescribeItem>,
 }

@@ -12,6 +12,7 @@ use crate::color::ColorPalette;
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
+use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
     Event, GesturePhase, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase,
     TouchDragAxis, TouchGesture,
@@ -1100,10 +1101,12 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Content<T, K> {
             self.clone(),
             |view| ContentRenderObject {
                 shared: view.shared.clone(),
+                enabled: IsEnabled::current(),
                 modifiers: KeyModifiers::empty(),
                 size: Size::ZERO,
             },
             |object, view| {
+                object.enabled = IsEnabled::current();
                 object.shared = view.shared.clone();
                 UpdateResult::NoChange
             },
@@ -1154,6 +1157,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Content<T, K> {
 
 struct ContentRenderObject<T, K> {
     shared: Rc<Shared<T, K>>,
+    enabled: bool,
     modifiers: KeyModifiers,
     size: Size,
 }
@@ -1212,7 +1216,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject
     }
 
     fn handle_event(&mut self, event: &Event, phase: Phase) -> bool {
-        if !matches!(phase, Phase::Target | Phase::Bubble) {
+        if !self.enabled || !matches!(phase, Phase::Target | Phase::Bubble) {
             return false;
         }
         match event {
@@ -1238,7 +1242,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject
     }
 
     fn context_menu_opens(&self, point: Point) {
-        if let Some(row) = self.shared.row_at(point.y) {
+        if let Some(row) = self.shared.row_at(point.y).filter(|_| self.enabled) {
             let rows = self.shared.rows.borrow().clone();
             self.shared.selector.prepare_menu(&*rows, row);
         }
@@ -1388,6 +1392,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for RowRen
             role: AccessibilityRole::Cell,
             actions: AccessibilityActions::NONE,
             selected: None,
+            disabled: false,
             describe: None,
         });
         Some(info)

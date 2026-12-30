@@ -303,6 +303,7 @@ impl Collector {
                 properties.actions = items.actions;
                 properties.position = Some((row, items.count));
                 properties.selected = items.selected.as_ref().map(|selected| selected(row));
+                properties.disabled = items.disabled;
                 if let Some(describe) = &items.describe {
                     describe(row, &mut properties);
                 }

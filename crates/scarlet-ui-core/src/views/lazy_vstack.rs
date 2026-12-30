@@ -9,6 +9,7 @@ use crate::accessibility::{
     DescribeItem, IsSelected, ListItems,
 };
 use crate::element::{Element, ElementId, LayoutConstraints, UpdateResult};
+use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::MountContext;
 use crate::state::State;
@@ -575,12 +576,17 @@ impl Element for LazyVStackElement {
                 AccessibilityRole::TreeItem => AccessibilityRole::Tree,
                 _ => AccessibilityRole::List,
             }));
+        let enabled = {
+            let _environment = self.environment.enter();
+            IsEnabled::current()
+        };
         info.items = Some(ListItems {
             first: self.child_indices.first().copied().unwrap_or(0),
             count: self.view.item_count,
             role: self.view.item_role,
             actions: self.view.item_actions,
             selected: self.view.selected.clone(),
+            disabled: self.view.selected.is_some() && !enabled,
             describe: self.view.describe_item.clone(),
         });
         Some(info)

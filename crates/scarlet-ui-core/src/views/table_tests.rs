@@ -640,3 +640,24 @@ fn a_menu_and_a_press_keep_several_rows_and_escape_ends_them() {
     assert_eq!(selected.get(), set([]));
     assert!(!host.key(KeyCode::Escape));
 }
+
+#[test]
+fn a_disabled_table_selects_nothing() {
+    use crate::views::{Menu, MenuItemContent};
+    let (items, selected) = (state(files(10)), state(Some(3)));
+    let menu = Menu::new(vec![MenuItemContent::new("Delete")]);
+    let table = table(&items)
+        .selection(selected.clone())
+        .on_activate(|_| panic!("it was opened"));
+    let mut host = Host::new(table.disabled(true).context_menu(menu));
+    host.click_row(1);
+    host.press(20, 28 + 28 + 14, 2);
+    host.mouse(MouseEvent::ButtonPressed {
+        button: MouseButton::Right,
+        x: 20,
+        y: 28 + 28 + 14,
+        click_count: 1,
+    });
+    host.frame();
+    assert_eq!(selected.get(), Some(3));
+}

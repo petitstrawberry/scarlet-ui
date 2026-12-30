@@ -184,6 +184,15 @@ fn a_disabled_list_ignores_clicks() {
     let mut host = Host::new(list(&items, &last, &selected, &built).disabled(true));
     host.click(row(1), PLAIN);
     host.tap(row(1));
+    let item = host.items()[1].clone();
+    assert!(item.properties.disabled);
+    assert!(!host.act(&item, AccessibilityAction::Activate));
+    assert_eq!(selected.get(), keys([]));
+    let grid = GridView::new(items, last, 3, 40.0, |_, _, _| Rectangle::new())
+        .multiple_selection(selected.clone(), |id| *id);
+    let mut host = Host::new(grid.disabled(true));
+    let item = host.items()[1].clone();
+    assert!(!host.act(&item, AccessibilityAction::Activate));
     assert_eq!(selected.get(), keys([]));
 }
 

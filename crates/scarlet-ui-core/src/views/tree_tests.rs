@@ -225,6 +225,8 @@ fn a_disabled_tree_ignores_clicks() {
     let mut host = Host::new(tree(&expanded).disabled(true));
     host.click(arrow(0, 1), PLAIN);
     host.tap(arrow(0, 1));
+    let second = rows(&host)[1].clone();
+    assert!(!host.act(&second, AccessibilityAction::Expand));
     assert_eq!(expanded.get(), keys([]));
 }
 
