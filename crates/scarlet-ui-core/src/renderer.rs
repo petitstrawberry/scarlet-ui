@@ -2774,6 +2774,11 @@ impl CpuPaintRenderer {
         let blur = needs_blur
             && area <= MAX_BACKDROP_PIXELS
             && area <= MAX_BACKDROP_FRAME_PIXELS.saturating_sub(self.backdrop.frame_pixels);
+        // A lens has no color of its own, and its body is below it already.
+        if needs_blur && !blur && lens.is_some() {
+            self.backdrop.fallback_count += 1;
+            return;
+        }
         // Quality fallback keeps the material's semantic RGB, but removes
         // busy sharp background detail when there is no budget to soften it.
         // An explicit radius of zero is still an ordinary translucent tint.
@@ -2954,7 +2959,11 @@ impl CpuPaintRenderer {
                 let mut output = [0.0; 4];
                 // Without a blur this is only a wash.
                 let tinted = if blur {
-                    crate::glass::glass_material(tint, filtered, 255.0)
+                    // A pixel begins with its blue.
+                    let rgba = |[b, g, r, a]: [f32; 4]| [r, g, b, a];
+                    let [r, g, b, a] =
+                        crate::glass::glass_material(rgba(tint), rgba(filtered), 255.0);
+                    [b, g, r, a]
                 } else {
                     core::array::from_fn(|c| tint[c] + filtered[c] * (1.0 - tint_alpha))
                 };
@@ -5026,6 +5035,19 @@ mod tests {
             "fallback still respects rounded coverage"
         );
         assert_eq!(renderer.backdrop_fallback_count(), 1);
+    }
+
+    #[test]
+    fn a_lens_without_budget_leaves_what_is_below_it() {
+        let mut renderer = CpuPaintRenderer::new(Size::new(40.0, 40.0), 1000, Color::WHITE);
+        renderer.buffer.clear(Color::WHITE);
+        renderer.backdrop.frame_pixels = MAX_BACKDROP_FRAME_PIXELS;
+        let rect = Rect::from_xywh(4.0, 4.0, 32.0, 32.0);
+        let lens = crate::glass::encoded_lens(crate::glass::GlassLens::Drop, 1.0);
+        renderer.paint_backdrop(rect, 16.0, 0.4, Color::TRANSPARENT, 1.0, lens);
+        assert_eq!(renderer.backdrop_fallback_count(), 1);
+        let white = Color::WHITE.to_bgra();
+        assert!(renderer.buffer().as_slice().iter().all(|p| *p == white));
     }
 
     #[test]

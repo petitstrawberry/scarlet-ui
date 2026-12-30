@@ -165,6 +165,12 @@ full-resolution blur. Work exceeding these bounds uses opaque semantic tint for
 readability; explicit zero-radius material remains translucent. Both renderers
 expose a per-frame `backdrop_fallback_count()` diagnostic.
 
+Where the backdrop shows through a tint of more than half opacity, glass keeps
+more of its color than of its brightness, so that labels stay legible. The CPU and
+the shaders do this in `Frosted` and `Refractive` quality alike. Fixed-function
+blending cannot, so on SGFX backends without shaders glass is a plain tint over the
+blur and looks less colorful: over pure red by up to 32 of 255 levels in a menu.
+
 SGFX copies the expanded ROI at the command position, downsamples, performs
 separable weighted texture taps, and composites the rounded result. Windows,
 macOS, Linux and browsers do this with shaders, and Scarlet does where its driver

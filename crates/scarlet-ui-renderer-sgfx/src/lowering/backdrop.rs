@@ -3,10 +3,10 @@
 //! stages; those of one stage share theirs, see `stages`.
 //!
 //! One full-target snapshot is retained, but only the expanded source rectangle
-//! is copied. Frosted working images use 16..256 power-of-two size classes;
-//! refractive materials keep full-resolution scratch images, or smaller ones for
-//! a wide blur on the per-pixel path. All reuse their resources, and a frame
-//! copies at most 8 Mpixels.
+//! is copied. Without shaders, frosted working images use 16..256 power-of-two
+//! size classes. Refractive materials, and all on the per-pixel path, keep
+//! full-resolution scratch images, or smaller ones there for a wide blur. All
+//! reuse their resources, and a frame copies at most 8 Mpixels.
 //! Budget exhaustion or insufficient working resolution uses an explicit
 //! opaque-tint fallback, never a fake or silently over-broad blur.
 use super::*;
@@ -255,8 +255,11 @@ impl SgfxPaintEncoder {
             }
             return Ok(());
         }
+        // Shaders give frosted glass its color too, with a refraction of zero.
+        let analytic = self.analytic_glass;
+        let full_resolution = analytic || refraction > 0.0;
         // At full resolution, filter only what the visible part reads.
-        let bounds = if refraction > 0.0 {
+        let bounds = if full_resolution {
             // A lens brings what it shows from far inside.
             let shift = if lens.is_some() {
                 0.5 * physical.width.min(physical.height) + 1.0
@@ -282,8 +285,13 @@ impl SgfxPaintEncoder {
         if u64::from(self.width) * u64::from(self.height) > MAX_SNAPSHOT_PIXELS
             || self.backdrop_pixels.saturating_add(pixels) > MAX_FRAME_COPY_PIXELS
             || self.backdrop_filters >= MAX_FRAME_FILTERS
-            || (refraction <= 0.0 && !adequate_resolution(bounds, radius))
+            || (!full_resolution && !adequate_resolution(bounds, radius))
         {
+            // A lens has no color of its own, and its body is below it already.
+            if lens.is_some() {
+                self.backdrop_fallbacks = self.backdrop_fallbacks.saturating_add(1);
+                return Ok(());
+            }
             if let Some(geometry) = tessellator.fill_rounded_rect(rect, corner_radius)? {
                 self.backdrop_fallbacks = self.backdrop_fallbacks.saturating_add(1);
                 return push_draw(
@@ -298,8 +306,6 @@ impl SgfxPaintEncoder {
         }
         // Optical detail is optional under load. Keep room for clipping and
         // foreground geometry; degraded glass still uses the ordinary blur.
-        let full_resolution = refraction > 0.0;
-        let analytic = self.analytic_glass && full_resolution;
         let refraction = if analytic || self.has_room_for_optics(tessellator) {
             refraction
         } else {
@@ -1254,6 +1260,30 @@ mod tests {
         );
         assert_eq!(renderer.backdrop_fallback_count(), 1);
         assert!(renderer.backdrop.is_none());
+    }
+
+    #[test]
+    fn a_lens_without_budget_leaves_what_is_below_it() {
+        use scarlet_ui_core::glass::GlassLens;
+        let full = PixelBounds {
+            x: 0,
+            y: 0,
+            width: 5000,
+            height: 5000,
+        };
+        for analytic in [false, true] {
+            let mut renderer = SgfxPaintEncoder::new(5000, 5000, false).unwrap();
+            renderer.set_analytic_glass(analytic);
+            let mut paint = PaintContext::new();
+            let rect = Rect::from_xywh(20., 20., 80., 40.);
+            paint.glass_lens_rounded_rect(rect, 20., GlassLens::Drop, 1.);
+            let frame = renderer.lower(&paint, 1000, full).unwrap();
+            assert!(
+                (frame.draws.iter()).all(|draw| matches!(draw.source, DrawSource::ClearOnly)),
+                "analytic={analytic}: nothing may cover the label"
+            );
+            assert_eq!(renderer.backdrop_fallback_count(), 1);
+        }
     }
 
     #[test]

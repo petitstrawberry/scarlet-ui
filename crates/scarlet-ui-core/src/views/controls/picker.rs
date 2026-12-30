@@ -501,13 +501,19 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Control for ChoicesControl<T>
     fn replace(&mut self, new: Self) -> bool {
         let same_options = self.picker.options.len() == new.picker.options.len()
             && (self.picker.options.iter().zip(&new.picker.options)).all(|(a, b)| a.1 == b.1);
+        let same_style = self.picker.style == new.picker.style;
         let changed = self.chosen != new.chosen
             || !same_options
-            || self.picker.style != new.picker.style
+            || !same_style
             || self.picker.label != new.picker.label;
+        if !same_style {
+            // What moved in the other style has no place in this one.
+            self.left = None;
+            self.dot = AnimatedValue::new(1.0);
+        }
         if let Some(chosen) = new.chosen {
-            let animates = same_options && self.chosen.is_some();
-            if self.is_radio() {
+            let animates = same_options && same_style && self.chosen.is_some();
+            if new.is_radio() {
                 if self.chosen != Some(chosen) {
                     self.left = self.chosen.filter(|_| animates);
                     self.dot = AnimatedValue::new(if animates { 0.0 } else { 1.0 });

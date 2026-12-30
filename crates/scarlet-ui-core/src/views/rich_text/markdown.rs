@@ -130,13 +130,19 @@ fn named<'a, 'b>(
     if addresses.is_empty() {
         return None;
     }
-    if let Some(inner) = after.strip_prefix('[') {
-        let end = inner.char_indices().take(1000).find(|(_, c)| *c == ']')?.0;
-        let label = if end == 0 { text } else { &inner[..end] };
-        let address = addresses.get(&label_key(label))?;
-        return Some((address, &inner[end + 1..]));
+    let (label, after) = match after.strip_prefix('[') {
+        Some(inner) => {
+            let end = inner.char_indices().take(1000).find(|(_, c)| *c == ']')?.0;
+            let label = if end == 0 { text } else { &inner[..end] };
+            (label, &inner[end + 1..])
+        }
+        None => (text, after),
+    };
+    // Brackets in brackets would be read again and again.
+    if label.chars().nth(1000).is_some() {
+        return None;
     }
-    Some((addresses.get(&label_key(text))?, after))
+    Some((addresses.get(&label_key(label))?, after))
 }
 
 pub(crate) fn parse(source: &str, addresses: &Addresses) -> Vec<TextSpan> {

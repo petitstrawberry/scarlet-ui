@@ -558,6 +558,44 @@ mod integration_tests {
         assert!(!pipeline.has_visual_animation() && !pipeline.has_dirty());
     }
 
+    #[test]
+    fn a_menu_leaves_nothing_behind_when_something_scrolls_as_it_ends() {
+        use crate::event::{ScrollSource, WheelPhase};
+        use crate::views::{ScrollView, ScrollbarVisibility};
+        let mut pipeline = RenderingPipeline::new();
+        let content = Rectangle::new().fill(Color::RED).frame(300., 2_000.);
+        let view = crate::vstack! {
+            Rectangle::new().fill(Color::BLUE).frame(300., 100.),
+            ScrollView::new(content)
+                .content_size(300., 2_000.)
+                .wheel_sensitivity(1.)
+                .scrollbar_visibility(ScrollbarVisibility::Never)
+                .frame(300., 100.),
+        };
+        pipeline.set_root(view.spacing(0.).create_element());
+        pipeline.layout_initial();
+        pipeline.resize(Size::new(300., 200.));
+        pipeline.render();
+        // Partly above what scrolls.
+        open(&mut pipeline);
+        pipeline.advance_visual_animations(Duration::from_secs(1));
+        frame(&mut pipeline);
+        pipeline.close_context_menu();
+        frame(&mut pipeline);
+
+        pipeline.advance_visual_animations(Duration::from_secs(1));
+        assert!(!pipeline.has_visual_animation());
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
+            delta_x: 0,
+            delta_y: -40,
+            x: 10,
+            y: 190,
+            phase: WheelPhase::Moved,
+            source: ScrollSource::Wheel,
+        }));
+        assert!(frame(&mut pipeline).1);
+    }
+
     fn frame_after_redraw(pipeline: &mut RenderingPipeline) -> Vec<u8> {
         pipeline.request_redraw();
         pipeline.render().unwrap().data().to_vec()

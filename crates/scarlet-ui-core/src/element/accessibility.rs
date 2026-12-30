@@ -257,7 +257,7 @@ fn describe_select(select: &Select, object: &SelectRenderObject) -> Accessibilit
         info.parts.push(list);
         info.focused_part = Some(match object.hovered_index() {
             Some(index) => SELECT_OPTIONS + index as u32,
-            None if select.option_count() == 0 => 0,
+            None if select.option_count() == 0 || selected == usize::MAX => 0,
             None => SELECT_OPTIONS + selected.min(select.option_count() - 1) as u32,
         });
     }

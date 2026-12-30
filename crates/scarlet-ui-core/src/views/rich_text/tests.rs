@@ -147,6 +147,29 @@ fn markdown_takes_time_proportional_to_hostile_text() {
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
 
+#[test]
+fn long_text_is_not_looked_up_as_a_name() {
+    let mut addresses = markdown::Addresses::new();
+    for count in [999, 1001] {
+        addresses.insert("\u{e9}".repeat(count), "b".into());
+    }
+    let is_link = |source: &str| {
+        let spans = markdown::parse(source, &addresses);
+        spans.iter().any(|span| span.link_address().is_some())
+    };
+    for (count, expected) in [(999, true), (1001, false)] {
+        let name = "\u{e9}".repeat(count);
+        assert_eq!(is_link(&format!("[{name}]")), expected);
+        assert_eq!(is_link(&format!("[{name}][]")), expected);
+    }
+    // Each bracket that closes has a longer text before it.
+    let start = std::time::Instant::now();
+    for close in ["]", "][]"] {
+        markdown::parse(&("[".repeat(50_000) + &close.repeat(50_000)), &addresses);
+    }
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+}
+
 fn laid_out(text: &RichText, width: f32) -> Layout {
     let mut layout = Layout::default();
     // The first use of a character may load a font.

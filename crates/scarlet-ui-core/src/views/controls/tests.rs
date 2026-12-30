@@ -7,6 +7,7 @@ use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
 use crate::state::{State, generate_state_id};
 use crate::view::ViewExt;
+use crate::views::rebuilt::Rebuilt;
 use crate::views::{HStack, Text, VStack, Window};
 use alloc::rc::Rc;
 use core::cell::RefCell;
@@ -311,6 +312,28 @@ fn steps_of_fractions_do_not_drift() {
     assert_eq!(f32::MAX.stepped(f32::MAX, None, true), f32::MAX);
 }
 
+#[test]
+fn small_steps_do_not_get_stuck_far_from_the_start() {
+    let check = |start: Option<f32>, from: f32, step: f32, up: bool| {
+        let mut value = from;
+        for count in 1..=150_000 {
+            let next = value.stepped(step, start, up);
+            let way = f64::from(count) * f64::from(step);
+            let wanted = f64::from(from) + if up { way } else { -way };
+            let error = (f64::from(next) - wanted).abs();
+            assert!(
+                error < f64::from(step) / 4.0,
+                "{next} after {value}, not {wanted}"
+            );
+            value = next;
+        }
+    };
+    check(None, 0.0, 0.01, true);
+    check(None, 2000.0, 0.01, false);
+    check(Some(-700.0), -700.0, 0.01, true);
+    check(Some(500.0), 2000.0, 0.01, false);
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Unit {
     Metric,
@@ -374,6 +397,27 @@ fn the_choice_of_a_segmented_picker_slides() {
 }
 
 #[test]
+fn a_picker_that_changes_its_style_shows_the_same_choice() {
+    let (unit, style) = (state(Metric), state(PickerStyle::Radio));
+    let shown = unit.clone();
+    let view = Rebuilt::new(style.clone(), move |style| units(&shown, style));
+    let mut host = Host::new(view);
+    for (next, chosen) in [
+        (PickerStyle::Segmented, Nautical),
+        (PickerStyle::Radio, Imperial),
+        (PickerStyle::Segmented, Metric),
+    ] {
+        unit.set(chosen);
+        host.frame();
+        host.tick(1000);
+        style.set(next);
+        host.frame();
+        assert!(!host.pipeline.has_visual_animation());
+        assert!(host.screen == Host::new(units(&unit, next)).screen);
+    }
+}
+
+#[test]
 fn a_picker_can_show_a_menu_and_have_nothing_chosen() {
     let unit = state(Imperial);
     let mut host = Host::new(units(&unit, PickerStyle::Menu).frame_width(200.0));
@@ -394,6 +438,50 @@ fn a_picker_can_show_a_menu_and_have_nothing_chosen() {
         let host = Host::new(picker.style(style));
         assert_eq!(missing.get(), 7);
         drop(host);
+    }
+}
+
+#[test]
+fn a_menu_picker_without_a_choice_does_not_name_one() {
+    let unit = state(None);
+    let options = [(Some(1), "One"), (Some(2), "Two"), (Some(3), "Three")];
+    let picker = Picker::new(unit.clone()).options(options).label("Count");
+    let mut host = Host::new(picker);
+    let value = |host: &Host| {
+        let node = host.find(AccessibilityRole::ComboBox, "Count");
+        node.properties.value
+    };
+    assert_eq!(value(&host), "Select…");
+    let nothing = host.screen.clone();
+    unit.set(Some(3));
+    host.frame();
+    assert_eq!(value(&host), "Three");
+    assert!(host.screen != nothing);
+    unit.set(None);
+    host.frame();
+    assert_eq!(value(&host), "Select…");
+    assert!(host.screen == nothing);
+
+    for (key, chosen) in [
+        (KeyCode::Down, 1),
+        (KeyCode::Up, 3),
+        (KeyCode::PageDown, 3),
+        (KeyCode::PageUp, 1),
+    ] {
+        unit.set(None);
+        let center = host
+            .find(AccessibilityRole::ComboBox, "Count")
+            .bounds
+            .center();
+        host.click_at(center);
+        let nodes = host.pipeline.accessibility_tree().nodes;
+        let mut options = nodes
+            .iter()
+            .filter(|node| node.properties.role == AccessibilityRole::ListBoxOption);
+        assert!(options.all(|option| option.properties.selected == Some(false)));
+        host.key(key);
+        host.key(KeyCode::Enter);
+        assert_eq!(unit.get(), Some(chosen));
     }
 }
 

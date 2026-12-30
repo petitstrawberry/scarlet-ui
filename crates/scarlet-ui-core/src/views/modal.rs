@@ -273,7 +273,7 @@ trait Source {
     fn state(&self) -> Option<&dyn Listenable>;
     fn present(&self, options: &Options) -> Option<Presentation>;
     /// Prepare to present in this pipeline. Returns what to run afterwards.
-    fn advance(&self, _: PipelineId) -> Option<Action> {
+    fn advance(&self, _: PipelineId, _: &mut Vec<Toast>) -> Option<Action> {
         None
     }
 }
@@ -304,9 +304,9 @@ impl Source for ToastSource {
         })
     }
 
-    fn advance(&self, owner: PipelineId) -> Option<Action> {
+    fn advance(&self, owner: PipelineId, before: &mut Vec<Toast>) -> Option<Action> {
         self.owner.set(Some(owner));
-        toast::advance(&self.toasts, owner)
+        toast::advance(&self.toasts, before, owner)
     }
 }
 
@@ -618,6 +618,8 @@ pub(crate) struct PresenterRenderObject {
     /// For a tooltip, whether the pointer asks for it.
     hovered: Option<Arc<AtomicBool>>,
     presented: bool,
+    /// The toasts that were shown last.
+    toasts: Vec<Toast>,
     /// What surrounds the presenting view, and with that the content.
     environment: Values,
     size: Size,
@@ -630,6 +632,7 @@ impl PresenterRenderObject {
             options,
             hovered,
             presented: false,
+            toasts: Vec::new(),
             environment: environment::current(),
             size: Size::ZERO,
         }
@@ -675,7 +678,7 @@ impl PresenterRenderObject {
         &mut self,
         owner: PipelineId,
     ) -> (Option<Presentation>, impl Iterator<Item = Action> + use<>) {
-        let advanced = self.source.advance(owner);
+        let advanced = self.source.advance(owner, &mut self.toasts);
         let presentation = self.presentation();
         let was_presented = core::mem::replace(&mut self.presented, presentation.is_some());
         let dismissed = (was_presented && !self.presented)

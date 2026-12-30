@@ -50,7 +50,8 @@ pub enum ToastTone {
 }
 
 /// A short message that needs no answer. Put it into the list given to
-/// [`ViewExt::toasts`] to show it.
+/// [`ViewExt::toasts`] to show it. Once it has left the list, a clone that was
+/// kept can be shown again.
 #[derive(Clone)]
 pub struct Toast {
     text: String,
@@ -97,6 +98,13 @@ impl Run {
             *self.timer.lock() = None;
             self.start(AFTER_HOVER, owner);
         }
+    }
+
+    /// Have the next showing start anew, as a toast can be kept for another one.
+    fn reset(&self) {
+        *self.timer.lock() = None;
+        self.is_over.store(false, Ordering::Relaxed);
+        self.is_hovered.store(false, Ordering::Relaxed);
     }
 
     fn is_done(&self) -> bool {
@@ -237,14 +245,26 @@ impl Toast {
 
 /// Take toasts away, without a change if there are none of these.
 fn close(toasts: &State<Vec<Toast>>, is_closed: impl Fn(&Toast) -> bool) {
-    if toasts.get().iter().any(&is_closed) {
+    let mut closed = toasts.get();
+    closed.retain(&is_closed);
+    if !closed.is_empty() {
         toasts.update(|toasts| toasts.retain(|toast| !is_closed(toast)));
+        closed.iter().for_each(|toast| toast.run.reset());
     }
 }
 
 /// Start the time of new toasts. Returns what removes those whose time is over.
-pub(super) fn advance(toasts: &State<Vec<Toast>>, owner: PipelineId) -> Option<Rc<dyn Fn()>> {
+/// `before` has the toasts of the last time.
+pub(super) fn advance(
+    toasts: &State<Vec<Toast>>,
+    before: &mut Vec<Toast>,
+    owner: PipelineId,
+) -> Option<Rc<dyn Fn()>> {
     let shown = toasts.get();
+    // The application can take them away, too.
+    before.retain(|toast| shown.iter().all(|shown| shown.run.id != toast.run.id));
+    before.iter().for_each(|toast| toast.run.reset());
+    before.clone_from(&shown);
     for toast in &shown {
         let duration = toast.shown_for();
         if duration < Duration::MAX {

@@ -145,6 +145,52 @@ fn addresses_can_be_given_elsewhere() {
 }
 
 #[test]
+fn only_a_whole_definition_is_left_out() {
+    check("[Note]: this is important", "p([Note]: this is important)");
+    check(
+        "See the results\n[1]: measured in 2020",
+        "p(See the results [1]: measured in 2020)",
+    );
+    // A paragraph goes on, whatever it looks like.
+    check("Results\n[1]: measured", "p(Results [1]: measured)");
+    check("- a\n[b]: c", "ul[p(a [b]: c)]");
+    check(
+        "[a]: b \"c\" d\n\n[a]: b \"c",
+        "p([a]: b \"c\" d) p([a]: b \"c)",
+    );
+    check("[a]: b(c)\n[d]: <e f> (g)\n[h]: i 'j k'  ", "");
+    check("[a]: <b", "");
+    check("# T\n[a]: b\n\nT\n===\n[c]: d", "h1(T) h1(T)");
+    check("```\nx\n```\n[a]: b\n---\n[c]: d", "code:(x) rule");
+    check(
+        "<!-- Links -->\n[a]: b\n[c]: d\n\ne",
+        "p(<!-- Links -->) p(e)",
+    );
+    // Nothing gets lost with tabs either.
+    check("-\t# T\n[a]: b\n\n[a]", "ul[h1(T)] p(a)");
+}
+
+#[test]
+fn only_a_paragraph_goes_on_without_its_mark() {
+    check("> # Title\nBody", "quote[h1(Title)] p(Body)");
+    check("> Title\n> ===\nBody", "quote[h1(Title)] p(Body)");
+    check("> ---\nBody", "quote[rule] p(Body)");
+    check("> ```\n> a\n> ```\nBody", "quote[code:(a)] p(Body)");
+    check("> ```\n> a\nBody", "quote[code:(a)] p(Body)");
+    check("> > # T\nBody", "quote[quote[h1(T)]] p(Body)");
+    check("> - # T\nBody", "quote[ul[h1(T)]] p(Body)");
+    check("1. ```sh\n   ls\n   ```\nThen", "ol1[code:sh(ls)] p(Then)");
+    check("- # T\nBody\n- b", "ul[h1(T)] p(Body) ul[p(b)]");
+    check("- a\n\n      code\nBody", "ul[p(a) code:(code)] p(Body)");
+    // These do.
+    check("> > a\nb", "quote[quote[p(a b)]]");
+    check("> - a\nb", "quote[ul[p(a b)]]");
+    check("> a\n>     b\nc", "quote[p(a b c)]");
+    check("> In\n> 2026.\nb", "quote[p(In 2026. b)]");
+    check("- # T\n  a\nb", "ul[h1(T) p(a b)]");
+}
+
+#[test]
 fn any_text_is_read_in_little_time() {
     let hard = [
         "> ".repeat(20_000),
@@ -155,6 +201,11 @@ fn any_text_is_read_in_little_time() {
         "a | b\n".repeat(20_000),
         "```\n~~~\n".repeat(20_000),
         "[a]: b\n".repeat(20_000),
+        "[".repeat(50_000) + &"]".repeat(50_000) + "\n\n[a]: b",
+        "- ".repeat(20_000) + "a",
+        "> a\nb\n".repeat(20_000),
+        "> ".repeat(24) + &"a\nb\n".repeat(20_000),
+        String::from("[a]: b ") + &"\"".repeat(50_000),
         "*a _b `c ~~d [e](f ".repeat(5_000),
         (0..400)
             .map(|depth| format!("{}- a\n", "  ".repeat(depth)))
@@ -268,6 +319,23 @@ fn text_wraps_next_to_marks_and_in_tables() {
     let key = host.find("a").bounds;
     assert_eq!(key.top(), cell.top());
     assert!(key.left() < cell.left() && key.top() > item.bottom());
+}
+
+#[test]
+fn marks_stay_inside_at_any_size() {
+    for size in [10.0, 26.0, 32.0, 48.0, 80.0] {
+        for source in ["- [x] a", "- [ ] a", "- a", "- - a", "- - - a"] {
+            let view = MarkdownView::new(source).font_size(size).padding(100.0);
+            let mut host = Host::new(view, 600.0);
+            host.pipeline.request_redraw();
+            let buffer = host.pipeline.render().unwrap();
+            let empty = buffer.get_pixel(0, 0);
+            let outside = (0..400)
+                .flat_map(|y| (0..100).map(move |x| (x, y)))
+                .find(|&(x, y)| buffer.get_pixel(x, y) != empty);
+            assert_eq!(outside, None, "{source} at {size}");
+        }
+    }
 }
 
 #[test]

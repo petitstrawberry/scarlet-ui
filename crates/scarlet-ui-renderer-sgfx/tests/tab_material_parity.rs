@@ -546,6 +546,69 @@ fn lenses_match_cpu_and_bend_what_is_behind_them() {
 }
 
 #[test]
+fn frosted_glass_keeps_as_much_color_as_on_the_cpu() {
+    let Some(context) = context() else {
+        assert!(std::env::var_os("SCARLET_REQUIRE_GPU_TESTS").is_none());
+        return;
+    };
+    for scale in [1000, 1500, 2000] {
+        let (width, height) = (240 * scale / 1000, 120 * scale / 1000);
+        for blur in [4., 18.] {
+            let mut paint = PaintContext::new();
+            paint.fill_rect(Rect::from_xywh(0., 0., 120., 120.), Color::rgb(255, 0, 0));
+            paint.fill_rect(
+                Rect::from_xywh(120., 0., 120., 120.),
+                Color::rgb(0, 60, 255),
+            );
+            let glass = Rect::from_xywh(20., 20., 200., 80.);
+            // No color is cut off at white.
+            let tint = Color::rgba(128, 128, 128, 168);
+            paint.backdrop_filter_rounded_rect(glass, 16., blur, tint);
+            let mut encoder = SgfxPaintEncoder::new(width, height, false).unwrap();
+            encoder.set_analytic_glass(true);
+            let target = encoder.target_texture(0).unwrap();
+            let mut resources = context.create_resources(encoder.resource_table());
+            let image = context.create_image(width, height, TextureFormat::Bgra8Unorm);
+            resources.map_image(target, image.unwrap()).unwrap();
+            let queue = context.create_queue();
+            let mut executor = queue.executor(&mut resources);
+            let whole = [(0, 0, width, height)];
+            encoder
+                .encode_frame(&mut executor, 0, None, &paint, Color::WHITE, scale, &whole)
+                .unwrap();
+            assert_eq!(encoder.backdrop_fallback_count(), 0);
+            let gpu = resources.read_texture(target).unwrap();
+            let mut cpu = CpuPaintRenderer::new(Size::new(240., 120.), scale, Color::WHITE);
+            cpu.execute(&paint);
+            let cpu = (cpu.buffer().as_slice().iter()).flat_map(|pixel| pixel.to_le_bytes());
+            let differences: Vec<_> = cpu.zip(&gpu).map(|(cpu, gpu)| cpu.abs_diff(*gpu)).collect();
+            // In the middle of each color, and next to the edge without a rim.
+            for (x, y) in [
+                (60, 60),
+                (180, 60),
+                (60, 22),
+                (180, 97),
+                (22, 60),
+                (217, 60),
+            ] {
+                let at = ((y * scale / 1000 * width + x * scale / 1000) * 4) as usize;
+                let off = &differences[at..at + 4];
+                assert!(
+                    off.iter().all(|off| *off <= 1),
+                    "blur {blur}, scale {scale}: CPU and GPU differ by {off:?} at {x}, {y}"
+                );
+            }
+            // Corners and the blur between the colors are not quite the same.
+            let off = differences.iter().max().unwrap();
+            assert!(
+                *off <= 16,
+                "blur {blur}, scale {scale}: CPU and GPU differ by {off}"
+            );
+        }
+    }
+}
+
+#[test]
 fn menu_background_contrast_is_bounded_in_both_render_paths() {
     use scarlet_ui_core::{
         element::ElementRenderObject,

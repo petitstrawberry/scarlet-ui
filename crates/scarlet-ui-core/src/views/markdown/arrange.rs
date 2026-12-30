@@ -127,7 +127,7 @@ impl ArrangedRenderObject {
             Mark::None => (0.0, 0.0),
             Mark::Panel => (libm::roundf(size * 0.85), libm::roundf(size * 0.75)),
             Mark::Number(_, width) => (libm::ceilf((width + size * 0.6).max(size * 1.7)), 0.0),
-            _ => (libm::roundf(size * 1.7).min(40.0), 0.0),
+            _ => (libm::roundf(size * 1.7), 0.0),
         }
     }
 }

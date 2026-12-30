@@ -2685,7 +2685,16 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     render_object,
                     *key_event,
                 );
-                if handled {
+                // Enter writes the number anew, but is left to others as well.
+                let is_rewritten = text_field.edits_number()
+                    && matches!(
+                        key_event,
+                        crate::event::KeyEvent::Pressed {
+                            keycode: crate::event::KeyCode::Enter,
+                            ..
+                        }
+                    );
+                if handled || is_rewritten {
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                 }
                 return handled;
@@ -2775,10 +2784,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                             }
                             crate::event::KeyCode::PageUp | crate::event::KeyCode::PageDown => {
                                 let last = select_view.option_count().saturating_sub(1);
-                                let current = select_ro
-                                    .hovered_index()
-                                    .unwrap_or_else(|| select_view.selected_index().get())
-                                    .min(last);
+                                let current = select_ro.active_index().unwrap_or(0);
                                 let index = if *keycode == crate::event::KeyCode::PageUp {
                                     current.saturating_sub(select_ro.page_step())
                                 } else {
@@ -2789,19 +2795,17 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                                 true
                             }
                             crate::event::KeyCode::Up => {
-                                let current = select_ro
-                                    .hovered_index()
-                                    .unwrap_or_else(|| select_view.selected_index().get());
-                                select_ro.set_hovered_index(Some(current.saturating_sub(1)));
+                                let last = select_view.option_count().saturating_sub(1);
+                                let new = (select_ro.active_index())
+                                    .map_or(last, |index| index.saturating_sub(1));
+                                select_ro.set_hovered_index(Some(new));
                                 select_ro.adjust_scroll();
                                 true
                             }
                             crate::event::KeyCode::Down => {
-                                let current = select_ro
-                                    .hovered_index()
-                                    .unwrap_or_else(|| select_view.selected_index().get());
-                                let new =
-                                    (current + 1).min(select_view.option_count().saturating_sub(1));
+                                let last = select_view.option_count().saturating_sub(1);
+                                let new = (select_ro.active_index())
+                                    .map_or(0, |index| (index + 1).min(last));
                                 select_ro.set_hovered_index(Some(new));
                                 select_ro.adjust_scroll();
                                 true

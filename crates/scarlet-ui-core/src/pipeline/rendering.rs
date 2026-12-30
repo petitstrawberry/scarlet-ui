@@ -891,8 +891,10 @@ impl RenderingPipeline {
             || self.paint_background_color != Some(background_color)
             || self.last_paint_ids_require_full_refresh();
 
+        // A menu that just went away leaves a place that did not scroll.
         if !has_paint_extensions
             && !force_full
+            && menu_damage.is_empty()
             && self.pipeline_owner.last_paint_ids().is_empty()
             && !self.pipeline_owner.last_composite_ids().is_empty()
         {

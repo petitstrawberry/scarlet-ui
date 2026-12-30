@@ -748,10 +748,27 @@ pub struct ScrollViewRenderObject<V: View> {
     selection_scroll_pending: bool,
     /// What stays in place when something above it changes, and what holds it.
     anchor: Option<(crate::element::ElementId, crate::element::ScrollAnchor)>,
+    movable_items: Option<StateId>,
+    /// How often people had moved the items when the anchor was taken.
+    anchor_moves: usize,
     _marker: PhantomData<V>,
 }
 
 impl<V: View> ScrollViewRenderObject<V> {
+    fn moves(&self) -> usize {
+        self.movable_items.map_or(0, super::reorder::moves)
+    }
+
+    fn take_anchor(&mut self, child: &dyn Element) {
+        self.anchor = child.scroll_anchor_within(Rect::from_xywh(
+            self.offset_x - self.safe_area_insets.left,
+            self.offset_y - self.safe_area_insets.top,
+            self.viewport_size.width,
+            self.viewport_size.height,
+        ));
+        self.anchor_moves = self.moves();
+    }
+
     /// Create a new scroll render object.
     ///
     /// # Arguments
@@ -793,6 +810,8 @@ impl<V: View> ScrollViewRenderObject<V> {
             selection_range_resolver: None,
             selection_scroll_pending: false,
             anchor: None,
+            movable_items: None,
+            anchor_moves: 0,
             _marker: PhantomData,
         }
     }
@@ -832,6 +851,7 @@ impl<V: View> ScrollViewRenderObject<V> {
         render_object.selection_range_resolver = view.selection_range_resolver.clone();
         render_object.selection_target = view.current_selection_target(Size::ZERO);
         render_object.selection_scroll_pending = render_object.selection_target.is_some();
+        render_object.movable_items = view.movable_items;
         render_object
     }
 
@@ -1391,7 +1411,8 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                     + self.overlay_bottom_inset
                     + insets.top
                     + insets.bottom;
-                if !self.selection_scroll_pending {
+                // An item that people move goes from its place, and not the others.
+                if !self.selection_scroll_pending && self.anchor_moves == self.moves() {
                     if let Some((holder, anchor)) = &self.anchor {
                         if let Some(position) =
                             child.resolve_scroll_anchor_within(*holder, &anchor.key)
@@ -1431,12 +1452,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                     self.viewport_size.width,
                     self.viewport_size.height,
                 ));
-                self.anchor = child.scroll_anchor_within(Rect::from_xywh(
-                    self.offset_x - self.safe_area_insets.left,
-                    self.offset_y - self.safe_area_insets.top,
-                    self.viewport_size.width,
-                    self.viewport_size.height,
-                ));
+                self.take_anchor(child.as_ref());
                 if !has_new_items || pass == PASSES {
                     break;
                 }
@@ -1503,6 +1519,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         self.scrollbar_color = scroll_view.scrollbar_color_value();
         self.selection_range_resolver = scroll_view.selection_range_resolver.clone();
         self.selection_target = scroll_view.current_selection_target(self.viewport_size);
+        self.movable_items = scroll_view.movable_items;
         let followed = scroll_view.movable_items.is_some_and(|items| {
             super::reorder::selection_followed(
                 items,
@@ -1788,12 +1805,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 self.viewport_size.width,
                 self.viewport_size.height,
             ));
-            self.anchor = child.scroll_anchor_within(Rect::from_xywh(
-                self.offset_x - self.safe_area_insets.left,
-                self.offset_y - self.safe_area_insets.top,
-                self.viewport_size.width,
-                self.viewport_size.height,
-            ));
+            self.take_anchor(child.as_ref());
             if materialized {
                 // Newly visible virtual rows have new paint content. Moving
                 // the old retained scene alone leaves those rows blank.

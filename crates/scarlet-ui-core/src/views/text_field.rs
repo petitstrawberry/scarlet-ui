@@ -120,6 +120,10 @@ impl TextField {
         }
     }
 
+    pub(crate) fn edits_number(&self) -> bool {
+        self.number.is_some()
+    }
+
     /// Hand on what was edited.
     fn store(&self, object: &mut TextFieldRenderObject) {
         let text = object.text_document.as_str().into_owned();
@@ -854,14 +858,22 @@ impl TextFieldRenderObject {
         let Some(number) = self.number.clone() else {
             return;
         };
-        number.commit(&self.text_document.as_str());
+        self.take_number(&*number);
         self.show_number(&*number);
     }
 
     fn step_number(&mut self, number: &dyn NumberText, up: bool) {
-        number.commit(&self.text_document.as_str());
+        self.take_number(number);
         number.step(up);
         self.show_number(number);
+    }
+
+    fn take_number(&self, number: &dyn NumberText) {
+        // What is shown can be rounded, so it must not replace the number
+        // unless it was edited.
+        if self.text_document.as_str() != self.source.as_str() {
+            number.commit(&self.text_document.as_str());
+        }
     }
 
     fn show_number(&mut self, number: &dyn NumberText) {

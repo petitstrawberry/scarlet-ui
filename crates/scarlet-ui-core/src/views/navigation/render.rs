@@ -632,8 +632,8 @@ impl NavigationSidebarRenderObject {
         ended
     }
 
+    /// What holds the bar keeps it, and picks the lens up again when it moves.
     fn stop_motion(&mut self) -> bool {
-        self.held_by = None;
         // Both have to be told.
         self.slide.finish() | self.row_press.finish()
     }
@@ -648,6 +648,7 @@ impl NavigationSidebarRenderObject {
 
     pub(crate) fn set_presentation(&mut self, presentation: NavigationPresentation) {
         if core::mem::replace(&mut self.presentation, presentation) != presentation {
+            self.held_by = None;
             self.stop_motion();
         }
     }
@@ -1658,7 +1659,7 @@ mod tests {
         assert!(matches!(render.update(&view), UpdateResult::Updated));
     }
     use super::{
-        NavigationPresentation, NavigationSidebar, NavigationSidebarRenderObject,
+        Holder, NavigationPresentation, NavigationSidebar, NavigationSidebarRenderObject,
         NavigationViewRenderObject, bottom_bar_content_geometry, bottom_bar_height,
     };
     use crate::color::Color;
@@ -2001,6 +2002,36 @@ mod tests {
             !render.reads_backdrop(),
             "Simple navigation remains unchanged"
         );
+    }
+
+    #[test]
+    fn a_held_lens_outlives_new_labels_and_updates_without_animation() {
+        for holder in [Holder::Mouse, Holder::Touch(5)] {
+            for has_new_labels in [false, true] {
+                let mut view = floating_sidebar();
+                let mut render = NavigationSidebarRenderObject::from_view(&view);
+                render.set_presentation(NavigationPresentation::BottomBar);
+                let height = render.preferred_bottom_bar_height();
+                render.layout(LayoutConstraints::tight(390.0, height));
+                render.press(Point::new(100.0, 30.0), holder);
+                if has_new_labels {
+                    view.labels[0].push_str(" (3)");
+                    render.update(&view);
+                } else {
+                    render.finish_visual_animation();
+                }
+                render.drag(Point::new(300.0, 30.0), holder);
+                assert!(render.slide.is_held(), "{holder:?}: it is picked up again");
+                // Beside the bar only what holds it can choose.
+                let beside = Point::new(300.0, -40.0);
+                assert_eq!(render.drop_lens(beside, holder), Some(1), "{holder:?}");
+                assert!(!render.slide.is_held());
+
+                render.press(Point::new(100.0, 30.0), holder);
+                render.set_presentation(NavigationPresentation::Sidebar);
+                assert_eq!(render.held_by, None, "another shape is not held");
+            }
+        }
     }
 
     #[test]

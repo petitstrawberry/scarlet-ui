@@ -2,10 +2,11 @@ use super::*;
 use crate::accessibility::{AccessibilityNode, AccessibilityRole};
 use crate::event::Event;
 use crate::pipeline::RenderingPipeline;
+use crate::renderer::PresentedFrame;
 use crate::state::generate_state_id;
 use crate::view::ViewExt;
 use crate::views::rebuilt::Rebuilt;
-use crate::views::{NumberField, SearchField, TextView, VStack, Window};
+use crate::views::{NumberField, SearchField, StepValue, TextView, VStack, Window};
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
@@ -323,4 +324,69 @@ fn a_number_field_keeps_to_numbers() {
         ("29", 29),
         "too large for its type"
     );
+}
+
+#[test]
+fn a_number_that_is_not_edited_stays_as_it_is() {
+    let shift = KeyModifiers {
+        shift: true,
+        ..PLAIN
+    };
+    let check = |field: fn(NumberField<f64>) -> NumberField<f64>, number: f64, text: &str| {
+        let (value, changes) = (state(number), Rc::new(RefCell::new(0)));
+        let count = changes.clone();
+        let view = field(NumberField::new(value.clone()));
+        let mut host = Host::new(view.on_change(move |_| *count.borrow_mut() += 1));
+        assert_eq!(host.shown(), text);
+        host.key(KeyCode::Enter, PLAIN);
+        host.key(KeyCode::Tab, PLAIN);
+        host.key(KeyCode::Tab, shift);
+        assert_eq!(host.shown(), text);
+        assert_eq!((value.get(), *changes.borrow()), (number, 0));
+        (host, value)
+    };
+    check(|field| field, 300_000.25, "300000.25");
+    check(|field| field, 4_000_000_000.5, "4000000000.5");
+    check(|field| field.step(0.1), 0.1 + 0.2, "0.3");
+    // Close to 0 far from where the steps begin.
+    let far = 0.1_f64.stepped(0.1, Some(-100.0), true);
+    check(|field| field.step(0.1).range(-100.0..=100.0), far, "0.2");
+    let (mut host, value) = check(|field| field.decimals(2).step(0.5), 1.2345, "1.23");
+    host.key(KeyCode::Up, PLAIN);
+    assert_eq!(value.get(), 1.5);
+    host.write("9");
+    host.key(KeyCode::Tab, PLAIN);
+    assert_eq!((host.shown().as_str(), value.get()), ("1.51", 1.51));
+}
+
+#[test]
+fn enter_shows_the_number_that_was_taken() {
+    let screen = |host: &mut Host| {
+        let PresentedFrame::Cpu { buffer, .. } = host.0.render_for_present().unwrap() else {
+            return None;
+        };
+        let pixels = (0..200).flat_map(|y| (0..300).map(move |x| (x, y)));
+        let pixels = pixels.map(|(x, y)| buffer.get_pixel(x, y).unwrap());
+        Some(pixels.collect::<Vec<_>>())
+    };
+    let value = state(7);
+    let mut host = Host::new(NumberField::new(value.clone()).range(0..=50));
+    for (text, taken) in [("abc", 7), ("00", 50)] {
+        host.write(text);
+        host.0.request_redraw();
+        let before = screen(&mut host).unwrap();
+        let enter = KeyEvent::Pressed {
+            keycode: KeyCode::Enter,
+            modifiers: PLAIN,
+        };
+        let handled = host.0.handle_event(&Event::Keyboard(enter));
+        assert!(!handled, "it is for what is around the field");
+        let after = screen(&mut host).expect("a new frame");
+        assert!(after != before);
+        host.0.request_redraw();
+        assert!(screen(&mut host).unwrap() == after);
+        assert_eq!(value.get(), taken);
+        host.key(KeyCode::Up, PLAIN);
+        host.key(KeyCode::Down, PLAIN);
+    }
 }

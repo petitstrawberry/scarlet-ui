@@ -11,6 +11,10 @@ struct List {
 }
 
 fn list(count: usize) -> List {
+    list_of(count, |view| view)
+}
+
+fn list_of(count: usize, with: impl FnOnce(ListView<usize>) -> ListView<usize>) -> List {
     let items = State::new(generate_state_id(), (0..count).collect::<Vec<_>>());
     let selected = State::new(generate_state_id(), None);
     let moves = Rc::new(RefCell::new(Vec::new()));
@@ -22,7 +26,7 @@ fn list(count: usize) -> List {
     .reorderable(true)
     .on_reorder(move |from, to| log.borrow_mut().push((from, to)));
     List {
-        host: Host::new(view),
+        host: Host::new(with(view)),
         items,
         selected,
         moves,
@@ -44,6 +48,14 @@ impl List {
         rows.next().unwrap()
     }
 
+    /// Where the row of an item is.
+    fn row(&self, item: usize) -> f32 {
+        let nodes = self.host.pipeline.accessibility_tree().nodes;
+        let label = format!("Item {item}");
+        let row = nodes.iter().find(|node| node.properties.label == label);
+        row.unwrap().bounds.top()
+    }
+
     fn alt(&mut self, keycode: KeyCode) {
         let modifiers = KeyModifiers {
             alt: true,
@@ -52,6 +64,25 @@ impl List {
         let event = KeyEvent::Pressed { keycode, modifiers };
         self.host.pipeline.handle_event(&Event::Keyboard(event));
         self.host.frame();
+    }
+
+    fn scroll(&mut self, by: i32) {
+        self.host.send(MouseEvent::Wheel {
+            x: 50,
+            y: 100,
+            delta_x: 0,
+            delta_y: -by,
+            source: ScrollSource::Trackpad,
+            phase: WheelPhase::Moved,
+        });
+    }
+
+    /// Lay out everything, as a change of the window does.
+    fn lay_out(&mut self) {
+        for height in [240.0, 200.0] {
+            self.host.pipeline.resize(Size::new(300.0, height));
+            self.host.frame();
+        }
     }
 }
 
@@ -160,4 +191,33 @@ fn alt_and_the_arrow_keys_move_the_selected_item() {
     list.alt(KeyCode::Up);
     assert_eq!(list.first(3), [0, 1, 2]);
     assert_eq!(*list.moves.borrow(), [(0, 1), (1, 0)]);
+}
+
+#[test]
+fn a_list_with_keys_does_not_scroll_along_with_the_dragged_item() {
+    let mut list = list_of(100, |view| view.item_key(|item| (*item).into()));
+    let top = list.row(0);
+    list.scroll(400);
+    assert_eq!(list.row(10), top);
+    // The topmost visible row, which the list keeps in its place otherwise.
+    list.host.press(50, 20);
+    list.host.move_to(50, 60);
+    list.lay_out();
+    assert_eq!(list.row(11), top);
+    list.host.move_to(50, 100);
+    assert_eq!(list.row(11), top);
+    assert_eq!(list.items.get()[10..14], [11, 12, 10, 13]);
+    list.host.release(50, 100);
+    list.host.tick(500);
+    assert_eq!(*list.moves.borrow(), [(10, 12)]);
+    // What is seen stays when the application adds something above it.
+    list.items.update(|items| items.insert(0, 100));
+    list.lay_out();
+    assert_eq!(list.row(11), top);
+
+    list.selected.set(Some(11));
+    list.host.frame();
+    list.alt(KeyCode::Down);
+    list.lay_out();
+    assert_eq!(list.row(12), top);
 }

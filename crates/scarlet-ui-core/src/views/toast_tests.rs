@@ -128,3 +128,56 @@ fn a_long_message_wraps_and_a_neutral_one_has_no_mark() {
     assert!(bounds(long).size.height > bounds("Short").size.height + 10.0);
     assert!(bounds(long).size.width < WIDTH as f32);
 }
+
+#[test]
+fn a_kept_toast_can_be_shown_again() {
+    let toasts = state(Vec::new());
+    let mut host = host(&toasts, &Log::default());
+    let ms = Duration::from_millis;
+    let saved = Toast::success("Saved").duration(ms(900));
+    let show = |host: &mut Host| {
+        toasts.update(|list| list.push(saved.clone()));
+        host.settle();
+        assert_eq!(shown(host), ["Saved"]);
+    };
+    show(&mut host);
+    wait(&mut host, 950);
+    assert!(shown(&host).is_empty() && toasts.get().is_empty());
+    // For its whole time, also after it was taken away before that.
+    for _ in 0..2 {
+        show(&mut host);
+        wait(&mut host, 600);
+        assert_eq!(shown(&host), ["Saved"]);
+        toasts.set(Vec::new());
+        host.settle();
+        assert!(shown(&host).is_empty());
+    }
+    show(&mut host);
+    wait(&mut host, 600);
+    assert_eq!(shown(&host), ["Saved"]);
+    wait(&mut host, 600);
+    assert!(shown(&host).is_empty() && toasts.get().is_empty());
+}
+
+#[test]
+fn an_action_can_show_its_toast_again() {
+    let toasts = state(Vec::new());
+    let mut host = host(&toasts, &Log::default());
+    let kept: Rc<RefCell<Option<Toast>>> = Rc::default();
+    let (list, again) = (toasts.clone(), kept.clone());
+    let failed = Toast::error("Failed")
+        .duration(Duration::from_millis(900))
+        .action("Retry", move || {
+            let toast = again.borrow().clone().unwrap();
+            list.update(|list| list.push(toast));
+        });
+    *kept.borrow_mut() = Some(failed.clone());
+    toasts.set(vec![failed]);
+    host.settle();
+    wait(&mut host, 600);
+    host.click("Retry");
+    let away = MouseEvent::Moved { x: 5, y: 5 };
+    host.pipeline.handle_event(&Event::Mouse(away));
+    wait(&mut host, 600);
+    assert_eq!(shown(&host), ["Failed"], "its time starts anew");
+}

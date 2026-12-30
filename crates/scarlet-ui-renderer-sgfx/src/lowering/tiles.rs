@@ -637,6 +637,29 @@ impl SgfxPaintEncoder {
         activity.direct
     }
 
+    /// The plan for a layer. Look it up each time, as rendering layers inside of
+    /// it can insert and retire plans.
+    fn layer_plan(&mut self, list: &Arc<DisplayList>, scale: u32) -> &mut LayerPlan {
+        let plans = &mut self.raster_layer_plans;
+        let source = Arc::downgrade(list);
+        let found =
+            (plans.iter()).position(|plan| plan.scale == scale && plan.source.ptr_eq(&source));
+        let index = found.unwrap_or_else(|| {
+            plans.retain(|plan| plan.source.strong_count() != 0);
+            if plans.len() == MAX_TILES {
+                plans.remove(0);
+            }
+            plans.push(LayerPlan {
+                source,
+                scale,
+                extent: SIDE,
+                columns: MAX_COLUMNS,
+            });
+            plans.len() - 1
+        });
+        &mut plans[index]
+    }
+
     pub(super) fn lower_cached_layer<E: CommandExecutor>(
         &mut self,
         executor: &mut E,
@@ -674,27 +697,8 @@ impl SgfxPaintEncoder {
         {
             return Ok(None);
         }
-        let plan = if let Some(index) = self
-            .raster_layer_plans
-            .iter()
-            .position(|plan| plan.scale == scale && plan.source.ptr_eq(&Arc::downgrade(list)))
-        {
-            index
-        } else {
-            self.raster_layer_plans
-                .retain(|plan| plan.source.strong_count() != 0);
-            if self.raster_layer_plans.len() == MAX_TILES {
-                self.raster_layer_plans.remove(0);
-            }
-            self.raster_layer_plans.push(LayerPlan {
-                source: Arc::downgrade(list),
-                scale,
-                extent: SIDE,
-                columns: MAX_COLUMNS,
-            });
-            self.raster_layer_plans.len() - 1
-        };
-        let extent = self.raster_layer_plans[plan].extent;
+        let plan = self.layer_plan(list, scale);
+        let (extent, most_columns) = (plan.extent, plan.columns);
         if extent == 0 {
             return Ok(None);
         }
@@ -759,8 +763,7 @@ impl SgfxPaintEncoder {
         // Those with padding overlap, and dense ones have to be small.
         let columns = if padding == 0 && extent == SIDE && !list.reads_backdrop() {
             let width = bounds.width.min(self.width as f32);
-            (libm::ceilf(width / SIDE as f32) as u32)
-                .clamp(1, self.raster_layer_plans[plan].columns)
+            (libm::ceilf(width / SIDE as f32) as u32).clamp(1, most_columns)
         } else {
             1
         };
@@ -953,7 +956,7 @@ impl SgfxPaintEncoder {
                     } else if let Some(slot) = candidate {
                         slot
                     } else if columns > 1 {
-                        self.raster_layer_plans[plan].columns = 1;
+                        self.layer_plan(list, scale).columns = 1;
                         return self.lower_cached_layer(executor, list, origin, scale, clips, full);
                     } else {
                         return Ok(None);
@@ -990,7 +993,7 @@ impl SgfxPaintEncoder {
                     );
                     let [tile_width, tile_height] = size.map(|size| size as f32 / factor);
                     let tile_bounds = Rect::from_xywh(0., 0., tile_width, tile_height);
-                    let damage = changes.map(|changes| {
+                    let mut damage = changes.map(|changes| {
                         let (x, y) = (
                             tile_offset.x + phase_values[0],
                             tile_offset.y + phase_values[1],
@@ -1027,47 +1030,54 @@ impl SgfxPaintEncoder {
                         areas
                     };
                     let tile = &mut self.raster_tiles[slot];
+                    let known = match damage {
+                        Some(_) => tile.snap_dependencies.len(),
+                        None => 0,
+                    };
+                    let in_parts = !separate && !own_tiles && known <= MAX_KEPT_DEPENDENCIES;
+                    // Otherwise the tile ends up whole, but only what changed is
+                    // drawn. That is not enough if a part was never filled.
+                    if !in_parts && tile.filled != whole {
+                        damage = None;
+                    }
                     if damage.is_none() {
                         tile.filled = UNFILLED;
                         tile.snap_dependencies.clear();
                     }
-                    let known = tile.snap_dependencies.len();
-                    let mut filled = if gradual && known <= MAX_KEPT_DEPENDENCIES {
+                    let mut filled = if gradual && in_parts {
                         filled_with(tile.filled, shown, size)
                     } else {
                         whole
                     };
-                    let partial =
-                        (!separate && !own_tiles && known <= MAX_KEPT_DEPENDENCIES).then(|| {
-                            // Without anything that reads other pixels, nothing
-                            // but the changes themselves has to be drawn.
-                            let paint = PaintContext::new();
-                            let changed = damage.as_deref().unwrap_or_default();
-                            let changed = paint.reconstruction_regions(changed, tile_bounds, scale);
-                            let mut areas = areas_of(changed);
-                            // Forget what changed out of sight.
-                            let visible = filled_with(UNFILLED, shown, size);
-                            let is_visible = |area: &PixelBounds| {
-                                intersect_bounds(*area, tile.filled).is_none_or(|area| {
-                                    intersect_bounds(area, visible) == Some(area)
-                                })
-                            };
-                            if gradual && !areas.iter().all(is_visible) {
-                                tile.filled =
-                                    intersect_bounds(tile.filled, visible).unwrap_or(UNFILLED);
-                                filled = visible;
-                            }
-                            areas.retain_mut(|area| {
-                                let within = intersect_bounds(*area, tile.filled);
-                                *area = within.unwrap_or(UNFILLED);
-                                within.is_some()
-                            });
-                            areas.extend(subtract_region(filled, tile.filled));
-                            if areas.len() > MAX_TILE_PASSES {
-                                areas = super::bounding_area(&areas).into_iter().collect();
-                            }
-                            areas
+                    let partial = in_parts.then(|| {
+                        // Without anything that reads other pixels, nothing
+                        // but the changes themselves has to be drawn.
+                        let paint = PaintContext::new();
+                        let changed = damage.as_deref().unwrap_or_default();
+                        let changed = paint.reconstruction_regions(changed, tile_bounds, scale);
+                        let mut areas = areas_of(changed);
+                        // Forget what changed out of sight.
+                        let visible = filled_with(UNFILLED, shown, size);
+                        let is_visible = |area: &PixelBounds| {
+                            intersect_bounds(*area, tile.filled)
+                                .is_none_or(|area| intersect_bounds(area, visible) == Some(area))
+                        };
+                        if gradual && !areas.iter().all(is_visible) {
+                            tile.filled =
+                                intersect_bounds(tile.filled, visible).unwrap_or(UNFILLED);
+                            filled = visible;
+                        }
+                        areas.retain_mut(|area| {
+                            let within = intersect_bounds(*area, tile.filled);
+                            *area = within.unwrap_or(UNFILLED);
+                            within.is_some()
                         });
+                        areas.extend(subtract_region(filled, tile.filled));
+                        if areas.len() > MAX_TILE_PASSES {
+                            areas = super::bounding_area(&areas).into_iter().collect();
+                        }
+                        areas
+                    });
                     let drawn = match partial.as_deref() {
                         None => Some(tile_bounds),
                         Some(areas) => super::bounding_area(areas).map(|area| {
@@ -1186,22 +1196,7 @@ impl SgfxPaintEncoder {
                         } else {
                             0
                         };
-                        // Nested layers may have inserted or retired plans.
-                        if let Some(plan) = self.raster_layer_plans.iter_mut().find(|plan| {
-                            plan.scale == scale && plan.source.ptr_eq(&Arc::downgrade(list))
-                        }) {
-                            plan.extent = extent;
-                        } else {
-                            if self.raster_layer_plans.len() == MAX_TILES {
-                                self.raster_layer_plans.remove(0);
-                            }
-                            self.raster_layer_plans.push(LayerPlan {
-                                source: Arc::downgrade(list),
-                                scale,
-                                extent,
-                                columns: MAX_COLUMNS,
-                            });
-                        }
+                        self.layer_plan(list, scale).extent = extent;
                         return self.lower_cached_layer(executor, list, origin, scale, clips, full);
                     }
                     let mut dependencies = snap_dependencies(
@@ -1336,6 +1331,7 @@ mod tests {
     #[derive(Default)]
     struct Trace {
         targets: Vec<TextureId>,
+        areas: Vec<PixelRect>,
         sampled: Vec<TextureId>,
         fail: bool,
         allow_glyph_uploads: bool,
@@ -1352,6 +1348,7 @@ mod tests {
             for command in commands.commands() {
                 if let Command::BeginRenderPass(pass) = command {
                     self.targets.push(pass.target().id());
+                    self.areas.push(pass.area());
                 }
                 if let Command::SetTexture(texture) = command {
                     self.sampled.push(texture.id());
@@ -1669,6 +1666,137 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_tile_with_many_images_is_drawn_as_far_as_it_is_visible() {
+        let mut renderer = SgfxPaintEncoder::new(200, 120, false).unwrap();
+        let image = Arc::new(Buffer::from_logical_dimensions_with_scale(4, 4, 1000));
+        let mut paint = PaintContext::new();
+        paint.fill_rect(Rect::from_xywh(0., 0., 200., 1000.), UiColor::WHITE);
+        for index in 0..MAX_KEPT_DEPENDENCIES + 40 {
+            let (column, row) = (index % 20, index / 20);
+            paint.draw_buffer_rect_shared(
+                Rect::from_xywh(column as f32 * 10., row as f32 * 10., 4., 4.),
+                Rect::from_xywh(0., 0., 4., 4.),
+                image.clone(),
+                1.,
+            );
+        }
+        let list = paint.into_cached_layer(Rect::from_xywh(0., 0., 200., 1000.));
+        let mut trace = Trace {
+            allow_glyph_uploads: true,
+            ..Default::default()
+        };
+        frame(&mut renderer, &mut trace, &list, 0.).unwrap();
+        let tile = &renderer.raster_tiles[0];
+        assert!(tile.snap_dependencies.len() > MAX_KEPT_DEPENDENCIES);
+        assert_eq!(tile.filled.height, FILL_STEP);
+        let texture = tile.texture;
+        trace.targets.clear();
+        frame(&mut renderer, &mut trace, &list, -200.).unwrap();
+        assert!(trace.targets.contains(&texture), "the rest is never drawn");
+        assert_eq!(renderer.raster_tiles[0].filled.height, SIDE);
+        trace.targets.clear();
+        frame(&mut renderer, &mut trace, &list, -201.).unwrap();
+        assert!(!trace.targets.contains(&texture), "then it is complete");
+    }
+
+    #[test]
+    fn a_layer_that_gets_a_layer_inside_completes_its_tiles() {
+        let mut renderer = SgfxPaintEncoder::new(200, 120, false).unwrap();
+        let mut trace = Trace::default();
+        let bounds = Rect::from_xywh(0., 0., 180., 2000.);
+        let list = layer(UiColor::RED);
+        frame(&mut renderer, &mut trace, &list, 0.).unwrap();
+        let tile = &renderer.raster_tiles[0];
+        assert_eq!(tile.filled.height, FILL_STEP);
+        let texture = tile.texture;
+        let mut inner = PaintContext::new();
+        inner.fill_rect(Rect::from_xywh(0., 0., 100., 300.), UiColor::BLUE);
+        let inner = inner.into_cached_layer(Rect::from_xywh(0., 0., 100., 300.));
+        let mut outer = PaintContext::new();
+        outer.append_at(list.context(), Point::ZERO);
+        outer.draw_display_list(Point::ZERO, inner);
+        let list = outer.into_cached_layer_revision(bounds, &list);
+        (trace.targets.clear(), trace.areas.clear());
+        frame(&mut renderer, &mut trace, &list, 0.).unwrap();
+        let drawn = (trace.targets.iter().zip(&trace.areas))
+            .filter(|(target, _)| **target == texture)
+            .map(|(_, area)| area.y() + area.height())
+            .max();
+        assert_eq!(renderer.raster_tiles[0].filled.height, SIDE);
+        assert_eq!(drawn, Some(SIDE), "the rest is never drawn");
+    }
+
+    #[test]
+    fn a_layer_finds_its_plan_after_layers_inside_of_it_moved_it() {
+        let mut renderer = SgfxPaintEncoder::new(1600, 1000, false).unwrap();
+        let color = UiColor::RED;
+        // As many plans as there can be with the one of the layer itself, so
+        // that a layer inside replaces the first of them.
+        let others: Vec<_> = (1..MAX_TILES).map(|_| layer(color)).collect();
+        for list in &others {
+            renderer.raster_layer_plans.push(LayerPlan {
+                source: Arc::downgrade(list),
+                scale: 1000,
+                extent: SIDE,
+                columns: MAX_COLUMNS,
+            });
+        }
+        // Room for the first row of wide tiles, but not for the second one.
+        for _ in 0..MAX_TILES - MAX_COLUMNS as usize - 1 {
+            let usage = TextureUsage::SAMPLED | TextureUsage::RENDER_ATTACHMENT;
+            let texture = super::super::backdrop::texture(&renderer.table, SIDE, SIDE, usage);
+            let texture = texture.unwrap();
+            renderer.raster_tiles.push(Tile {
+                list: 0,
+                cache_identity: 0,
+                recording: None,
+                scale: 1000,
+                padding: 0,
+                extent: SIDE,
+                columns: 1,
+                snap: [0; 2],
+                snap_dependencies: Vec::new(),
+                phase: [0; 2],
+                x: 0,
+                y: 0,
+                filled: UNFILLED,
+                texture,
+                room: 1,
+                used: 0,
+            });
+        }
+        let inner = layer(color);
+        let bounds = Rect::from_xywh(0., 0., 1600., 1000.);
+        let mut paint = PaintContext::new();
+        paint.fill_rect(bounds, UiColor::WHITE);
+        paint.push_clip(Rect::from_xywh(0., 10., 180., 400.));
+        paint.draw_display_list(Point::new(0., 10.), inner.clone());
+        paint.pop_clip();
+        let list = paint.into_cached_layer(bounds);
+        let mut paint = PaintContext::new();
+        paint.draw_display_list(Point::ZERO, list.clone());
+        renderer
+            .encode_frame(
+                &mut Trace::default(),
+                0,
+                None,
+                &paint,
+                UiColor::WHITE,
+                1000,
+                &[(0, 0, 1600, 1000)],
+            )
+            .unwrap();
+        let columns = |list: &Arc<DisplayList>| {
+            let plans = &mut renderer.raster_layer_plans.iter();
+            plans
+                .find(|plan| plan.source.ptr_eq(&Arc::downgrade(list)))
+                .map(|plan| plan.columns)
+        };
+        assert_eq!(columns(&list), Some(1), "the wide tiles had no room");
+        assert_eq!(columns(&inner), Some(MAX_COLUMNS));
     }
 
     #[test]

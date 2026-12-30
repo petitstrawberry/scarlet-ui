@@ -1255,8 +1255,10 @@ impl Tessellator {
     fn shadow_raw(&mut self, shadow: Shadow, soft: f32) -> Result<()> {
         // All layers cover the middle. Filling that once instead of once for each
         // of them matters for large shadows. It ends far enough inside to be
-        // under what casts the shadow, as one step of its color may differ.
-        let inset = shadow.radius.max(shadow.blur).max(0.) + 1.;
+        // under what casts the shadow, as one step of its color may differ, and
+        // to be within the round corners, which grow with the spread.
+        let corner = shadow.radius + shadow.spread.max(0.);
+        let inset = corner.max(shadow.blur).max(0.) + 1.;
         let core = FloatRect::from_logical(
             Rect::from_xywh(
                 shadow.rect.left() - shadow.spread + inset,

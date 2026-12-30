@@ -1047,7 +1047,10 @@ impl ElementRenderObject for TabViewRenderObject {
             }) => {
                 return self.handle_drag(*id, *drag, Point::new(*x as f32, *y as f32));
             }
-            Event::TouchGesture(TouchGesture::Tap { x, y, .. }) => {
+            // Whoever watches the lens for a while chooses as well.
+            Event::TouchGesture(
+                TouchGesture::Tap { x, y, .. } | TouchGesture::LongPress { x, y, .. },
+            ) => {
                 return self.select_at(Point::new(*x as f32, *y as f32));
             }
             _ => {}
@@ -1544,6 +1547,23 @@ mod tests {
             Phase::Target,
         ));
         assert_eq!(selected.get(), 1);
+    }
+
+    #[test]
+    fn a_finger_that_rests_on_a_tab_selects_it_as_well() {
+        let content = TabViewContent {
+            tabs: TabView::new(vec![
+                TabItem::new("Mixer", Spacer::new),
+                TabItem::new("Editor", Spacer::new),
+            ]),
+        };
+        let mut tabs = tab_render_object(&content);
+        tabs.layout(LayoutConstraints::tight(300.0, 180.0));
+        let at = tabs.tab_rect(1).center();
+        let (x, y) = (at.x as i32, at.y as i32);
+        let gesture = TouchGesture::LongPress { id: 1, x, y };
+        assert!(tabs.handle_event(&Event::TouchGesture(gesture), Phase::Target));
+        assert_eq!(tabs.selected(), 1);
     }
 
     #[test]

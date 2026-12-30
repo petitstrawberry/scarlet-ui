@@ -154,10 +154,8 @@ impl<T: StepValue + Display + FromStr> NumberText for Number<T> {
         let step = self.step.to_string();
         let digits = step.split_once('.').map_or(0, |(_, digits)| digits.len());
         let short = alloc::format!("{value:.digits$}");
-        let is_near = short.parse::<T>().is_ok_and(|near| {
-            let (near, value) = (near.to_f32(), value.to_f32());
-            (near - value).abs() <= value.abs() * 1e-6
-        });
+        let start = self.range.map(|(start, _)| start);
+        let is_near = (short.parse::<T>()).is_ok_and(|near| value.is_near(near, start));
         if is_near { short } else { value.to_string() }
     }
 

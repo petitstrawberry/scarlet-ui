@@ -57,6 +57,8 @@ struct Record {
     /// The selection after it went along with its item. That is no reason to
     /// scroll to it.
     followed: Option<usize>,
+    /// How often an item was moved.
+    moves: usize,
 }
 
 static RECORDS: Mutex<Vec<Record>> = Mutex::new(Vec::new());
@@ -68,13 +70,22 @@ fn change(list: StateId, change: impl FnOnce(&mut Record)) {
             list,
             lifted: None,
             followed: None,
+            moves: 0,
         });
         records.len() - 1
     });
     change(&mut records[index]);
-    if records[index].lifted.is_none() && records[index].followed.is_none() {
+    let record = &records[index];
+    if record.lifted.is_none() && record.followed.is_none() && record.moves == 0 {
         records.swap_remove(index);
     }
+}
+
+/// How often items of the list were moved. What was seen in one place before
+/// that can be somewhere else, without a reason to scroll there.
+pub(super) fn moves(list: StateId) -> usize {
+    let records = RECORDS.lock();
+    (records.iter().find(|record| record.list == list)).map_or(0, |record| record.moves)
 }
 
 fn lifted(list: StateId) -> Option<usize> {
@@ -121,6 +132,7 @@ impl<T: Clone + 'static> Reorder<T> {
             let item = items.remove(from);
             items.insert(to, item);
         });
+        change(self.items.id(), |record| record.moves += 1);
         if let Some(selected) = self.selected.get() {
             let moved = after_move(selected, from, to);
             if moved != selected {

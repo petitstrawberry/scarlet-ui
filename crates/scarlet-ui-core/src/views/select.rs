@@ -81,7 +81,8 @@ impl Select {
     /// # Arguments
     ///
     /// * `options` - Labels displayed by the select control.
-    /// * `selected_index` - State or binding containing the selected option index.
+    /// * `selected_index` - State or binding containing the selected option index,
+    ///   or `usize::MAX` for none.
     ///
     /// # Returns
     ///
@@ -291,7 +292,7 @@ impl SelectRenderObject {
     /// # Arguments
     ///
     /// * `options` - Labels shown by the select control.
-    /// * `selected_index` - Currently selected option index.
+    /// * `selected_index` - Currently selected option index, or `usize::MAX` for none.
     /// * `expanded` - Whether the option list starts open.
     /// * `width` - Preferred logical width in pixels.
     /// * `row_height` - Logical height of each row in pixels.
@@ -448,7 +449,7 @@ impl SelectRenderObject {
         self.scroll_offset = if self.select_style == SelectStyle::Menu {
             self.menu_placement().0
         } else {
-            self.selected_index
+            (self.chosen().unwrap_or(0))
                 .saturating_sub(self.max_visible_rows / 2)
                 .min(self.options.len().saturating_sub(self.max_visible_rows))
         };
@@ -480,7 +481,7 @@ impl SelectRenderObject {
         if visible == 0 {
             return;
         }
-        let target = self.hovered_index.unwrap_or(self.selected_index);
+        let target = self.active_index().unwrap_or(0);
         if target < self.scroll_offset {
             self.scroll_offset = target;
         } else if target >= self.scroll_offset + visible {
@@ -512,9 +513,9 @@ impl SelectRenderObject {
         if count == 0 {
             return false;
         }
-        let start = self.hovered_index.unwrap_or(self.selected_index);
+        let start = self.active_index().map_or(0, |index| index + 1);
         for offset in 0..count {
-            let i = (start + 1 + offset) % count;
+            let i = (start + offset) % count;
             if self.options[i]
                 .chars()
                 .next()
@@ -590,12 +591,21 @@ impl SelectRenderObject {
         self.option_index_at_y(point.y)
     }
 
+    /// `usize::MAX` stays, as it stands for no choice.
     fn clamped_selected_index(&self) -> usize {
-        if self.options.is_empty() {
-            0
-        } else {
-            self.selected_index.min(self.options.len() - 1)
+        match self.selected_index {
+            usize::MAX => usize::MAX,
+            index => index.min(self.options.len().saturating_sub(1)),
         }
+    }
+
+    fn chosen(&self) -> Option<usize> {
+        Some(self.clamped_selected_index()).filter(|index| *index < self.options.len())
+    }
+
+    /// The row that the keyboard goes on from, if there is one.
+    pub(crate) fn active_index(&self) -> Option<usize> {
+        self.hovered_index.or(self.chosen())
     }
 
     fn scroll_start(&self) -> usize {
@@ -624,7 +634,7 @@ impl SelectRenderObject {
     fn menu_placement(&self) -> (usize, usize, f32) {
         let count = self.options.len();
         let wanted = count.min(self.max_visible_rows).max(1);
-        let selected = self.clamped_selected_index();
+        let selected = self.chosen().unwrap_or(0);
         let center = self.effective_row_height() * 0.5;
         let (above_capacity, below_capacity) = if let Some(viewport) = self.popup_viewport {
             (

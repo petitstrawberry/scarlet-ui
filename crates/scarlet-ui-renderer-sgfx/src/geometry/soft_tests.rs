@@ -298,6 +298,35 @@ fn strokes_cover_nothing_twice() {
 }
 
 #[test]
+fn a_shadow_that_spreads_far_keeps_its_round_corners() {
+    for (radius, blur, spread) in [(0., 0., 8.), (0., 4., 30.), (6., 0., 30.)] {
+        for soft in [0., 0.75] {
+            let shadow = Shadow {
+                rect: Rect::from_xywh(40., 40., 40., 40.),
+                radius,
+                blur,
+                spread,
+                alpha: 1.,
+            };
+            let mut mesh = tessellator(1000);
+            mesh.shadow_raw(shadow, soft).unwrap();
+            let covered = raster(mesh.vertices());
+            let (outer, corner, _) = shadow.layers().next().unwrap();
+            for (index, (alpha, _)) in covered.iter().enumerate() {
+                let x = (index % SIDE) as f32 + 0.5;
+                let y = (index / SIDE) as f32 + 0.5;
+                let (inside, ..) =
+                    scarlet_ui_core::glass::glass_edge(outer, corner, Point::new(x, y));
+                assert!(
+                    inside > -1. || *alpha == 0.,
+                    "radius {radius}, blur {blur}, spread {spread}: {alpha} at {x}, {y}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn upright_paths_stay_sharp() {
     let ell = points(&[
         (10., 10.),

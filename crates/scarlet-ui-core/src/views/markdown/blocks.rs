@@ -76,8 +76,8 @@ impl Part {
         let addresses = self.addresses.as_deref().unwrap_or(&none);
         let lines: Vec<Cow<'_, str>> = self.text().lines().map(without_tabs).collect();
         let mut lines: Vec<&str> = lines.iter().map(|line| line.as_ref()).collect();
-        let mut fence = None;
-        lines.retain(|line| is_code(line, &mut fence) || definition(line).is_none());
+        let mut open = Open::default();
+        lines.retain(|line| open.read(line).is_none());
         Parser { addresses }.blocks(&lines, 0)
     }
 }
@@ -93,7 +93,7 @@ impl PartialEq for Part {
 pub(super) fn parts(source: &Arc<str>) -> Vec<Part> {
     let mut parts: Vec<Part> = Vec::new();
     let mut addresses = Addresses::new();
-    let mut fence = None;
+    let mut open = Open::default();
     // The part that is being read: its start, lines, and whether it is a list.
     let mut start = 0;
     let mut lines = 0;
@@ -109,13 +109,13 @@ pub(super) fn parts(source: &Arc<str>) -> Vec<Part> {
         lines,
     };
     for line in source.split_inclusive('\n') {
-        let text = line.trim_end_matches(['\n', '\r']);
-        let was_open = fence.is_some();
-        let code = is_code(text, &mut fence);
-        if !code && text.is_empty() {
+        let text = &*without_tabs(line.trim_end_matches(['\n', '\r']));
+        let was_open = open.fence.is_some();
+        let definition = open.read(text);
+        if !was_open && text.is_empty() {
             after_blank = true;
         } else {
-            let starts = after_blank && !was_open && !text.starts_with([' ', '\t']);
+            let starts = after_blank && !was_open && !text.starts_with(' ');
             let marker = if starts || lines == 0 {
                 marker(text)
             } else {
@@ -131,7 +131,7 @@ pub(super) fn parts(source: &Arc<str>) -> Vec<Part> {
                 is_list = marker.is_some();
             }
             after_blank = false;
-            match definition(text).filter(|_| !code) {
+            match definition {
                 Some((label, address)) => {
                     addresses.entry(label_key(label)).or_insert(address.into());
                 }
@@ -161,18 +161,71 @@ pub(super) fn parse(source: &str) -> Vec<Block> {
     parts.iter().flat_map(Part::blocks).collect()
 }
 
-/// Whether the line is part of code between fences. `fence` is what is open.
-fn is_code<'a>(line: &'a str, fence: &mut Option<Fence<'a>>) -> bool {
-    if let Some(open) = fence {
-        if open.is_closed_by(line) {
-            *fence = None;
+/// What the next line may belong to, after reading some lines.
+#[derive(Default)]
+struct Open {
+    fence: Option<Fence>,
+    paragraph: bool,
+}
+
+impl Open {
+    /// Read a line, and return its label and address if it is a definition.
+    fn read<'a>(&mut self, line: &'a str) -> Option<(&'a str, &'a str)> {
+        if let Some(fence) = &self.fence {
+            if fence.is_closed_by(line) {
+                self.fence = None;
+            }
+            return None;
         }
-        return true;
+        // It can be the first thing in an item of a list.
+        let item = marker(line).and_then(|marker| line.get(marker.content..));
+        self.fence = Fence::open(item.unwrap_or(line)).map(|(fence, _)| fence);
+        if self.fence.is_some() {
+            self.paragraph = false;
+            return None;
+        }
+        // A definition does not interrupt a paragraph.
+        let definition = definition(line).filter(|_| !self.paragraph);
+        self.paragraph = definition.is_none() && self.leaves_paragraph(line);
+        definition
     }
-    // It can be the first thing in an item of a list.
-    let item = marker(line).and_then(|marker| line.get(marker.content..));
-    *fence = Fence::open(item.unwrap_or(line));
-    fence.is_some()
+
+    /// Whether a paragraph is open after the line, in whatever it is.
+    fn leaves_paragraph(&self, line: &str) -> bool {
+        if self.paragraph && underline(line).is_some() {
+            return false;
+        }
+        let mut text = line;
+        for _ in 0..DEEPEST {
+            if is_quote(text) {
+                text = &text[indent(text) + 1..];
+                text = text.strip_prefix(' ').unwrap_or(text);
+            } else if let Some(marker) = marker(text) {
+                // A number alone can also be a word of a paragraph.
+                if marker.is_empty {
+                    return self.paragraph;
+                }
+                text = &text[marker.content..];
+            } else {
+                break;
+            }
+        }
+        if is_blank(text) {
+            return false;
+        }
+        let Some(start) = unindented(text) else {
+            // Code, unless it goes on with a paragraph.
+            return self.paragraph;
+        };
+        let is_comment = start.starts_with("<!--") && start.trim_end().ends_with("-->");
+        !is_comment && heading(text).is_none() && !is_rule(text) && Fence::open(text).is_none()
+    }
+
+    /// Whether the line belongs to the open paragraph without the mark or the
+    /// indentation of what that is in.
+    fn goes_on(&self, line: &str) -> bool {
+        self.paragraph && !interrupts(line)
+    }
 }
 
 fn without_tabs(line: &str) -> Cow<'_, str> {
@@ -201,12 +254,32 @@ fn definition(line: &str) -> Option<(&str, &str)> {
     if label.trim().is_empty() || label.starts_with('^') || label.contains(['[', ']']) {
         return None;
     }
-    let address = rest.split_whitespace().next()?;
-    let address = address
-        .strip_prefix('<')
-        .and_then(|address| address.strip_suffix('>'))
-        .unwrap_or(address);
-    Some((label, address))
+    let rest = rest.trim();
+    let enclosed = (rest.strip_prefix('<')).and_then(|inner| inner.split_once('>'));
+    let (address, title) = enclosed.unwrap_or_else(|| {
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        rest.split_at(end)
+    });
+    // With other words after the address it is ordinary text.
+    let is_whole = title.is_empty() || (title.starts_with(char::is_whitespace) && is_title(title));
+    (!rest.is_empty() && is_whole).then_some((label, address))
+}
+
+/// Whether this is `"title"`, `'title'` or `(title)` and nothing else.
+fn is_title(text: &str) -> bool {
+    let text = text.trim();
+    let close = match text.chars().next() {
+        Some('(') => ')',
+        Some(quote @ ('"' | '\'')) => quote,
+        _ => return false,
+    };
+    let mut is_escaped = false;
+    let end = text[1..].find(|c| {
+        let ends = c == close && !is_escaped;
+        is_escaped = c == '\\' && !is_escaped;
+        ends
+    });
+    end.is_some_and(|end| end + 2 == text.len())
 }
 
 fn indent(line: &str) -> usize {
@@ -228,15 +301,15 @@ fn dedent(line: &str, width: usize) -> &str {
     &line[indent(line).min(width)..]
 }
 
-struct Fence<'a> {
+struct Fence {
     mark: char,
     length: usize,
     indent: usize,
-    language: &'a str,
 }
 
-impl<'a> Fence<'a> {
-    fn open(line: &'a str) -> Option<Self> {
+impl Fence {
+    /// The fence that the line opens, and the language of the code.
+    fn open(line: &str) -> Option<(Self, &str)> {
         let text = unindented(line)?;
         let mark = text.chars().next().filter(|c| matches!(c, '`' | '~'))?;
         let info = text.trim_start_matches(mark);
@@ -244,15 +317,15 @@ impl<'a> Fence<'a> {
         if length < 3 || (mark == '`' && info.contains('`')) {
             return None;
         }
-        Some(Self {
+        let fence = Self {
             mark,
             length,
             indent: indent(line),
-            language: info
-                .split(|c: char| c.is_whitespace() || matches!(c, ',' | '{'))
-                .find(|word| !word.is_empty())
-                .unwrap_or(""),
-        })
+        };
+        let language = info
+            .split(|c: char| c.is_whitespace() || matches!(c, ',' | '{'))
+            .find(|word| !word.is_empty());
+        Some((fence, language.unwrap_or("")))
     }
 
     fn is_closed_by(&self, line: &str) -> bool {
@@ -459,7 +532,7 @@ impl Parser<'_> {
             let line = lines[at];
             if is_blank(line) {
                 at += 1;
-            } else if let Some(fence) = Fence::open(line) {
+            } else if let Some((fence, language)) = Fence::open(line) {
                 at += 1;
                 let end = (at..lines.len())
                     .find(|&index| fence.is_closed_by(lines[index]))
@@ -468,7 +541,7 @@ impl Parser<'_> {
                     .map(|line| dedent(line, fence.indent))
                     .collect();
                 blocks.push(Block::Code {
-                    language: fence.language.to_string(),
+                    language: language.to_string(),
                     text: code.join("\n"),
                 });
                 at = end + 1;
@@ -532,18 +605,20 @@ impl Parser<'_> {
 
     fn quote(&self, lines: &[&str], start: usize, depth: usize, blocks: &mut Vec<Block>) -> usize {
         let mut inner = Vec::new();
+        let mut open = Open::default();
         let mut end = start;
         while end < lines.len() {
             let line = lines[end];
-            if is_quote(line) {
+            let text = if is_quote(line) {
                 let text = &line[indent(line) + 1..];
-                inner.push(text.strip_prefix(' ').unwrap_or(text));
-            } else if !inner.last().is_some_and(|line| is_blank(line)) && !interrupts(line) {
-                // A paragraph may go on without the mark.
-                inner.push(line);
+                text.strip_prefix(' ').unwrap_or(text)
+            } else if open.goes_on(line) {
+                line
             } else {
                 break;
-            }
+            };
+            open.read(text);
+            inner.push(text);
             end += 1;
         }
         let alert = inner.first().and_then(|line| {
@@ -582,6 +657,8 @@ impl Parser<'_> {
         let mut at = start;
         while let Some(marker) = marked.take() {
             let mut inner = alloc::vec![lines[at].get(marker.content..).unwrap_or("")];
+            let mut open = Open::default();
+            open.read(inner[0]);
             let mut end = at + 1;
             // The lines after the item, without empty ones before the next.
             let mut next = end;
@@ -592,13 +669,16 @@ impl Parser<'_> {
                     continue;
                 }
                 let follows = next == end;
-                // A paragraph may go on without being indented.
-                let goes_on = follows && !interrupts(line) && self::marker(line).is_none();
+                let goes_on = follows && open.goes_on(line) && self::marker(line).is_none();
                 if indent(line) < marker.content && !goes_on {
                     break;
                 }
                 list.loose |= !follows && indent(line) == marker.content;
-                inner.extend((end..=next).map(|index| dedent(lines[index], marker.content)));
+                for line in &lines[end..=next] {
+                    let text = dedent(line, marker.content);
+                    open.read(text);
+                    inner.push(text);
+                }
                 next += 1;
                 end = next;
             }

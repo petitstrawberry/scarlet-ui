@@ -30,6 +30,12 @@ pub trait StepValue: Copy + PartialEq + PartialOrd + Send + 'static {
     /// counted from `start`, however many steps are taken.
     #[doc(hidden)]
     fn stepped(self, step: Self, start: Option<Self>, up: bool) -> Self;
+    /// Whether the two differ by no more than what rounding in `stepped` can
+    /// add up to.
+    #[doc(hidden)]
+    fn is_near(self, other: Self, _start: Option<Self>) -> bool {
+        self == other
+    }
     #[doc(hidden)]
     fn to_f32(self) -> f32;
 }
@@ -56,11 +62,17 @@ macro_rules! fractions {
             fn stepped(self, step: Self, start: Option<Self>, up: bool) -> Self {
                 let start = start.unwrap_or(0.0);
                 let steps = (self - start) / step;
-                // A value this close to a step is one.
-                let slack = 1e-3;
+                // A value this close to a step is one. The more steps there are,
+                // the less exact is their number.
+                let rounding = 2.0 * <$type>::EPSILON * ((self.abs() + start.abs()) / step);
+                let slack = rounding.clamp(1e-3, 0.5);
                 let next = if up { $floor(steps + slack) + 1.0 } else { $ceil(steps - slack) - 1.0 };
                 let value = start + next * step;
                 if value.is_finite() { value } else { self }
+            }
+            fn is_near(self, other: Self, start: Option<Self>) -> bool {
+                let size = self.abs() + start.unwrap_or(0.0).abs();
+                (self - other).abs() <= 4.0 * <$type>::EPSILON * size
             }
             fn to_f32(self) -> f32 {
                 self as f32
