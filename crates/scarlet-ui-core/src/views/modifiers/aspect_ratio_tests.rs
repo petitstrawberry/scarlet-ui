@@ -7,6 +7,7 @@ use crate::view::ViewExt;
 use crate::views::rebuilt::Rebuilt;
 use crate::views::{HStack, Rectangle, Text, VStack, Window};
 use ContentMode::{Fill, Fit};
+use alloc::format;
 use alloc::rc::Rc;
 use core::cell::Cell;
 
@@ -375,4 +376,27 @@ fn the_own_ratio_follows_a_change_below() {
     assert_eq!(own_size(&mut pipeline), Size::new(200.0, 200.0));
     wide.set(true);
     assert_eq!(own_size(&mut pipeline), Size::new(200.0, 50.0));
+}
+
+/// Whatever is offered, and also if the limits contradict each other.
+#[test]
+fn no_offer_is_too_strange() {
+    let sides = [f32::NAN, ANY, -ANY, -5.0, 0.0, 1e-40, 7.0, 1e30, f32::MAX];
+    for ratio in [1e-40, 0.5, 1e30, f32::MAX] {
+        for (width, height) in sides.into_iter().flat_map(|w| sides.map(|h| (w, h))) {
+            for mode in [Fit, Fill] {
+                let view = || leaf().frame(3.0, 4.0).aspect_ratio(ratio, mode);
+                let offer = LayoutConstraints::loose(width, height);
+                let size = view().create_element().layout(offer);
+                let told = format!("{ratio}, {mode:?}, {offer:?}: {size:?}");
+                assert!(size.width.is_finite() && size.height.is_finite(), "{told}");
+                for offer in [
+                    LayoutConstraints::tight(width, height),
+                    LayoutConstraints::new(width, height, height, width),
+                ] {
+                    view().create_element().layout(offer);
+                }
+            }
+        }
+    }
 }
