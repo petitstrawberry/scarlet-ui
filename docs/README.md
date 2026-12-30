@@ -15,7 +15,8 @@ The repository files below are the documentation sources; the website imports th
 - [Sheets, alerts, popovers and tooltips](SHEETS_AND_ALERTS.md): content above the window, dismissal, and focus.
 - [Drawing](DRAWING.md): shapes, circles, lines and arcs with soft edges, and what they cost.
 - [Images](IMAGES.md): JPEG, PNG and SVG pictures, reading in the background, sizes, one-color shapes, and what is supported.
-- [Drag and drop](DRAG_AND_DROP.md): dragging values between views, reordering, and scrolling while dragging.
+- [Drag and drop](DRAG_AND_DROP.md): dragging values between views, reordering, scrolling while dragging, and files from other applications.
+- [Services of the system](SYSTEM_SERVICES.md): remembering where a window was, notifications, asking for attention, and opening addresses.
 - [Keyboard](KEYBOARD.md): moving with Tab, shortcuts, and selecting in lists with the arrow keys.
 - [Scrolling](SCROLLING.md): content of any height, views that fill space, and a given content size.
 - [Lists and grids](LISTS.md): long collections, items of different heights, selecting several, commands beside a row, refreshing, loading more at the end, footers, and changing the order.
@@ -25,6 +26,7 @@ The repository files below are the documentation sources; the website imports th
 - [Live preview](LIVE_PREVIEW.md): preview declarations, host commands, state ownership, and reload.
 - [Preview server protocol](PREVIEW_PROTOCOL.md): editor integration and the complete Protocol v1 wire format.
 - [Browser samples](../samples/README.md): WebGPU builds, browser requirements, and limitations.
+- [Migrating to 2.0](MIGRATING_TO_2.md): what is gone, and what to write instead.
 - [Development](DEVELOPMENT.md): test, check, and smoke-test commands.
 
 ## Runtime contracts

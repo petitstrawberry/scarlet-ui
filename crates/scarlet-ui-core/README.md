@@ -29,7 +29,6 @@ Useful checks:
 
 ```bash
 cargo check
-cargo check --no-default-features --features legacy-scarlet-std
 cargo test
 ```
 

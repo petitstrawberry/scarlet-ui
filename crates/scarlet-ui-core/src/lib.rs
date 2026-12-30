@@ -31,17 +31,7 @@
 //! Platform implementations live in separate crates and implement the platform
 //! traits exposed by this core crate.
 
-#![cfg_attr(not(feature = "std"), no_std)]
-
-#[cfg(all(feature = "std", feature = "legacy-scarlet-std"))]
-compile_error!("scarlet-ui features `std` and `legacy-scarlet-std` are mutually exclusive");
-
-#[cfg(not(any(feature = "std", feature = "legacy-scarlet-std")))]
-compile_error!("scarlet-ui requires either the `std` or `legacy-scarlet-std` feature");
-
 extern crate alloc;
-#[cfg(not(feature = "std"))]
-extern crate scarlet_std as std;
 
 // Import procedural macros crate (derives work automatically)
 extern crate scarlet_ui_macros;
@@ -62,6 +52,7 @@ pub mod environment;
 pub mod error;
 pub mod event;
 pub mod file_dialog;
+pub mod file_drop;
 pub mod geometry;
 pub mod glass;
 pub mod graphics;
@@ -73,6 +64,7 @@ mod id;
 pub mod input_environment;
 pub mod macros;
 pub mod menu_model;
+pub mod notification;
 mod os;
 pub mod pipeline;
 pub mod platform;
@@ -98,17 +90,9 @@ pub mod __private {
     pub use inventory;
 }
 
-#[cfg(feature = "std")]
 macro_rules! logln {
     ($($arg:tt)*) => {
         std::println!($($arg)*)
-    };
-}
-
-#[cfg(not(feature = "std"))]
-macro_rules! logln {
-    ($($arg:tt)*) => {
-        scarlet_std::println!($($arg)*)
     };
 }
 
@@ -134,7 +118,7 @@ pub use color::system::{
 pub use color::{
     AdaptiveColor, Color, ColorPalette, ColorScheme, SemanticColor, SystemColor, SystemColors,
 };
-pub use command::{dismiss_window, open_new_window, open_url, open_window};
+pub use command::{dismiss_window, open_new_window, open_url, open_window, request_attention};
 pub use compositor::Compositor;
 pub use element::{
     ComponentElement, DirtyFlags, Element, ElementId, ElementRenderObject, ElementTree,
@@ -146,6 +130,7 @@ pub use event::{
     Event, EventDispatcher, FocusEvent, GamepadButton, GamepadEvent, InputEvent, KeyCode, KeyEvent,
     LifecycleEvent, MouseButton, MouseEvent, ScrollSource, Shortcut, WheelPhase,
 };
+pub use file_drop::{DroppedFile, DroppedFiles, FileReadError};
 pub use geometry::{
     Affine, Alignment, EdgeInsets, GeometryProxy, Offset, Point, Rect, SafeAreaEdges, Size,
 };
@@ -164,6 +149,7 @@ pub use input_environment::{
     InputEnvironment, InteractionMode, WindowingMode, current_input_environment,
 };
 pub use menu_model::{MenuBarModel, MenuEntry, MenuItemModel};
+pub use notification::{Notification, NotificationError, NotificationHandle, NotificationResult};
 pub use pipeline::{
     DirtyPhase, MountContext, PipelineId, PipelineOwner, RenderingPipeline, StateRegistry,
 };
@@ -237,7 +223,9 @@ pub mod prelude {
     pub use crate::color::{
         AdaptiveColor, Color, ColorPalette, ColorScheme, SemanticColor, SystemColor,
     };
-    pub use crate::command::{dismiss_window, open_new_window, open_url, open_window};
+    pub use crate::command::{
+        dismiss_window, open_new_window, open_url, open_window, request_attention,
+    };
     pub use crate::element::{
         DirtyFlags, Element, ElementId, ElementRenderObject, LayoutConstraints,
     };
@@ -247,6 +235,7 @@ pub mod prelude {
         Event, FocusEvent, GamepadButton, GamepadEvent, KeyEvent, LifecycleEvent, MouseButton,
         MouseEvent, ScrollSource, Shortcut, WheelPhase,
     };
+    pub use crate::file_drop::{DroppedFile, DroppedFiles, FileReadError};
     pub use crate::geometry::*;
     pub use crate::glass::{
         GlassLens, GlassQuality, glass_lens, glass_quality, set_glass_lens, set_glass_quality,
@@ -262,6 +251,7 @@ pub mod prelude {
         InputEnvironment, InteractionMode, WindowingMode, current_input_environment,
     };
     pub use crate::menu_model::{MenuBarModel, MenuEntry, MenuItemModel};
+    pub use crate::notification::{Notification, NotificationError};
     pub use crate::platform::{
         PlatformWindowDefaults, WindowDecoration, WindowFrame, WindowTitleBar,
     };

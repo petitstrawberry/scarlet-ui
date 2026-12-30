@@ -4,7 +4,6 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
-#[cfg(feature = "std")]
 use std::time::Instant;
 
 use scarlet_ui_core::color::Color;
@@ -113,10 +112,7 @@ fn diagnostic(stage: Stage, operation: &'static str, source: impl fmt::Debug) ->
 }
 
 fn log_render_error(error: &Error) {
-    #[cfg(feature = "std")]
     std::println!("[ScarletUI SGFX] frame failed: {error}");
-    #[cfg(not(feature = "std"))]
-    scarlet_std::println!("[ScarletUI SGFX] frame failed: {error}");
 }
 
 /// Result returned by the SWS SGFX paint backend.
@@ -187,9 +183,7 @@ pub struct SgfxPaintBackend<S> {
     render_failed: bool,
     full_redraw_required: bool,
     backing_invalidated: bool,
-    #[cfg(feature = "std")]
     profiling: bool,
-    #[cfg(feature = "std")]
     damage_trace: bool,
 }
 
@@ -257,9 +251,7 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
             render_failed: false,
             full_redraw_required: false,
             backing_invalidated: false,
-            #[cfg(feature = "std")]
             profiling: std::env::var("SCARLET_UI_PROFILE").as_deref() == Ok("1"),
-            #[cfg(feature = "std")]
             damage_trace: super::damage_trace::enabled(),
         };
         backend.initialize_shared_images()?;
@@ -480,11 +472,8 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
         background: Color,
         physical_damage: Option<&[DamageRect]>,
     ) -> Result<()> {
-        #[cfg(feature = "std")]
         let timing_enabled = self.profiling || self.damage_trace;
-        #[cfg(feature = "std")]
         let trace_input = (physical_damage, self.full_redraw_required);
-        #[cfg(feature = "std")]
         let profile_started = timing_enabled.then(Instant::now);
         if self.render_failed {
             return Err(Error::FrameNotPresented(RenderFailure {
@@ -504,13 +493,11 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
         self.refresh_compositor_epoch()?;
         self.ensure_session()?;
 
-        #[cfg(feature = "std")]
         let profile_prepared = timing_enabled.then(Instant::now);
 
         let slot = self.acquire_slot()?;
         let identity = self.identity(slot)?;
         self.import_external_textures(paint)?;
-        #[cfg(feature = "std")]
         let profile_released = timing_enabled.then(Instant::now);
         // A released image can already be current outside this frame's damage.
         // Track changes since each slot's last commit and skip the whole-image
@@ -525,13 +512,11 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
                     _ => return Err(Error::InvalidFrame),
                 }
             };
-        #[cfg(feature = "std")]
         let trace_slot = self.slots[slot];
         // An accepted prefix may modify this image even if encoding, waiting,
         // or publication later fails. Only a successful commit validates it.
         self.slots[slot].content_valid = false;
 
-        #[cfg(feature = "std")]
         let profile_encoded;
         let mut submissions = Vec::new();
         {
@@ -581,10 +566,7 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
                         ),
                     }));
                 }
-                #[cfg(feature = "std")]
-                {
-                    profile_encoded = timing_enabled.then(Instant::now);
-                }
+                profile_encoded = timing_enabled.then(Instant::now);
                 submissions = executor.into_submissions().map_err(|error| {
                     self.render_failed = true;
                     Error::FrameNotPresented(RenderFailure {
@@ -613,14 +595,10 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
                             reason: format!("untracked frame failed: {error}"),
                         })
                     })?;
-                #[cfg(feature = "std")]
-                {
-                    // Synchronous backends include GPU completion in encoding.
-                    profile_encoded = timing_enabled.then(Instant::now);
-                }
+                // Synchronous backends include GPU completion in encoding.
+                profile_encoded = timing_enabled.then(Instant::now);
             }
         }
-        #[cfg(feature = "std")]
         let profile_completed = timing_enabled.then(Instant::now);
 
         // GPU work is already accepted. A registration/handoff failure must
@@ -662,7 +640,6 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
                 stage: Stage::CommitImage,
                 source,
             })?;
-        #[cfg(feature = "std")]
         if self.damage_trace {
             use std::fmt::Write as _;
             let handed_off = Instant::now();
@@ -749,7 +726,6 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
         self.full_redraw_required = false;
         self.cleanup_retired()?;
         self.render_failed = false;
-        #[cfg(feature = "std")]
         if self.profiling
             && let (Some(start), Some(prepared), Some(released), Some(encoded), Some(completed)) = (
                 profile_started,
@@ -799,7 +775,6 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
         if self.compositor_epoch == Some(epoch) {
             return Ok(());
         }
-        #[cfg(feature = "std")]
         if self.damage_trace {
             use std::fmt::Write as _;
             super::damage_trace::record(self.sink.window_id(), "reset", None, true, |out| {
@@ -824,7 +799,6 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
     /// Replace the shared images after a native backing handshake, including
     /// same-extent decoration changes. Retain old images until SWS releases them.
     pub(super) fn invalidate_backing(&mut self) {
-        #[cfg(feature = "std")]
         if self.damage_trace {
             use std::fmt::Write as _;
             super::damage_trace::record(self.sink.window_id(), "reset", None, true, |out| {
@@ -847,7 +821,6 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
             return Ok(());
         }
 
-        #[cfg(feature = "std")]
         let trace_session = (
             self.generation,
             self.session.is_some(),
@@ -904,7 +877,6 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
                 retained: self.slots.map(|slot| slot.retained),
             });
         }
-        #[cfg(feature = "std")]
         if self.damage_trace {
             use std::fmt::Write as _;
             super::damage_trace::record(self.sink.window_id(), "reset", None, true, |out| {
@@ -928,7 +900,6 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
         self.slots = [SlotState::new(); PRESENTATION_SLOT_COUNT];
         self.next_slot = 0;
         self.front_slot = None;
-        #[cfg(feature = "std")]
         if self.profiling {
             // Session configuration, not evidence that this frame contains an
             // analytic filter. Zero-radius materials bypass local filtering.
@@ -1013,7 +984,6 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
                         Ok(false) => return Ok(false),
                         Ok(true) => self.slots[slot].retained = None,
                         Err(SgfxSinkError::BufferBusy) => {
-                            #[cfg(feature = "std")]
                             if self.damage_trace {
                                 use std::fmt::Write as _;
                                 super::damage_trace::record(token.identity.window_id, "reset", Some(token.commit_serial), true, |out| {
@@ -1046,7 +1016,6 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
         }
         // Application retains its dirty/retry state and yields to another
         // credit/event. No accepted work is replayed and no busy image is reused.
-        #[cfg(feature = "std")]
         if self.profiling {
             // Every slot was polled above: unlike cached retained flags, this
             // records an actual exhausted admission attempt for this generation.
@@ -1057,7 +1026,6 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
                 PRESENTATION_SLOT_COUNT,
             );
         }
-        #[cfg(feature = "std")]
         if self.damage_trace {
             use std::fmt::Write as _;
             super::damage_trace::record(self.sink.window_id(), "defer", None, false, |out| {

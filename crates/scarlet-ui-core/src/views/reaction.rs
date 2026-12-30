@@ -285,6 +285,9 @@ pub(crate) struct Mark {
     pub span: Span,
     /// 0 for the plain mark and 1 for the lens that it becomes when held.
     pub lift: f32,
+    /// How much of the color of the lens it has. This goes later than the shape,
+    /// so that the drop melts into the plain mark.
+    pub tone: f32,
     /// How far it is drawn out along its way, or squashed if this is negative.
     pub stretch: f32,
 }
@@ -314,6 +317,7 @@ pub(crate) struct Slide(Option<Box<SlideMotion>>);
 struct SlideMotion {
     span: Animated<[f32; 2]>,
     lift: Animated<f32>,
+    tone: Animated<f32>,
     stretch: f32,
     stretch_speed: f32,
     held: bool,
@@ -336,6 +340,8 @@ struct Dragged {
 }
 
 const SLIDE: Duration = ms(260);
+/// How the color of a lens goes after it was let go.
+const MELT: Animation = Animation::ease_in_out(ms(460));
 /// The farthest that it slides, in lengths of an item.
 const NEAR: f32 = 1.3;
 /// It is a little squashed when it appears somewhere else.
@@ -348,6 +354,7 @@ impl SlideMotion {
         Box::new(Self {
             span: Animated::new(span.values()),
             lift: Animated::new(0.0),
+            tone: Animated::new(0.0),
             stretch: 0.0,
             stretch_speed: 0.0,
             held: false,
@@ -402,6 +409,7 @@ impl SlideMotion {
             || self.center() != self.last_center
             || self.span.is_active()
             || self.lift.is_active()
+            || self.tone.is_active()
             || self.stretch != 0.0
             || self.stretch_speed != 0.0
             || !self.held
@@ -459,6 +467,9 @@ impl Slide {
         motion
             .lift
             .retarget(1.0, Some(Animation::spring(ms(280), 0.72)));
+        motion
+            .tone
+            .retarget(1.0, Some(Animation::ease_out(ms(160))));
     }
 
     /// Let the mark follow a pointer at `target`, which has the length of the
@@ -527,6 +538,7 @@ impl Slide {
                 motion
                     .lift
                     .retarget(0.0, Some(Animation::spring(ms(320), 0.75)));
+                motion.tone.retarget(0.0, Some(MELT));
             }
         }
         // What was put somewhere else did not travel there.
@@ -535,12 +547,14 @@ impl Slide {
         motion.follow(seconds);
         motion.span.advance(elapsed);
         motion.lift.advance(elapsed);
+        motion.tone.advance(elapsed);
         motion.last_center = motion.center();
         let speed = (motion.last_center - before) / seconds;
         motion.wobble(speed, seconds);
         let rests = !motion.held
             && !motion.span.is_active()
             && !motion.lift.is_active()
+            && !motion.tone.is_active()
             && *motion.lift.target() == 0.0
             && motion.stretch == 0.0;
         if rests {
@@ -560,6 +574,7 @@ impl Slide {
         Some(Mark {
             span: Span { center, length },
             lift: motion.lift.value(),
+            tone: motion.tone.value(),
             stretch: motion.stretch,
         })
     }
@@ -581,13 +596,13 @@ pub(crate) const LENS_SHADOW: EdgeInsets = EdgeInsets {
     bottom: 20.0,
 };
 
-/// What is below the labels in a lens that is `opacity` of the way there: its
-/// shadow, and the `bar` with the `mark` of the selection, so that the labels
+/// What is below the labels in a lens that is `opacity` of the way there, and
+/// has `tone` of its color: its shadow, and the `bar` with the `mark` of the selection, so that the labels
 /// that the bar has there do not show twice.
 pub(crate) fn paint_lens_body(
     ctx: &mut PaintContext<'_>,
     rect: Rect,
-    opacity: f32,
+    (opacity, tone): (f32, f32),
     mark: Color,
     (bar, bar_radius, bar_color): (Rect, f32, Color),
 ) {
@@ -607,28 +622,34 @@ pub(crate) fn paint_lens_body(
             shadow(palette.shadow(), 0.03, 4.0, 3.0);
             shadow(primary, 0.30, 10.0, 4.0);
         }
+    }
+    let body = opacity.max(tone);
+    if body > 0.0 {
         ctx.push_rounded_clip(bar, bar_radius);
-        ctx.fill_rounded_rect(rect, radius, bar_color.with_opacity(opacity));
+        ctx.fill_rounded_rect(rect, radius, bar_color.with_opacity(body));
         ctx.pop_clip();
         if !is_drop && palette.scheme() == ColorScheme::Light {
-            ctx.fill_rounded_rect(rect, radius, Color::WHITE.with_opacity(0.5 * opacity));
+            ctx.fill_rounded_rect(rect, radius, Color::WHITE.with_opacity(0.5 * body));
         }
     }
     // The color of the resting mark stays, and only gets denser.
     ctx.fill_rounded_rect(rect, radius, mark);
-    if is_drop && opacity > 0.0 {
-        ctx.fill_rounded_rect(rect, radius, primary.with_opacity(0.16 * opacity));
+    if is_drop && tone > 0.0 {
+        // The glass goes with the shape, and takes the shade in it along.
+        let gone = (tone - opacity).max(0.0);
+        let shade = 0.05 * gone * gone;
+        ctx.fill_rounded_rect(rect, radius, primary.with_opacity(0.16 * tone + shade));
     }
 }
 
 /// The color of a label in a lens. It stands out from the denser gel too.
-pub(crate) fn lens_label(color: Color, opacity: f32) -> Color {
+pub(crate) fn lens_label(color: Color, tone: f32) -> Color {
     let palette = ColorPalette::current();
     let share = match palette.scheme() {
         ColorScheme::Light => 0.2,
         ColorScheme::Dark => 0.45,
     };
-    color.interpolate(&palette.text(), share * opacity)
+    color.interpolate(&palette.text(), share * tone)
 }
 
 /// How much larger things look through a lens.

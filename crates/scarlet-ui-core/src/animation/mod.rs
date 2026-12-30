@@ -47,49 +47,18 @@ impl Transaction {
     }
 }
 
-#[cfg(feature = "std")]
 std::thread_local! {
     static CURRENT: core::cell::Cell<Transaction> = const {
         core::cell::Cell::new(Transaction { animation: None, disables_animations: false })
     };
 }
 
-// The legacy runtime has no typed TLS. Getpid identifies the calling task in
-// that runtime, so detached workers cannot inherit the UI task's transaction.
-#[cfg(not(feature = "std"))]
-static CURRENT: crate::os::Mutex<alloc::collections::BTreeMap<u32, Transaction>> =
-    crate::os::Mutex::new(alloc::collections::BTreeMap::new());
-
 pub(crate) fn current_transaction() -> Transaction {
-    #[cfg(feature = "std")]
-    {
-        CURRENT.with(|current| current.get())
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        CURRENT
-            .lock()
-            .get(&std::task::getpid())
-            .copied()
-            .unwrap_or_default()
-    }
+    CURRENT.with(|current| current.get())
 }
 
 fn replace_transaction(transaction: Transaction) -> Transaction {
-    #[cfg(feature = "std")]
-    {
-        CURRENT.with(|current| current.replace(transaction))
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        let mut current = CURRENT.lock();
-        let task = std::task::getpid();
-        if transaction == Transaction::default() {
-            current.remove(&task).unwrap_or_default()
-        } else {
-            current.insert(task, transaction).unwrap_or_default()
-        }
-    }
+    CURRENT.with(|current| current.replace(transaction))
 }
 
 /// Execute synchronous state changes under an animation policy.

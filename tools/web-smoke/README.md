@@ -24,7 +24,8 @@ xvfb-run --auto-servernum npm run smoke
 ```
 
 Optional arguments: `node smoke.mjs /absolute/site /absolute/artifacts`.
-Node 22+ and a Linux runner with Google Chrome stable already installed at its
+A Japanese font has to be installed for the check of characters that the
+bundled font lacks. Node 22+ and a Linux runner with Google Chrome stable already installed at its
 standard package path are required. The Ubuntu runner supplies the Chrome
 package and its existing AppArmor policy; this test neither installs a browser
 nor modifies that policy. The Playwright client is pinned; the runner Chrome

@@ -4,8 +4,9 @@ version = "1.0.0"
 edition = "2024"
 
 [features]
-default = ["std", "sgfx", "accessibility"]
-std = ["scarlet-ui-core/std"]
+default = ["std", "sgfx", "accessibility", "notifications"]
+# Does nothing: std is always used. Kept for applications that name it.
+std = []
 sgfx = ["dep:raw-window-handle", "dep:sgfx"]
 # Screen readers and other assistive technology, through AccessKit.
 accessibility = [
@@ -15,10 +16,12 @@ accessibility = [
     "dep:accesskit_windows",
     "dep:unicode-segmentation",
 ]
+# Notifications of the system. Only Linux needs something for it.
+notifications = ["dep:zbus"]
 
 [dependencies]
-scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false, features = ["std"] }
-scarlet-ui-renderer-sgfx = { path = "../scarlet-ui-renderer-sgfx", default-features = false, features = ["std"] }
+scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false }
+scarlet-ui-renderer-sgfx = { path = "../scarlet-ui-renderer-sgfx", default-features = false }
 
 [target.'cfg(not(target_os = "scarlet"))'.dependencies]
 accesskit = { version = "0.25.2", optional = true }
@@ -31,13 +34,17 @@ unicode-segmentation = { version = "1", optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
 accesskit_unix = { version = "0.24.2", optional = true }
+# AccessKit brings this one along as well, and Winit the next.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"], optional = true }
+x11rb = { version = "0.13", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 accesskit_windows = { version = "0.35.3", optional = true }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit_macos = { version = "0.27.3", optional = true }
-objc2-app-kit = { version = "0.2.2", default-features = false, features = ["NSView", "NSWindow", "NSPanel", "NSResponder", "NSApplication", "NSOpenPanel", "NSSavePanel", "NSMenu", "NSMenuItem", "NSEvent", "NSCell", "block2", "objc2-quartz-core"] }
+objc2-app-kit = { version = "0.2.2", default-features = false, features = ["NSView", "NSWindow", "NSPanel", "NSResponder", "NSScreen", "NSApplication", "NSOpenPanel", "NSSavePanel", "NSMenu", "NSMenuItem", "NSEvent", "NSCell", "block2", "objc2-quartz-core"] }
 objc2-quartz-core = { version = "0.2.2", default-features = false, features = ["CALayer", "CADisplayLink"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
