@@ -8,6 +8,7 @@ mod date;
 pub(crate) mod disclosure;
 mod field;
 mod gauge;
+mod host;
 mod hsv;
 #[cfg(test)]
 mod motion_tests;

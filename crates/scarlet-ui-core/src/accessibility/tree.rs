@@ -316,6 +316,7 @@ impl Collector {
             Self::collect_part(id, part, &window_rect, out);
         }
         if !modifier.is_some_and(|attributes| attributes.children == AccessibilityChildren::Ignore)
+            && !object.is_some_and(|object| object.speaks_for_content())
         {
             let inside = space.children_of(element);
             let around_headers = self.headers.len();

@@ -761,7 +761,9 @@ impl ElementTree {
         let Some(render_object) = element.render_object() else {
             return true;
         };
-        if !render_object.allows_hit_testing() {
+        let position = element.position();
+        let local = crate::geometry::Point::new(point.x - position.x, point.y - position.y);
+        if !render_object.allows_hit_testing() || !render_object.accepts_point(local) {
             return false;
         }
         let Some((clip_rect, _radius)) = render_object.clip_bounds(element.position()) else {
