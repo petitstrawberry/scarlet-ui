@@ -55,6 +55,40 @@ pub struct FontVariant {
 }
 
 impl FontVariant {
+    /// The ordinary letters.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let strong = FontVariant::new().weight(FontWeight::Bold).italic();
+    /// assert!(strong.italic && !strong.monospaced);
+    /// ```
+    pub const fn new() -> Self {
+        Self {
+            weight: FontWeight::Regular,
+            italic: false,
+            monospaced: false,
+        }
+    }
+
+    /// Set how heavy the strokes are.
+    pub const fn weight(mut self, weight: FontWeight) -> Self {
+        self.weight = weight;
+        self
+    }
+
+    /// Slant the letters.
+    pub const fn italic(mut self) -> Self {
+        self.italic = true;
+        self
+    }
+
+    /// Make all letters equally wide.
+    pub const fn monospaced(mut self) -> Self {
+        self.monospaced = true;
+        self
+    }
+
     pub(crate) fn is_regular(self) -> bool {
         self == Self::default()
     }

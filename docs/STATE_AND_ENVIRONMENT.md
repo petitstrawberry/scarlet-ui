@@ -151,6 +151,38 @@ presented from inside. Set a value on the content of a window, not on the window
   A component that does has to subscribe to it, for example by passing it to a
   control or to `Text::from_state`.
 
+## When a view comes, goes or changes
+
+`body` only describes, and can run at any time. What has to happen once goes into
+one of these:
+
+```rust
+Results::new(self.query.clone())
+    .on_appear(move || model.load())
+    .on_disappear(move || playing.set(false))
+    .on_change_of(self.query.get(), move |_old, new| search(new))
+```
+
+- `on_appear` runs once a view has come into the window and has a size, and
+  `on_disappear` when it has left, after its removal animation. Another `key` is
+  another view. A view that is described again has neither come nor gone.
+- The page of a tab appears each time it is chosen. If several pages are the same
+  type of view, give each its own `key`, or one takes the place of the other
+  without coming or going. A row of a lazy list appears a little before it can be
+  seen. Closing the window lets everything in it disappear.
+- `on_change_of` compares the value with the one of the last description, so the
+  view around it has to depend on the state it comes from. It does not run for the
+  first value. The controls have an `on_change` of their own, for what people
+  change with them.
+- All three run after the layout, before the frame is drawn. They can set any
+  state. What needs more than drawing is shown in the next frame.
+- Inner views come and go before outer ones, and there is no order among siblings.
+  Do not rely on an order among several `on_change_of`. A window that closes
+  because of a panic tells nobody.
+
+Two views that change the value of each other in `on_change_of` keep the window
+drawing forever.
+
 ## Disabling a part of a window
 
 ```rust

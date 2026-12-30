@@ -9,6 +9,7 @@ use crate::geometry::Rect;
 use crate::geometry::{EdgeInsets, Point, Size};
 use crate::input_environment::InputEnvironment;
 use crate::renderer::{CompositorBackendKind, PaintBackend, RendererBackendKind};
+use crate::views::{WindowInfo, window_type};
 use alloc::boxed::Box;
 use alloc::string::String;
 use core::any::Any;
@@ -277,6 +278,66 @@ pub struct WindowCreateRequest {
     pub window_geometry_insets: EdgeInsets,
 }
 
+impl WindowCreateRequest {
+    /// Request a window with a frame of the platform, placed by the platform.
+    ///
+    /// It is a normal window that can be resized to any size, is opaque, and takes
+    /// the focus. All fields can be changed afterwards:
+    ///
+    /// ```
+    /// use scarlet_ui_core::element::WindowSizeLimits;
+    /// use scarlet_ui_core::{Size, WindowCreateRequest, WindowPlacement};
+    ///
+    /// let mut request = WindowCreateRequest::new("org.example.notes", "Notes", Size::new(640.0, 480.0));
+    /// request.placement = WindowPlacement::Centered;
+    /// request.size_limits = WindowSizeLimits::between(Some(Size::new(320.0, 240.0)), None);
+    /// ```
+    pub fn new(app_id: impl Into<String>, title: impl Into<String>, size: Size) -> Self {
+        Self {
+            output_id: None,
+            app_id: app_id.into(),
+            title: title.into(),
+            size,
+            size_limits: WindowSizeLimits::between(None, None),
+            window_type: window_type::NORMAL,
+            menu_titles: String::new(),
+            focus_on_create: true,
+            active_on_focus: true,
+            opaque: true,
+            decoration: WindowDecoration::SYSTEM,
+            placement: WindowPlacement::Default,
+            window_geometry_insets: EdgeInsets::ZERO,
+        }
+    }
+
+    /// Take over what the root [`Window`](crate::views::Window) asks for, as
+    /// returned by [`RenderingPipeline::layout_initial`](crate::RenderingPipeline::layout_initial).
+    ///
+    /// It can be resized to any size, whatever the window asks for, since the
+    /// limits are not part of [`WindowInfo`]. All fields can be changed afterwards.
+    pub fn from_window(info: &WindowInfo) -> Self {
+        Self {
+            output_id: info.output_id,
+            app_id: info.app_id.clone(),
+            title: info.title.clone(),
+            size: info.size,
+            size_limits: WindowSizeLimits::between(None, None),
+            window_type: info.window_type,
+            menu_titles: info
+                .menu_bar
+                .as_ref()
+                .map(|menu_bar| menu_bar.to_json())
+                .unwrap_or_default(),
+            focus_on_create: info.focus_on_create,
+            active_on_focus: info.active_on_focus,
+            opaque: info.platform_surface_is_opaque(),
+            decoration: info.decoration,
+            placement: info.placement,
+            window_geometry_insets: info.window_geometry_insets,
+        }
+    }
+}
+
 /// Surface-local material and input region in logical pixels. A backdrop
 /// samples the already composed scene, before this window's sharp content.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -285,6 +346,30 @@ pub struct SurfaceRegion {
     pub corner_radius: f32,
     pub blur_radius: f32,
     pub accepts_input: bool,
+}
+
+impl SurfaceRegion {
+    /// A region that takes input and does not blur what is behind it.
+    pub const fn new(rect: Rect, corner_radius: f32) -> Self {
+        Self {
+            rect,
+            corner_radius,
+            blur_radius: 0.0,
+            accepts_input: true,
+        }
+    }
+
+    /// Blur what is behind the region. Zero blurs nothing.
+    pub const fn blur_radius(mut self, radius: f32) -> Self {
+        self.blur_radius = radius;
+        self
+    }
+
+    /// Set whether the region takes input.
+    pub const fn accepts_input(mut self, accepts: bool) -> Self {
+        self.accepts_input = accepts;
+        self
+    }
 }
 
 /// Creates platform windows for the application runner.
@@ -311,6 +396,31 @@ pub trait PlatformBackend {
 
     /// Create a new platform window for the supplied request.
     fn create_window(&mut self, request: WindowCreateRequest) -> Result<Box<dyn PlatformWindow>>;
+
+    /// Create a window that keeps its size and position under `key` from one
+    /// run of the application to the next.
+    ///
+    /// What was kept replaces the size and placement of the request. Backends
+    /// for systems where windows do not place themselves ignore the key.
+    fn create_remembered_window(
+        &mut self,
+        request: WindowCreateRequest,
+        _key: &str,
+    ) -> Result<Box<dyn PlatformWindow>> {
+        self.create_window(request)
+    }
+
+    /// Show a notification of the system, and report the outcome to `receipt`
+    /// when it is known. This must not block.
+    fn show_notification(
+        &mut self,
+        _notification: crate::notification::Notification,
+        receipt: crate::notification::NotificationHandle,
+    ) {
+        receipt.complete(Err(crate::notification::NotificationError::Unsupported(
+            "notifications are not available on this system".into(),
+        )));
+    }
 
     /// Drive application ticks inside the native event loop when required by
     /// the window system. A tick returns its next wake delay, or `None` to exit.
@@ -358,6 +468,15 @@ pub trait PlatformWindow: Any {
 
     /// Poll for events (returns None if no events available)
     fn poll_event(&mut self) -> Option<Event>;
+
+    /// Take the next change of a drag of files from another application.
+    ///
+    /// The runner asks after it has handled the events of a cycle. Report where
+    /// the files are as [`FileDrag::Moved`](crate::file_drop::FileDrag::Moved)
+    /// each time that changes, and end with one of the others.
+    fn poll_file_drag(&mut self) -> Option<crate::file_drop::FileDrag> {
+        None
+    }
 
     /// Wait until more events arrive or the timeout expires.
     fn wait_for_event(&mut self, timeout: Duration) {
@@ -602,6 +721,15 @@ pub trait PlatformWindow: Any {
         Ok(())
     }
 
+    /// Ask the user to look at this window, without raising it.
+    ///
+    /// # Returns
+    ///
+    /// Whether the system was asked. `false` where windows cannot do this.
+    fn request_attention(&mut self) -> bool {
+        false
+    }
+
     /// Request that the window manager begins an interactive move
     fn request_move(&mut self) -> Result<()>;
 
@@ -714,5 +842,67 @@ pub trait PlatformWindow: Any {
 
     fn raw_display_handle(&self) -> Option<raw_window_handle::RawDisplayHandle> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::menu_model::MenuBarModel;
+    use crate::pipeline::RenderingPipeline;
+    use crate::view::View;
+    use crate::views::{Text, Window};
+
+    fn info(window: Window<Text>) -> WindowInfo {
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_root(window.create_element());
+        pipeline.layout_initial()
+    }
+
+    #[test]
+    fn a_request_takes_over_what_the_window_asks_for() {
+        let window = || {
+            Window::new("Notes", Text::new("content"))
+                .app_id("org.example.notes")
+                .size(Size::new(320.0, 240.0))
+        };
+        let mut system = info(window().decoration(WindowDecoration::SYSTEM));
+        system.output_id = Some(3);
+        system.window_type = window_type::ALWAYS_ON_TOP;
+        system.focus_on_create = false;
+        system.active_on_focus = false;
+        system.placement = WindowPlacement::At { x: 4, y: 5 };
+        system.menu_bar = Some(MenuBarModel::new(alloc::vec![]));
+        let custom = info(window().decoration(WindowDecoration::CUSTOM).shadow(true));
+
+        for (info, opaque) in [(system, true), (custom, false)] {
+            let request = WindowCreateRequest::from_window(&info);
+            assert_eq!(request.output_id, info.output_id);
+            assert_eq!(request.app_id, "org.example.notes");
+            assert_eq!(request.title, "Notes");
+            assert_eq!(request.size, info.size);
+            assert_eq!(request.window_type, info.window_type);
+            assert_eq!(
+                request.menu_titles,
+                info.menu_bar.map_or(String::new(), |menu| menu.to_json())
+            );
+            assert_eq!(request.focus_on_create, info.focus_on_create);
+            assert_eq!(request.active_on_focus, info.active_on_focus);
+            assert_eq!(request.opaque, opaque);
+            assert_eq!(request.decoration, info.decoration);
+            assert_eq!(request.placement, info.placement);
+            assert_eq!(request.window_geometry_insets, info.window_geometry_insets);
+            assert!(request.size_limits.resizable && request.size_limits.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_new_request_is_for_a_normal_window_that_can_be_resized() {
+        let request = WindowCreateRequest::new("app", "Title", Size::new(10.0, 20.0));
+        assert!(request.size_limits.resizable && request.size_limits.is_empty());
+        assert!(request.opaque && request.focus_on_create && request.active_on_focus);
+        assert_eq!(request.window_type, window_type::NORMAL);
+        assert_eq!(request.decoration, WindowDecoration::SYSTEM);
+        assert_eq!(request.placement, WindowPlacement::Default);
     }
 }

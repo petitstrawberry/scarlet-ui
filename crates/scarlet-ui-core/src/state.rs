@@ -90,6 +90,13 @@ pub trait Listenable: Any {
     fn invalidation_kind(&self) -> InvalidationKind {
         InvalidationKind::Build
     }
+
+    /// Whether `other` is known to have the same value and the same subscribers,
+    /// as a clone of a state does.
+    #[doc(hidden)]
+    fn is_same_source(&self, _other: &dyn Any) -> bool {
+        false
+    }
 }
 
 impl<T: Any> Listenable for State<T> {
@@ -99,6 +106,10 @@ impl<T: Any> Listenable for State<T> {
 
     fn unsubscribe(&self, id: SubscriptionId) -> bool {
         self.unsubscribe(id)
+    }
+
+    fn is_same_source(&self, other: &dyn Any) -> bool {
+        other.downcast_ref::<Self>() == Some(self)
     }
 }
 
@@ -240,6 +251,19 @@ impl<T> State<T> {
         }
     }
 
+    /// Create a state with an id of your choice, for tests and tools that look
+    /// for it. No two states may have the same id.
+    ///
+    /// ```
+    /// use scarlet_ui_core::{State, StateId};
+    ///
+    /// let state = State::with_id(StateId::new(1), 42);
+    /// assert_eq!(state.id(), StateId::new(1));
+    /// ```
+    pub fn with_id(id: StateId, value: T) -> Self {
+        Self::new(id, value)
+    }
+
     /// Get the State's unique ID
     pub fn id(&self) -> StateId {
         self.id
@@ -358,6 +382,21 @@ impl<T: Default> State<T> {
             id,
             inner: Storage::Own(Arc::new(StateInner::new(T::default()))),
         }
+    }
+}
+
+/// A state with the default value and an id of its own.
+///
+/// ```
+/// use scarlet_ui_core::State;
+///
+/// let (first, second) = (State::<i32>::default(), State::<i32>::default());
+/// assert_eq!(first.get(), 0);
+/// assert_ne!(first.id(), second.id());
+/// ```
+impl<T: Default> Default for State<T> {
+    fn default() -> Self {
+        Self::with_id(generate_state_id(), T::default())
     }
 }
 

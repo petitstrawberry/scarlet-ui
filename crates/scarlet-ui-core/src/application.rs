@@ -127,6 +127,17 @@ pub trait Application: Clone + 'static {
     /// * `_environment` - Newly installed platform snapshot
     fn on_input_environment_changed(&mut self, _environment: InputEnvironment) {}
 
+    /// The settings of the operating system or browser changed, or became known.
+    ///
+    /// Open windows are described again after this, so an application that
+    /// only reads [`SystemPreferences::current`](crate::SystemPreferences::current)
+    /// for its content does not need it.
+    ///
+    /// # Arguments
+    ///
+    /// * `_preferences` - All that is known now
+    fn on_system_preferences_changed(&mut self, _preferences: &crate::SystemPreferences) {}
+
     /// Handle focus change event from window server.
     fn on_focus_changed(&mut self, _window_id: u32, _app_name: &str, _menu_titles: &str) {}
 
@@ -408,6 +419,8 @@ impl ApplicationRunner {
             .find(|declaration| declaration.opens_at_launch)
             .into_iter()
             .collect();
+        // Creating a window can tell the platform more.
+        let preferences = crate::system_preferences::generation();
         let mut slots = self.create_slots(app, declarations)?;
 
         if slots.is_empty() && app.exit_when_all_windows_closed() {
@@ -416,13 +429,14 @@ impl ApplicationRunner {
         }
 
         let mut state = RunnerLoopState::new();
+        state.applied_preferences = preferences;
         let driven = self
             .backend
             .run_event_loop(&mut |backend| Self::run_cycle(backend, app, &mut slots, &mut state))?;
         if driven {
             return Ok(());
         }
-        self.run_loop(app, &mut slots)
+        self.run_loop(app, &mut slots, state)
     }
 
     /// Own an application and prepare a non-blocking tick callback.
@@ -447,8 +461,11 @@ impl ApplicationRunner {
             .find(|declaration| declaration.opens_at_launch)
             .into_iter()
             .collect();
+        // Creating a window can tell the platform more.
+        let preferences = crate::system_preferences::generation();
         let mut slots = self.create_slots(&mut app, declarations)?;
         let mut state = RunnerLoopState::new();
+        state.applied_preferences = preferences;
         let mut finished = false;
         Ok(move || {
             let _ = &guard;
@@ -508,29 +525,18 @@ impl ApplicationRunner {
             .root()
             .and_then(find_window_size_limits)
             .unwrap_or_default();
-        let menu_json = window_info
-            .menu_bar
-            .as_ref()
-            .map(|menu_bar| menu_bar.to_json())
-            .unwrap_or_default();
+        let mut request = WindowCreateRequest::from_window(&window_info);
+        request.size_limits = limits;
+        let has_menu = !request.menu_titles.is_empty();
 
-        let request = WindowCreateRequest {
-            output_id: window_info.output_id,
-            app_id: window_info.app_id.clone(),
-            title: window_info.title.clone(),
-            size: window_info.size,
-            size_limits: limits,
-            window_type: window_info.window_type,
-            menu_titles: menu_json.clone(),
-            focus_on_create: window_info.focus_on_create,
-            active_on_focus: window_info.active_on_focus,
-            opaque: window_info.platform_surface_is_opaque(),
-            decoration: window_info.decoration,
-            placement: window_info.placement,
-            window_geometry_insets: window_info.window_geometry_insets,
+        let remembered = pipeline
+            .element_tree()
+            .root()
+            .and_then(find_remembered_frame);
+        let mut window = match remembered {
+            Some(key) => backend.create_remembered_window(request, &key)?,
+            None => backend.create_window(request)?,
         };
-
-        let mut window = backend.create_window(request)?;
         sync_output_scale(&mut pipeline, window.as_ref());
         pipeline.set_safe_area_insets(window.safe_area_insets());
         let negotiated_size = window.size();
@@ -542,7 +548,7 @@ impl ApplicationRunner {
         }
 
         let mut menu_sync = WindowMenuSync {
-            published_json: menu_json.is_empty().then(String::new),
+            published_json: (!has_menu).then(String::new),
             ..WindowMenuSync::default()
         };
         menu_sync.refresh(window.as_mut(), window_info.menu_bar.as_ref());
@@ -589,8 +595,8 @@ impl ApplicationRunner {
         &mut self,
         app: &mut A,
         slots: &mut Vec<WindowSlot<A>>,
+        mut state: RunnerLoopState,
     ) -> Result<()> {
-        let mut state = RunnerLoopState::new();
         while let Some(delay) = Self::run_cycle(self.backend.as_mut(), app, slots, &mut state)? {
             if !delay.is_zero() {
                 wait_for_next_event(slots, delay);
@@ -652,6 +658,12 @@ impl ApplicationRunner {
             if !slot_closing && let Some(pending) = pending_mouse_motion.take() {
                 slot_closing = handle_window_event(app, slot, pending, &mut close_ids)?;
             }
+            while !slot_closing && let Some(drag) = slot.window.poll_file_drag() {
+                any_event = true;
+                slot.pipeline.handle_file_drag(drag);
+                slot_closing = handle_emitted_window_events(app, slot, &mut close_ids)?;
+                sync_after_event(slot)?;
+            }
             while !slot_closing && let Some(request) = slot.window.poll_accessibility_action() {
                 any_event = true;
                 slot.pipeline.perform_accessibility_action(&request);
@@ -670,6 +682,13 @@ impl ApplicationRunner {
                 slot.pipeline.invalidate_input_environment();
             }
             state.applied_environment = current_environment;
+        }
+        let preferences = crate::system_preferences::generation();
+        if core::mem::replace(&mut state.applied_preferences, preferences) != preferences {
+            app.on_system_preferences_changed(&crate::SystemPreferences::current());
+            for slot in slots.iter_mut() {
+                slot.pipeline.invalidate_descriptions();
+            }
         }
 
         remove_closed_slots(slots, &close_ids);
@@ -696,6 +715,17 @@ impl ApplicationRunner {
         crate::schedule::run_due();
         handle_file_dialog_requests(slots);
         Self::handle_application_commands_with_backend(backend, app, slots)?;
+        for key in command::take_attention_requests() {
+            for slot in slots
+                .iter_mut()
+                .filter(|slot| slot.context.scene_key == key)
+            {
+                slot.window.request_attention();
+            }
+        }
+        for (notification, receipt) in crate::notification::take_requests() {
+            backend.show_notification(notification, receipt);
+        }
         if slots.is_empty() && app.exit_when_all_windows_closed() {
             app.on_shutdown();
             return Ok(None);
@@ -925,6 +955,8 @@ struct RunnerLoopState {
     app_wheel_coalesce_enabled: bool,
     timing_enabled: bool,
     applied_environment: InputEnvironment,
+    /// Generation of the system preferences that the windows show.
+    applied_preferences: usize,
     spin_without_present: u32,
     /// Window whose waker the application holds: the one the loop waits on.
     waker_window: Option<WindowId>,
@@ -942,6 +974,7 @@ impl RunnerLoopState {
             app_wheel_coalesce_enabled: app_wheel_coalesce_env_enabled(),
             timing_enabled: crate::debug::frame_log_enabled(),
             applied_environment: current_input_environment(),
+            applied_preferences: crate::system_preferences::generation(),
             spin_without_present: 0,
             waker_window: None,
             waker: None,
@@ -1103,6 +1136,15 @@ fn find_window_size_limits(element: &dyn Element) -> Option<WindowSizeLimits> {
         }
     }
     None
+}
+
+fn find_remembered_frame(element: &dyn Element) -> Option<String> {
+    element.remembered_frame().or_else(|| {
+        element
+            .children()
+            .iter()
+            .find_map(|child| find_remembered_frame(child.as_ref()))
+    })
 }
 
 fn sync_text_input(window: &mut dyn PlatformWindow, pipeline: &RenderingPipeline) {
@@ -2492,6 +2534,89 @@ mod tests {
         assert_eq!(settle(&mut runner, &mut app).len(), 1);
     }
 
+    #[test]
+    fn a_change_of_the_system_describes_the_windows_once_and_calls_the_hook() {
+        #[derive(Clone)]
+        struct Reader(Rc<RefCell<Vec<Option<bool>>>>);
+        impl View for Reader {
+            fn create_element(&self) -> Box<dyn Element> {
+                Box::new(crate::ComponentElement::new_with_builder(
+                    self.clone(),
+                    |view| {
+                        let preferences = crate::SystemPreferences::current();
+                        view.0.borrow_mut().push(preferences.uses_24_hour_clock);
+                        Box::new(Text::new("Time"))
+                    },
+                ))
+            }
+            fn is_unchanged_from(&self, _previous: &dyn View) -> bool {
+                true
+            }
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+        }
+        #[derive(Clone)]
+        struct App {
+            read: Rc<RefCell<Vec<Option<bool>>>>,
+            told: Rc<Cell<usize>>,
+        }
+        impl Application for App {
+            fn scenes(&self) -> impl Scene {
+                Window::new("One", Reader(self.read.clone())).scene_key("one")
+            }
+            fn on_system_preferences_changed(&mut self, preferences: &crate::SystemPreferences) {
+                assert_eq!(preferences, &crate::SystemPreferences::current());
+                self.told.set(self.told.get() + 1);
+            }
+        }
+        impl View for App {
+            fn create_element(&self) -> Box<dyn Element> {
+                Text::new("App").create_element()
+            }
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+        }
+
+        let mut app = App {
+            read: Rc::default(),
+            told: Rc::default(),
+        };
+        let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe {
+            quit_emitted: [true; 2],
+            ..Default::default()
+        }));
+        let mut runner = ApplicationRunner::new(Box::new(EnvironmentTestBackend {
+            probe: probe.clone(),
+            next_window: 0,
+            negotiated_size: None,
+        }));
+        let declaration = collect_scene_declarations(&app).unwrap().remove(0);
+        let mut slots = vec![runner.create_slot(&mut app, declaration, false).unwrap()];
+        let mut state = RunnerLoopState::new();
+        let mut run = |app: &mut App| {
+            for _ in 0..5 {
+                ApplicationRunner::run_cycle(runner.backend.as_mut(), app, &mut slots, &mut state)
+                    .unwrap();
+            }
+        };
+        run(&mut app);
+        assert!(app.read.borrow_mut().drain(..).all(|read| read.is_none()));
+        run(&mut app);
+        assert!(app.read.borrow().is_empty(), "nothing to do when idle");
+
+        crate::update_system_preferences(|preferences| {
+            preferences.uses_24_hour_clock = Some(true);
+        });
+        crate::update_system_preferences(|preferences| preferences.first_weekday = Some(0));
+        run(&mut app);
+        assert_eq!(app.told.get(), 1, "both at once");
+        assert_eq!(*app.read.borrow(), [Some(true)]);
+        run(&mut app);
+        assert_eq!(app.read.borrow().len(), 1);
+    }
+
     #[derive(Default)]
     struct EnvironmentRunnerProbe {
         presents: [Vec<InputEnvironment>; 2],
@@ -2530,6 +2655,9 @@ mod tests {
         accessibility: bool,
         accessibility_trees: Vec<crate::accessibility::AccessibilityTree>,
         accessibility_action: Option<crate::accessibility::AccessibilityActionRequest>,
+        remembered: Vec<String>,
+        file_drags: std::collections::VecDeque<crate::file_drop::FileDrag>,
+        attention: Vec<usize>,
     }
 
     struct EnvironmentTestBackend {
@@ -2561,6 +2689,15 @@ mod tests {
                 size: self.negotiated_size.unwrap_or(request.size),
                 probe: self.probe.clone(),
             }))
+        }
+
+        fn create_remembered_window(
+            &mut self,
+            request: WindowCreateRequest,
+            key: &str,
+        ) -> Result<Box<dyn PlatformWindow>> {
+            self.probe.borrow_mut().remembered.push(key.into());
+            self.create_window(request)
         }
 
         fn run_event_loop(
@@ -2602,6 +2739,13 @@ mod tests {
         }
     }
     impl PlatformWindow for EnvironmentTestWindow {
+        fn poll_file_drag(&mut self) -> Option<crate::file_drop::FileDrag> {
+            self.probe.borrow_mut().file_drags.pop_front()
+        }
+        fn request_attention(&mut self) -> bool {
+            self.probe.borrow_mut().attention.push(self.index);
+            true
+        }
         fn focus(&mut self) -> Result<()> {
             self.probe.borrow_mut().dialog_focuses.push(self.index);
             Ok(())
@@ -3702,6 +3846,66 @@ mod tests {
             next_window: 0,
             negotiated_size: None,
         }))
+    }
+
+    #[test]
+    fn a_window_that_remembers_its_frame_is_created_with_its_key() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut app = SceneContractApp::new([true, true]);
+        let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe::default()));
+        let mut runner = menu_runtime_runner(probe.clone());
+        let declare = |window: Window<Text>| WindowDeclaration {
+            key: SceneWindowKey::main(),
+            view: Box::new(window),
+            opens_at_launch: true,
+        };
+        let window = Window::new("Window", Text::new("Text"));
+        let windows = vec![
+            declare(window.clone()),
+            declare(window.clone().remember_frame("notes")),
+        ];
+        runner.create_slots(&mut app, windows).unwrap();
+        assert_eq!(probe.borrow().remembered, ["notes"]);
+    }
+
+    #[test]
+    fn attention_and_notifications_reach_the_platform() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut idle = IdleFixture::new();
+        idle.settle();
+        command::request_attention("idle");
+        command::request_attention("another");
+        let shown = crate::notification::Notification::new("Done").show();
+        idle.cycle();
+        assert_eq!(idle.probe.borrow().attention, [0]);
+        // The test platform has none.
+        assert!(matches!(
+            shown.take_result(),
+            Some(Err(crate::notification::NotificationError::Unsupported(_)))
+        ));
+        idle.settle();
+        assert_eq!(idle.probe.borrow().attention, [0]);
+    }
+
+    #[test]
+    fn files_from_outside_are_handled_after_the_events() {
+        use crate::file_drop::{DroppedFile, DroppedFiles, FileDrag};
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut idle = IdleFixture::new();
+        idle.settle();
+        let files = DroppedFiles::new([DroppedFile::unnamed("")]);
+        let at = crate::geometry::Point::new(5.0, 5.0);
+        idle.probe.borrow_mut().file_drags = [
+            FileDrag::Moved {
+                files: files.clone(),
+                at,
+            },
+            FileDrag::Dropped { files, at },
+        ]
+        .into();
+        assert!(idle.cycle() < PARKED_WAIT);
+        assert!(idle.probe.borrow().file_drags.is_empty());
+        idle.settle();
     }
 
     #[test]

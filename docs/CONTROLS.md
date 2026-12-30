@@ -56,6 +56,10 @@ let format = CalendarFormat::english()
 let view = DatePicker::new(due).format(format);
 ```
 
+`CalendarFormat::system()` has the names of the user's language if it is one of these
+two, English otherwise, and the first day of the week that the system tells. A calendar
+only uses it when asked to.
+
 In a calendar, the arrow keys go to other days and weeks, and Page Up and Page Down to
 other months.
 

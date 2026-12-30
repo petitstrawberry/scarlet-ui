@@ -16,8 +16,8 @@ pub use gesture::{
     DragGestureRecognizer, Gesture, GestureManager, GestureRecognizer, LongPressGestureRecognizer,
     TapGestureRecognizer,
 };
-pub use shortcut::{Shortcut, shortcut_is_registered};
 pub(crate) use shortcut::Registration;
+pub use shortcut::{Shortcut, shortcut_is_registered};
 pub use touch::{
     GesturePhase, TouchArena, TouchChange, TouchDragAxis, TouchFrame, TouchGesture, TouchPhase,
 };
@@ -295,6 +295,44 @@ pub struct KeyModifiers {
 }
 
 impl KeyModifiers {
+    /// Only Shift.
+    pub const SHIFT: Self = Self::from_flags(true, false, false, false);
+    /// Only Control.
+    pub const CONTROL: Self = Self::from_flags(false, true, false, false);
+    /// Only Alt, or Option.
+    pub const ALT: Self = Self::from_flags(false, false, true, false);
+    /// Only Super, Command or Windows.
+    pub const SUPER: Self = Self::from_flags(false, false, false, true);
+
+    /// These modifiers from flags, as window systems report them.
+    pub const fn from_flags(shift: bool, control: bool, alt: bool, super_key: bool) -> Self {
+        Self {
+            shift,
+            control,
+            alt,
+            super_key,
+        }
+    }
+
+    /// Add the modifier of application shortcuts: Command on macOS, Control
+    /// elsewhere. [`primary`](Self::primary) is then `true`.
+    ///
+    /// ```
+    /// use scarlet_ui_core::event::KeyModifiers;
+    ///
+    /// let redo = KeyModifiers::SHIFT.with_primary();
+    /// assert!(redo.shift && redo.primary());
+    /// assert_eq!(KeyModifiers::SHIFT | KeyModifiers::ALT, KeyModifiers::from_flags(true, false, true, false));
+    /// ```
+    pub fn with_primary(mut self) -> Self {
+        if cfg!(target_os = "macos") {
+            self.super_key = true;
+        } else {
+            self.control = true;
+        }
+        self
+    }
+
     /// Returns the application shortcut modifier state.
     ///
     /// Uses Command (Super/Meta) on macOS and Control on other platforms.
@@ -321,6 +359,20 @@ impl KeyModifiers {
             control: false,
             alt: false,
             super_key: false,
+        }
+    }
+}
+
+/// The modifiers of both.
+impl core::ops::BitOr for KeyModifiers {
+    type Output = Self;
+
+    fn bitor(self, other: Self) -> Self {
+        Self {
+            shift: self.shift || other.shift,
+            control: self.control || other.control,
+            alt: self.alt || other.alt,
+            super_key: self.super_key || other.super_key,
         }
     }
 }
