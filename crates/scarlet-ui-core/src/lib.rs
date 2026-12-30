@@ -193,6 +193,10 @@ pub use views::{
     VectorImageData, VectorTriangle, VerticalSizeClass, WindowSizeClass,
 };
 pub use views::{
+    AutomaticButtonStyle, AutomaticToggleStyle, ButtonLabel, ButtonStyle, ButtonStyleConfig,
+    StandardButton, StandardToggle, ToggleStyle, ToggleStyleConfig,
+};
+pub use views::{
     Button, ChromeStyle, ElevationRole, FlowStack, GeometryReader, GlassMaterial, HStack,
     LazyVStack, Rectangle, Spacer, SplitAxis, SplitAxisPolicy, SplitView, Surface, SurfaceRole,
     SurfaceStyle, Text, TextField, TextStyle, TextTone, VStack, Window, WindowContentLayout,
@@ -290,6 +294,10 @@ pub mod prelude {
     pub use crate::views::{
         Alert, AlertButton, ImagePhase, Markdown, MarkdownView, RichText, TextAlignment, TextSpan,
         Toast, ToastTone,
+    };
+    pub use crate::views::{
+        AutomaticButtonStyle, AutomaticToggleStyle, ButtonStyle, ButtonStyleConfig, ToggleStyle,
+        ToggleStyleConfig,
     };
     pub use crate::views::{
         Badge, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, Drawing,

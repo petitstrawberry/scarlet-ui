@@ -11,6 +11,7 @@ use crate::renderer::PaintContext;
 use crate::state::Listenable;
 use crate::view::View;
 use crate::views::button::ButtonRenderObject;
+use crate::views::button_style::ButtonFace;
 use crate::views::{IconView, style};
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};
@@ -278,7 +279,10 @@ fn corner_radius(mut view: &dyn Element) -> f32 {
     let size = view.bounds().size;
     loop {
         let object = view.render_object();
-        if object.is_some_and(|object| object.as_any().is::<ButtonRenderObject>()) {
+        if object.is_some_and(|object| {
+            let object = object.as_any();
+            object.is::<ButtonRenderObject>() || object.is::<ButtonFace>()
+        }) {
             let bounds = Rect::new(Point::ZERO, size);
             return style::radius_for(bounds, style::metrics().control_radius);
         }

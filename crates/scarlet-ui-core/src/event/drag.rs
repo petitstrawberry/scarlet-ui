@@ -86,6 +86,7 @@ pub(super) fn only_clicks(element: &dyn Element) -> bool {
         let object = object.as_any();
         object.is::<crate::views::ButtonRenderObject>()
             || object.is::<crate::views::ToggleRenderObject>()
+            || crate::views::is_styled_control(object)
             || object.is::<crate::views::LinkRenderObject>()
             || object
                 .downcast_ref::<ControlRenderObject>()

@@ -8,7 +8,7 @@ mod date;
 pub(crate) mod disclosure;
 mod field;
 mod gauge;
-mod host;
+pub(in crate::views) mod host;
 mod hsv;
 #[cfg(test)]
 mod motion_tests;

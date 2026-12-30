@@ -1163,7 +1163,9 @@ impl Alert {
         let button = |index: usize, width: f32| -> Box<dyn View> {
             let choice = &self.buttons[index];
             let chosen = choice.chosen(dismiss);
-            let mut button = Button::new(choice.label.clone()).on_click(move || chosen());
+            let mut button = Button::new(choice.label.clone())
+                .on_click(move || chosen())
+                .ignoring_styles();
             if choice.role == ButtonRole::Destructive {
                 button = button
                     .background_color(SystemColor::Error)
