@@ -587,6 +587,45 @@ fn batched_materials_keep_independent_capture_and_work_buffer_contents() {
     }
 }
 
+/// Wide blurs are done in smaller images, from the same copies as the others.
+#[test]
+fn a_wide_blur_between_narrow_ones_keeps_what_is_behind_it() {
+    let Some(context) = context() else {
+        return;
+    };
+    for wide in [20., 40.] {
+        let mut renderer = SgfxPaintEncoder::new(400, 100, false).unwrap();
+        renderer.set_analytic_glass(true);
+        let target = renderer.target_texture(0).unwrap();
+        let mut resources = context.create_resources(renderer.resource_table());
+        let image = context.create_image(400, 100, TextureFormat::Bgra8Unorm);
+        resources.map_image(target, image.unwrap()).unwrap();
+        let mut paint = PaintContext::new();
+        for (rect, blur) in [
+            (Rect::from_xywh(10., 20., 40., 60.), 4.),
+            (Rect::from_xywh(350., 20., 40., 60.), 4.),
+            (Rect::from_xywh(160., 20., 80., 60.), wide),
+        ] {
+            paint.refractive_glass_rounded_rect(rect, 12., blur, Color::TRANSPARENT, 1.);
+        }
+        renderer
+            .encode_frame(
+                &mut context.create_queue().executor(&mut resources),
+                0,
+                None,
+                &paint,
+                Color::rgb(0., 1., 0.),
+                1000,
+                &[(0, 0, 400, 100)],
+            )
+            .unwrap();
+        let pixels = resources.read_texture(target).unwrap();
+        for x in [30, 200, 370] {
+            assert_eq!(rgba(&pixels, 400, x, 50), [0, 255, 0, 255], "{wide} at {x}");
+        }
+    }
+}
+
 #[test]
 fn retained_scroll_tiles_match_direct_pixels_including_local_glass() {
     use scarlet_ui_core::geometry::Point;

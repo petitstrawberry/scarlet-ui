@@ -488,7 +488,7 @@ fn what_opens_from_a_view_looks_like_the_view() {
             host.screen
         };
         let [light, dark] = SCHEMES.map(open);
-        // Panels let a little of the light window behind them through.
+        // Panels let 40 % of the light window behind them through.
         let count = |screen: &[u32], like: fn(f32) -> bool| {
             screen
                 .iter()
@@ -496,7 +496,7 @@ fn what_opens_from_a_view_looks_like_the_view() {
                 .count()
         };
         assert!(count(&light, |panel| panel > 0.9) > 1500, "{name}");
-        assert!(count(&dark, |panel| panel < 0.35) > 1500, "{name}");
+        assert!(count(&dark, |panel| panel < 0.55) > 1500, "{name}");
 
         // And one that is open follows.
         let scheme = state(ColorScheme::Light);

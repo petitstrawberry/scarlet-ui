@@ -342,7 +342,9 @@ impl Resources {
                 }
                 pass.end().map_err(stage)
             };
-        for images in &self.images {
+        // At full resolution the blur ends up in the copies, and clears all that
+        // is between its materials. The others have read them by then.
+        for images in self.images.iter().rev() {
             let quads = |area: fn(&Regions) -> PixelBounds, from: &Images, side: usize| {
                 (regions.iter())
                     .filter(|(_, reduction, _)| *reduction == images.reduction)

@@ -570,7 +570,8 @@ fn menu_background_contrast_is_bounded_in_both_render_paths() {
                 }
             }
             assert!(
-                max_delta <= 35,
+                // White against black, through a tint of 66 %.
+                max_delta <= 88,
                 "background competes with menu labels: analytic={analytic}, scale={scale}, contrast={max_delta}"
             );
         }

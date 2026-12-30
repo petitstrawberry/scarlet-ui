@@ -264,6 +264,22 @@ fn glass_shadow_layers(
     (near_shadow, line_opacity * line)
 }
 
+/// What a tint makes of what is behind it. Both are premultiplied, `one` is
+/// the full value of a channel.
+///
+/// More of the color shows than of the shape: text stays legible, as that
+/// depends on how bright its background is, and the glass still looks like one.
+pub(crate) fn glass_material(tint: [f32; 4], behind: [f32; 4], one: f32) -> [f32; 4] {
+    let through = 1.0 - tint[3] / one;
+    let vivid = through.max((3.0 * through).min(0.5));
+    let gray = 0.2126 * behind[0] + 0.7152 * behind[1] + 0.0722 * behind[2];
+    let alpha = tint[3] + behind[3] * through;
+    let color = |c: usize| {
+        (tint[c] + gray * through + (behind[c] - gray) * vivid).clamp(0.0, alpha.max(0.0))
+    };
+    [color(0), color(1), color(2), alpha]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
