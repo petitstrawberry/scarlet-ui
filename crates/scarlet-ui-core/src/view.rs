@@ -573,9 +573,10 @@ pub trait ViewExt: View {
     /// Give this view a ratio of width to height
     ///
     /// It gets the largest size of that ratio that fits in the offered space,
-    /// or with [`ContentMode::Fill`] the smallest that covers it. The view is
-    /// centered where the space has other proportions. If only one side of the
-    /// space is limited, as in a `ScrollView`, the other follows from it.
+    /// or with [`ContentMode::Fill`] the smallest that covers it. In a space of
+    /// other proportions that has to be taken whole, such as a `frame` with both
+    /// sides, it is centered. If only one side of the space is limited, as in a
+    /// `ScrollView`, the other follows from it.
     ///
     /// ```
     /// use scarlet_ui_core::prelude::*;

@@ -18,9 +18,10 @@ let screen = Rectangle::new()
 ```
 
 `ContentMode::Fit` makes the view as large as fits in the room, and
-`ContentMode::Fill` as small as covers it. The view is centered where the room
-has other proportions. Where only one side of the room is limited, such as the
-width in a vertical `ScrollView`, the other follows from it in both modes.
+`ContentMode::Fill` as small as covers it. A `frame` with both sides has to be
+taken whole; the view is in the middle of it, whatever the alignment of the
+frame. Where only one side of the room is limited, such as the width in a
+vertical `ScrollView`, the other follows from it in both modes.
 
 With `Fill`, the view extends past the room in one direction. Clip it where that
 must not show:
