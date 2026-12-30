@@ -1131,6 +1131,18 @@ pub trait ViewExt: View {
         crate::views::modifiers::Clip::new(self, radius)
     }
 
+    /// Put a count or a dot on the top right corner of this view.
+    ///
+    /// Takes a number, a `bool` for a dot, or a [`Badge`](crate::Badge). Zero
+    /// and `false` show nothing. The badge takes no room in the layout, and is
+    /// read together with the view by assistive technology.
+    fn badge(self, badge: impl Into<crate::views::Badge>) -> crate::views::BadgeView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::BadgeView::new(self, badge.into())
+    }
+
     /// Draw a sharp border over this view.
     ///
     /// The border is painted on top of the view and kept inside its bounds. It

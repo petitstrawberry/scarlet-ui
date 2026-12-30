@@ -11,6 +11,7 @@ use crate::icon::{Icon, IconStyle};
 use crate::renderer::PaintContext;
 use crate::state::State;
 use crate::view::View;
+use crate::views::Badge;
 use crate::views::navigation::view::{NavigationPresentation, NavigationSidebarStyle};
 use crate::views::reaction::{self, Mark, Press, Slide, Span};
 use crate::views::style;
@@ -411,6 +412,7 @@ fn grown_panel(panel: Rect, mark: Mark) -> Rect {
 pub(crate) struct NavigationSidebar {
     labels: Vec<String>,
     icons: Vec<Option<Icon>>,
+    badges: Vec<Option<Badge>>,
     selection_callbacks: Vec<Option<Rc<dyn Fn()>>>,
     selected_index: State<usize>,
     shows_icons: bool,
@@ -434,6 +436,7 @@ impl NavigationSidebar {
         Self {
             labels,
             icons,
+            badges: Vec::new(),
             selection_callbacks,
             selected_index,
             shows_icons,
@@ -448,6 +451,11 @@ impl NavigationSidebar {
 impl NavigationSidebar {
     pub(crate) fn sidebar_style(mut self, style: NavigationSidebarStyle) -> Self {
         self.sidebar_style = style;
+        self
+    }
+
+    pub(crate) fn badges(mut self, badges: Vec<Option<Badge>>) -> Self {
+        self.badges = badges;
         self
     }
 }
@@ -469,6 +477,7 @@ impl View for NavigationSidebar {
 pub(crate) struct NavigationSidebarRenderObject {
     labels: Vec<String>,
     icons: Vec<Option<Icon>>,
+    badges: Vec<Option<Badge>>,
     selection_callbacks: Vec<Option<Rc<dyn Fn()>>>,
     selected_index: State<usize>,
     selection_value: usize,
@@ -497,6 +506,7 @@ impl NavigationSidebarRenderObject {
         Self {
             labels: view.labels.clone(),
             icons: view.icons.clone(),
+            badges: view.badges.clone(),
             selection_callbacks: view.selection_callbacks.clone(),
             selected_index: view.selected_index.clone(),
             selection_value: view.selected_index.get(),
@@ -713,6 +723,37 @@ impl NavigationSidebarRenderObject {
 
     pub(crate) fn labels(&self) -> &[String] {
         &self.labels
+    }
+
+    pub(crate) fn badge(&self, index: usize) -> Option<&Badge> {
+        self.badges.get(index).and_then(Option::as_ref)
+    }
+
+    /// Paint the badge of an item in a bar on its icon, or after its text.
+    fn paint_bar_badge(
+        &self,
+        ctx: &mut PaintContext<'_>,
+        index: usize,
+        icon: Option<Point>,
+        text: Rect,
+    ) {
+        let Some(badge) = self.badge(index) else {
+            return;
+        };
+        if let Some(icon) = icon {
+            let size = self.icon_size as f32;
+            badge.paint_on_corner(ctx, Point::new(icon.x + size, icon.y), size);
+        } else {
+            badge.paint(ctx, text.right() + 4.0, text.center().y);
+        }
+    }
+
+    /// Paint the badge of a row at its end.
+    fn paint_row_badge(&self, ctx: &mut PaintContext<'_>, index: usize, row: Rect) {
+        if let Some(badge) = self.badge(index) {
+            let left = row.right() - 12.0 - badge.size().width;
+            badge.paint(ctx, left, row.center().y);
+        }
     }
 
     /// The region that [`Self::index_at_point`] maps to a destination.
@@ -933,25 +974,24 @@ impl NavigationSidebarRenderObject {
         let icon_size = self.icon_size as f32;
         let content_height = text_height + if icon.is_some() { icon_size + 4.0 } else { 0.0 };
         let top = item.origin.y + (item.size.height - content_height) * 0.5;
+        let icon_origin = Point::new(item.origin.x + (item.size.width - icon_size) * 0.5, top);
         if let Some(icon) = icon {
             crate::views::icon::paint_icon(
                 ctx,
-                Point::new(item.origin.x + (item.size.width - icon_size) * 0.5, top),
+                icon_origin,
                 icon_size,
                 icon,
                 self.icon_style,
                 self.icon_color.unwrap_or(color),
             );
         }
-        ctx.draw_text(
-            Point::new(
-                item.origin.x + (item.size.width - text_width as f32) * 0.5,
-                top + if icon.is_some() { icon_size + 4.0 } else { 0.0 },
-            ),
-            label.clone(),
-            color,
-            self.font_size,
+        let text_origin = Point::new(
+            item.origin.x + (item.size.width - text_width as f32) * 0.5,
+            top + if icon.is_some() { icon_size + 4.0 } else { 0.0 },
         );
+        ctx.draw_text(text_origin, label.clone(), color, self.font_size);
+        let text = Rect::new(text_origin, Size::new(text_width as f32, text_height));
+        self.paint_bar_badge(ctx, index, icon.map(|_| icon_origin), text);
     }
 
     fn floating_row(&self, origin: Point, index: usize) -> Rect {
@@ -1052,6 +1092,7 @@ impl NavigationSidebarRenderObject {
                 color,
                 self.font_size,
             );
+            self.paint_row_badge(ctx, index, row);
         }
         ctx.pop_clip();
     }
@@ -1199,6 +1240,14 @@ impl NavigationSidebarRenderObject {
                 text_color,
                 self.font_size,
             );
+            if let Some(content) = bottom_content {
+                let size = Size::new(text_width as f32, text_height as f32);
+                let text = Rect::new(content.text_origin, size);
+                self.paint_bar_badge(ctx, index, content.icon_origin, text);
+            } else {
+                let row = Rect::from_xywh(origin.x + x, origin.y + y, item_width, item_height);
+                self.paint_row_badge(ctx, index, row);
+            }
         }
 
         if width > 0.0 && self.presentation == NavigationPresentation::BottomBar {
@@ -1348,6 +1397,7 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
         let policy_changed = self.presentation_policy != view.presentation;
         let changed = self.labels != view.labels
             || self.icons != view.icons
+            || self.badges != view.badges
             || self.selection_value != selection
             || self.shows_icons != view.shows_icons
             || self.icon_style != view.icon_style
@@ -1367,6 +1417,7 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
         }
         self.labels.clone_from(&view.labels);
         self.icons.clone_from(&view.icons);
+        self.badges.clone_from(&view.badges);
         // Actions and bindings must refresh even when no pixels changed.
         self.selection_callbacks
             .clone_from(&view.selection_callbacks);

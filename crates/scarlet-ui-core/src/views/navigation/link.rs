@@ -7,6 +7,7 @@
 use super::NavigationHeader;
 use crate::icon::Icon;
 use crate::view::View;
+use crate::views::Badge;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -36,6 +37,7 @@ use alloc::string::String;
 pub struct NavigationLink {
     label: String,
     icon: Option<Icon>,
+    pub(crate) badge: Option<Badge>,
     /// The closure that builds the content view, wrapped in Rc for Clone-ability
     pub(crate) content_builder: Rc<dyn Fn() -> Box<dyn View>>,
     /// Optional callback invoked when the link becomes selected.
@@ -48,6 +50,7 @@ impl Clone for NavigationLink {
         Self {
             label: self.label.clone(),
             icon: self.icon,
+            badge: self.badge.clone(),
             content_builder: Rc::clone(&self.content_builder),
             on_select: self.on_select.clone(),
             header: self.header.clone(),
@@ -84,6 +87,7 @@ impl NavigationLink {
         Self {
             label: label.into(),
             icon: None,
+            badge: None,
             content_builder: Rc::new(builder),
             on_select: None,
             header: None,
@@ -104,6 +108,13 @@ impl NavigationLink {
     /// The updated navigation link.
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Show a count or a dot at the end of the link, or on its icon in a bar.
+    /// See [`Badge`].
+    pub fn badge(mut self, badge: impl Into<Badge>) -> Self {
+        self.badge = Some(badge.into()).filter(Badge::is_shown);
         self
     }
 

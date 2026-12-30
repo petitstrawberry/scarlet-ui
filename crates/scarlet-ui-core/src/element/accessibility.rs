@@ -18,8 +18,8 @@ use crate::pipeline::PipelineId;
 use crate::views::menu::MenuRenderObject;
 use crate::views::navigation::NavigationSidebarRenderObject;
 use crate::views::{
-    Button, CanvasRenderObject, IconView, Image, Menu, MenuAction, MenuItem, ProgressView, Select,
-    SelectRenderObject, Slider, SliderRenderObject, Text, TextField, TextFieldRenderObject,
+    Badge, Button, CanvasRenderObject, IconView, Image, Menu, MenuAction, MenuItem, ProgressView,
+    Select, SelectRenderObject, Slider, SliderRenderObject, Text, TextField, TextFieldRenderObject,
     TextRenderObject, TextView, TextViewRenderObject, Toggle, ToggleRenderObject,
 };
 use alloc::string::String;
@@ -191,11 +191,13 @@ pub(super) fn describe(view: &dyn Any, object: &dyn Any) -> Option<Accessibility
             .iter()
             .enumerate()
             .map(|(index, label)| {
+                let badge = sidebar.badge(index).map(Badge::spoken).unwrap_or_default();
                 AccessibilityPart::new(
                     index as u32 + 1,
                     sidebar.item_rect(index),
                     AccessibilityProperties::new(AccessibilityRole::Tab)
                         .label(label.as_str())
+                        .value(badge)
                         .selected(index == selected)
                         .actions(ACTIVATE),
                 )

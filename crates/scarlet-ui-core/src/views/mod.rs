@@ -3,6 +3,7 @@
 //! This module provides common View implementations like Window, Text, Button, etc.
 
 mod adaptive;
+pub(crate) mod badge;
 mod button;
 mod canvas;
 pub mod containers;
@@ -61,6 +62,7 @@ mod toggle;
 mod window;
 
 pub use adaptive::{HorizontalSizeClass, VerticalSizeClass, WindowSizeClass};
+pub use badge::{Badge, BadgeView};
 pub use button::{Button, ButtonCallback, ButtonRenderObject};
 pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, CanvasView};
 pub use content_shell::ContentShell;

@@ -188,12 +188,12 @@ pub use views::modifiers::{
     SafeArea, SetSize, TransformView, TransitionView,
 };
 pub use views::{
-    Alert, AlertButton, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation,
-    GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
-    ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select,
-    SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView,
-    Table, TableColumn, TableSort, Toast, ToastTone, Toggle, VectorImageData, VectorTriangle,
-    VerticalSizeClass, WindowSizeClass,
+    Alert, AlertButton, Badge, BadgeView, BitmapImage, CanvasView, ContentShell, Divider,
+    DividerOrientation, GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit,
+    ImageSource, ListView, ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection,
+    ScrollbarVisibility, Select, SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem,
+    TabPane, TabStyle, TabView, Table, TableColumn, TableSort, Toast, ToastTone, Toggle,
+    VectorImageData, VectorTriangle, VerticalSizeClass, WindowSizeClass,
 };
 pub use views::{
     Button, ChromeStyle, ElevationRole, FlowStack, GeometryReader, GlassMaterial, HStack,
@@ -282,11 +282,11 @@ pub mod prelude {
         Toast, ToastTone,
     };
     pub use crate::views::{
-        BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
-        HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView, ProgressView,
-        ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select, SelectStyle,
-        Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView, Table,
-        TableColumn, TableSort, Toggle, VectorImageData, VectorTriangle, VerticalSizeClass,
+        Badge, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView,
+        HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
+        ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select,
+        SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView,
+        Table, TableColumn, TableSort, Toggle, VectorImageData, VectorTriangle, VerticalSizeClass,
         WindowSizeClass,
     };
     pub use crate::views::{
