@@ -2910,8 +2910,14 @@ impl CpuPaintRenderer {
                     (0.0, 0.0, 0.0)
                 };
                 let mut output = [0.0; 4];
+                // Without a blur this is only a wash.
+                let tinted = if blur {
+                    crate::glass::glass_material(tint, filtered, 255.0)
+                } else {
+                    core::array::from_fn(|c| tint[c] + filtered[c] * (1.0 - tint_alpha))
+                };
                 for c in 0..4 {
-                    let mut material = tint[c] + filtered[c] * (1.0 - tint_alpha);
+                    let mut material = tinted[c];
                     let shadow_target = if c == 3 { 255. } else { 0. };
                     material += (shadow_target - material) * near;
                     material += (255. - material) * light;

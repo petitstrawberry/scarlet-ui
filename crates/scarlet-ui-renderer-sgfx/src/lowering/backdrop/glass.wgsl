@@ -99,7 +99,13 @@ fn specular_lobe(cosine: f32) -> f32 {
         sample_position += e.yz * min(tangent * thickness * 1.65, thickness * 1.4) * p.optics.y;
     }
     let background = textureSampleLevel(source, linear_sampler, sample_position / (vec2<f32>(textureDimensions(source)) * p.optics.x), 0.0);
-    var material = vec4(p.tint.rgb * p.tint.a, p.tint.a) + background * (1.0 - p.tint.a);
+    // Match core::glass_material: more of the color shows than of the shape.
+    let through = 1.0 - p.tint.a;
+    let vivid = max(through, min(0.5, 3.0 * through));
+    let gray = vec3(dot(background.rgb, vec3(0.2126, 0.7152, 0.0722)));
+    let alpha = p.tint.a + background.a * through;
+    let color = p.tint.rgb * p.tint.a + gray * through + (background.rgb - gray) * vivid;
+    var material = vec4(clamp(color, vec3(0.0), vec3(alpha)), alpha);
     let reflection_t = clamp(1.0 - max(e.x, 0.0) / max(bezel, 0.0001), 0.0, 1.0);
     let normal_xy = reflection_t * reflection_t;
     let normal_z = sqrt(max(1.0 - normal_xy * normal_xy, 0.0));

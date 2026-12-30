@@ -385,7 +385,12 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
         let palette = ColorPalette::current();
         let radius = style::radius_for(rect, self.corner_radius);
         let fill = self.resolved_fill(&palette);
-        style::elevation_shadow(ctx, rect, radius, palette.shadow(), self.elevation);
+        let shadow = if self.diffuse && self.material.is_some() {
+            style::glass_shadow
+        } else {
+            style::elevation_shadow
+        };
+        shadow(ctx, rect, radius, palette.shadow(), self.elevation);
         if let Some(material) = self.material {
             if self.diffuse {
                 style::paint_reading_material(ctx, rect, radius, material);
