@@ -1677,6 +1677,7 @@ impl WidgetFactory {
             hstack![
                 Toggle::new(self.toggle_off.clone()).accessibility_label("First toggle"),
                 Text::new(if self.toggle_off.get() { "On" } else { "Off" })
+                    .reserve_width_for(["Off", "On"])
                     .text_style(TextStyle::Callout)
                     .tone(TextTone::Secondary),
             ]
@@ -1685,6 +1686,7 @@ impl WidgetFactory {
             hstack![
                 Toggle::new(self.toggle_on.clone()).accessibility_label("Second toggle"),
                 Text::new(if self.toggle_on.get() { "On" } else { "Off" })
+                    .reserve_width_for(["Off", "On"])
                     .text_style(TextStyle::Callout)
                     .tone(TextTone::Secondary),
             ]
@@ -2122,6 +2124,7 @@ impl WidgetFactory {
                 "Saved {} times. Save again to change the real backdrop behind the glass.",
                 self.study_count.get()
             ))
+            .monospaced_digits()
             .text_style(TextStyle::Callout)
             .tone(TextTone::Secondary),
             Divider::new().frame(width, 1.0),
