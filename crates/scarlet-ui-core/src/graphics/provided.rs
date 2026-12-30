@@ -206,7 +206,9 @@ mod tests {
 
     #[test]
     fn letters_that_join_stay_together_and_others_are_shared() {
-        let cut = |text| units(text).collect::<Vec<_>>();
+        fn cut(text: &str) -> Vec<&str> {
+            units(text).collect()
+        }
         assert_eq!(
             cut("日本語、か\u{3099}"),
             ["日", "本", "語", "、", "か\u{3099}"]
@@ -215,7 +217,8 @@ mod tests {
         assert_eq!(cut("مرحبا"), ["مرحبا"]);
         assert_eq!(cut("हिन्दी字"), ["हिन्दी", "字"]);
         assert_eq!(cut("👩\u{200d}💻✓"), ["👩\u{200d}💻", "✓"]);
-        assert_eq!(cut(&"ب".repeat(30)).len(), 2);
+        let long = "ب".repeat(30);
+        assert_eq!(cut(&long).len(), 2);
         assert!(cut("").is_empty());
     }
 }
