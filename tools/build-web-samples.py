@@ -179,6 +179,8 @@ def normalize_api_docs(docs: Path) -> None:
         'trait.impl/scarlet_ui_core/file_drop/trait.FileContents.js',
         'trait.impl/scarlet_ui_core/preview/trait.PreviewSession.js',
         'trait.impl/scarlet_ui_core/preview/trait.PreviewLibrary.js',
+        'trait.impl/scarlet_ui_core/views/containers/custom/trait.Layout.js',
+        'trait.impl/scarlet_ui_core/views/containers/custom/trait.LayoutValueKey.js',
     }
     empty_implementors = '''(function() {
     const implementors = {};
@@ -204,7 +206,12 @@ def normalize_api_docs(docs: Path) -> None:
             if relative.as_posix() not in empty_traits:
                 continue
             canonical = root.joinpath(*relative.parts[1:]).with_suffix('.html')
-            if not canonical.is_file() or '<div id="implementors-list"></div>' not in canonical.read_text():
+            page = canonical.read_text() if canonical.is_file() else ''
+            # Traits of private modules have their page where they are exported.
+            moved = re.search(r'http-equiv="refresh" content="0;URL=([^"]+)"', page)
+            if moved:
+                page = (canonical.parent / moved[1]).read_text()
+            if '<div id="implementors-list"></div>' not in page:
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(empty_implementors)

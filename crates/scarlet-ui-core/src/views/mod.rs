@@ -160,5 +160,8 @@ pub use modifiers::{
 };
 
 // Re-export containers for convenience
-pub use containers::{FlowStack, HStack, VStack, ZStack, ZStackRenderObject};
+pub use containers::{
+    FlowStack, HStack, Layout, LayoutChild, LayoutChildren, LayoutValueKey, LayoutView, VStack,
+    ZStack, ZStackRenderObject,
+};
 pub use geometry_reader::GeometryReader;
