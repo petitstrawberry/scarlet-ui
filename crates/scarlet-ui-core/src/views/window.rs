@@ -319,6 +319,7 @@ pub struct Window<V: View> {
     window_geometry_insets: EdgeInsets,
     shadow: WindowShadow,
     scene_key: Option<String>,
+    remembered_frame: Option<String>,
     opens_at_launch: bool,
     content: V,
 }
@@ -358,6 +359,11 @@ pub trait WindowViewInfo {
     ///
     /// Minimum and maximum window sizes plus the resizable flag.
     fn window_size_limits(&self) -> WindowSizeLimits;
+
+    /// The key under which the window keeps its size and position.
+    fn remembered_frame(&self) -> Option<&str> {
+        None
+    }
 
     /// Return the selected owner of the visible window frame.
     ///
@@ -438,6 +444,7 @@ impl<V: View> Window<V> {
             window_geometry_insets: EdgeInsets::ZERO,
             shadow: WindowShadow::PlatformDefault,
             scene_key: None,
+            remembered_frame: None,
             opens_at_launch: true,
             content,
         }
@@ -610,6 +617,28 @@ impl<V: View> Window<V> {
 
     pub fn placement(mut self, placement: WindowPlacement) -> Self {
         self.placement = placement;
+        self
+    }
+
+    /// Open the window next time with the size and position it was left with,
+    /// and maximized if it was.
+    ///
+    /// They are kept in a small file of the user under the
+    /// [`app_id`](Self::app_id) and `key`, which is a different one for each
+    /// window. [`size`](Self::size) and [`placement`](Self::placement) are for
+    /// the first time. A window is never placed where no monitor is any more.
+    ///
+    /// Has no effect in browsers and on Scarlet, where the application does not
+    /// place its windows. On Wayland only the size is kept.
+    ///
+    /// ```no_run
+    /// # use scarlet_ui_core::prelude::*;
+    /// let window = Window::new("Notes", Text::new("Hello"))
+    ///     .app_id("org.example.notes")
+    ///     .remember_frame("main");
+    /// ```
+    pub fn remember_frame(mut self, key: impl Into<String>) -> Self {
+        self.remembered_frame = Some(key.into());
         self
     }
 
@@ -832,6 +861,7 @@ impl<V: View + Clone> Clone for Window<V> {
             window_geometry_insets: self.window_geometry_insets,
             shadow: self.shadow,
             scene_key: self.scene_key.clone(),
+            remembered_frame: self.remembered_frame.clone(),
             opens_at_launch: self.opens_at_launch,
             content: self.content.clone(),
             content_safe_area_edges: self.content_safe_area_edges,
@@ -875,6 +905,10 @@ impl<V: View + Clone> WindowViewInfo for Window<V> {
         .with_corner_radius(self.corner_radius)
         .with_window_geometry_insets(insets)
         .with_shadow_elevation(shadow_elevation)
+    }
+
+    fn remembered_frame(&self) -> Option<&str> {
+        self.remembered_frame.as_deref()
     }
 
     fn window_size_limits(&self) -> WindowSizeLimits {
@@ -2109,6 +2143,10 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
 
     fn get_window_size_limits(&self) -> Option<WindowSizeLimits> {
         Some(self.view.window_size_limits())
+    }
+
+    fn remembered_frame(&self) -> Option<String> {
+        self.view.remembered_frame().map(String::from)
     }
 
     fn set_modal_views(&mut self, views: &mut Vec<Box<dyn View>>) -> bool {
