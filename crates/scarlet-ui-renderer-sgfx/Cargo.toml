@@ -27,6 +27,6 @@ path = "src/lib.rs"
 web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-sgfx-backend-wgpu = { git = "https://github.com/petitstrawberry/sgfx", rev = "da924ea9ebd4d4a5e1f8bec53e31c39de697f190" }
+sgfx-backend-wgpu = { git = "https://github.com/petitstrawberry/sgfx", rev = "570855384f6a75ebd8f23d84dca29c6de65bdbb3" }
 wgpu = "24"
 pollster = "0.4"

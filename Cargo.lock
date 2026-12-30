@@ -2906,14 +2906,14 @@ dependencies = [
 [[package]]
 name = "sgfx"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/sgfx?rev=da924ea9ebd4d4a5e1f8bec53e31c39de697f190#da924ea9ebd4d4a5e1f8bec53e31c39de697f190"
+source = "git+https://github.com/petitstrawberry/sgfx?rev=570855384f6a75ebd8f23d84dca29c6de65bdbb3#570855384f6a75ebd8f23d84dca29c6de65bdbb3"
 dependencies = [
  "gpu-raw",
  "pollster",
  "raw-window-handle",
  "scarlet-os",
  "scarlet-std",
- "sgfx-backend-abi 1.0.0 (git+https://github.com/petitstrawberry/sgfx?rev=da924ea9ebd4d4a5e1f8bec53e31c39de697f190)",
+ "sgfx-backend-abi 1.0.0 (git+https://github.com/petitstrawberry/sgfx?rev=570855384f6a75ebd8f23d84dca29c6de65bdbb3)",
  "sgfx-backend-loader",
  "sgfx-backend-wgpu",
  "sgfx-core",
@@ -2928,21 +2928,21 @@ source = "git+https://github.com/petitstrawberry/sgfx?rev=5500f7aa19b80f1c3bc9cd
 [[package]]
 name = "sgfx-backend-abi"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/sgfx?rev=da924ea9ebd4d4a5e1f8bec53e31c39de697f190#da924ea9ebd4d4a5e1f8bec53e31c39de697f190"
+source = "git+https://github.com/petitstrawberry/sgfx?rev=570855384f6a75ebd8f23d84dca29c6de65bdbb3#570855384f6a75ebd8f23d84dca29c6de65bdbb3"
 
 [[package]]
 name = "sgfx-backend-loader"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/sgfx?rev=da924ea9ebd4d4a5e1f8bec53e31c39de697f190#da924ea9ebd4d4a5e1f8bec53e31c39de697f190"
+source = "git+https://github.com/petitstrawberry/sgfx?rev=570855384f6a75ebd8f23d84dca29c6de65bdbb3#570855384f6a75ebd8f23d84dca29c6de65bdbb3"
 dependencies = [
  "scarlet-std",
- "sgfx-backend-abi 1.0.0 (git+https://github.com/petitstrawberry/sgfx?rev=da924ea9ebd4d4a5e1f8bec53e31c39de697f190)",
+ "sgfx-backend-abi 1.0.0 (git+https://github.com/petitstrawberry/sgfx?rev=570855384f6a75ebd8f23d84dca29c6de65bdbb3)",
 ]
 
 [[package]]
 name = "sgfx-backend-wgpu"
 version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/sgfx?rev=da924ea9ebd4d4a5e1f8bec53e31c39de697f190#da924ea9ebd4d4a5e1f8bec53e31c39de697f190"
+source = "git+https://github.com/petitstrawberry/sgfx?rev=570855384f6a75ebd8f23d84dca29c6de65bdbb3#570855384f6a75ebd8f23d84dca29c6de65bdbb3"
 dependencies = [
  "bytemuck",
  "naga",
