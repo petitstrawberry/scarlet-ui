@@ -118,15 +118,24 @@ impl Badge {
         }
     }
 
-    pub(crate) fn size(&self) -> Size {
+    /// The height alone, for which no text has to be measured.
+    pub(crate) fn height(&self) -> f32 {
         match self.mark {
-            Mark::None => Size::ZERO,
-            Mark::Dot => Size::new(DOT, DOT),
-            Mark::Count(_) => {
-                let width = measure_text_sized(&self.text(), FONT_SIZE).0 as f32;
-                Size::new((width + 2.0 * PADDING).max(HEIGHT), HEIGHT)
-            }
+            Mark::None => 0.0,
+            Mark::Dot => DOT,
+            Mark::Count(_) => HEIGHT,
         }
+    }
+
+    pub(crate) fn size(&self) -> Size {
+        let height = self.height();
+        let width = if matches!(self.mark, Mark::Count(_)) {
+            let text = measure_text_sized(&self.text(), FONT_SIZE).0 as f32;
+            (text + 2.0 * PADDING).max(height)
+        } else {
+            height
+        };
+        Size::new(width, height)
     }
 
     /// Paint it from `left` on, with its middle at a height.
@@ -288,7 +297,7 @@ impl BadgeRenderObject {
         } else {
             let middle = 3.0;
             // A round corner has less below the mark, so it goes further in.
-            let mark = self.badge.size().height / 2.0;
+            let mark = self.badge.height() / 2.0;
             let (from, reach) = (self.radius - middle, self.radius + mark - ON_VIEW);
             let further = if from > 0.0 {
                 self.radius + mark - libm::sqrtf((reach * reach - from * from).max(0.0))
@@ -454,6 +463,56 @@ mod tests {
         other.tick(1000);
         other.tick(1000);
         assert!(host.screen == other.screen);
+    }
+
+    #[test]
+    fn a_changed_badge_looks_like_a_new_one() {
+        fn check<V: View + Clone + 'static>(build: impl Fn(Badge) -> V + Clone + 'static) {
+            let badge = State::new(generate_state_id(), Badge::count(0));
+            let rebuilt = Rebuilt::new(badge.clone(), build.clone());
+            let mut host = Host::new(rebuilt);
+            for next in [
+                Badge::count(1),
+                Badge::dot(),
+                Badge::count(100),
+                Badge::dot(),
+                Badge::count(42),
+                Badge::count(0),
+                Badge::dot(),
+                Badge::count(0),
+            ] {
+                badge.set(next.clone());
+                assert!(host.frame());
+                assert!(
+                    host.screen == Host::new(build(next.clone())).screen,
+                    "{next:?}"
+                );
+            }
+        }
+        check(|badge| {
+            VStack::new((
+                IconView::new(Icon::Home).badge(badge.clone()),
+                IconView::new(Icon::Bell)
+                    .size(IconSize::ExtraLarge)
+                    .badge(badge.clone()),
+                Button::new("Inbox").badge(badge.clone()),
+                Text::new("Inbox").badge(badge),
+            ))
+        });
+        for style in [
+            NavigationSidebarStyle::Floating,
+            NavigationSidebarStyle::Simple,
+        ] {
+            check(move |badge| {
+                let link = |label: &str| NavigationLink::new(label, || Text::new("Page"));
+                NavigationView::new((
+                    link("Mail").icon(Icon::Home).badge(badge),
+                    link("Files").icon(Icon::Folder),
+                ))
+                .sidebar_style(style)
+                .presentation(NavigationPresentation::BottomBar)
+            });
+        }
     }
 
     const WIDTH: usize = 360;

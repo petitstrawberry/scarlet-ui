@@ -732,7 +732,7 @@ impl NavigationSidebarRenderObject {
 
     /// The style of an icon in a bar, with room for its badge.
     fn bar_icon_style(&self, index: usize) -> IconStyle {
-        let height = self.badge(index).map_or(0.0, |badge| badge.size().height);
+        let height = self.badge(index).map_or(0.0, Badge::height);
         badge::beside_badge(self.icon_style, height, self.icon_size as f32)
     }
 

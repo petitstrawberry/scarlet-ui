@@ -42,7 +42,7 @@ impl IconView {
     }
 
     pub(crate) fn make_room_for(&mut self, badge: &Badge) {
-        self.badge_height = badge.size().height;
+        self.badge_height = badge.height();
     }
 
     /// Set a standard or explicit logical size.
