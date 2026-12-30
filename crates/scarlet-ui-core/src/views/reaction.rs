@@ -11,7 +11,6 @@ use crate::glass::{GlassLens, GlassQuality, glass_quality};
 use crate::input_environment::{InteractionMode, current_input_environment};
 use crate::renderer::PaintContext;
 use crate::system_preferences::ReduceMotion;
-use crate::views::style;
 use alloc::boxed::Box;
 use core::time::Duration;
 
@@ -115,8 +114,10 @@ impl Press {
                 .retarget(0.0, Some(Animation::spring(ms(420), 0.46)));
             motion.glow.retarget(0.0, Some(GLOW_FADE));
         }
+        // A press that was over at once shows from here on.
+        let mut changed = !motion.pressed && motion.shown.is_zero();
         motion.shown = motion.shown.saturating_add(elapsed);
-        let mut changed = motion.width.advance(elapsed);
+        changed |= motion.width.advance(elapsed);
         changed |= motion.height.advance(elapsed);
         changed |= motion.glow.advance(elapsed);
         if motion.relaxes && !motion.springs_are_active() {
@@ -381,6 +382,14 @@ impl SlideMotion {
         self.last_center = span.center;
     }
 
+    /// Begin to turn into a lens.
+    fn lift(&mut self) {
+        self.shown = Duration::ZERO;
+        self.lift
+            .retarget(1.0, Some(Animation::spring(ms(280), 0.72)));
+        self.tone.retarget(1.0, Some(Animation::ease_out(ms(160))));
+    }
+
     /// Slide to an item, or be there at once if that is far away.
     fn go_to(&mut self, item: Span) {
         if (self.center() - item.center).abs() > item.length * NEAR {
@@ -473,13 +482,37 @@ impl Slide {
         // The answer to a press is where that is, however far from home.
         motion.put(item);
         motion.pressed_at = Some(at);
-        motion.shown = Duration::ZERO;
-        motion
-            .lift
-            .retarget(1.0, Some(Animation::spring(ms(280), 0.72)));
-        motion
-            .tone
-            .retarget(1.0, Some(Animation::ease_out(ms(160))));
+        motion.lift();
+    }
+
+    /// Lift the mark at the item that was pressed. It goes there from `home` if
+    /// that is near, and does not follow the pointer.
+    pub(crate) fn press_from(&mut self, home: Span, item: Span) {
+        if rests() {
+            return;
+        }
+        let from = self.0.as_ref().map_or(home, |motion| {
+            let [center, length] = motion.span.value();
+            Span { center, length }
+        });
+        self.press(home, item, item.center);
+        if let Some(motion) = &mut self.0 {
+            motion.pressed_at = None;
+            if from != item {
+                motion.put(from);
+                motion.go_to(item);
+            }
+        }
+    }
+
+    /// Be a lens until the mark has arrived, if it is on its way.
+    pub(crate) fn lift_on_the_way(&mut self, to: Span) {
+        if let Some(motion) = &mut self.0
+            && !motion.held
+            && (motion.center() - to.center).abs() > 1.0
+        {
+            motion.lift();
+        }
     }
 
     /// Let the mark follow a pointer at `target`, which has the length of the
@@ -593,9 +626,9 @@ impl Slide {
 /// Whether a label is all inside a mark, and must not be drawn below it as
 /// well: two copies look bold. The resting pill is a little smaller than its
 /// item.
-pub(crate) fn covers(mark: Rect, item: Rect) -> bool {
+pub(crate) fn covers(mark: Span, item: Span) -> bool {
     const MARGIN: f32 = 8.0;
-    mark.left() <= item.left() + MARGIN && mark.right() >= item.right() - MARGIN
+    (mark.center - item.center).abs() <= (mark.length - item.length) * 0.5 + MARGIN
 }
 
 /// How far the shadows of a lens go beyond it.
@@ -607,23 +640,23 @@ pub(crate) const LENS_SHADOW: EdgeInsets = EdgeInsets {
 };
 
 /// What is below the labels in a lens that is `opacity` of the way there, and
-/// has `tone` of its color: its shadow, and the `bar` with the `mark` of the selection, so that the labels
-/// that the bar has there do not show twice.
+/// has `tone` of its color: its shadow, which is `height` of that of a lens
+/// that stands high, and the `bar` with the `mark` of the selection, so that
+/// the labels that the bar has there do not show twice.
 pub(crate) fn paint_lens_body(
     ctx: &mut PaintContext<'_>,
-    rect: Rect,
-    (opacity, tone): (f32, f32),
+    (rect, radius): (Rect, f32),
+    (opacity, tone, height): (f32, f32, f32),
     mark: Color,
     (bar, bar_radius, bar_color): (Rect, f32, Color),
 ) {
-    let radius = style::radius_for(rect, f32::MAX);
     let palette = ColorPalette::current();
     let primary = palette.primary();
     let is_drop = crate::glass::glass_lens() == GlassLens::Drop;
     if opacity > 0.0 {
         let mut shadow = |color: Color, alpha: f32, blur: f32, down: f32| {
-            let offset = Offset::new(0.0, down * opacity);
-            let color = color.with_opacity(alpha * opacity);
+            let offset = Offset::new(0.0, down * opacity * height);
+            let color = color.with_opacity(alpha * opacity * height);
             ctx.draw_rounded_rect_shadow(rect, radius, offset, blur, 0.0, color);
         };
         shadow(palette.shadow(), 0.06, 14.0, 6.0);
@@ -669,9 +702,8 @@ pub(crate) fn lens_scale(lift: f32) -> f32 {
 
 /// The glass of a lens that is `opacity` of the way there, over all that shows
 /// in it. `reads_backdrop` must be true for whoever draws this.
-pub(crate) fn paint_lens(ctx: &mut PaintContext<'_>, rect: Rect, opacity: f32) {
+pub(crate) fn paint_lens(ctx: &mut PaintContext<'_>, (rect, radius): (Rect, f32), opacity: f32) {
     if opacity > 0.04 && glass_quality() == GlassQuality::Refractive {
-        let radius = style::radius_for(rect, f32::MAX);
         ctx.glass_lens_rounded_rect(rect, radius, crate::glass::glass_lens(), opacity);
     }
 }

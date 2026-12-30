@@ -933,7 +933,7 @@ impl TabViewRenderObject {
             (0.0, 0.0)
         };
         self.paint_labels(ctx, origin, self.text_color, |tab| {
-            !reaction::covers(face, tab)
+            !reaction::covers(Span::across(face), Span::across(tab))
         });
         if let Some(material) = self.material {
             let color = self.background_color.blend_over(material.tint);
@@ -943,7 +943,7 @@ impl TabViewRenderObject {
                 color,
             );
             let mark_color = self.selected_material_color(tone);
-            reaction::paint_lens_body(ctx, face, (lens, tone), mark_color, bar);
+            reaction::paint_lens_body(ctx, (face, radius), (lens, tone, 1.0), mark_color, bar);
         } else {
             ctx.fill_rounded_rect(face, radius, self.selected_color);
         }
@@ -963,7 +963,7 @@ impl TabViewRenderObject {
             labels.into_display_list(),
         );
         ctx.pop_clip();
-        reaction::paint_lens(ctx, face, lens);
+        reaction::paint_lens(ctx, (face, radius), lens);
     }
 
     fn tab_index_at(&self, point: Point) -> Option<usize> {

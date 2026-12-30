@@ -47,8 +47,77 @@ const BOTTOM_BAR_TEXT_BOTTOM_INSET: f32 = 5.0;
 const CHROME_MARGIN: f32 = 8.0;
 const CHROME_GAP: f32 = 8.0;
 const FLOATING_BAR_RADIUS: f32 = 28.0;
-/// How much larger a held row of the sidebar becomes.
-const ROW_GROWTH: f32 = 3.0;
+const SIDEBAR_RADIUS: f32 = 16.0;
+const SIDEBAR_INSET: f32 = 8.0;
+const ROW_HEIGHT: f32 = 36.0;
+/// From the top of one row to that of the next.
+const ROW_PITCH: f32 = 40.0;
+/// What a wide row gives way across when it is stretched is that of something
+/// this wide. Otherwise its ends would fly about.
+const ROW_SQUEEZE: f32 = 56.0;
+
+/// The lens of the floating sidebar. TEMPORARY, until one of the two is
+/// chosen: `SCARLET_UI_SIDEBAR_LENS=B` in the environment of the compiler
+/// takes the second one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SidebarLens {
+    /// A: all that the lens of the bottom bar does, along the column.
+    Full,
+    /// B: a low lens during a press and on the way, which cannot be dragged.
+    Restrained,
+}
+
+#[cfg(test)]
+std::thread_local! {
+    pub(crate) static TESTED_LENS: Cell<Option<SidebarLens>> = const { Cell::new(None) };
+}
+
+impl SidebarLens {
+    fn chosen() -> Self {
+        #[cfg(test)]
+        if let Some(lens) = TESTED_LENS.with(Cell::get) {
+            return lens;
+        }
+        match option_env!("SCARLET_UI_SIDEBAR_LENS") {
+            Some("B") => Self::Restrained,
+            _ => Self::Full,
+        }
+    }
+
+    /// How much wider and higher than its row the lens is.
+    fn growth(self) -> Size {
+        match self {
+            // Over both edges of the panel, but below no other label.
+            Self::Full => Size::new(24.0, 16.0),
+            Self::Restrained => Size::new(14.0, 8.0),
+        }
+    }
+
+    /// How much larger the parts of a row look. That of a bar would push the
+    /// end of a long label into its badge.
+    fn scale(self, lift: f32) -> f32 {
+        match self {
+            Self::Full => 1.0 + 0.04 * lift,
+            Self::Restrained => 1.0 + 0.02 * lift,
+        }
+    }
+
+    /// How strong the glass and the shadow are. A low lens ends near the icon,
+    /// and would throw that onto its rim.
+    fn strength(self) -> f32 {
+        match self {
+            Self::Full => 1.0,
+            Self::Restrained => 0.5,
+        }
+    }
+
+    fn rest_radius(self) -> f32 {
+        match self {
+            Self::Full => ROW_HEIGHT * 0.5,
+            Self::Restrained => 12.0,
+        }
+    }
+}
 
 /// What holds the bar down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -397,17 +466,6 @@ impl ElementRenderObject for NavigationViewRenderObject {
     }
 }
 
-/// The whole bar gives way a little when its lens is picked up.
-fn grown_panel(panel: Rect, mark: Mark) -> Rect {
-    let (x, y) = (3.0 * mark.opacity(), mark.opacity());
-    Rect::from_xywh(
-        panel.origin.x - x,
-        panel.origin.y - y,
-        panel.size.width + 2.0 * x,
-        panel.size.height + 2.0 * y,
-    )
-}
-
 /// Declarative child view for the interactive navigation sidebar.
 #[derive(Clone)]
 pub(crate) struct NavigationSidebar {
@@ -497,7 +555,9 @@ pub(crate) struct NavigationSidebarRenderObject {
     presentation: NavigationPresentation,
     sidebar_style: NavigationSidebarStyle,
     held_by: Option<Holder>,
+    sidebar_lens: SidebarLens,
     slide: Slide,
+    /// The light of a held row where nothing moves.
     row_press: Press,
     pressed_row: usize,
 }
@@ -526,15 +586,40 @@ impl NavigationSidebarRenderObject {
             presentation: view.presentation,
             sidebar_style: view.sidebar_style,
             held_by: None,
+            sidebar_lens: SidebarLens::chosen(),
             slide: Slide::default(),
             row_press: Press::default(),
             pressed_row: 0,
         }
     }
 
+    /// Whether the selection becomes a lens while it is held.
+    fn has_lens(&self) -> bool {
+        self.is_glass_bottom_bar() || self.is_floating()
+    }
+
     /// Whether the selection can be picked up and moved.
-    pub(crate) fn has_lens(&self) -> bool {
-        self.is_glass_bottom_bar()
+    pub(crate) fn has_loose_lens(&self) -> bool {
+        self.is_glass_bottom_bar() || self.is_floating() && self.sidebar_lens == SidebarLens::Full
+    }
+
+    /// The place of a point along the direction that the selection moves in.
+    fn along(&self, at: Point) -> f32 {
+        if self.is_glass_bottom_bar() {
+            at.x
+        } else {
+            at.y
+        }
+    }
+
+    /// The last item that can be seen and reached.
+    fn last_in_reach(&self) -> usize {
+        let last = self.labels.len().saturating_sub(1);
+        if self.is_glass_bottom_bar() {
+            return last;
+        }
+        let room = (self.size.height - 2.0 * SIDEBAR_INSET - 1.0).max(0.0);
+        last.min((room / ROW_PITCH) as usize)
     }
 
     /// Where an item is along the direction that the selection moves in.
@@ -558,64 +643,86 @@ impl NavigationSidebarRenderObject {
         if let Some(index) = self.index_at_point(at.x, at.y) {
             return Some(index);
         }
-        if !self.has_lens() || self.labels.is_empty() || self.held_by != Some(holder) {
+        if !self.has_loose_lens() || self.labels.is_empty() || self.held_by != Some(holder) {
             return None;
         }
-        let first = self.glass_bottom_item(Point::ZERO, 0);
-        let index = ((at.x - first.origin.x) / first.size.width.max(1.0)).max(0.0) as usize;
-        Some(index.min(self.labels.len() - 1))
+        let first = self.item_rect(0);
+        let part = if self.is_glass_bottom_bar() {
+            (at.x - first.left()) / first.size.width.max(1.0)
+        } else {
+            (at.y - first.top()) / ROW_PITCH
+        };
+        Some((part.max(0.0) as usize).min(self.last_in_reach()))
     }
 
-    /// Something was pressed: pick up the lens, or light the row.
-    pub(crate) fn press(&mut self, at: Point, holder: Holder) {
-        if self.held_by.is_some_and(|held_by| held_by != holder) {
-            return;
+    /// The row that is lit because nothing moves.
+    fn lit_row(&self) -> Option<usize> {
+        (self.row_press.glow() > 0.0).then_some(self.pressed_row)
+    }
+
+    /// Something was pressed: pick up the lens, or light the row. Return
+    /// whether something looks different before any time has passed.
+    pub(crate) fn press(&mut self, at: Point, holder: Holder) -> bool {
+        if self.held_by.is_some_and(|held_by| held_by != holder)
+            // Below the rows there is nothing to pick up.
+            || self.is_floating() && self.index_at_point(at.x, at.y).is_none()
+        {
+            return false;
         }
+        let lit = self.lit_row();
         self.held_by = Some(holder);
         self.grab(at, holder);
+        self.lit_row() != lit
     }
 
     fn grab(&mut self, at: Point, holder: Holder) {
-        let Some(index) = self.item_for(at, holder) else {
+        let Some(index) = self.item_for(at, holder).filter(|_| self.has_lens()) else {
             return;
         };
-        if self.is_glass_bottom_bar() {
-            self.slide.press(self.home(), self.item_span(index), at.x);
-        } else if self.is_floating() {
-            self.pressed_row = index;
+        let (home, item) = (self.home(), self.item_span(index));
+        if self.has_loose_lens() {
+            self.slide.press(home, item, self.along(at));
+        } else {
+            self.slide.press_from(home, item);
+        }
+        self.pressed_row = index;
+        if self.is_floating() && !self.slide.is_held() {
             self.row_press.set(true);
         }
     }
 
-    /// The pointer or finger that holds the bar moved.
-    pub(crate) fn drag(&mut self, at: Point, holder: Holder) {
-        if self.held_by != Some(holder) {
-            return;
+    /// The pointer or finger that holds the bar moved. This returns the same
+    /// as [`Self::press`].
+    pub(crate) fn drag(&mut self, at: Point, holder: Holder) -> bool {
+        if self.held_by != Some(holder) || !self.has_lens() {
+            return false;
         }
-        let Some(index) = self.item_for(at, holder) else {
-            self.relax();
-            return;
-        };
-        if self.is_floating() {
+        let lit = self.lit_row();
+        let index = self.item_for(at, holder);
+        if index.is_none() || !self.has_loose_lens() && index != Some(self.pressed_row) {
             // A press belongs to the row where it began.
-            self.row_press.set(index == self.pressed_row);
-        } else if self.is_glass_bottom_bar() {
-            if !self.slide.is_held() {
-                self.grab(at, holder);
-            }
+            self.relax();
+            return false;
+        }
+        if !self.slide.is_held() {
+            self.grab(at, holder);
+        }
+        if self.has_loose_lens() {
             let first = self.item_span(0);
-            let last = self.item_span(self.labels.len() - 1);
+            let last = self.item_span(self.last_in_reach());
+            let along = self.along(at);
             let target = Span {
-                center: at.x.clamp(first.center, last.center.max(first.center)),
+                center: along.clamp(first.center, last.center.max(first.center)),
                 length: first.length,
             };
-            self.slide.drag(target, at.x);
+            self.slide.drag(target, along);
         }
+        self.lit_row() != lit
     }
 
     /// The pointer left while its button can still be down.
     pub(crate) fn leave(&mut self) {
-        if !self.has_lens() {
+        if !self.has_loose_lens() {
             self.relax();
         }
     }
@@ -698,13 +805,13 @@ impl NavigationSidebarRenderObject {
             });
         }
         if self.is_floating() {
-            if x < 8.0 || x >= self.size.width - 8.0 || y < 8.0 {
+            if x < SIDEBAR_INSET || x >= self.size.width - SIDEBAR_INSET || y < SIDEBAR_INSET {
                 return None;
             }
-            let index = ((y - 8.0) / 40.0) as usize;
+            let index = ((y - SIDEBAR_INSET) / ROW_PITCH) as usize;
             return (index < self.labels.len()
-                && y < 8.0 + index as f32 * 40.0 + 36.0
-                && y < self.size.height - 8.0)
+                && y < SIDEBAR_INSET + index as f32 * ROW_PITCH + ROW_HEIGHT
+                && y < self.size.height - SIDEBAR_INSET)
                 .then_some(index);
         }
         let index = match self.presentation {
@@ -845,10 +952,11 @@ impl NavigationSidebarRenderObject {
         )
     }
 
-    /// The mark of the selection in the bottom bar. It is denser below a
+    /// The color of the mark of the selection. In a bar it is denser below a
     /// pointer, but not while it is a lens.
-    fn bottom_mark_color(&self, tone: f32) -> Color {
-        let is_hovered = self.hovered_index == Some(self.selected_index.get());
+    fn mark_color(&self, tone: f32) -> Color {
+        let is_hovered =
+            self.has_loose_lens() && self.hovered_index == Some(self.selected_index.get());
         let hover = if is_hovered { 1.0 - tone } else { 0.0 };
         let opacity = 0.075 + 0.035 * hover;
         ColorPalette::current().primary().with_opacity(opacity)
@@ -861,7 +969,7 @@ impl NavigationSidebarRenderObject {
             return;
         }
         let mark = self.slide.mark();
-        let panel = mark.map_or(bounds, |mark| grown_panel(bounds, mark));
+        let panel = mark.map_or(bounds, |mark| self.grown_panel(bounds, mark));
         let radius = style::radius_for(panel, FLOATING_BAR_RADIUS);
         let mut material = style::GlassMaterial::regular();
         material.tint = palette.text().with_opacity(0.018).blend_over(material.tint);
@@ -877,10 +985,10 @@ impl NavigationSidebarRenderObject {
         if let Some(mark) = mark {
             let lens = self.lens_rect(origin, mark);
             self.paint_bottom_items(ctx, origin, palette.text(), |item| {
-                !reaction::covers(lens, item)
+                !reaction::covers(Span::across(lens), Span::across(item))
             });
             ctx.pop_clip();
-            self.paint_bottom_lens(ctx, origin, mark, lens);
+            self.paint_selection_lens(ctx, origin, mark, lens);
             return;
         }
         for index in 0..self.labels.len() {
@@ -902,7 +1010,7 @@ impl NavigationSidebarRenderObject {
                 ctx.fill_rounded_rect(
                     face,
                     style::radius_for(face, FLOATING_BAR_RADIUS - 4.0),
-                    self.bottom_mark_color(0.0),
+                    self.mark_color(0.0),
                 );
             } else if hovered {
                 ctx.fill_rounded_rect(
@@ -939,9 +1047,39 @@ impl NavigationSidebarRenderObject {
         }
     }
 
+    /// The whole bar gives way a little when its lens is picked up, most in
+    /// the direction in which that moves.
+    fn grown_panel(&self, panel: Rect, mark: Mark) -> Rect {
+        let (long, short) = (3.0 * mark.opacity(), mark.opacity());
+        let (x, y) = match (self.is_glass_bottom_bar(), self.sidebar_lens) {
+            (true, _) => (long, short),
+            (false, SidebarLens::Full) => (short, long),
+            (false, SidebarLens::Restrained) => return panel,
+        };
+        Rect::from_xywh(
+            panel.origin.x - x,
+            panel.origin.y - y,
+            panel.size.width + 2.0 * x,
+            panel.size.height + 2.0 * y,
+        )
+    }
+
     /// The mark of the selection: a pill in the bar, or, when it is picked up,
     /// a lens that is higher than the bar.
     fn lens_rect(&self, origin: Point, mark: Mark) -> Rect {
+        if self.is_floating() {
+            let row = self.floating_row(origin, 0);
+            let growth = self.sidebar_lens.growth();
+            let squeezed = row.size.width.min(ROW_SQUEEZE);
+            let size = mark.stretched(mark.span.length + growth.height * mark.lift, squeezed);
+            let width = row.size.width + growth.width * mark.lift + size.height - squeezed;
+            return Rect::from_xywh(
+                row.center().x - width * 0.5,
+                origin.y + mark.span.center - size.width * 0.5,
+                width,
+                size.width,
+            );
+        }
         let size = mark.stretched(
             mark.span.length - 4.0 + 12.0 * mark.lift,
             self.size.height - 8.0 + 18.0 * mark.lift,
@@ -954,36 +1092,80 @@ impl NavigationSidebarRenderObject {
         )
     }
 
-    fn paint_bottom_lens(&self, ctx: &mut PaintContext<'_>, origin: Point, mark: Mark, lens: Rect) {
+    fn paint_selection_lens(
+        &self,
+        ctx: &mut PaintContext<'_>,
+        origin: Point,
+        mark: Mark,
+        lens: Rect,
+    ) {
         let primary = ColorPalette::current().primary();
         let lift = mark.opacity();
-        let radius = style::radius_for(lens, lens.size.height * 0.5);
-        let panel = grown_panel(self.glass_bottom_panel(origin), mark);
+        let round = lens.size.width.min(lens.size.height) * 0.5;
+        let (radius, panel_radius, strength) = if self.is_floating() {
+            let rest = self.sidebar_lens.rest_radius().min(round);
+            let radius = rest + (round - rest) * lift;
+            (radius, SIDEBAR_RADIUS, self.sidebar_lens.strength())
+        } else {
+            (round, FLOATING_BAR_RADIUS, 1.0)
+        };
+        let panel = self.grown_panel(Rect::new(origin, self.size), mark);
         let bar = (
             panel,
-            style::radius_for(panel, FLOATING_BAR_RADIUS),
+            style::radius_for(panel, panel_radius),
             style::GlassMaterial::regular().tint,
         );
         reaction::paint_lens_body(
             ctx,
-            lens,
-            (lift, mark.tone),
-            self.bottom_mark_color(mark.tone),
+            (lens, radius),
+            (lift, mark.tone, strength),
+            self.mark_color(mark.tone),
             bar,
         );
-        let mut labels = PaintContext::new();
         let color = reaction::lens_label(primary, mark.tone);
-        self.paint_bottom_items(&mut labels, origin, color, |item| {
-            item.left() < lens.right() && item.right() > lens.left()
-        });
-        let scale = reaction::lens_scale(mark.lift);
+        let is_shown = |item: Rect| {
+            item.left() < lens.right()
+                && item.right() > lens.left()
+                && item.top() < lens.bottom()
+                && item.bottom() > lens.top()
+        };
         ctx.push_rounded_clip(lens, radius);
-        ctx.draw_transformed(
-            Affine::scale_rotate(scale, scale, 0.0, lens.center()),
-            labels.into_display_list(),
-        );
+        if self.is_floating() {
+            // A row is wide. Around its middle both ends would move far, and
+            // the icon would come too close to the rim.
+            let scale = self.sidebar_lens.scale(mark.lift);
+            let middle = lens.center().y;
+            for (is_badge, side) in [(false, lens.left()), (true, lens.right())] {
+                let mut part = PaintContext::new();
+                part.push_clip(self.rows_clip(origin));
+                for index in 0..self.labels.len() {
+                    let row = self.floating_row(origin, index);
+                    if !is_shown(row) {
+                        continue;
+                    }
+                    if is_badge {
+                        self.paint_row_badge(&mut part, index, row);
+                    } else {
+                        self.paint_row_label(&mut part, row, index, color);
+                    }
+                }
+                part.pop_clip();
+                ctx.draw_transformed(
+                    Affine::scale_rotate(scale, scale, 0.0, Point::new(side, middle)),
+                    part.into_display_list(),
+                );
+            }
+        } else {
+            let mut labels = PaintContext::new();
+            self.paint_bottom_items(&mut labels, origin, color, is_shown);
+            let scale = reaction::lens_scale(mark.lift);
+            ctx.draw_transformed(
+                Affine::scale_rotate(scale, scale, 0.0, lens.center()),
+                labels.into_display_list(),
+            );
+        }
         ctx.pop_clip();
-        reaction::paint_lens(ctx, lens, lift);
+        reaction::paint_lens(ctx, (lens, radius), strength * lift);
     }
 
     fn paint_bottom_item(
@@ -1027,105 +1209,106 @@ impl NavigationSidebarRenderObject {
 
     fn floating_row(&self, origin: Point, index: usize) -> Rect {
         Rect::from_xywh(
-            origin.x + 8.0,
-            origin.y + 8.0 + index as f32 * 40.0,
-            (self.size.width - 16.0).max(0.0),
-            36.0,
+            origin.x + SIDEBAR_INSET,
+            origin.y + SIDEBAR_INSET + index as f32 * ROW_PITCH,
+            (self.size.width - 2.0 * SIDEBAR_INSET).max(0.0),
+            ROW_HEIGHT,
+        )
+    }
+
+    /// Rows are only shown inside the inset panel, in short windows.
+    fn rows_clip(&self, origin: Point) -> Rect {
+        Rect::from_xywh(
+            origin.x + SIDEBAR_INSET,
+            origin.y + SIDEBAR_INSET,
+            (self.size.width - 2.0 * SIDEBAR_INSET).max(0.0),
+            (self.size.height - 2.0 * SIDEBAR_INSET).max(0.0),
         )
     }
 
     fn paint_floating(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         let palette = ColorPalette::current();
-        let panel = Rect::new(origin, self.size);
-        if panel.size.width <= 0. || panel.size.height <= 0. {
+        let bounds = Rect::new(origin, self.size);
+        if bounds.size.width <= 0. || bounds.size.height <= 0. {
             return;
         }
+        let mark = self.slide.mark();
+        let panel = mark.map_or(bounds, |mark| self.grown_panel(bounds, mark));
         // Do not cover the backdrop with an opaque rail before sampling it.
         // Floating navigation uses the same real material as controls/surfaces.
         let mut material = style::GlassMaterial::regular();
         // A neutral structural tint remains visible over a plain white canvas,
         // while retaining real backdrop response and the existing geometry.
         material.tint = palette.text().with_opacity(0.018).blend_over(material.tint);
-        style::paint_glass_material(ctx, panel, 16.0, material);
-        // Clip destinations to the inset panel on short windows.
-        let content = Rect::from_xywh(
-            origin.x + 8.0,
-            origin.y + 8.0,
-            (self.size.width - 16.0).max(0.0),
-            (self.size.height - 16.0).max(0.0),
-        );
-        // Room for a row that swells under a press.
-        let room = self.row_press.outsets(ROW_GROWTH);
-        ctx.push_clip(Rect::from_xywh(
-            content.origin.x - room.left,
-            content.origin.y - room.top,
-            content.size.width + room.left + room.right,
-            content.size.height + room.top + room.bottom,
-        ));
-        let mark = self.slide.mark();
-        if let Some(mark) = mark {
-            let row = self.floating_row(origin, 0);
-            let size = mark.stretched(mark.span.length, row.size.width);
-            ctx.fill_rounded_rect(
-                Rect::from_xywh(
-                    row.origin.x + (row.size.width - size.height) * 0.5,
-                    origin.y + mark.span.center - size.width * 0.5,
-                    size.height,
-                    size.width,
-                ),
-                12.0,
-                palette.primary().with_opacity(0.075),
-            );
-        }
+        style::paint_glass_material(ctx, panel, SIDEBAR_RADIUS, material);
+        let content = self.rows_clip(origin);
+        let radius = self.sidebar_lens.rest_radius();
+        let hover = match self.sidebar_lens {
+            SidebarLens::Full => palette.text().with_opacity(0.04),
+            SidebarLens::Restrained => palette.menu_hover(),
+        };
+        let selected = self.selected_index.get();
+        let hovered = self.hovered_index.filter(|_| !self.slide.is_held());
         let glow = self.row_press.glow();
+        let lens = mark.map(|mark| (mark, self.lens_rect(origin, mark)));
+        ctx.push_clip(content);
         for index in 0..self.labels.len() {
             let row = self.floating_row(origin, index);
-            let selected = self.selected_index.get() == index;
-            let is_pressed = glow > 0.0 && index == self.pressed_row;
-            let face = if index == self.pressed_row {
-                self.row_press.grown(row, ROW_GROWTH)
-            } else {
-                row
-            };
-            if selected && mark.is_none() {
-                ctx.fill_rounded_rect(face, 12.0, palette.primary().with_opacity(0.075));
-            } else if !selected && self.hovered_index == Some(index) {
-                ctx.fill_rounded_rect(face, 12.0, palette.menu_hover());
+            let rests = index == selected && mark.is_none();
+            if rests {
+                ctx.fill_rounded_rect(row, radius, self.mark_color(0.0));
+            } else if index != selected && hovered == Some(index) {
+                ctx.fill_rounded_rect(row, radius, hover);
             }
-            if is_pressed {
-                ctx.fill_rounded_rect(face, 12.0, palette.primary().with_opacity(0.06 * glow));
+            if glow > 0.0 && index == self.pressed_row {
+                ctx.fill_rounded_rect(row, radius, palette.primary().with_opacity(0.06 * glow));
             }
-            let color = if selected {
-                palette.primary()
-            } else {
-                palette.text()
-            };
-            let mut text_x = row.origin.x + 12.0;
-            if self.shows_icons {
-                if let Some(icon) = self.icons.get(index).copied().flatten() {
-                    crate::views::icon::paint_icon(
-                        ctx,
-                        Point::new(text_x, row.origin.y + 10.0),
-                        16.0,
-                        icon,
-                        self.icon_style,
-                        self.icon_color.unwrap_or(color),
-                    );
-                }
-                // Reserve the same column even for destinations without an icon.
-                text_x += 26.0;
+            if lens.is_none_or(|(_, lens)| !reaction::covers(Span::along(lens), Span::along(row))) {
+                let color = if rests {
+                    palette.primary()
+                } else {
+                    palette.text()
+                };
+                self.paint_row_label(ctx, row, index, color);
+                self.paint_row_badge(ctx, index, row);
             }
-            let (_, text_height) =
-                graphics::measure_text_sized(&self.labels[index], self.font_size);
-            ctx.draw_text(
-                Point::new(text_x, row.origin.y + (36.0 - text_height as f32) * 0.5),
-                self.row_label(index, text_x, row),
-                color,
-                self.font_size,
-            );
-            self.paint_row_badge(ctx, index, row);
         }
         ctx.pop_clip();
+        // The selected row can be one that a short window does not show.
+        if let Some((mark, lens)) = lens
+            && lens.center().y < content.bottom()
+        {
+            self.paint_selection_lens(ctx, origin, mark, lens);
+        }
+    }
+
+    /// The icon and label of a row in the floating sidebar.
+    fn paint_row_label(&self, ctx: &mut PaintContext<'_>, row: Rect, index: usize, color: Color) {
+        let mut text_x = row.origin.x + 12.0;
+        if self.shows_icons {
+            if let Some(icon) = self.icons.get(index).copied().flatten() {
+                crate::views::icon::paint_icon(
+                    ctx,
+                    Point::new(text_x, row.origin.y + 10.0),
+                    16.0,
+                    icon,
+                    self.icon_style,
+                    self.icon_color.unwrap_or(color),
+                );
+            }
+            // Reserve the same column even for destinations without an icon.
+            text_x += 26.0;
+        }
+        let (_, text_height) = graphics::measure_text_sized(&self.labels[index], self.font_size);
+        ctx.draw_text(
+            Point::new(
+                text_x,
+                row.origin.y + (ROW_HEIGHT - text_height as f32) * 0.5,
+            ),
+            self.row_label(index, text_x, row),
+            color,
+            self.font_size,
+        );
     }
 
     fn paint_commands(&self, ctx: &mut PaintContext<'_>, origin: Point) {
@@ -1306,10 +1489,14 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
     }
 
     fn paint_outsets(&self) -> EdgeInsets {
-        if !self.is_glass_bottom_bar() {
-            return EdgeInsets::ZERO;
+        let shadow = if self.is_glass_bottom_bar() {
+            style::elevation_outsets(style::ElevationRole::Raised)
+        } else {
+            EdgeInsets::ZERO
+        };
+        if !self.has_lens() {
+            return shadow;
         }
-        let shadow = style::elevation_outsets(style::ElevationRole::Raised);
         let Some(mark) = self.slide.mark() else {
             return shadow;
         };
@@ -1320,7 +1507,7 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
             shadow.right.max(lens_shadow.right),
             shadow.bottom.max(lens_shadow.bottom),
         );
-        let panel = grown_panel(self.glass_bottom_panel(Point::ZERO), mark);
+        let panel = self.grown_panel(Rect::new(Point::ZERO, self.size), mark);
         let lens = self.lens_rect(Point::ZERO, mark);
         // And a pixel for soft edges.
         let beyond = |a: f32, b: f32| a.max(b).max(0.0) + 1.0;
@@ -1347,8 +1534,13 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
     }
 
     fn touch_drag_axis(&self, at: Point) -> Option<crate::event::TouchDragAxis> {
-        (self.is_glass_bottom_bar() && self.index_at_point(at.x, at.y).is_some())
-            .then_some(crate::event::TouchDragAxis::Horizontal)
+        (self.has_loose_lens() && self.index_at_point(at.x, at.y).is_some()).then_some(
+            if self.is_glass_bottom_bar() {
+                crate::event::TouchDragAxis::Horizontal
+            } else {
+                crate::event::TouchDragAxis::Vertical
+            },
+        )
     }
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
@@ -1375,7 +1567,7 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
                 if self.is_glass_bottom_bar() {
                     FLOATING_BAR_RADIUS
                 } else {
-                    16.
+                    SIDEBAR_RADIUS
                 },
             );
             let dx = point.x
@@ -1450,6 +1642,9 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
         {
             let (from, to) = (self.selection_value, selection);
             self.slide.start(self.item_span(from), self.item_span(to));
+            if self.is_floating() && !self.has_loose_lens() {
+                self.slide.lift_on_the_way(self.item_span(to));
+            }
         }
         self.labels.clone_from(&view.labels);
         self.icons.clone_from(&view.icons);
