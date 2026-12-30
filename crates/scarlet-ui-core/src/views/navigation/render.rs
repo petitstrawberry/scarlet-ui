@@ -1258,7 +1258,12 @@ impl NavigationSidebarRenderObject {
             SidebarLens::Restrained => palette.menu_hover(),
         };
         let selected = self.selected_index.get();
-        let hovered = self.hovered_index.filter(|_| !self.slide.is_held());
+        // A row that a press came to from another one would not be chosen.
+        let is_passed = |index: &usize| {
+            !self.has_loose_lens() && self.held_by.is_some() && *index != self.pressed_row
+        };
+        let hovered =
+            (self.hovered_index).filter(|index| !self.slide.is_held() && !is_passed(index));
         let glow = self.row_press.glow();
         let lens = mark.map(|mark| (mark, self.lens_rect(origin, mark)));
         ctx.push_clip(content);

@@ -4191,6 +4191,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     let at = Point::new(*x, *y);
                     if render_object.has_left(at, Holder::Mouse) {
                         render_object.release(Holder::Mouse);
+                        // The row below the pointer lights up again.
+                        crate::pipeline::mark_element_needs_self_paint(self.pipeline_id, self.id);
                         return false;
                     }
                     if let Some(index) = render_object.drop_lens(at, Holder::Mouse) {

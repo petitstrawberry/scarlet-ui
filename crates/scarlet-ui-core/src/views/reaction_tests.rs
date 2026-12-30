@@ -742,9 +742,15 @@ fn a_restrained_lens_slides_to_a_near_row_and_melts_there() {
     host.down(third.0, third.1);
     host.run(10);
     host.move_to(fourth.0, fourth.1);
-    host.run(10);
+    host.settle();
+    assert!(
+        host.screen == fresh.screen,
+        "no row looks as if it was next"
+    );
     host.up(fourth.0, fourth.1);
     assert_eq!(selected.get(), 1);
+    host.settle();
+    assert!(host.screen != fresh.screen, "the pointer is over a row");
     // One that comes back to its row counts.
     host.down(third.0, third.1);
     host.move_to(fourth.0, fourth.1);
