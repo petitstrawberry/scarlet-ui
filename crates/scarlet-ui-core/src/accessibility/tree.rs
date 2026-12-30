@@ -6,6 +6,7 @@ use super::properties::{
 };
 use crate::element::{Element, ElementId, Space};
 use crate::geometry::{Point, Rect, Size};
+use crate::views::badge::BadgeRenderObject;
 use crate::views::modifiers::{
     AccessibilityChildren, AccessibilityRenderObject, ContextMenuRenderObject,
     FocusableRenderObject, OnClickRenderObject,
@@ -419,7 +420,32 @@ impl Collector {
                     .properties
                     .actions
                     .union(AccessibilityActions::SHOW_MENU);
-            } else if any.is::<FocusableRenderObject>() {
+            } else if let Some(BadgeRenderObject { badge, .. }) = any.downcast_ref()
+                && badge.is_shown()
+            {
+                let node = Self::single(id, bounds, start, out);
+                let is_group = !node.children.is_empty();
+                let properties = &mut node.properties;
+                let is_plain = matches!(
+                    properties.role,
+                    AccessibilityRole::Group | AccessibilityRole::Image
+                );
+                if is_plain && properties.label.is_empty() {
+                    // Such as an icon, which is left out without a name.
+                    if !is_group {
+                        properties.role = AccessibilityRole::Text;
+                    }
+                    properties.label = badge.spoken();
+                } else {
+                    if !properties.value.is_empty() {
+                        properties.value.push_str(", ");
+                    }
+                    properties.value.push_str(&badge.spoken());
+                }
+            } else if any
+                .downcast_ref::<FocusableRenderObject>()
+                .is_some_and(FocusableRenderObject::is_enabled)
+            {
                 let node = Self::single(id, bounds, start, out);
                 node.properties.actions =
                     node.properties.actions.union(AccessibilityActions::FOCUS);

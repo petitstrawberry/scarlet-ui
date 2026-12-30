@@ -2,6 +2,13 @@
 name = "scarlet-scroll-motion"
 version = "0.1.0"
 edition = "2024"
+description = "Velocity estimation and deceleration for scrolling"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+keywords = ["scroll", "momentum", "animation"]
+categories = ["gui", "algorithms"]
 
 [dependencies]
 libm = { version = "0.2", default-features = false }

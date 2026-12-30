@@ -4,6 +4,7 @@
 
 mod adaptive;
 mod any_view;
+pub(crate) mod badge;
 mod button;
 mod canvas;
 pub mod containers;
@@ -74,12 +75,14 @@ mod window;
 
 pub use adaptive::{HorizontalSizeClass, VerticalSizeClass, WindowSizeClass};
 pub use any_view::AnyView;
+pub use badge::{Badge, BadgeView};
 pub use button::{Button, ButtonCallback, ButtonRenderObject};
 pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, CanvasView};
 pub use content_shell::ContentShell;
 pub use controls::{
-    Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, Picker, PickerStyle,
-    Spinner, StepValue, Stepper,
+    Calendar, CalendarFormat, Checkbox, ColorPicker, Date, DatePicker, DateTime, DateTimePicker,
+    DisclosureGroup, Gauge, GaugeStyle, Picker, PickerStyle, RangeSlider, Spinner, StepValue,
+    Stepper, Time, TimeFormat, TimePicker,
 };
 pub use divider::{Divider, DividerOrientation, DividerRenderObject};
 pub use drag_drop::{DraggableView, DropDestinationView};

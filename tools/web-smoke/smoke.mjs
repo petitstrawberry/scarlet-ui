@@ -730,7 +730,7 @@ try {
     const heading={x:pageX+padding,y:44,width:Math.min(260,viewportWidth-pageX-padding*2),height:42};
     const content={x:pageX+padding,y:44,width:viewportWidth-pageX-padding*2,height:500};
     async function navigateFactory(index) {
-      await page.mouse.click(sidebar?70:(index+0.5)*viewportWidth/5,sidebar?48+40*index:620);
+      await page.mouse.click(sidebar?70:(index+0.5)*viewportWidth/4,sidebar?48+40*index:620);
       await page.mouse.move(viewportWidth-2,30);
     }
     // Reset through the existing toolbar action, not through injected app state.
@@ -740,7 +740,7 @@ try {
     // leaves the dropdown open. Dismiss before sidebar clicks share its bounds.
     await page.keyboard.press('Escape');
     await page.mouse.move(viewportWidth-2,30);
-    for(const [index,name] of ['overview','controls','inputs','display','sgfx'].entries()) {
+    for(const [index,name] of ['overview','controls','inputs','display'].entries()) {
       const before=await screenshot('factory-'+viewportWidth+'-before-'+name);
       await navigateFactory(index);
       const frame=await untilPixels('factory-'+viewportWidth+'-'+name,img=>
@@ -773,13 +773,23 @@ try {
         await untilPixels('factory-'+viewportWidth+'-select',img=>changedPixels(frame,img,popupArea)>500);
         await page.keyboard.press('Escape');
       }
-      if(name==='sgfx') {
-        // The retained 3D canvas must animate, not merely render a text heading.
-        await untilPixels('factory-'+viewportWidth+'-sgfx-animation',img=>changedPixels(frame,img,content)>100);
+      if(name==='display') {
+        // The retained 3D canvas must animate, not merely render its background.
+        await page.mouse.move(pageX+padding+4,300);
+        const night=(r,g,b)=>r<20&&g<25&&b>20&&b<45;
+        let cube;
+        for(let step=0;step<20;step++) {
+          await page.mouse.wheel(0,120);
+          await sleep(150);
+          cube=await screenshot('factory-'+viewportWidth+'-cube');
+          if(coloredPixels(cube,content,night).count>20000) break;
+        }
+        assert.ok(coloredPixels(cube,content,night).count>20000,'3D canvas must be reachable at '+viewportWidth);
+        await untilPixels('factory-'+viewportWidth+'-cube-animation',img=>changedPixels(cube,img,content)>100);
       }
     }
   }
-  report.checks.push('all five GPU-rendered Factory pages and controls reachable at 375/390/562/960px; Select and animated SGFX remain usable');
+  report.checks.push('all four GPU-rendered Factory pages and controls reachable at 375/390/562/960px; Select and the animated 3D canvas remain usable');
 
   setPhase('Factory platform safe-area updates');
   const safeAreaSession=await context.newCDPSession(page);
@@ -809,7 +819,7 @@ try {
     await untilPixels('factory-safe-area-start',frame=>hasTextOnWhite(frame,safeHeading(),100)&&clearTopAndSides(frame));
     async function safeNavigate(index,name) {
       const before=await screenshot(name+'-before');
-      await page.mouse.click(insets.left+(index+0.5)*(safeViewport.width-insets.left-insets.right)/5,safeViewport.height-insets.bottom-36);
+      await page.mouse.click(insets.left+(index+0.5)*(safeViewport.width-insets.left-insets.right)/4,safeViewport.height-insets.bottom-36);
       await page.mouse.move(1,1);
       return untilPixels(name,frame=>hasTextOnWhite(frame,safeHeading(),100)&&changedPixels(before,frame,safeHeading())>20&&clearTopAndSides(frame));
     }
@@ -864,7 +874,7 @@ try {
         const scaled=area=>Object.fromEntries(Object.entries(area).map(([key,value])=>[key,value*dpr]));
         const heading=scaled({x:16,y:44,width:300,height:42});
         const overview=await untilPixels(`factory-hidpi-${dpr}-overview`,frame=>hasTextOnWhite(frame,heading,100));
-        await page.mouse.click(width*.3,height-36);
+        await page.mouse.click(width*1.5/4,height-36);
         await page.mouse.move(width-2,30);
         // The glass of the pressed tab enlarges the bar for a moment.
         const barStill=standsStill();
