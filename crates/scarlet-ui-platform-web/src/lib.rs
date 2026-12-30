@@ -5,6 +5,7 @@ mod clicks;
 mod damage;
 mod file_drop;
 mod frame_pacing;
+mod glyphs;
 mod menu;
 mod notification;
 mod paint;
@@ -185,6 +186,7 @@ fn tick_now(state: &Rc<RefCell<FrameLoop>>) {
 
 /// Initialize WebGPU asynchronously, then run one application cycle per animation frame.
 /// Supply an explicitly CSS-sized canvas and install an embedded font before calling.
+/// Characters that the font does not have are drawn with the fonts of the browser.
 /// Additional native windows, popups and file dialogs are not supported yet.
 ///
 /// Full-screen pages use `viewport-fit=cover` and size the canvas to the current
@@ -207,6 +209,7 @@ pub async fn run_with_options<A: Application + View>(
     app: A,
     options: WebOptions,
 ) -> std::result::Result<WebApp, JsValue> {
+    glyphs::install();
     let size = canvas_size(&canvas);
     let scale = scale_milli();
     update_backing(&canvas, size, scale);

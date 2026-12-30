@@ -154,7 +154,8 @@ page that take files themselves keep working.
 | Scarlet | not yet | |
 
 On Wayland, files arrive if the application runs through XWayland, which it does
-when it is started without `WAYLAND_DISPLAY`.
+when it is started without `WAYLAND_DISPLAY`. This has not been tried with files
+from a Wayland application, whose position above the window may be wrong.
 
 Not everyone can drag, so also offer a button that
 [chooses files](FILE_DIALOGS.md).

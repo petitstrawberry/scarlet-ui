@@ -4,7 +4,7 @@ version = "1.0.0"
 edition = "2024"
 
 [dependencies]
-scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false, features = ["std"] }
+scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false }
 wgpu = "24"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"

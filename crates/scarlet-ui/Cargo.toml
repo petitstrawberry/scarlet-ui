@@ -5,22 +5,18 @@ edition = "2024"
 
 [features]
 default = ["std"]
-legacy-scarlet-std = [
-    "scarlet-ui-core/legacy-scarlet-std",
-    "scarlet-ui-platform-sws?/legacy-scarlet-std",
-]
-std = ["scarlet-ui-core/std", "scarlet-ui-platform-sws?/std", "scarlet-ui-platform-winit?/std"]
-platform-web = ["std", "dep:scarlet-ui-platform-web"]
+# Does nothing: std is always used. Kept for applications that name it.
+std = []
+platform-web = ["dep:scarlet-ui-platform-web"]
 platform-sws = ["dep:scarlet-ui-platform-sws"]
 platform-winit = [
-    "std",
     "dep:scarlet-ui-platform-winit",
     "scarlet-ui-platform-winit/accessibility",
     "scarlet-ui-platform-winit/notifications",
     "scarlet-ui-platform-winit/sgfx",
 ]
-svg = ["std", "scarlet-ui-core/svg"]
-preview = ["std", "scarlet-ui-core/preview"]
+svg = ["scarlet-ui-core/svg"]
+preview = ["scarlet-ui-core/preview"]
 
 [dependencies]
 scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false }

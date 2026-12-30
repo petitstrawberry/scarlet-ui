@@ -87,7 +87,6 @@ impl core::fmt::Display for NotificationError {
     }
 }
 
-#[cfg(feature = "std")]
 impl std::error::Error for NotificationError {}
 
 /// Whether the system took a notification to show it.

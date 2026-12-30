@@ -10,7 +10,6 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-#[cfg(feature = "std")]
 use std::path::{Path, PathBuf};
 
 /// Files dragged onto a view from the file manager or another application.
@@ -78,7 +77,6 @@ impl DroppedFiles {
 pub struct DroppedFile {
     name: Option<Arc<str>>,
     media_type: Arc<str>,
-    #[cfg(feature = "std")]
     path: Option<Arc<Path>>,
     contents: Option<Arc<dyn FileContents>>,
 }
@@ -95,7 +93,6 @@ impl DroppedFile {
         Self {
             name: Some(name.into().into()),
             media_type: media_type.into().into(),
-            #[cfg(feature = "std")]
             path: None,
             contents: Some(contents),
         }
@@ -106,14 +103,12 @@ impl DroppedFile {
         Self {
             name: None,
             media_type: media_type.into().into(),
-            #[cfg(feature = "std")]
             path: None,
             contents: None,
         }
     }
 
     /// A file or folder in the file system.
-    #[cfg(feature = "std")]
     pub fn from_path(path: impl Into<PathBuf>) -> Self {
         let path: Arc<Path> = path.into().into();
         let name = path.file_name().unwrap_or(path.as_os_str());
@@ -137,7 +132,6 @@ impl DroppedFile {
     }
 
     /// Where the file is. `None` in a browser, which does not tell it.
-    #[cfg(feature = "std")]
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
@@ -201,7 +195,6 @@ impl core::fmt::Display for FileReadError {
     }
 }
 
-#[cfg(feature = "std")]
 impl std::error::Error for FileReadError {}
 
 /// Takes the outcome of reading a file, on any thread.
@@ -226,7 +219,6 @@ pub enum FileDrag {
     Left,
 }
 
-#[cfg(feature = "std")]
 mod native {
     use super::*;
     use crate::os::{Mutex, spawn_detached};
