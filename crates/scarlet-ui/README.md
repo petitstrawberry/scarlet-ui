@@ -28,7 +28,7 @@ in the matching backend crate; `scarlet-ui-core` itself never depends on
 
 | Feature | Target | Notes |
 |---------|--------|-------|
-| `platform-sws` | Scarlet OS / SWS | Default platform feature. Pulls in `scarlet-ui-platform-sws`, which uses `sws-client` and `sws-protocol`. |
+| `platform-sws` | Scarlet OS / SWS | Pulls in `scarlet-ui-platform-sws`, which uses `sws-client` and `sws-protocol`. |
 | `platform-winit` | native desktop | Pulls in `scarlet-ui-platform-winit`, which uses `winit` and `softbuffer`. |
 
 The default feature set is:
