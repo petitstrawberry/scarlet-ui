@@ -77,10 +77,10 @@ impl Press {
         motion.relaxes = false;
         motion
             .width
-            .retarget(1.0, Some(Animation::spring(ms(380), 0.8)));
+            .retarget(1.0, Some(Animation::spring(ms(240), 0.8)));
         motion
             .height
-            .retarget(1.0, Some(Animation::spring(ms(430), 0.72)));
+            .retarget(1.0, Some(Animation::spring(ms(270), 0.75)));
         // The light comes at once, before anything has moved.
         motion.glow = Animated::new(1.0);
     }
@@ -105,10 +105,10 @@ impl Press {
             motion.relaxes = true;
             motion
                 .width
-                .retarget(0.0, Some(Animation::spring(ms(460), 0.40)));
+                .retarget(0.0, Some(Animation::spring(ms(360), 0.50)));
             motion
                 .height
-                .retarget(0.0, Some(Animation::spring(ms(560), 0.36)));
+                .retarget(0.0, Some(Animation::spring(ms(420), 0.46)));
             motion.glow.retarget(0.0, Some(GLOW_FADE));
         }
         motion.shown = motion.shown.saturating_add(elapsed);
@@ -304,8 +304,11 @@ impl Mark {
     }
 }
 
-/// The mark of the selected item in a bar. It slides from one item to another,
-/// and can be picked up and moved with a finger or the pointer.
+/// The mark of the selected item in a bar. It can be picked up, and is then
+/// exactly where the finger or pointer is.
+///
+/// It slides to the next item, but no farther: whoever chose something looks
+/// at that already, and would only wait for the mark to arrive.
 #[derive(Default)]
 pub(crate) struct Slide(Option<Box<SlideMotion>>);
 
@@ -321,10 +324,23 @@ struct SlideMotion {
     is_fresh: bool,
     /// Where the press began, until it has moved enough to be a drag.
     pressed_at: Option<f32>,
+    dragged: Option<Dragged>,
+    /// The middle in the last frame, for the speed.
+    last_center: f32,
     shown: Duration,
 }
 
-const SLIDE: Duration = ms(460);
+struct Dragged {
+    target: Span,
+    /// How far from the target it was picked up. This is soon made up for.
+    offset: f32,
+}
+
+const SLIDE: Duration = ms(260);
+/// The farthest that it slides, in lengths of an item.
+const NEAR: f32 = 1.3;
+/// It is a little squashed when it appears somewhere else.
+const ARRIVAL: f32 = -0.22;
 /// A press that moves less than this stays on its item.
 const DRAG_DISTANCE: f32 = 4.0;
 
@@ -339,12 +355,53 @@ impl SlideMotion {
             is_shown: false,
             is_fresh: false,
             pressed_at: None,
+            dragged: None,
+            last_center: span.center,
             shown: Duration::ZERO,
         })
     }
 
+    fn center(&self) -> f32 {
+        self.span.value()[0]
+    }
+
+    fn put(&mut self, span: Span) {
+        self.span = Animated::new(span.values());
+        self.last_center = span.center;
+    }
+
+    /// Slide to an item, or be there at once if that is far away.
+    fn go_to(&mut self, item: Span) {
+        if (self.center() - item.center).abs() > item.length * NEAR {
+            self.put(item);
+            self.stretch = ARRIVAL;
+        } else {
+            self.span
+                .retarget(item.values(), Some(Animation::spring(SLIDE, 0.9)));
+        }
+    }
+
+    fn follow(&mut self, elapsed: f32) {
+        let Some(dragged) = &mut self.dragged else {
+            return;
+        };
+        let rest = libm::expf(-elapsed / 0.035);
+        dragged.offset *= rest;
+        let target = dragged.target;
+        let mut length = target.length + (self.span.value()[1] - target.length) * rest;
+        if dragged.offset.abs() < 0.1 && (length - target.length).abs() < 0.1 {
+            dragged.offset = 0.0;
+            length = target.length;
+        }
+        self.span = Animated::new([target.center + dragged.offset, length]);
+    }
+
     fn is_moving(&self) -> bool {
-        self.span.is_active()
+        let is_behind = (self.dragged.as_ref())
+            .is_some_and(|dragged| dragged.target.values() != self.span.value());
+        is_behind
+            || self.center() != self.last_center
+            || self.span.is_active()
             || self.lift.is_active()
             || self.stretch != 0.0
             || self.stretch_speed != 0.0
@@ -372,34 +429,37 @@ impl SlideMotion {
 }
 
 impl Slide {
-    /// The selection changed from the item at `from`.
-    pub(crate) fn start(&mut self, from: Span) {
+    /// The selection changed from the item at `from` to the one at `to`.
+    pub(crate) fn start(&mut self, from: Span, to: Span) {
         if current_transaction().disables_animations {
             self.0 = None;
         } else {
             // At once, or the mark would be seen in its new place first.
             let motion = self.0.get_or_insert_with(|| SlideMotion::at(from));
+            if !motion.held {
+                motion.go_to(to);
+            }
             motion.is_shown = true;
             motion.is_fresh = true;
         }
     }
 
-    /// Pick up the mark, which rests at `home`, and take it to the item that
-    /// was pressed. `at` is where along the bar.
+    /// Pick up the mark, which rests at `home`, at the item that was pressed.
+    /// `at` is where along the bar.
     pub(crate) fn press(&mut self, home: Span, item: Span, at: f32) {
         if current_transaction().disables_animations {
             return;
         }
         let motion = self.0.get_or_insert_with(|| SlideMotion::at(home));
         motion.held = true;
+        motion.dragged = None;
+        // The answer to a press is where that is, however far from home.
+        motion.put(item);
         motion.pressed_at = Some(at);
         motion.shown = Duration::ZERO;
         motion
             .lift
-            .retarget(1.0, Some(Animation::spring(ms(440), 0.68)));
-        motion
-            .span
-            .retarget(item.values(), Some(Animation::spring(ms(400), 0.85)));
+            .retarget(1.0, Some(Animation::spring(ms(280), 0.72)));
     }
 
     /// Let the mark follow a pointer at `target`, which has the length of the
@@ -414,15 +474,19 @@ impl Slide {
             }
             motion.pressed_at = None;
         }
-        motion
-            .span
-            .retarget(target.values(), Some(Animation::spring(ms(270), 0.92)));
+        let [center, length] = motion.span.value();
+        let offset =
+            (motion.dragged.as_ref()).map_or(center - target.center, |dragged| dragged.offset);
+        motion.dragged = Some(Dragged { target, offset });
+        // At once, as this is what the finger pushes.
+        motion.span = Animated::new([target.center + offset, length]);
     }
 
     /// Let the mark go to where the selection is.
     pub(crate) fn release(&mut self) {
         if let Some(motion) = &mut self.0 {
             motion.held = false;
+            motion.dragged = None;
         }
     }
 
@@ -455,22 +519,25 @@ impl Slide {
         }
         motion.is_shown = true;
         motion.shown = motion.shown.saturating_add(elapsed);
-        let before = motion.span.value()[0];
         if !motion.held {
-            motion
-                .span
-                .retarget(home.values(), Some(Animation::spring(SLIDE, 0.78)));
+            motion.go_to(home);
             // It stays a lens until it is nearly there.
-            if motion.shown >= SHORTEST_PRESS && (before - home.center).abs() < home.length * 0.4 {
+            if motion.shown >= SHORTEST_PRESS
+                && (motion.center() - home.center).abs() < home.length * 0.4
+            {
                 motion
                     .lift
-                    .retarget(0.0, Some(Animation::spring(ms(420), 0.7)));
+                    .retarget(0.0, Some(Animation::spring(ms(320), 0.75)));
             }
         }
+        // What was put somewhere else did not travel there.
+        let before = motion.last_center;
+        let seconds = elapsed.as_secs_f32();
+        motion.follow(seconds);
         motion.span.advance(elapsed);
         motion.lift.advance(elapsed);
-        let seconds = elapsed.as_secs_f32();
-        let speed = (motion.span.value()[0] - before) / seconds;
+        motion.last_center = motion.center();
+        let speed = (motion.last_center - before) / seconds;
         motion.wobble(speed, seconds);
         let rests = !motion.held
             && !motion.span.is_active()
@@ -603,9 +670,58 @@ mod tests {
             assert!(!press.is_moving());
             let mut slide = Slide::default();
             slide.press(HOME, OTHER, 210.0);
-            slide.start(HOME);
+            slide.start(HOME, OTHER);
             assert!(!slide.is_moving());
         });
+    }
+
+    #[test]
+    fn a_mark_appears_where_it_is_pressed_and_never_travels_far() {
+        const NEXT: Span = Span {
+            center: 130.0,
+            length: 80.0,
+        };
+        let mut slide = Slide::default();
+        slide.press(HOME, OTHER, 210.0);
+        slide.advance(FRAME, HOME);
+        assert_eq!(slide.mark().unwrap().span, OTHER);
+        slide.release();
+        slide.advance(FRAME, HOME);
+        assert_eq!(slide.mark().unwrap().span, HOME, "nor back");
+
+        let mut slide = Slide::default();
+        slide.start(HOME, OTHER);
+        assert_eq!(slide.mark().unwrap().span, OTHER);
+        assert!(slide.is_moving(), "but it is seen to arrive");
+
+        let mut slide = Slide::default();
+        slide.start(HOME, NEXT);
+        assert_eq!(slide.mark().unwrap().span, HOME);
+        let mut frames = 0;
+        while slide.is_moving() {
+            slide.advance(FRAME, NEXT);
+            let center = slide.mark().map_or(NEXT.center, |mark| mark.span.center);
+            assert!(center <= NEXT.center + 2.0, "{center}");
+            frames += 1;
+        }
+        assert!(frames < 50, "{frames}");
+    }
+
+    #[test]
+    fn a_dragged_mark_is_where_the_finger_is() {
+        let mut slide = Slide::default();
+        slide.press(HOME, HOME, 70.0);
+        slide.drag(HOME, 80.0);
+        for _ in 0..30 {
+            slide.advance(FRAME, HOME);
+        }
+        for step in 1..20 {
+            let center = 50.0 + step as f32 * 8.0;
+            slide.drag(Span { center, ..HOME }, center);
+            assert_eq!(slide.mark().unwrap().span.center, center, "before a frame");
+            slide.advance(FRAME, HOME);
+            assert_eq!(slide.mark().unwrap().span.center, center);
+        }
     }
 
     #[test]

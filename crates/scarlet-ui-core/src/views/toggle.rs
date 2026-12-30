@@ -151,7 +151,7 @@ impl ToggleRenderObject {
     /// Let the picture follow the state.
     fn follow(&mut self) {
         let motion = |animation| self.animates.then_some(animation);
-        let slide = Animation::spring(Duration::from_millis(400), 0.72);
+        let slide = Animation::spring(Duration::from_millis(260), 0.8);
         let end = if self.is_on { 1.0 } else { 0.0 };
         motion::move_to(&mut self.slide, end, motion(slide));
         let pressed = self.pressed.is_pressed();

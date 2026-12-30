@@ -251,8 +251,8 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ChoicesControl<T> {
     }
 
     fn slide_to(&mut self, segment: f32, animates: bool) {
-        let front = Animation::spring(Duration::from_millis(280), 0.8);
-        let back = Animation::spring(Duration::from_millis(400), 0.8);
+        let front = Animation::spring(Duration::from_millis(200), 0.9);
+        let back = Animation::spring(Duration::from_millis(280), 0.9);
         let goes_right = segment > *self.pill[0].target();
         let ends = if goes_right {
             [back, front]
@@ -511,7 +511,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Control for ChoicesControl<T>
                 if self.chosen != Some(chosen) {
                     self.left = self.chosen.filter(|_| animates);
                     self.dot = AnimatedValue::new(if animates { 0.0 } else { 1.0 });
-                    let fill = Animation::spring(Duration::from_millis(340), 0.7);
+                    let fill = Animation::spring(Duration::from_millis(220), 0.75);
                     motion::move_to(&mut self.dot, 1.0, Some(fill));
                 }
             } else {

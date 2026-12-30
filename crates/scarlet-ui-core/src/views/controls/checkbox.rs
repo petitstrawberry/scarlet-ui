@@ -210,7 +210,7 @@ impl Control for CheckboxControl {
         let is_marked = new.is_on || new.view.mixed;
         if is_marked {
             self.shows_mixed = new.view.mixed;
-            let mark = Animation::spring(Duration::from_millis(340), 0.7);
+            let mark = Animation::spring(Duration::from_millis(220), 0.75);
             motion::move_to(&mut self.mark, 1.0, Some(mark));
         } else {
             motion::move_to(&mut self.mark, 0.0, Some(CLEAR));

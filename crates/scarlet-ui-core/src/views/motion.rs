@@ -13,9 +13,9 @@ const HEAD_START: Duration = Duration::from_millis(16);
 /// A control gives way under the pointer or a finger, and springs back.
 pub(crate) fn press_animation(pressed: bool) -> Animation {
     if pressed {
-        Animation::spring(Duration::from_millis(260), 0.8)
+        Animation::spring(Duration::from_millis(180), 0.85)
     } else {
-        Animation::spring(Duration::from_millis(420), 0.6)
+        Animation::spring(Duration::from_millis(300), 0.65)
     }
 }
 

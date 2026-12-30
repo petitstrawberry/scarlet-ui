@@ -1302,7 +1302,7 @@ impl ElementRenderObject for TabViewRenderObject {
         if !same_tabs {
             self.slide.finish();
         } else if self.shown_index != selected && self.size.width > 0.0 {
-            self.slide.start(from);
+            self.slide.start(from, self.tab_span(selected));
         }
         self.shown_index = selected;
         self.was_updated = true;

@@ -1366,7 +1366,8 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
             && !policy_changed
             && self.size.width > 0.0
         {
-            self.slide.start(self.item_span(self.selection_value));
+            let (from, to) = (self.selection_value, selection);
+            self.slide.start(self.item_span(from), self.item_span(to));
         }
         self.labels.clone_from(&view.labels);
         self.icons.clone_from(&view.icons);
