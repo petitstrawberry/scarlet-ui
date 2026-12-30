@@ -203,6 +203,7 @@ pub use views::{
     DisclosureGroup, Gauge, GaugeStyle, NumberField, Picker, PickerStyle, RangeSlider, SearchField,
     Spinner, StepValue, Stepper, Time, TimeFormat, TimePicker,
 };
+pub use views::{DragMapping, EditPhase, ValueControl, ValueControlState, ValueKey};
 pub use views::{DraggableView, DropDestinationView};
 pub use views::{
     EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,
@@ -309,6 +310,7 @@ pub mod prelude {
         DateTimePicker, DisclosureGroup, Gauge, GaugeStyle, NumberField, Picker, PickerStyle,
         RangeSlider, SearchField, Spinner, Stepper, Time, TimeFormat, TimePicker,
     };
+    pub use crate::views::{DragMapping, EditPhase, ValueControl, ValueControlState, ValueKey};
     pub use crate::views::{
         EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,
         TextSelection, TextStyleSpan, TextView, TextViewHit, TextViewRenderObject, TextViewScroll,

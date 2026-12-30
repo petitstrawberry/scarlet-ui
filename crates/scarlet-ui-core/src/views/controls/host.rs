@@ -113,7 +113,9 @@ impl<B: Behaviour> HostRenderObject<B> {
     }
 
     /// Follow a new description. The content is described anew after this.
-    pub fn set_enabled(&mut self, enabled: bool) {
+    /// Returns whether it was enabled or disabled.
+    pub fn set_enabled(&mut self, enabled: bool) -> bool {
+        let changed = self.state.enabled != enabled;
         if self.state.enabled && !enabled {
             self.held = PressSources::default();
             self.held_key = None;
@@ -122,6 +124,7 @@ impl<B: Behaviour> HostRenderObject<B> {
         }
         self.state.enabled = enabled;
         self.is_behind = false;
+        changed
     }
 
     fn change(&mut self, change: impl FnOnce(&mut HostState)) {

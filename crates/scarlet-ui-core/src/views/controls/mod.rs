@@ -20,6 +20,7 @@ mod stepper;
 pub(super) mod tests;
 mod time;
 mod time_picker;
+mod value_control;
 #[cfg(test)]
 mod value_tests;
 
@@ -35,6 +36,7 @@ pub use spinner::Spinner;
 pub use stepper::{StepValue, Stepper};
 pub use time::{DateTime, Time, TimeFormat};
 pub use time_picker::{DateTimePicker, TimePicker};
+pub use value_control::{DragMapping, EditPhase, ValueControl, ValueControlState, ValueKey};
 
 use crate::accessibility::{AccessibilityAction, AccessibilityActions, AccessibilityInfo};
 use crate::animation::Animated;
