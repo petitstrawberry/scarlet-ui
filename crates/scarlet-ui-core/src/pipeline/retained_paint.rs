@@ -297,7 +297,8 @@ impl RetainedPaint {
                 let parent = path[path.len() - 2];
                 let group = tree
                     .element_and_absolute_origin_for_path(&path[..path.len() - 1])
-                    .is_some_and(|(parent, _)| groups_children(parent));
+                    .is_some_and(|(parent, _)| groups_children(parent))
+                    && !is_header_layer(element);
                 let empty = HashSet::new();
                 self.sync(
                     element,
@@ -629,7 +630,7 @@ impl RetainedPaint {
                 self_ids,
                 structural_ids,
                 subtree_dirty,
-                group_children,
+                group_children && !is_header_layer(child.as_ref()),
                 Some(id),
                 abs,
                 defer_outside,
@@ -648,7 +649,7 @@ impl RetainedPaint {
         if reads_backdrop && owns_viewport(element) {
             for child in element.children() {
                 if let Some(node) = self.nodes.get_mut(&child.id()) {
-                    node.in_viewport = true;
+                    node.in_viewport = !is_header_layer(child.as_ref());
                 }
             }
             if !self.viewports.contains(&id) {
@@ -1080,6 +1081,11 @@ fn is_window(element: &dyn Element) -> bool {
 /// Whether each child of this element is recorded as one picture.
 fn groups_children(element: &dyn Element) -> bool {
     element.retains_virtual_items() || owns_viewport(element)
+}
+
+/// The section headers in it move by themselves, so there is a picture of each.
+fn is_header_layer(element: &dyn Element) -> bool {
+    (element.as_any()).is::<crate::views::section_headers::HeaderLayerElement>()
 }
 
 fn owns_viewport(element: &dyn Element) -> bool {

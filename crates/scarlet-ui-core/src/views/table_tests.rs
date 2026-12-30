@@ -596,3 +596,68 @@ fn hovering_a_title_or_selecting_a_row_repaints_nothing_else() {
     assert!(!rows.contains(&70) && !rows.contains(&160), "{rows:?}");
     host.frame();
 }
+
+#[test]
+fn a_menu_and_a_press_keep_several_rows_and_escape_ends_them() {
+    use crate::views::{Menu, MenuItemContent};
+    let (items, selected) = (state(files(100)), state(BTreeSet::new()));
+    let selecting = state(false);
+    let menu = Menu::new(vec![MenuItemContent::new("Delete")]);
+    let mut host = Host::new(
+        table(&items)
+            .multiple_selection(selected.clone())
+            .selecting(selecting.clone())
+            .context_menu(menu),
+    );
+    let right = |host: &mut Host, row: i32| {
+        host.mouse(MouseEvent::ButtonPressed {
+            button: MouseButton::Right,
+            x: 20.0,
+            y: (28 + row * 28 + 14) as f32,
+            click_count: 1,
+        });
+        host.frame();
+        host.key(KeyCode::Escape);
+    };
+    host.click_row(1);
+    host.modifiers = shift();
+    host.click_row(3);
+    host.modifiers = KeyModifiers::empty();
+    right(&mut host, 2);
+    assert_eq!(selected.get(), set([1, 2, 3]));
+    host.press(20.0, 28.0 + 2.0 * 28.0 + 14.0, 1);
+    assert_eq!(selected.get(), set([1, 2, 3]), "they could be dragged");
+    host.release(20.0, 28.0 + 2.0 * 28.0 + 14.0);
+    assert_eq!(selected.get(), set([2]));
+    right(&mut host, 5);
+    assert_eq!(selected.get(), set([5]));
+    selecting.set(true);
+    host.click_row(2);
+    host.click_row(4);
+    host.click_row(5);
+    assert_eq!(selected.get(), set([2, 4]));
+    assert!(host.key(KeyCode::Escape));
+    assert_eq!(selected.get(), set([]));
+    assert!(!host.key(KeyCode::Escape));
+}
+
+#[test]
+fn a_disabled_table_selects_nothing() {
+    use crate::views::{Menu, MenuItemContent};
+    let (items, selected) = (state(files(10)), state(Some(3)));
+    let menu = Menu::new(vec![MenuItemContent::new("Delete")]);
+    let table = table(&items)
+        .selection(selected.clone())
+        .on_activate(|_| panic!("it was opened"));
+    let mut host = Host::new(table.disabled(true).context_menu(menu));
+    host.click_row(1);
+    host.press(20.0, 28.0 + 28.0 + 14.0, 2);
+    host.mouse(MouseEvent::ButtonPressed {
+        button: MouseButton::Right,
+        x: 20.0,
+        y: 28.0 + 28.0 + 14.0,
+        click_count: 1,
+    });
+    host.frame();
+    assert_eq!(selected.get(), Some(3));
+}

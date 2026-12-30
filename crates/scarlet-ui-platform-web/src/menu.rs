@@ -64,6 +64,8 @@ enum Hit {
 pub(crate) struct WebMenu {
     model: MenuBarModel,
     model_json: String,
+    /// Of the window below.
+    palette: ColorPalette,
     bar: Option<Box<dyn Element>>,
     bar_bounds: Vec<Rect>,
     popups: Vec<Popup>,
@@ -82,6 +84,7 @@ impl Default for WebMenu {
         Self {
             model: MenuBarModel::default(),
             model_json: String::new(),
+            palette: ColorPalette::default(),
             bar: None,
             bar_bounds: Vec::new(),
             popups: Vec::new(),
@@ -127,6 +130,13 @@ impl WebMenu {
             self.dirty = true;
         }
     }
+    pub fn set_palette(&mut self, palette: &ColorPalette) {
+        if self.palette != *palette {
+            self.palette = palette.clone();
+            self.rebuild_bar();
+            self.dirty |= self.has_menu();
+        }
+    }
     pub fn resize(&mut self, size: Size) {
         self.canvas_size = size;
         let size = Size::new(
@@ -149,6 +159,10 @@ impl WebMenu {
         }
     }
     fn rebuild_bar(&mut self) {
+        let palette = self.palette.clone();
+        palette.draw_with(|| self.rebuild_bar_in(&palette));
+    }
+    fn rebuild_bar_in(&mut self, palette: &ColorPalette) {
         self.bar_bounds.clear();
         if !self.has_menu() {
             self.bar = None;
@@ -160,7 +174,6 @@ impl WebMenu {
             .iter()
             .enumerate()
             .map(|(index, item)| {
-                let palette = ColorPalette::default();
                 let active = self.top == Some(index);
                 let view = MenuItem::new(item.title())
                     .font_size(13.0)
@@ -177,7 +190,7 @@ impl WebMenu {
                 if item.enabled_value() {
                     view
                 } else {
-                    view.foreground_color(ColorPalette::default().text_tertiary())
+                    view.foreground_color(palette.text_tertiary())
                 }
             })
             .collect();
@@ -565,13 +578,15 @@ impl WebMenu {
         }
     }
     pub fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>) {
-        if !self.has_menu() {
-            return;
+        if self.has_menu() {
+            self.palette.draw_with(|| self.paint_menus(ctx));
         }
+    }
+    fn paint_menus<'a>(&'a self, ctx: &mut PaintContext<'a>) {
         let offset = Point::new(self.safe_area.left, self.safe_area.top);
         ctx.fill_rect(
             Rect::from_xywh(offset.x, offset.y, self.size.width, self.height()),
-            ColorPalette::default().surface(),
+            self.palette.surface(),
         );
         ctx.fill_rect(
             Rect::from_xywh(
@@ -580,7 +595,7 @@ impl WebMenu {
                 self.size.width,
                 1.0,
             ),
-            ColorPalette::default().divider(),
+            self.palette.divider(),
         );
         if let Some(bar) = &self.bar {
             for child in bar.children() {
@@ -627,6 +642,38 @@ mod tests {
         ]));
         menu.take_dirty();
         menu
+    }
+    #[test]
+    fn the_menu_has_the_colors_of_the_window() {
+        use scarlet_ui_core::renderer::PaintCommand;
+        fn colors(menu: &WebMenu) -> Vec<scarlet_ui_core::color::Color> {
+            let mut ctx = PaintContext::new();
+            menu.paint(&mut ctx);
+            let command_color = |command: &PaintCommand| match command {
+                PaintCommand::FillPath { color, .. } | PaintCommand::DrawText { color, .. } => {
+                    Some(*color)
+                }
+                _ => None,
+            };
+            ctx.commands().iter().filter_map(command_color).collect()
+        }
+        let mut menu = menu();
+        menu.open_top(0);
+        menu.take_dirty();
+        let (light, dark) = (ColorPalette::light(), ColorPalette::dark());
+        for (palette, other) in [(&dark, &light), (&light, &dark)] {
+            menu.set_palette(palette);
+            assert!(menu.take_dirty());
+            let shown = colors(&menu);
+            for color in [palette.surface(), palette.text_primary()] {
+                assert!(shown.contains(&color), "{color:?}");
+            }
+            for color in [other.surface(), other.text_primary()] {
+                assert!(!shown.contains(&color), "{color:?}");
+            }
+            menu.set_palette(palette);
+            assert!(!menu.take_dirty());
+        }
     }
     fn mouse(menu: &mut WebMenu, down: bool, point: Point) -> (bool, Option<String>) {
         let mouse = if down {

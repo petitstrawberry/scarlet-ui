@@ -17,6 +17,7 @@ use crate::geometry::Size;
 use crate::os::Mutex;
 use crate::state::{Listenable, State, StateId};
 use crate::view::{View, ViewExt};
+use crate::views::section_headers::HeadersOfList;
 
 /// How much of a row is left in the list while it is dragged.
 const LEFT_OPACITY: f32 = 0.35;
@@ -28,6 +29,8 @@ pub(super) struct Reorder<T: Clone + 'static> {
     pub items: State<Vec<T>>,
     pub selected: State<Option<usize>>,
     pub on_reorder: Option<Callback>,
+    /// The sections, which the items stay in.
+    pub headers: Option<HeadersOfList>,
 }
 
 impl<T: Clone + 'static> Clone for Reorder<T> {
@@ -36,6 +39,7 @@ impl<T: Clone + 'static> Clone for Reorder<T> {
             items: self.items.clone(),
             selected: self.selected.clone(),
             on_reorder: self.on_reorder.clone(),
+            headers: self.headers.clone(),
         }
     }
 }
@@ -128,6 +132,10 @@ impl<T: Clone + 'static> Reorder<T> {
         if from == to || from >= count || to >= count {
             return false;
         }
+        let headers = self.headers.as_ref().and_then(|it| it.borrow().clone());
+        if headers.is_some_and(|headers| !headers.section(from, count).contains(&to)) {
+            return false;
+        }
         self.items.update(|items| {
             let item = items.remove(from);
             items.insert(to, item);
@@ -212,6 +220,17 @@ impl<T: Clone + 'static> Reorder<T> {
                 .drop_destination(move |lifted: Rc<Lifted>, _| dropped.drop(&lifted))
                 .accepts(move |lifted| lifted.list == list)
                 .on_enter(move |lifted| entered.drag_to(lifted, index)),
+        )
+    }
+
+    /// A section header, on which a row can be let go where it already is.
+    pub fn header(&self, header: super::list::AnyView) -> Box<dyn View> {
+        let list = self.items.id();
+        let dropped = self.clone();
+        Box::new(
+            header
+                .drop_destination(move |lifted: Rc<Lifted>, _| dropped.drop(&lifted))
+                .accepts(move |lifted| lifted.list == list),
         )
     }
 

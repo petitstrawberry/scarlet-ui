@@ -56,6 +56,8 @@ pub struct WindowInfo {
     pub focus_on_create: bool,
     pub active_on_focus: bool,
     pub background_color: Color,
+    /// The colors that the content of the window is drawn with.
+    pub palette: ColorPalette,
     pub opaque: bool,
     pub decoration: WindowDecoration,
     pub corner_radius: f32,
@@ -105,6 +107,7 @@ impl WindowInfo {
             focus_on_create,
             active_on_focus,
             background_color,
+            palette: ColorPalette::current(),
             opaque,
             decoration: WindowDecoration::DEFAULT.resolved(),
             corner_radius: style::metrics().window_radius,

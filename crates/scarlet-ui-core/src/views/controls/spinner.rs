@@ -1,9 +1,9 @@
 use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, AccessibilityRole};
-use crate::color::ColorPalette;
+use crate::color::{Color, ColorPalette};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
-use crate::geometry::{Point, Size};
+use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
 use alloc::boxed::Box;
@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 use core::any::Any;
 use core::time::Duration;
 
-const SPOKES: u32 = 8;
+pub(crate) const SPOKES: u32 = 8;
 const TURN: Duration = Duration::from_millis(800);
 
 /// A small turning wheel, for work whose end is not known.
@@ -81,7 +81,42 @@ impl SpinnerRenderObject {
     /// The spoke that is darkest. The wheel turns in steps, which looks as
     /// usual and draws a few times a second instead of in every frame.
     fn first(&self) -> u32 {
-        (self.elapsed.as_millis() as u32 * SPOKES / TURN.as_millis() as u32) % SPOKES
+        step(self.elapsed)
+    }
+}
+
+/// The darkest spoke of a wheel that turns since this long.
+pub(crate) fn step(elapsed: Duration) -> u32 {
+    (elapsed.as_millis() as u32 * SPOKES / TURN.as_millis() as u32) % SPOKES
+}
+
+/// Draw the first spokes of a wheel, of which `first` is darkest.
+pub(crate) fn paint_spokes(
+    ctx: &mut PaintContext,
+    rect: Rect,
+    color: Color,
+    first: u32,
+    count: u32,
+) {
+    let radius = rect.size.width / 2.0;
+    let center = rect.center();
+    let width = rect.size.width * 0.11;
+    for spoke in 0..count {
+        let angle = core::f32::consts::TAU * spoke as f32 / SPOKES as f32;
+        let (sin, cos) = libm::sincosf(angle);
+        let at = |far: f32| {
+            let far = far * (radius - width / 2.0);
+            Point::new(center.x + sin * far, center.y - cos * far)
+        };
+        // How long ago this one was first.
+        let age = (first + SPOKES - spoke) % SPOKES;
+        let strength = 0.62 * (1.0 - age as f32 / SPOKES as f32) + 0.06;
+        ctx.draw_line(
+            at(0.52),
+            at(1.0),
+            width,
+            color.with_opacity(color.a * strength),
+        );
     }
 }
 
@@ -113,21 +148,13 @@ impl ElementRenderObject for SpinnerRenderObject {
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
         let color = ColorPalette::current().text_primary();
-        let radius = self.size / 2.0;
-        let center = Point::new(origin.x + radius, origin.y + radius);
-        let width = self.size * 0.11;
-        for spoke in 0..SPOKES {
-            let angle = core::f32::consts::TAU * spoke as f32 / SPOKES as f32;
-            let (sin, cos) = libm::sincosf(angle);
-            let at = |far: f32| {
-                let far = far * (radius - width / 2.0);
-                Point::new(center.x + sin * far, center.y - cos * far)
-            };
-            // How long ago this one was first.
-            let age = (self.first() + SPOKES - spoke) % SPOKES;
-            let strength = 0.62 * (1.0 - age as f32 / SPOKES as f32) + 0.06;
-            ctx.draw_line(at(0.52), at(1.0), width, color.with_opacity(strength));
-        }
+        paint_spokes(
+            ctx,
+            Rect::new(origin, self.size()),
+            color,
+            self.first(),
+            SPOKES,
+        );
         true
     }
 

@@ -293,6 +293,16 @@ impl<V: View + Clone> Element for ComponentElement<V> {
         self.child.has_leaving()
     }
 
+    fn perform_accessibility_action(
+        &mut self,
+        part: u32,
+        action: &crate::accessibility::AccessibilityAction,
+    ) -> bool {
+        // It is what its content is.
+        (self.children_mut().first_mut())
+            .is_some_and(|child| child.perform_accessibility_action(part, action))
+    }
+
     fn follows(&self, view: &dyn View) -> bool {
         view.as_any().is::<V>()
     }

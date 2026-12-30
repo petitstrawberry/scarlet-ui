@@ -497,10 +497,7 @@ impl ElementRenderObject for SliderRenderObject {
         let track_y = center_y - track_thickness / 2.0;
         let fill_width = self.shown() * track_width;
         let palette = ColorPalette::current();
-        let track_color = palette
-            .text_primary()
-            .with_opacity(0.13)
-            .blend_over(style::surface_color(&palette, style::SurfaceRole::Section));
+        let track_color = style::track_color(&palette);
         let fill_color = if self.dragging {
             palette.primary().darken(0.035)
         } else if !self.enabled {

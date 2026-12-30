@@ -4,11 +4,11 @@
 mod calendar;
 mod checkbox;
 mod date;
-mod disclosure;
+pub(crate) mod disclosure;
 #[cfg(test)]
 mod motion_tests;
 mod picker;
-mod spinner;
+pub(crate) mod spinner;
 mod stepper;
 #[cfg(test)]
 mod tests;

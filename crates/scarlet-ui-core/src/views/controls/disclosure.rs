@@ -4,7 +4,7 @@ use crate::accessibility::{
     AccessibilityRole,
 };
 use crate::animation::{AnimatedValue, Animation, Transition, with_animation};
-use crate::color::ColorPalette;
+use crate::color::{Color, ColorPalette};
 use crate::element::{ComponentElement, Element, LayoutConstraints};
 use crate::event::KeyCode;
 use crate::geometry::{Alignment, EdgeInsets, Point, Rect, Size};
@@ -18,8 +18,8 @@ use alloc::vec::Vec;
 use core::any::Any;
 use core::time::Duration;
 
-const ARROW: f32 = 16.0;
-const TURN: Animation = Animation::ease_out(Duration::from_millis(160));
+pub(crate) const ARROW: f32 = 16.0;
+pub(crate) const TURN: Animation = Animation::ease_out(Duration::from_millis(160));
 
 /// A label that shows and hides the content below it.
 ///
@@ -116,12 +116,21 @@ impl ControlView for Header {
 }
 
 /// How far the arrow is turned, in radians.
-fn turn(is_expanded: bool) -> f32 {
+pub(crate) fn turn(is_expanded: bool) -> f32 {
     if is_expanded {
         core::f32::consts::FRAC_PI_2
     } else {
         0.0
     }
+}
+
+/// Draw the arrow in front of something that can be shown and hidden.
+pub(crate) fn paint_arrow(ctx: &mut PaintContext, center: Point, turn: f32, color: Color) {
+    let (sin, cos) = libm::sincosf(turn);
+    let at =
+        |x: f32, y: f32| Point::new(center.x + x * cos - y * sin, center.y + x * sin + y * cos);
+    let arrow = [at(-1.8, -4.0), at(2.2, 0.0), at(-1.8, 4.0)];
+    ctx.stroke_line(arrow.to_vec(), 1.6, color);
 }
 
 struct HeaderControl {
@@ -156,16 +165,12 @@ impl Control for HeaderControl {
             bounds.left() + ARROW / 2.0,
             bounds.top() + bounds.size.height / 2.0,
         );
-        let (sin, cos) = libm::sincosf(self.turn.value());
-        let at =
-            |x: f32, y: f32| Point::new(center.x + x * cos - y * sin, center.y + x * sin + y * cos);
         let color = if state.enabled {
             palette.text_secondary()
         } else {
             palette.text_tertiary()
         };
-        let arrow = [at(-1.8, -4.0), at(2.2, 0.0), at(-1.8, 4.0)];
-        ctx.stroke_line(arrow.to_vec(), 1.6, color);
+        paint_arrow(ctx, center, self.turn.value(), color);
         let x = bounds.left() + ARROW + 4.0;
         let label = fitting(&self.view.label, bounds.right() - x);
         let color = state.text_color(&palette);
