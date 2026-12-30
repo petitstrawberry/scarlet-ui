@@ -362,6 +362,41 @@ supports them, with a 16 ms fallback otherwise. That is a scheduling policy,
 not a guaranteed refresh rate. Applications should not add a timer that
 repeatedly writes intermediate state values to drive these transitions.
 
+## Reduced motion
+
+Some people ask their system or browser for less motion. Applications follow this
+without doing anything:
+
+| What | With reduced motion |
+| --- | --- |
+| Offset, scale, rotation, size and layout changes | At once |
+| Transitions that move or scale | A short fade |
+| Selections and glass that slide, controls that grow under a press | At once; a press only lights up |
+| Colors, opacity and `Transition::opacity()` | As before |
+| `ProgressView` and scrolling | As before |
+
+It also ends movement that is under way when the setting changes. State, events and
+accessibility do not depend on it.
+
+`reduce_motion` decides for a view and everything inside it. Use `false` for motion
+that means something, such as a loading sign turned with `rotation_effect`, and
+`true` where an application has a setting of its own:
+
+```rust
+loading_sign.reduce_motion(false)
+```
+
+A component that moves something by other means, such as a canvas, asks
+`ReduceMotion::current()` while it describes its content:
+
+```rust
+fn content(&self) -> impl View + Clone {
+    Confetti::new(!ReduceMotion::current())
+}
+```
+
+Animations of the SGFX canvas and timers are not changed by the library.
+
 ## Async work: wrap the actual write after awaiting
 
 Animation scopes are synchronous and do not cross an `await`, a detached task,
