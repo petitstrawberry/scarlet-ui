@@ -10,6 +10,7 @@ use crate::graphics;
 use crate::icon::{Icon, IconFill, IconSize, IconStyle, IconWeight};
 use crate::renderer::PaintContext;
 use crate::view::View;
+use crate::views::reaction;
 use crate::views::style;
 use crate::views::style::Glass;
 use alloc::boxed::Box;
@@ -430,11 +431,23 @@ pub struct ButtonRenderObject {
     keyboard_key: Option<crate::event::KeyCode>,
     repeats_on_press: bool,
     pressed: crate::views::press::PressSources,
+    reaction: reaction::Press,
+    /// The last update can have changed the size, unlike a frame of motion.
+    was_updated: bool,
     size: Size,
     buffer: Option<Buffer>,
 }
 
 impl ButtonRenderObject {
+    /// Show the press, or its end, as motion.
+    fn react(&mut self) {
+        self.reaction.set(self.is_pressed());
+    }
+
+    fn growth(&self) -> f32 {
+        reaction::button_growth(self.size, self.icon.is_some() && self.label.is_empty())
+    }
+
     pub fn handle_keyboard(&mut self, event: crate::event::KeyEvent) -> Option<bool> {
         use crate::event::{KeyCode, KeyEvent};
         if !self.enabled || !self.focused {
@@ -448,6 +461,7 @@ impl ButtonRenderObject {
                 if self.keyboard_key.is_none() {
                     self.keyboard_key = Some(key);
                     self.keyboard_pressed = true;
+                    self.react();
                 }
                 Some(false)
             }
@@ -459,7 +473,7 @@ impl ButtonRenderObject {
                 if activate {
                     self.keyboard_key = None;
                     self.keyboard_pressed = false;
-                    self.keyboard_key = None;
+                    self.react();
                 }
                 Some(activate)
             }
@@ -521,8 +535,19 @@ impl ButtonRenderObject {
             keyboard_key: None,
             repeats_on_press: false,
             pressed: crate::views::press::PressSources::default(),
+            reaction: reaction::Press::default(),
+            was_updated: true,
             size: Size::ZERO,
             buffer: None,
+        }
+    }
+
+    /// Room for the shadow of a button that is not being pressed.
+    fn resting_outsets(&self) -> EdgeInsets {
+        if self.appearance == ButtonAppearance::Raised && self.material.is_none() {
+            style::elevation_outsets(style::ElevationRole::Raised)
+        } else {
+            EdgeInsets::ZERO
         }
     }
 
@@ -565,10 +590,12 @@ impl ButtonRenderObject {
 
     pub fn set_pressed(&mut self, pressed: bool) {
         self.pressed.set_mouse(pressed && self.enabled);
+        self.react();
     }
 
     pub fn set_touch_pressed(&mut self, id: u64, pressed: bool) {
         self.pressed.set_touch(id, pressed && self.enabled);
+        self.react();
     }
 
     pub fn is_pressed(&self) -> bool {
@@ -589,15 +616,83 @@ impl ButtonRenderObject {
             self.keyboard_pressed = false;
             self.keyboard_key = None;
             self.pressed = Default::default();
+            self.react();
         }
     }
 
     pub(crate) fn set_keyboard_pressed(&mut self, pressed: bool) {
         self.keyboard_pressed = pressed && self.enabled;
+        self.react();
     }
 
     pub(crate) fn is_keyboard_pressed(&self) -> bool {
         self.keyboard_pressed
+    }
+
+    /// The corners of the face, which grow with it.
+    fn radius(&self, face: Rect) -> f32 {
+        let grown = if self.size.height > 0.0 {
+            face.size.height / self.size.height
+        } else {
+            1.0
+        };
+        style::radius_for(face, style::metrics().control_radius * grown)
+    }
+
+    fn paint_content(&self, ctx: &mut PaintContext<'_>, origin: Point) {
+        if let Some(icon) = self.icon {
+            let available_icon_size = if self.label.is_empty() {
+                (self.size.width.min(self.size.height) - style::control_padding(self.padding).top)
+                    .max(1.0)
+            } else {
+                (self.size.height - style::control_padding(self.padding).top).max(1.0)
+            };
+            let icon_size = self
+                .icon_size
+                .map(|size| size.logical_pixels() as f32)
+                .unwrap_or(16.0)
+                .min(available_icon_size);
+            let (text_w, _text_h) = graphics::measure_text_sized(&self.label, self.font_size);
+            let group_width = if self.label.is_empty() {
+                icon_size
+            } else {
+                icon_size + style::CONTROL_GAP + text_w as f32
+            };
+            let group_x = origin.x + ((self.size.width - group_width) / 2.0).max(0.0);
+            crate::views::icon::paint_icon(
+                ctx,
+                Point::new(group_x, origin.y + (self.size.height - icon_size) * 0.5),
+                icon_size,
+                icon,
+                self.icon_style,
+                if self.enabled {
+                    self.icon_color.unwrap_or(self.text_color)
+                } else {
+                    self.current_text()
+                },
+            );
+            if !self.label.is_empty() {
+                ctx.draw_text(
+                    Point::new(
+                        group_x + icon_size + style::CONTROL_GAP,
+                        origin.y + style::control_text_y(self.size.height, self.font_size),
+                    ),
+                    self.label.clone(),
+                    self.current_text(),
+                    self.font_size,
+                );
+            }
+        } else {
+            let (text_w, _text_h) = graphics::measure_text_sized(&self.label, self.font_size);
+            let x = origin.x + ((self.size.width - text_w as f32) / 2.0).max(0.0);
+            let y = origin.y + style::control_text_y(self.size.height, self.font_size);
+            ctx.draw_text(
+                Point::new(x, y),
+                self.label.clone(),
+                self.current_text(),
+                self.font_size,
+            );
+        }
     }
 
     fn current_text(&self) -> Color {
@@ -617,7 +712,13 @@ impl ButtonRenderObject {
         if self.is_pressed() {
             self.pressed_background_color
                 .unwrap_or_else(|| self.background_color.darken(0.08))
-        } else if self.hovered {
+        } else {
+            self.unpressed_background()
+        }
+    }
+
+    fn unpressed_background(&self) -> Color {
+        if self.hovered {
             self.hover_background_color
                 .unwrap_or_else(|| self.background_color.darken(0.035))
         } else {
@@ -688,9 +789,10 @@ impl ElementRenderObject for ButtonRenderObject {
         }
 
         self.size = Size { width, height };
+        self.was_updated = false;
 
         // Explicit-color controls retain their shadow outside the layout/hit box.
-        let outsets = self.paint_outsets();
+        let outsets = self.resting_outsets();
         let w = libm::ceilf(width + outsets.left + outsets.right) as u32;
         let h = libm::ceilf(height + outsets.top + outsets.bottom) as u32;
 
@@ -715,15 +817,18 @@ impl ElementRenderObject for ButtonRenderObject {
     }
 
     fn paint_outsets(&self) -> EdgeInsets {
-        if self.appearance == ButtonAppearance::Raised && self.material.is_none() {
-            style::elevation_outsets(style::ElevationRole::Raised)
-        } else {
-            EdgeInsets::ZERO
-        }
+        let rest = self.resting_outsets();
+        let grown = self.reaction.outsets(self.growth());
+        EdgeInsets::new(
+            rest.left + grown.left,
+            rest.top + grown.top,
+            rest.right + grown.right,
+            rest.bottom + grown.bottom,
+        )
     }
 
     fn buffer_origin(&self) -> Point {
-        let outsets = self.paint_outsets();
+        let outsets = self.resting_outsets();
         Point::new(-outsets.left, -outsets.top)
     }
 
@@ -805,21 +910,22 @@ impl ElementRenderObject for ButtonRenderObject {
     fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
         let shown = self.focus_ring && self.is_focused();
         if shown {
+            let rect = self
+                .reaction
+                .grown(Rect::new(origin, self.size), self.growth());
             let face = self
                 .material
                 .map_or_else(|| self.current_background(), |material| material.tint);
-            style::keyboard_focus(
-                ctx,
-                Rect::new(origin, self.size),
-                style::metrics().control_radius,
-                Some(face),
-            );
+            style::keyboard_focus(ctx, rect, self.radius(rect), Some(face));
         }
         shown
     }
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
-        let rect = Rect::new(origin, self.size);
+        let bounds = Rect::new(origin, self.size);
+        let rect = self.reaction.grown(bounds, self.growth());
+        let radius = self.radius(rect);
+        let glow = self.reaction.glow();
         let background = self.current_background();
         let border = self.current_border();
 
@@ -832,92 +938,50 @@ impl ElementRenderObject for ButtonRenderObject {
                     style::elevation_shadow(
                         ctx,
                         rect,
-                        style::metrics().control_radius,
+                        radius,
                         shadow.with_opacity(shadow.a * if self.is_pressed() { 0.35 } else { 1.0 }),
                         style::ElevationRole::Raised,
                     );
                 }
                 if let Some(mut material) = self.material {
-                    if self.is_pressed() {
-                        material.tint = material
-                            .tint
-                            .darken(0.025)
-                            .with_opacity((material.tint.a + 0.12).min(1.0));
-                    } else if self.hovered {
+                    if self.hovered {
                         material.tint = material
                             .tint
                             .lighten(0.016)
                             .with_opacity((material.tint.a + 0.06).min(1.0));
                     }
+                    if glow > 0.0 {
+                        material.tint = reaction::lit(material.tint, glow)
+                            .with_opacity((material.tint.a + 0.12 * glow).min(1.0));
+                    } else if self.is_pressed() {
+                        // Nothing may move, so only the shade tells.
+                        material.tint = material
+                            .tint
+                            .darken(0.025)
+                            .with_opacity((material.tint.a + 0.12).min(1.0));
+                    }
                     if !self.enabled {
                         material.tint = material.tint.with_opacity(material.tint.a * 0.55);
                     }
-                    style::paint_glass_material(
-                        ctx,
-                        rect,
-                        style::metrics().control_radius,
-                        material,
-                    );
+                    style::paint_glass_material(ctx, rect, radius, material);
                 } else {
-                    style::raised_control_surface(ctx, rect, background, border, self.is_pressed());
+                    // Light replaces the darker pressed face, unless the
+                    // application chose that face.
+                    let is_lit = glow > 0.0 && self.pressed_background_color.is_none();
+                    // A label must stay legible on it.
+                    let background = if is_lit {
+                        reaction::lit(self.unpressed_background(), glow * 0.5)
+                    } else {
+                        background
+                    };
+                    let is_low = self.is_pressed() && !is_lit;
+                    style::raised_control_surface(ctx, rect, background, border, is_low);
                 }
             }
-            ButtonAppearance::Header => style::fill_control(ctx, rect, background),
+            ButtonAppearance::Header => ctx.fill_rounded_rect(rect, radius, background),
         }
 
-        if let Some(icon) = self.icon {
-            let available_icon_size = if self.label.is_empty() {
-                (self.size.width.min(self.size.height) - style::control_padding(self.padding).top)
-                    .max(1.0)
-            } else {
-                (self.size.height - style::control_padding(self.padding).top).max(1.0)
-            };
-            let icon_size = self
-                .icon_size
-                .map(|size| size.logical_pixels() as f32)
-                .unwrap_or(16.0)
-                .min(available_icon_size);
-            let (text_w, _text_h) = graphics::measure_text_sized(&self.label, self.font_size);
-            let group_width = if self.label.is_empty() {
-                icon_size
-            } else {
-                icon_size + style::CONTROL_GAP + text_w as f32
-            };
-            let group_x = origin.x + ((self.size.width - group_width) / 2.0).max(0.0);
-            crate::views::icon::paint_icon(
-                ctx,
-                Point::new(group_x, origin.y + (self.size.height - icon_size) * 0.5),
-                icon_size,
-                icon,
-                self.icon_style,
-                if self.enabled {
-                    self.icon_color.unwrap_or(self.text_color)
-                } else {
-                    self.current_text()
-                },
-            );
-            if !self.label.is_empty() {
-                ctx.draw_text(
-                    Point::new(
-                        group_x + icon_size + style::CONTROL_GAP,
-                        origin.y + style::control_text_y(self.size.height, self.font_size),
-                    ),
-                    self.label.clone(),
-                    self.current_text(),
-                    self.font_size,
-                );
-            }
-        } else {
-            let (text_w, _text_h) = graphics::measure_text_sized(&self.label, self.font_size);
-            let x = origin.x + ((self.size.width - text_w as f32) / 2.0).max(0.0);
-            let y = origin.y + style::control_text_y(self.size.height, self.font_size);
-            ctx.draw_text(
-                Point::new(x, y),
-                self.label.clone(),
-                self.current_text(),
-                self.font_size,
-            );
-        }
+        reaction::paint_moved(ctx, bounds, rect, |ctx| self.paint_content(ctx, origin));
         true
     }
 
@@ -965,12 +1029,28 @@ impl ElementRenderObject for ButtonRenderObject {
             self.focused = false;
             self.keyboard_pressed = false;
             self.pressed = Default::default();
+            self.reaction = Default::default();
         }
+        self.was_updated = true;
         crate::element::UpdateResult::Updated
     }
 
     fn update_needs_layout(&self) -> bool {
-        true
+        self.was_updated
+    }
+
+    fn has_visual_animation(&self) -> bool {
+        self.reaction.is_moving()
+    }
+
+    fn advance_visual_animation(&mut self, elapsed: Duration) -> bool {
+        self.was_updated = false;
+        self.reaction.advance(elapsed)
+    }
+
+    fn finish_visual_animation(&mut self) -> bool {
+        self.was_updated = false;
+        self.reaction.finish()
     }
 }
 

@@ -13,6 +13,6 @@ mod view_impl;
 
 pub use header::NavigationHeader;
 pub use link::NavigationLink;
-pub(crate) use render::NavigationSidebarRenderObject;
 pub use render::NavigationViewRenderObject;
+pub(crate) use render::{Holder, NavigationSidebarRenderObject};
 pub use view::{NavigationPresentation, NavigationSidebarStyle, NavigationView};

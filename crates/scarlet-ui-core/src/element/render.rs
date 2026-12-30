@@ -2518,7 +2518,39 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             .then(|| render_object.text_input_state())
     }
 
-    fn handle_event(&mut self, _event: &crate::event::Event, _phase: crate::event::Phase) -> bool {
+    fn handle_event(&mut self, event: &crate::event::Event, phase: crate::event::Phase) -> bool {
+        let handled = self.respond_to_event(event, phase);
+        // A press can set something in motion without a change of the view.
+        self.sync_visual_animation();
+        handled
+    }
+
+    fn press_repeat_timing(&self) -> Option<(core::time::Duration, core::time::Duration)> {
+        self.view
+            .as_any()
+            .downcast_ref::<crate::views::Button>()
+            .filter(|button| button.is_enabled())
+            .and_then(crate::views::Button::press_repeat_timing)
+    }
+
+    fn invoke_press_repeat(&self) -> bool {
+        let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>() else {
+            return false;
+        };
+        if !button.is_enabled() || button.press_repeat_timing().is_none() {
+            return false;
+        }
+        button.invoke_on_click();
+        true
+    }
+}
+
+impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
+    fn respond_to_event(
+        &mut self,
+        _event: &crate::event::Event,
+        _phase: crate::event::Phase,
+    ) -> bool {
         use crate::event::{Event, MouseButton, MouseEvent, Phase};
 
         if let Event::ModifiersChanged(modifiers) = _event {
@@ -3026,6 +3058,53 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         }
 
         if let Event::TouchGesture(gesture) = _event {
+            if _phase == Phase::Target
+                && let Some(bar) =
+                    self.render_object
+                        .as_any_mut()
+                        .downcast_mut::<crate::views::navigation::NavigationSidebarRenderObject>()
+            {
+                use crate::event::{GesturePhase, TouchGesture};
+                use crate::views::navigation::Holder;
+                match *gesture {
+                    TouchGesture::CancelPress { id } | TouchGesture::Tap { id, .. } => {
+                        bar.release(Holder::Touch(id));
+                    }
+                    TouchGesture::LongPress { id, x, y } => {
+                        let at = Point::new(x as f32, y as f32);
+                        // Whoever watches the lens for a while chooses as well.
+                        if bar.release(Holder::Touch(id))
+                            && bar.has_lens()
+                            && let Some(index) = bar.item_near(at, Holder::Touch(id))
+                        {
+                            choose_sidebar_item(bar, index, self.pipeline_id, self.id);
+                            return true;
+                        }
+                    }
+                    TouchGesture::Drag {
+                        id, phase, x, y, ..
+                    } if bar.has_lens() => {
+                        let holder = Holder::Touch(id);
+                        let at = Point::new(x as f32, y as f32);
+                        match phase {
+                            GesturePhase::Started => bar.press(at, holder),
+                            GesturePhase::Moved => bar.drag(at, holder),
+                            GesturePhase::Cancelled => {
+                                bar.release(holder);
+                            }
+                            GesturePhase::Ended => {
+                                if bar.release(holder)
+                                    && let Some(index) = bar.item_near(at, holder)
+                                {
+                                    choose_sidebar_item(bar, index, self.pipeline_id, self.id);
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
             if matches!(_phase, Phase::Target | Phase::Bubble)
                 && matches!(
                     gesture,
@@ -3354,6 +3433,25 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                         return true;
                     }
                 }
+            }
+            if _phase == Phase::Target
+                && let Some(bar) =
+                    self.render_object
+                        .as_any_mut()
+                        .downcast_mut::<crate::views::navigation::NavigationSidebarRenderObject>()
+            {
+                let holder = crate::views::navigation::Holder::Touch(change.id);
+                match change.phase {
+                    crate::event::TouchPhase::Down => {
+                        bar.press(Point::new(change.x as f32, change.y as f32), holder);
+                    }
+                    crate::event::TouchPhase::Cancel => {
+                        bar.release(holder);
+                    }
+                    // The gesture that this belongs to tells where it goes.
+                    crate::event::TouchPhase::Move | crate::event::TouchPhase::Up => {}
+                }
+                return false;
             }
             return self.render_object.handle_event(_event, _phase);
         }
@@ -3875,8 +3973,10 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .as_any_mut()
                 .downcast_mut::<crate::views::navigation::NavigationSidebarRenderObject>()
         {
+            use crate::views::navigation::Holder;
             match mouse_event {
                 MouseEvent::Entered { x, y } | MouseEvent::Moved { x, y } => {
+                    render_object.drag(Point::new(*x as f32, *y as f32), Holder::Mouse);
                     let hovered = render_object.index_at_point(*x as f32, *y as f32);
                     if render_object.hovered_index() != hovered {
                         render_object.set_hovered_index(hovered);
@@ -3885,11 +3985,27 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     return true;
                 }
                 MouseEvent::Exited { .. } => {
+                    render_object.relax();
                     if render_object.hovered_index().is_some() {
                         render_object.set_hovered_index(None);
                         crate::pipeline::mark_element_needs_self_paint(self.pipeline_id, self.id);
                     }
                     return true;
+                }
+                MouseEvent::ButtonPressed {
+                    button: MouseButton::Left,
+                    x,
+                    y,
+                    ..
+                } => {
+                    // Nothing is chosen yet, so others may see it as well.
+                    render_object.press(Point::new(*x as f32, *y as f32), Holder::Mouse);
+                }
+                MouseEvent::ButtonCancelled {
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    render_object.release(Holder::Mouse);
                 }
                 MouseEvent::ButtonReleased {
                     button: MouseButton::Left,
@@ -3897,6 +4013,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                     y,
                     ..
                 } => {
+                    render_object.release(Holder::Mouse);
                     return activate_sidebar(render_object, *x, *y, self.pipeline_id, self.id);
                 }
                 _ => {}
@@ -3904,25 +4021,6 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         }
 
         false
-    }
-
-    fn press_repeat_timing(&self) -> Option<(core::time::Duration, core::time::Duration)> {
-        self.view
-            .as_any()
-            .downcast_ref::<crate::views::Button>()
-            .filter(|button| button.is_enabled())
-            .and_then(crate::views::Button::press_repeat_timing)
-    }
-
-    fn invoke_press_repeat(&self) -> bool {
-        let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>() else {
-            return false;
-        };
-        if !button.is_enabled() || button.press_repeat_timing().is_none() {
-            return false;
-        }
-        button.invoke_on_click();
-        true
     }
 }
 

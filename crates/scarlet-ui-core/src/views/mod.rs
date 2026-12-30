@@ -29,6 +29,7 @@ pub mod navigation;
 mod number_field;
 mod optional;
 mod press;
+mod reaction;
 mod progress;
 #[cfg(test)]
 pub(crate) mod rebuilt;
