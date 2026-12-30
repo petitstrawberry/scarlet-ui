@@ -1,20 +1,24 @@
 //! Platform abstraction for window systems.
 
 use crate::buffer::Buffer;
-use crate::compositor::DamageRect;
 use crate::element::{TextInputElementState, WindowSizeLimits};
 use crate::error::Result;
 use crate::event::Event;
 use crate::geometry::Rect;
 use crate::geometry::{EdgeInsets, Point, Size};
 use crate::input_environment::InputEnvironment;
-use crate::renderer::{CompositorBackendKind, PaintBackend, RendererBackendKind};
+use crate::renderer::PaintBackend;
 use crate::views::{WindowInfo, window_type};
 use alloc::boxed::Box;
 use alloc::string::String;
 use core::any::Any;
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
+
+#[doc(inline)]
+pub use crate::compositor::DamageRect;
+#[doc(inline)]
+pub use crate::renderer::{CompositorBackendKind, RendererBackendKind};
 
 /// Platform-specific defaults applied while building top-level windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

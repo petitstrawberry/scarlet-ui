@@ -88,6 +88,9 @@ A picture has the size that the file gives it, and shrinks if there is less room
 An SVG picture is sharp at every size, so it also grows into a larger `frame`,
 and a frame with only a width sets its height as well.
 
+To give the view itself the proportions of the picture, or others, use
+`aspect_ratio`; see [Layout](LAYOUT.md#proportions).
+
 ## One color
 
 `tint` keeps only the shapes and draws them in one color, which is useful for

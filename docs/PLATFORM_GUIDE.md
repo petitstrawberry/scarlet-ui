@@ -144,6 +144,53 @@ SWS-specific applications may use lifecycle hooks and downcast the
 `dyn PlatformWindow` only when they intentionally depend on SWS-specific
 capabilities.
 
+## Settings of the User
+
+`SystemPreferences::current()` has what the user chose for all applications. What a
+platform does not tell is `None`, or an empty list of languages.
+
+| | Color scheme | Reduced motion | Languages | First weekday, clock |
+| --- | --- | --- | --- | --- |
+| macOS | Live | Live | Live | Live |
+| Windows | Live | When a window gets the focus | When a window gets the focus | When a window gets the focus |
+| Linux | Live, from the desktop portal | Live, from the desktop portal | At the start | At the start |
+| Browser | Live | Live | Live | Live, but some browsers do not tell the weekday |
+| Scarlet | No | No | No | No |
+
+- On Windows, reduced motion is "Animation effects" turned off.
+- On Linux, languages come from `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` and `LANG`, and the
+  week and the clock from the locale in `LC_ALL`, `LC_TIME` or `LANG`, if it is
+  installed and the C library is that of GNU. GNOME's own choice of the clock is
+  followed live.
+- The portal is asked by a thread of its own, so a slow or missing one does not hold
+  up the start. The first frame can be light in this case. The thread belongs to the
+  feature `portal` of `scarlet-ui-platform-winit`, which `platform-winit` turns on.
+
+A component that reads the preferences while it describes its content is described
+again when they change, and `Application::on_system_preferences_changed` is called.
+Nothing is asked while an application is idle.
+
+```rust
+let preferences = SystemPreferences::current();
+let texts = match preferences.language_of(&["en", "ja"]) {
+    Some(1) => JAPANESE,
+    _ => ENGLISH,
+};
+```
+
+Only reduced motion applies by itself: see [Animations](ANIMATIONS.md#reduced-motion).
+For the scheme see [Colors](COLORS.md#the-scheme-of-the-system), for calendars
+[Controls](CONTROLS.md#dates).
+
+A platform backend reports the settings with `update_system_preferences`, from any
+thread and only when something can have changed:
+
+```rust
+update_system_preferences(|preferences| {
+    preferences.color_scheme = Some(ColorScheme::Dark);
+});
+```
+
 ## Browser Samples
 
 The experimental WebGPU backend runs the counter and the shared Widget Factory
