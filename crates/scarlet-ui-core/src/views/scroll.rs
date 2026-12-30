@@ -746,7 +746,8 @@ pub struct ScrollViewRenderObject<V: View> {
     selection_target: Option<SelectionScrollTarget>,
     selection_range_resolver: Option<SelectionRangeResolver>,
     selection_scroll_pending: bool,
-    anchor: Option<crate::element::ScrollAnchor>,
+    /// What stays in place when something above it changes, and what holds it.
+    anchor: Option<(crate::element::ElementId, crate::element::ScrollAnchor)>,
     _marker: PhantomData<V>,
 }
 
@@ -1391,8 +1392,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                     + insets.top
                     + insets.bottom;
                 if !self.selection_scroll_pending {
-                    if let Some(anchor) = &self.anchor {
-                        if let Some(position) = child.resolve_scroll_anchor(&anchor.key) {
+                    if let Some((holder, anchor)) = &self.anchor {
+                        if let Some(position) =
+                            child.resolve_scroll_anchor_within(*holder, &anchor.key)
+                        {
                             if self.axes.allows_x() {
                                 self.offset_x += position.x - anchor.position.x;
                             }
@@ -1428,7 +1431,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                     self.viewport_size.width,
                     self.viewport_size.height,
                 ));
-                self.anchor = child.scroll_anchor(Rect::from_xywh(
+                self.anchor = child.scroll_anchor_within(Rect::from_xywh(
                     self.offset_x - self.safe_area_insets.left,
                     self.offset_y - self.safe_area_insets.top,
                     self.viewport_size.width,
@@ -1785,7 +1788,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 self.viewport_size.width,
                 self.viewport_size.height,
             ));
-            self.anchor = child.scroll_anchor(Rect::from_xywh(
+            self.anchor = child.scroll_anchor_within(Rect::from_xywh(
                 self.offset_x - self.safe_area_insets.left,
                 self.offset_y - self.safe_area_insets.top,
                 self.viewport_size.width,

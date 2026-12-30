@@ -905,6 +905,7 @@ impl OrderForm {
     fn content(&self) -> impl View + Clone + use<> {
         let copies = self.order.bind(|order| &mut order.copies);
         let (order, toasts) = (self.order.clone(), self.toasts.clone());
+        let field_width = (self.width - 24.0).min(240.0);
         vstack![
             Picker::new(self.order.bind(|order| &mut order.size))
                 .options([(0, "Small"), (1, "Medium"), (2, "Large")])
@@ -927,13 +928,15 @@ impl OrderForm {
                 "More",
                 self.order.bind(|order| &mut order.more),
                 vstack![
-                    TextField::new(self.order.bind(|order| &mut order.note)).placeholder("Note"),
+                    TextField::new(self.order.bind(|order| &mut order.note))
+                        .placeholder("Note")
+                        .frame_width(field_width),
                     TextField::new(self.order.bind(|order| &mut order.password))
                         .placeholder("Password")
-                        .secure(true),
+                        .secure(true)
+                        .frame_width(field_width),
                 ]
-                .spacing(8.0)
-                .frame_width((self.width - 24.0).min(240.0)),
+                .spacing(8.0),
             ),
             Button::new("Order").on_click(move || {
                 let copies = order.get().copies;
@@ -3643,6 +3646,67 @@ mod tests {
             original[0].0,
             "a changed backdrop must replace the cached recording"
         );
+    }
+    #[test]
+    fn showing_more_of_the_order_form_keeps_the_scroll_position() {
+        let _navigation_guard = NAVIGATION_TEST_LOCK.lock().unwrap();
+        use scarlet_ui::event::{Event, MouseEvent, ScrollSource, WheelPhase};
+        use scarlet_ui::{ComponentElement, RenderingPipeline, SceneBuilder};
+        // Where "More" is in the window.
+        fn label(element: &dyn Element, origin: Point) -> Option<f32> {
+            let position = element.position();
+            let origin = Point::new(origin.x + position.x, origin.y + position.y);
+            // The header of the group, which stays where it is.
+            if element.type_name_debug().contains("disclosure") {
+                return Some(origin.y);
+            }
+            (element.children().iter()).find_map(|child| label(child.as_ref(), origin))
+        }
+        let size = Size::new(860., 560.);
+        for scrolled in [500, 580] {
+            let app = WidgetFactory::new();
+            app.viewport.set(size);
+            app.navigation().selected_index_state().set(2);
+            let mut pipeline = RenderingPipeline::new();
+            pipeline.set_root(Box::new(ComponentElement::new_with_builder(
+                app.clone(),
+                |app| {
+                    let mut builder = SceneBuilder::new();
+                    app.scenes().build(&mut builder);
+                    builder.into_declarations().remove(0).view
+                },
+            )));
+            pipeline.resize(size);
+            pipeline.layout_initial();
+            pipeline.render_for_present().unwrap();
+            pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
+                x: size.width as i32 - 100,
+                y: 300,
+                delta_x: 0,
+                delta_y: -scrolled,
+                phase: WheelPhase::Moved,
+                source: ScrollSource::Trackpad,
+            }));
+            pipeline.render_for_present().unwrap();
+            let place = |pipeline: &RenderingPipeline| {
+                label(pipeline.element_tree().root().unwrap(), Point::ZERO).unwrap()
+            };
+            let before = place(&pipeline);
+            assert!((0.0..560.).contains(&before), "{before}");
+            for more in [true, false] {
+                scarlet_ui::animation::with_animation(
+                    scarlet_ui::animation::Animation::ease_out(std::time::Duration::from_millis(
+                        160,
+                    )),
+                    || app.order.update(|order| order.more = more),
+                );
+                for _ in 0..4 {
+                    pipeline.render_for_present().unwrap();
+                    assert_eq!(place(&pipeline), before, "{scrolled} {more}");
+                    pipeline.advance_animations(std::time::Duration::from_millis(60));
+                }
+            }
+        }
     }
     #[test]
     fn slider_notifications_preserve_unrelated_scroll_recordings_and_cache_lineage() {

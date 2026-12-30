@@ -341,6 +341,74 @@ pub trait Element {
         None
     }
 
+    /// The keyed item that is at the top of what a scroll view shows, and what
+    /// holds it, as others can have items with the same keys.
+    ///
+    /// There is none where something without a key is above it: that would move
+    /// when what is between them grows, although it is what is being looked at.
+    #[doc(hidden)]
+    fn scroll_anchor_within(&self, viewport: Rect) -> Option<(ElementId, ScrollAnchor)> {
+        if !self.has_scroll_dependencies()
+            || (self.render_object()).is_some_and(|object| object.owns_child_viewport())
+        {
+            return None;
+        }
+        if self.retains_virtual_items() {
+            return Some((self.id(), self.scroll_anchor(viewport)?));
+        }
+        let mut covered = f32::INFINITY;
+        for child in &self.children()[self.children_near(viewport)] {
+            let (position, size) = (child.position(), child.bounds().size);
+            let bottom = position.y + size.height;
+            if position.x + size.width <= viewport.left()
+                || bottom <= viewport.top()
+                || position.x >= viewport.right()
+                || position.y >= viewport.bottom()
+                || position.y >= covered
+            {
+                continue;
+            }
+            let found = if let Some(key) = child.view_key() {
+                let position = Point::ZERO;
+                let key = key.clone();
+                Some((self.id(), ScrollAnchor { key, position }))
+            } else {
+                let origin = Point::new(viewport.left() - position.x, viewport.top() - position.y);
+                child.scroll_anchor_within(Rect::new(origin, viewport.size))
+            };
+            if let Some((holder, mut anchor)) = found {
+                anchor.position.x += position.x;
+                anchor.position.y += position.y;
+                return Some((holder, anchor));
+            }
+            if size.height > 0.0 {
+                covered = covered.min(bottom);
+            }
+        }
+        None
+    }
+
+    /// Where an item that `scroll_anchor_within` found is now.
+    #[doc(hidden)]
+    fn resolve_scroll_anchor_within(&self, holder: ElementId, key: &ViewKey) -> Option<Point> {
+        if self.id() == holder {
+            if self.retains_virtual_items() {
+                return self.resolve_scroll_anchor(key);
+            }
+            return (self.children().iter())
+                .find(|child| child.view_key() == Some(key))
+                .map(|child| child.position());
+        }
+        if (self.render_object()).is_some_and(|object| object.owns_child_viewport()) {
+            return None;
+        }
+        self.children().iter().find_map(|child| {
+            let found = child.resolve_scroll_anchor_within(holder, key)?;
+            let position = child.position();
+            Some(Point::new(found.x + position.x, found.y + position.y))
+        })
+    }
+
     /// Whether this child takes part in its parent's layout. Children that are
     /// animating out and optional views without content do not.
     fn occupies_layout(&self) -> bool {
