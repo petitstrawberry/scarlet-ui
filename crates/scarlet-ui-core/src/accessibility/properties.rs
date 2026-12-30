@@ -44,6 +44,9 @@ pub enum AccessibilityRole {
     Image,
     List,
     ListItem,
+    /// Items that can contain others, as in a file browser.
+    Tree,
+    TreeItem,
     /// Rows of cells below column headers.
     Table,
     ColumnHeader,
@@ -263,6 +266,8 @@ pub struct AccessibilityProperties {
     pub text: Option<AccessibilityText>,
     /// 1 is the most important; zero when it is not known.
     pub heading_level: u8,
+    /// How deep an item of a tree is, from 1; zero elsewhere.
+    pub level: usize,
     pub live: AccessibilityLive,
     /// Zero-based position and the number of items, when not all are present.
     pub position: Option<(usize, usize)>,
@@ -358,9 +363,14 @@ pub(crate) struct ListItems {
     pub actions: AccessibilityActions,
     /// None when the list has no selection at all.
     pub selected: Option<IsSelected>,
+    /// Whether the items are there to look at only.
+    pub disabled: bool,
+    /// What else there is to say about an item.
+    pub describe: Option<DescribeItem>,
 }
 
 pub(crate) type IsSelected = Rc<dyn Fn(usize) -> bool>;
+pub(crate) type DescribeItem = Rc<dyn Fn(usize, &mut AccessibilityProperties)>;
 
 impl core::fmt::Debug for ListItems {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

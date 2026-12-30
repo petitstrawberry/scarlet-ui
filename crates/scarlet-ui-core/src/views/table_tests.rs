@@ -121,7 +121,7 @@ impl Host {
         handled
     }
 
-    fn press(&mut self, x: i32, y: i32, click_count: u8) {
+    fn press(&mut self, x: f32, y: f32, click_count: u8) {
         self.pipeline
             .handle_event(&Event::ModifiersChanged(self.modifiers));
         self.mouse(MouseEvent::Moved { x, y });
@@ -133,7 +133,7 @@ impl Host {
         });
     }
 
-    fn release(&mut self, x: i32, y: i32) {
+    fn release(&mut self, x: f32, y: f32) {
         self.mouse(MouseEvent::ButtonReleased {
             button: MouseButton::Left,
             x,
@@ -142,13 +142,13 @@ impl Host {
         });
     }
 
-    fn click(&mut self, x: i32, y: i32) {
+    fn click(&mut self, x: f32, y: f32) {
         self.press(x, y, 1);
         self.release(x, y);
     }
 
     fn click_row(&mut self, row: usize) {
-        self.click(20, HEADER_HEIGHT as i32 + row as i32 * 28 + 14);
+        self.click(20.0, HEADER_HEIGHT + row as f32 * 28.0 + 14.0);
     }
 
     #[track_caller]
@@ -162,12 +162,12 @@ impl Host {
     }
 
     #[track_caller]
-    fn wheel(&mut self, delta_x: i32, delta_y: i32) {
+    fn wheel(&mut self, delta_x: f32, delta_y: f32) {
         self.mouse(MouseEvent::Wheel {
             delta_x,
             delta_y,
-            x: 50,
-            y: 100,
+            x: 50.0,
+            y: 100.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         });
@@ -252,7 +252,7 @@ fn only_visible_rows_are_mounted_and_described() {
     // The column without a width takes what the others leave.
     let widths = ["Name", "Size", "Kind"].map(|title| host.header(title).bounds.size.width);
     assert_eq!(widths, [220.0, 100.0, 80.0]);
-    host.wheel(0, -2_000_000);
+    host.wheel(0.0, -2_000_000.0);
     assert_eq!(host.rows().last().unwrap()[0], "File 9999");
 }
 
@@ -263,7 +263,7 @@ fn titles_sort_and_reverse_and_keep_equal_items_in_order() {
     let unsorted = host.screen.clone();
     let size = |host: &Host| host.header("Size").bounds.center();
     let at = size(&host);
-    host.click(at.x as i32, at.y as i32);
+    host.click(at.x, at.y);
     assert_eq!(
         host.header("Size").properties.sorted_descending,
         Some(false)
@@ -273,7 +273,7 @@ fn titles_sort_and_reverse_and_keep_equal_items_in_order() {
     let names = |files: &[File]| files.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
     assert_eq!(host.names(8), names(&expected[..8]));
 
-    host.click(at.x as i32, at.y as i32);
+    host.click(at.x, at.y);
     assert_eq!(host.header("Size").properties.sorted_descending, Some(true));
     expected.sort_by_key(|file| core::cmp::Reverse(file.size));
     // Equal ones follow the collection, not the previous order.
@@ -295,11 +295,11 @@ fn titles_sort_and_reverse_and_keep_equal_items_in_order() {
     // A column that cannot be compared does nothing.
     let kind = host.header("Kind");
     assert!(kind.properties.actions.is_empty());
-    host.click(kind.bounds.center().x as i32, 10);
+    host.click(kind.bounds.center().x, 10.0);
     assert_eq!(host.header("Size").properties.sorted_descending, Some(true));
     // Neither does a press that ends elsewhere.
-    host.press(20, 10, 1);
-    host.release(20, 100);
+    host.press(20.0, 10.0, 1);
+    host.release(20.0, 100.0);
     assert_eq!(host.header("Name").properties.sorted_descending, None);
 }
 
@@ -308,7 +308,7 @@ fn the_order_can_belong_to_the_application() {
     let (items, sort) = (state(files(9)), state(Some(TableSort::descending(0))));
     let mut host = Host::new(table(&items).sort_order(sort.clone()));
     assert_eq!(host.names(1), ["File 0008"]);
-    host.click(20, 10);
+    host.click(20.0, 10.0);
     assert_eq!(sort.get(), Some(TableSort::ascending(0)));
     sort.set(None);
     host.frame();
@@ -327,34 +327,34 @@ fn edges_resize_their_column() {
     let mut host = Host::new(table(&items));
     let layout =
         |host: &Host| ["Name", "Size", "Kind"].map(|title| host.header(title).bounds.size.width);
-    host.press(318, 10, 1);
-    host.mouse(MouseEvent::Moved { x: 278, y: 60 });
+    host.press(318.0, 10.0, 1);
+    host.mouse(MouseEvent::Moved { x: 278.0, y: 60.0 });
     // The columns before it stay, so the edge follows the pointer.
     assert_eq!(layout(&host), [220.0, 60.0, 80.0]);
-    host.mouse(MouseEvent::Moved { x: 0, y: 60 });
+    host.mouse(MouseEvent::Moved { x: 0.0, y: 60.0 });
     assert_eq!(
         layout(&host),
         [220.0, 48.0, 80.0],
         "never below the minimum"
     );
-    host.release(0, 60);
-    host.mouse(MouseEvent::Moved { x: 200, y: 10 });
+    host.release(0.0, 60.0);
+    host.mouse(MouseEvent::Moved { x: 200.0, y: 10.0 });
     assert_eq!(layout(&host), [220.0, 48.0, 80.0]);
     // It did not sort.
     assert_eq!(host.header("Size").properties.sorted_descending, None);
 
-    host.press(220, 10, 1);
-    host.mouse(MouseEvent::Moved { x: 180, y: 10 });
-    host.mouse(MouseEvent::Moved { x: 220, y: 10 });
-    host.release(220, 10);
+    host.press(220.0, 10.0, 1);
+    host.mouse(MouseEvent::Moved { x: 180.0, y: 10.0 });
+    host.mouse(MouseEvent::Moved { x: 220.0, y: 10.0 });
+    host.release(220.0, 10.0);
 
     // Wider than the window, the rows scroll and the titles go along.
-    host.press(220, 10, 1);
-    host.mouse(MouseEvent::Moved { x: 390, y: 10 });
-    host.mouse(MouseEvent::Moved { x: 572, y: 10 });
-    host.release(572, 10);
+    host.press(220.0, 10.0, 1);
+    host.mouse(MouseEvent::Moved { x: 390.0, y: 10.0 });
+    host.mouse(MouseEvent::Moved { x: 572.0, y: 10.0 });
+    host.release(572.0, 10.0);
     assert_eq!(layout(&host), [572.0, 48.0, 80.0]);
-    host.wheel(-10_000, 0);
+    host.wheel(-10_000.0, 0.0);
     assert_eq!(host.header("Kind").bounds.right(), WIDTH as f32);
     let cell = host.nodes(AccessibilityRole::Cell)[2].clone();
     assert_eq!(cell.properties.position, Some((2, 3)));
@@ -368,9 +368,9 @@ fn edges_resize_their_column() {
     host.frame();
     assert_eq!(layout(&host), [572.0, 48.0, 80.0]);
     // A double click returns to the first width.
-    let edge = host.header("Name").bounds.right() as i32;
-    host.press(edge, 10, 2);
-    host.release(edge, 10);
+    let edge = host.header("Name").bounds.right();
+    host.press(edge, 10.0, 2);
+    host.release(edge, 10.0);
     assert_eq!(layout(&host), [272.0, 48.0, 80.0]);
     assert_eq!(host.header("Name").bounds.left(), 0.0);
 }
@@ -477,15 +477,15 @@ fn arrow_keys_move_the_selection_into_view_and_enter_opens_it() {
     assert_eq!(selected.get(), Some(11));
     assert!(host.key(KeyCode::Home));
     assert_eq!(selected.get(), Some(11), "paging scrolls");
-    host.press(20, 28 + 14, 1);
-    host.release(20, 28 + 14);
-    host.press(20, 28 + 14, 2);
-    host.release(20, 28 + 14);
+    host.press(20.0, 28.0 + 14.0, 1);
+    host.release(20.0, 28.0 + 14.0);
+    host.press(20.0, 28.0 + 14.0, 2);
+    host.release(20.0, 28.0 + 14.0);
     assert_eq!(*opened.borrow(), [30, 0]);
     // Below the last row there is nothing to select.
     items.set(files(2));
     host.frame();
-    host.click(20, 200);
+    host.click(20.0, 200.0);
     assert_eq!(selected.get(), None);
 }
 
@@ -507,7 +507,7 @@ fn cells_hold_controls_and_assistive_technology_operates_the_table() {
         .find(|node| node.properties.label == "Open 1")
         .unwrap();
     let center = button.bounds.center();
-    host.click(center.x as i32, center.y as i32);
+    host.click(center.x, center.y);
     assert_eq!(*pressed.borrow(), [1]);
     assert_eq!(selected.get(), None, "the button used the click");
 
@@ -535,12 +535,12 @@ fn a_table_described_anew_keeps_what_people_changed() {
             .size(Size::new(WIDTH as f32, HEIGHT as f32))
     };
     let mut host = Host::new(table(&items).row_height(28.0));
-    host.click(20, 10);
-    host.click(20, 10);
-    host.press(220, 10, 1);
-    host.mouse(MouseEvent::Moved { x: 200, y: 10 });
-    host.release(200, 10);
-    host.wheel(0, -280);
+    host.click(20.0, 10.0);
+    host.click(20.0, 10.0);
+    host.press(220.0, 10.0, 1);
+    host.mouse(MouseEvent::Moved { x: 200.0, y: 10.0 });
+    host.release(200.0, 10.0);
+    host.wheel(0.0, -280.0);
     let top = host.nodes(AccessibilityRole::Row)[0].bounds.top();
     host.pipeline
         .element_tree_mut()
@@ -558,7 +558,7 @@ fn a_table_described_anew_keeps_what_people_changed() {
         both.clone().frame(400.0, 100.0),
         both.frame(400.0, 100.0),
     )));
-    host.click(20, 10);
+    host.click(20.0, 10.0);
     let sorted: Vec<_> = host
         .nodes(AccessibilityRole::ColumnHeader)
         .iter()
@@ -574,7 +574,7 @@ fn hovering_a_title_or_selecting_a_row_repaints_nothing_else() {
     host.click_row(0);
     let moved = |x, y| Event::Mouse(MouseEvent::Moved { x, y });
     let rows = host.painted(|host| {
-        host.pipeline.handle_event(&moved(40, 10));
+        host.pipeline.handle_event(&moved(40.0, 10.0));
     });
     assert!(
         rows.contains(&10) && rows.iter().all(|y| *y < 30),
@@ -585,8 +585,8 @@ fn hovering_a_title_or_selecting_a_row_repaints_nothing_else() {
         host.pipeline
             .handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 40,
-                y: 28 + 3 * 28 + 10,
+                x: 40.0,
+                y: 28.0 + 3.0 * 28.0 + 10.0,
                 click_count: 1,
             }));
     });
@@ -595,4 +595,69 @@ fn hovering_a_title_or_selecting_a_row_repaints_nothing_else() {
     assert!(rows.contains(&40) && rows.contains(&120), "{rows:?}");
     assert!(!rows.contains(&70) && !rows.contains(&160), "{rows:?}");
     host.frame();
+}
+
+#[test]
+fn a_menu_and_a_press_keep_several_rows_and_escape_ends_them() {
+    use crate::views::{Menu, MenuItemContent};
+    let (items, selected) = (state(files(100)), state(BTreeSet::new()));
+    let selecting = state(false);
+    let menu = Menu::new(vec![MenuItemContent::new("Delete")]);
+    let mut host = Host::new(
+        table(&items)
+            .multiple_selection(selected.clone())
+            .selecting(selecting.clone())
+            .context_menu(menu),
+    );
+    let right = |host: &mut Host, row: i32| {
+        host.mouse(MouseEvent::ButtonPressed {
+            button: MouseButton::Right,
+            x: 20.0,
+            y: (28 + row * 28 + 14) as f32,
+            click_count: 1,
+        });
+        host.frame();
+        host.key(KeyCode::Escape);
+    };
+    host.click_row(1);
+    host.modifiers = shift();
+    host.click_row(3);
+    host.modifiers = KeyModifiers::empty();
+    right(&mut host, 2);
+    assert_eq!(selected.get(), set([1, 2, 3]));
+    host.press(20.0, 28.0 + 2.0 * 28.0 + 14.0, 1);
+    assert_eq!(selected.get(), set([1, 2, 3]), "they could be dragged");
+    host.release(20.0, 28.0 + 2.0 * 28.0 + 14.0);
+    assert_eq!(selected.get(), set([2]));
+    right(&mut host, 5);
+    assert_eq!(selected.get(), set([5]));
+    selecting.set(true);
+    host.click_row(2);
+    host.click_row(4);
+    host.click_row(5);
+    assert_eq!(selected.get(), set([2, 4]));
+    assert!(host.key(KeyCode::Escape));
+    assert_eq!(selected.get(), set([]));
+    assert!(!host.key(KeyCode::Escape));
+}
+
+#[test]
+fn a_disabled_table_selects_nothing() {
+    use crate::views::{Menu, MenuItemContent};
+    let (items, selected) = (state(files(10)), state(Some(3)));
+    let menu = Menu::new(vec![MenuItemContent::new("Delete")]);
+    let table = table(&items)
+        .selection(selected.clone())
+        .on_activate(|_| panic!("it was opened"));
+    let mut host = Host::new(table.disabled(true).context_menu(menu));
+    host.click_row(1);
+    host.press(20.0, 28.0 + 28.0 + 14.0, 2);
+    host.mouse(MouseEvent::ButtonPressed {
+        button: MouseButton::Right,
+        x: 20.0,
+        y: 28.0 + 28.0 + 14.0,
+        click_count: 1,
+    });
+    host.frame();
+    assert_eq!(selected.get(), Some(3));
 }

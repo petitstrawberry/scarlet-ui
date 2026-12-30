@@ -199,7 +199,7 @@ impl ElementRenderObject for LinkRenderObject {
                 ..
             } => {
                 let pressed = core::mem::take(&mut self.pressed);
-                if pressed && self.hit_test(Point::new(*x as f32, *y as f32)) {
+                if pressed && self.hit_test(Point::new(*x, *y)) {
                     self.activate();
                 }
             }

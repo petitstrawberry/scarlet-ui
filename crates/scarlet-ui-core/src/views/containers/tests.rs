@@ -358,10 +358,10 @@ mod tests {
         let constraints = LayoutConstraints::tight(300.0, 200.0);
         stack.layout(constraints);
         let wheel = Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -100_000,
-            x: 10,
-            y: 10,
+            delta_x: 0.0,
+            delta_y: -100_000.0,
+            x: 10.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         });

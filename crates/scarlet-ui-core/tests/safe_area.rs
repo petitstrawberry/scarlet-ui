@@ -124,14 +124,14 @@ fn edge_to_edge(content: impl View + Clone) -> RenderingPipeline {
     pipeline
 }
 
-fn wheel(pipeline: &mut RenderingPipeline, delta_y: i32) {
+fn wheel(pipeline: &mut RenderingPipeline, delta_y: f32) {
     use scarlet_ui_core::{Event, MouseEvent, ScrollSource, WheelPhase};
-    pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 30, y: 120 }));
+    pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 30.0, y: 120.0 }));
     assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-        delta_x: 0,
+        delta_x: 0.0,
         delta_y: -delta_y,
-        x: 30,
-        y: 120,
+        x: 30.0,
+        y: 120.0,
         phase: WheelPhase::Moved,
         source: ScrollSource::Trackpad,
     })));
@@ -171,7 +171,7 @@ fn scrollport_is_full_surface_while_first_and_last_content_avoid_system_edges() 
         scroll.children()[0].position(),
         scarlet_ui_core::Point::new(13., 47.)
     );
-    wheel(&mut pipeline, 100);
+    wheel(&mut pipeline, 100.0);
     let PresentedFrame::Cpu { buffer, .. } = pipeline.render_for_present().unwrap() else {
         panic!()
     };
@@ -186,7 +186,7 @@ fn scrollport_is_full_surface_while_first_and_last_content_avoid_system_edges() 
             .y,
         -53.
     );
-    wheel(&mut pipeline, 10000);
+    wheel(&mut pipeline, 10000.0);
     pipeline.render_for_present().unwrap();
     let scroll = &pipeline.element_tree().root().unwrap().children()[0];
     assert_eq!(
@@ -205,7 +205,7 @@ fn scrollport_is_full_surface_while_first_and_last_content_avoid_system_edges() 
         724.,
         "rotation preserves the current scroll offset"
     );
-    wheel(&mut pipeline, 10000);
+    wheel(&mut pipeline, 10000.0);
     pipeline.render_for_present().unwrap();
     let scroll = &pipeline.element_tree().root().unwrap().children()[0];
     assert_eq!(
@@ -395,7 +395,7 @@ fn safe_area_scrolling_does_not_relayout_content() {
     pipeline.render_for_present().unwrap();
     let before = calls.get();
     for _ in 0..20 {
-        wheel(&mut pipeline, 5);
+        wheel(&mut pipeline, 5.0);
         pipeline.render_for_present().unwrap();
     }
     assert_eq!(

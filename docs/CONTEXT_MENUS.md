@@ -34,6 +34,20 @@ commands from their latest state. Advanced hosts can also call
 logical coordinates. Menus taller than the window are clipped by the window;
 keep command lists short.
 
+## Lists
+
+A menu can belong to a whole `ListView`, `GridView`, `Table` or `TreeView` instead
+of each row. One with `multiple_selection`, and any table or tree with a selection,
+selects the item under the pointer before the menu opens, unless it already is
+selected. So the commands are about what is selected:
+
+```rust
+let menu = Menu::new(vec![
+    MenuItemContent::new("Delete").callback(move || delete(&chosen.get())),
+]);
+let list = list.multiple_selection(selected, |song| song.id).context_menu(menu);
+```
+
 ## Standard text editing and the platform clipboard
 
 `ApplicationRunner` automatically connects `TextField` and `TextView` to the

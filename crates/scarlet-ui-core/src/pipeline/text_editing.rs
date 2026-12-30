@@ -480,10 +480,10 @@ mod tests {
         finish(&mut pipeline);
         assert_eq!(text.get(), "helloworld\t!");
     }
-    fn mouse(kind: fn(i32, i32) -> MouseEvent, x: i32, y: i32) -> Event {
+    fn mouse(kind: fn(f32, f32) -> MouseEvent, x: f32, y: f32) -> Event {
         Event::Mouse(kind(x, y))
     }
-    fn press(x: i32, y: i32) -> MouseEvent {
+    fn press(x: f32, y: f32) -> MouseEvent {
         MouseEvent::ButtonPressed {
             button: MouseButton::Left,
             x,
@@ -491,7 +491,7 @@ mod tests {
             click_count: 1,
         }
     }
-    fn release(x: i32, y: i32) -> MouseEvent {
+    fn release(x: f32, y: f32) -> MouseEvent {
         MouseEvent::ButtonReleased {
             button: MouseButton::Left,
             x,
@@ -526,10 +526,10 @@ mod tests {
             let (mut pipeline, stored) = selectable(view.as_ref());
             // Nothing is selected: the application may use the key.
             assert!(!pipeline.handle_text_edit_shortcut(&key(KeyCode::Char('c'), true)));
-            pipeline.handle_event(&mouse(press, 0, 5));
+            pipeline.handle_event(&mouse(press, 0.0, 5.0));
             assert!(!pipeline.handle_text_edit_shortcut(&key(KeyCode::Char('c'), true)));
-            pipeline.handle_event(&mouse(|x, y| MouseEvent::Moved { x, y }, 290, 5));
-            pipeline.handle_event(&mouse(release, 290, 5));
+            pipeline.handle_event(&mouse(|x, y| MouseEvent::Moved { x, y }, 290.0, 5.0));
+            pipeline.handle_event(&mouse(release, 290.0, 5.0));
             for other in ['x', 'v'] {
                 assert!(!pipeline.handle_text_edit_shortcut(&key(KeyCode::Char(other), true)));
             }
@@ -556,7 +556,7 @@ mod tests {
     #[test]
     fn text_is_not_selectable_unless_asked_for() {
         let (mut pipeline, _) = selectable(&Text::new("Label"));
-        assert!(!pipeline.handle_event(&mouse(press, 1, 5)));
+        assert!(!pipeline.handle_event(&mouse(press, 1.0, 5.0)));
         assert!(
             pipeline
                 .text_edit_context_menu(Point::new(1.0, 5.0))
@@ -686,8 +686,8 @@ mod tests {
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Right,
-                x: 10,
-                y: 10,
+                x: 10.0,
+                y: 10.0,
                 click_count: 1
             }))
         );

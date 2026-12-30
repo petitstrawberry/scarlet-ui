@@ -297,7 +297,8 @@ impl RetainedPaint {
                 let parent = path[path.len() - 2];
                 let group = tree
                     .element_and_absolute_origin_for_path(&path[..path.len() - 1])
-                    .is_some_and(|(parent, _)| groups_children(parent));
+                    .is_some_and(|(parent, _)| groups_children(parent))
+                    && !is_header_layer(element);
                 let empty = HashSet::new();
                 self.sync(
                     element,
@@ -629,7 +630,7 @@ impl RetainedPaint {
                 self_ids,
                 structural_ids,
                 subtree_dirty,
-                group_children,
+                group_children && !is_header_layer(child.as_ref()),
                 Some(id),
                 abs,
                 defer_outside,
@@ -648,7 +649,7 @@ impl RetainedPaint {
         if reads_backdrop && owns_viewport(element) {
             for child in element.children() {
                 if let Some(node) = self.nodes.get_mut(&child.id()) {
-                    node.in_viewport = true;
+                    node.in_viewport = !is_header_layer(child.as_ref());
                 }
             }
             if !self.viewports.contains(&id) {
@@ -1080,6 +1081,11 @@ fn is_window(element: &dyn Element) -> bool {
 /// Whether each child of this element is recorded as one picture.
 fn groups_children(element: &dyn Element) -> bool {
     element.retains_virtual_items() || owns_viewport(element)
+}
+
+/// The section headers in it move by themselves, so there is a picture of each.
+fn is_header_layer(element: &dyn Element) -> bool {
+    (element.as_any()).is::<crate::views::section_headers::HeaderLayerElement>()
 }
 
 fn owns_viewport(element: &dyn Element) -> bool {
@@ -1564,11 +1570,11 @@ mod tests {
         pipeline.render_for_present().unwrap();
         (pipeline, pixels, lists)
     }
-    fn wheel(pipeline: &mut RenderingPipeline, delta: i32) {
+    fn wheel(pipeline: &mut RenderingPipeline, delta: f32) {
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            x: 20,
-            y: 20,
-            delta_x: 0,
+            x: 20.0,
+            y: 20.0,
+            delta_x: 0.0,
             delta_y: delta,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
@@ -1617,7 +1623,9 @@ mod tests {
         let (mut retained, pixels, lists) = pipeline(items.clone(), true);
         let (mut direct, expected, _) = pipeline(items, false);
         let original = lists.borrow().clone();
-        for delta in [-4, -4, -160, -160, -160, 80] {
+        for delta in [
+            -4.0, -4.0, -0.5, -3.3, -0.25, -160.0, -160.0, -159.7, 80.0, 0.4,
+        ] {
             wheel(&mut retained, delta);
             wheel(&mut direct, delta);
             retained.render_for_present().unwrap();
@@ -1634,13 +1642,13 @@ mod tests {
         let items = State::new(crate::generate_state_id(), (0..100).collect());
         let (mut retained, pixels, _) = pipeline(items.clone(), true);
         let (mut direct, expected, _) = pipeline(items.clone(), false);
-        wheel(&mut retained, -400);
-        wheel(&mut direct, -400);
+        wheel(&mut retained, -400.0);
+        wheel(&mut direct, -400.0);
         retained.render_for_present().unwrap();
         direct.render_for_present().unwrap();
         items.set((200..210).chain(0..100).collect());
-        wheel(&mut retained, -16);
-        wheel(&mut direct, -16);
+        wheel(&mut retained, -16.0);
+        wheel(&mut direct, -16.0);
         retained.render_for_present().unwrap();
         direct.render_for_present().unwrap();
         assert_eq!(pixels.borrow().data(), expected.borrow().data());
@@ -1732,7 +1740,7 @@ mod tests {
             pipeline.render_for_present().unwrap();
             pipelines.push((pipeline, pixels));
         }
-        for delta in [-4, -4, -80, 20] {
+        for delta in [-4.0, -4.0, -0.5, -3.3, -80.0, 19.7] {
             for (pipeline, _) in &mut pipelines {
                 wheel(pipeline, delta);
                 pipeline.render_for_present().unwrap();
@@ -1983,7 +1991,7 @@ mod tests {
         ));
         pipelines[1].0.render_for_present().unwrap();
         for (pipeline, _) in &mut pipelines {
-            wheel(pipeline, -2000);
+            wheel(pipeline, -2000.0);
             pipeline.render_for_present().unwrap();
         }
         assert_eq!(

@@ -4,11 +4,11 @@
 mod calendar;
 mod checkbox;
 mod date;
-mod disclosure;
+pub(crate) mod disclosure;
 #[cfg(test)]
 mod motion_tests;
 mod picker;
-mod spinner;
+pub(crate) mod spinner;
 mod stepper;
 #[cfg(test)]
 mod tests;
@@ -312,7 +312,7 @@ impl ControlRenderObject {
     }
 
     fn take_mouse(&mut self, event: &MouseEvent) -> bool {
-        let at = |x: &i32, y: &i32| Point::new(*x as f32, *y as f32);
+        let at = |x: &f32, y: &f32| Point::new(*x, *y);
         match event {
             MouseEvent::Entered { x, y } | MouseEvent::Moved { x, y } => {
                 self.hovered = Some(at(x, y));

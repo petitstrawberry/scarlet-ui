@@ -4,13 +4,17 @@
 //! caller supplies the item state and a row builder, so the same component can
 //! power a file manager, settings list, contact list, or search results.
 
+use crate::accessibility::AccessibilityActions;
 use crate::element::{ComponentElement, Element};
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::reorder::Reorder;
+use crate::views::section_headers::{FindHeaders, HeadersOfList, headers_by_key};
 use crate::views::selection_keys::{Layout, SelectionKeys};
+use crate::views::several::{At, SelectableItem, SelectionArea, Several};
 use crate::views::{LazyVStack, ScrollView, ScrollbarVisibility};
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::any::Any;
@@ -37,6 +41,10 @@ pub struct ListView<T: Clone + 'static> {
     activate: Option<Rc<dyn Fn(usize)>>,
     reorderable: bool,
     on_reorder: Option<Rc<dyn Fn(usize, usize)>>,
+    several: Option<Rc<dyn Several>>,
+    refresh: Option<super::refresh::Refresh>,
+    sections: Option<FindHeaders<T>>,
+    sticky_headers: bool,
 }
 
 impl<T: Clone + 'static> ListView<T> {
@@ -76,6 +84,10 @@ impl<T: Clone + 'static> ListView<T> {
             activate: None,
             reorderable: false,
             on_reorder: None,
+            several: None,
+            refresh: None,
+            sections: None,
+            sticky_headers: false,
         }
     }
 
@@ -128,6 +140,45 @@ impl<T: Clone + 'static> ListView<T> {
         self
     }
 
+    /// Put a header above each section: above each run of items for which
+    /// `section` returns the same. `header` builds it from that value.
+    ///
+    /// All headers are `height` high. They are not items: they cannot be
+    /// selected and do not count in an index. If the list is
+    /// [`reorderable`](Self::reorderable), items stay in their section.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// # let id = scarlet_ui_core::generate_state_id;
+    /// let names = State::new(id(), vec!["Ada", "Alan", "Barbara", "Grace"]);
+    /// let list = ListView::new(names, State::new(id(), None), 44.0, |_, name, _| Text::new(name))
+    ///     .section_headers(
+    ///         28.0,
+    ///         |name| name.chars().next(),
+    ///         |letter| Text::new(letter.map_or(String::new(), String::from)),
+    ///     );
+    /// ```
+    pub fn section_headers<S: PartialEq + 'static, V: View>(
+        mut self,
+        height: f32,
+        section: impl Fn(&T) -> S + 'static,
+        header: impl Fn(&S) -> V + 'static,
+    ) -> Self {
+        self.sections = Some(headers_by_key(height, section, header));
+        self
+    }
+
+    /// Keep each of the [`Self::section_headers`] in view while items of its
+    /// section are, until the next one pushes it out.
+    ///
+    /// The items pass below the headers, so give these a background or
+    /// [`glass`](crate::ViewExt::glass).
+    pub fn sticky_headers(mut self, sticky: bool) -> Self {
+        self.sticky_headers = sticky;
+        self
+    }
+
     /// Let people move the selection with the keyboard: with the arrow keys,
     /// Home, End, Page Up and Page Down. The list becomes one stop for Tab, takes
     /// the focus on a click as well, and shows it with a ring.
@@ -139,8 +190,54 @@ impl<T: Clone + 'static> ListView<T> {
         self
     }
 
+    /// Let people refresh the items by pulling the list down from its top, as with
+    /// [`ScrollView::refreshable`](super::ScrollView::refreshable).
+    pub fn refreshable(
+        mut self,
+        refreshing: impl Into<Binding<bool>>,
+        action: impl Fn() + 'static,
+    ) -> Self {
+        self.refresh = Some(super::refresh::Refresh::new(refreshing, action));
+        self
+    }
+
+    /// Let people select any number of items, whose keys the state holds. `key`
+    /// tells the items apart and must be different for each.
+    ///
+    /// A click selects an item, one with Ctrl or Command adds it or removes it,
+    /// and one with Shift selects everything from the last one on. The keys of
+    /// [`Self::keyboard_selection`] work as well, with Shift to select more,
+    /// Ctrl or Command and A for everything and Escape for nothing. For fingers
+    /// there is [`Self::selecting`].
+    ///
+    /// The row builder is given the index of its item while that is
+    /// selected. The items must not handle clicks themselves. The state that
+    /// [`Self::new`] takes then holds the item that was used last, which is kept
+    /// in view.
+    pub fn multiple_selection<K: Ord + Clone + Send + 'static>(
+        mut self,
+        selected: impl Into<Binding<BTreeSet<K>>>,
+        key: impl Fn(&T) -> K + 'static,
+    ) -> Self {
+        let selected = selected.into().into_state();
+        let items = self.items.clone();
+        let several = crate::views::several::several(items, selected, None, Rc::new(key));
+        self.several = Some(several);
+        self
+    }
+
+    /// While the state is true, a click or a tap adds an item to those selected
+    /// with [`Self::multiple_selection`], which comes first, or removes it. A
+    /// finger has no other way to select several.
+    pub fn selecting(mut self, selecting: impl Into<Binding<bool>>) -> Self {
+        let selecting = selecting.into().into_state();
+        self.several = (self.several).map(|several| several.selecting(selecting));
+        self
+    }
+
     /// Call `activate` with the index of the selected item on Enter. This needs
-    /// [`Self::keyboard_selection`].
+    /// [`Self::keyboard_selection`] or [`Self::multiple_selection`]. With the
+    /// latter, a double click does the same.
     pub fn on_activate(mut self, activate: impl Fn(usize) + 'static) -> Self {
         self.activate = Some(Rc::new(activate));
         self
@@ -164,11 +261,12 @@ impl<T: Clone + 'static> ListView<T> {
         self
     }
 
-    fn reorder(&self) -> Option<Reorder<T>> {
+    fn reorder(&self, headers: &Option<HeadersOfList>) -> Option<Reorder<T>> {
         self.reorderable.then(|| Reorder {
             items: self.items.clone(),
             selected: self.selected.clone(),
             on_reorder: self.on_reorder.clone(),
+            headers: headers.clone(),
         })
     }
 
@@ -201,12 +299,12 @@ impl<T: Clone + 'static> ListView<T> {
 
 /// Type-erased cloneable view used for dynamically built list rows.
 #[derive(Clone)]
-pub(super) struct AnyView {
+pub(crate) struct AnyView {
     view: Rc<Box<dyn View>>,
 }
 
 impl AnyView {
-    pub(super) fn new(view: Box<dyn View>) -> Self {
+    pub(crate) fn new(view: Box<dyn View>) -> Self {
         Self {
             view: Rc::new(view),
         }
@@ -243,6 +341,12 @@ struct ListContentView<T: Clone + 'static> {
     item_key: Option<Rc<dyn Fn(&T) -> crate::view::ViewKey>>,
     reach_end: Option<super::list_end::ReachEnd>,
     reorder: Option<Reorder<T>>,
+    several: Option<Rc<dyn Several>>,
+    sections: Option<FindHeaders<T>>,
+    /// The headers for the current items, for what is around them.
+    headers: Option<HeadersOfList>,
+    /// The same as long as the list is not described again.
+    description: Rc<()>,
 }
 
 fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn View> {
@@ -255,6 +359,21 @@ fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn 
     let row_height = view.row_height;
     let item_count = items.len();
     let reorder = view.reorder.clone();
+    let several = view.several.clone();
+
+    let headers = view.sections.as_ref().map(|find| {
+        let headers = find(&items);
+        match &view.reorder {
+            Some(reorder) => {
+                let reorder = reorder.clone();
+                Rc::new(headers.wrapped(move |header| reorder.header(header)))
+            }
+            None => headers,
+        }
+    });
+    if let Some(found) = &view.headers {
+        found.replace(headers.clone());
+    }
 
     let key_items = items.clone();
     let mut rows = LazyVStack::new(item_count, row_height, move |index| {
@@ -262,14 +381,33 @@ fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn 
             .get(index)
             .cloned()
             .expect("ListView row index must be within item count");
+        if let Some(several) = &several {
+            let (row_builder, reorder) = (row_builder.clone(), reorder.clone());
+            return AnyView::new(Box::new(SelectableItem::new(
+                several,
+                index,
+                move |selected| {
+                    let row = (row_builder)(index, item.clone(), selected.then_some(index));
+                    match &reorder {
+                        Some(reorder) => reorder.row(index, AnyView::new(row)),
+                        None => row,
+                    }
+                },
+            )));
+        }
         let row = AnyView::new((row_builder)(index, item, selected.get()));
         match &reorder {
             Some(reorder) => AnyView::new(reorder.row(index, row)),
             None => row,
         }
     })
-    .selection(view.selected.clone())
+    .headers(headers)
     .reach_end(view.reach_end.clone());
+    rows = match view.several.clone() {
+        Some(several) => (rows.selected_items(move |index| several.contains(index)))
+            .item_actions(AccessibilityActions::ACTIVATE),
+        None => rows.selection(view.selected.clone()),
+    };
     if let Some(key) = view.item_key.clone() {
         rows = rows.item_key(move |index| key(&key_items[index]));
     }
@@ -285,7 +423,17 @@ impl<T: Clone + 'static> View for ListContentView<T> {
     }
 
     fn listenables(&self) -> Vec<&dyn Listenable> {
+        if self.several.is_some() {
+            // Each row hears by itself whether it is selected.
+            return alloc::vec![&self.items];
+        }
         alloc::vec![&self.items, &self.selected]
+    }
+
+    /// Scrolling to an item or having the focus does not concern the rows.
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        (previous.as_any().downcast_ref::<Self>())
+            .is_some_and(|previous| Rc::ptr_eq(&self.description, &previous.description))
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -295,6 +443,7 @@ impl<T: Clone + 'static> View for ListContentView<T> {
 
 fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
     let row_height = view.row_height;
+    let headers = view.sections.as_ref().map(|_| HeadersOfList::default());
     let content = ListContentView {
         items: view.items.clone(),
         selected: view.selected.clone(),
@@ -302,19 +451,73 @@ fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
         row_builder: view.row_builder.clone(),
         item_key: view.item_key.clone(),
         reach_end: view.reach_end.clone(),
-        reorder: view.reorder(),
+        reorder: view.reorder(&headers),
+        several: view.several.clone(),
+        sections: view.sections.clone(),
+        headers: headers.clone(),
+        description: Rc::new(()),
     };
     let content = super::list_end::WithFooter {
         items: content,
         footer: view.footer.clone(),
     };
-    let reorder = view.reorder();
+    match &view.several {
+        None => build_list_scroll(view, content, headers),
+        Some(several) => build_list_scroll(
+            view,
+            SelectionArea {
+                content,
+                several: several.clone(),
+                last: view.selected.clone(),
+                item_at: Rc::new({
+                    let headers = headers.clone();
+                    move |point, _| {
+                        if point.y < 0.0 {
+                            return At::Nothing;
+                        }
+                        let headers = headers.as_ref().and_then(|it| it.borrow().clone());
+                        match headers.map(|headers| headers.item_at(point.y, row_height)) {
+                            Some((_, true)) => At::Header,
+                            Some((index, false)) => At::Item(index),
+                            None => At::Item((point.y / row_height) as usize),
+                        }
+                    }
+                }),
+                activate: view.activate.clone(),
+            },
+            headers,
+        ),
+    }
+}
+
+fn build_list_scroll<T: Clone + 'static>(
+    view: &ListView<T>,
+    content: impl View + Clone,
+    headers: Option<HeadersOfList>,
+) -> Box<dyn View> {
+    super::refresh::around(view.refresh.as_ref(), |scrolled| {
+        build_list_viewport(view, content, headers, scrolled)
+    })
+}
+
+fn build_list_viewport<T: Clone + 'static>(
+    view: &ListView<T>,
+    content: impl View + Clone,
+    headers: Option<HeadersOfList>,
+    scrolled: Option<super::refresh::Scrolled>,
+) -> Box<dyn View> {
+    let row_height = view.row_height;
+    let reorder = view.reorder(&headers);
+    let sticky = view.sticky_headers && headers.is_some();
     let scroll = ScrollView::new(content)
+        .sticky_headers(sticky)
+        .headers_of_list(headers.clone())
+        .report_scrolled(scrolled)
         .movable_items(reorder.as_ref().map(|_| view.items.id()))
         .content_bottom_inset(view.content_bottom_inset)
         .scroll_to_index_state(view.selected.clone(), row_height)
         .scrollbar_visibility(ScrollbarVisibility::Automatic);
-    if !view.keyboard_selection {
+    if !view.keyboard_selection && view.several.is_none() {
         return match &reorder {
             Some(reorder) => Box::new(reorder.around(scroll)),
             None => Box::new(scroll),
@@ -328,9 +531,14 @@ fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
         move |viewport| Layout {
             count: items.len(),
             columns: 1,
-            page: (viewport.height / row_height) as usize,
+            page: {
+                let headers = headers.as_ref().filter(|_| sticky);
+                let covered = headers.and_then(|it| Some(it.borrow().as_ref()?.height()));
+                ((viewport.height - covered.unwrap_or(0.0)) / row_height) as usize
+            },
         },
-    );
+    )
+    .several(view.several.clone());
     match reorder {
         Some(reorder) => {
             let step = reorder.clone();
@@ -421,10 +629,10 @@ mod tests {
         pipeline.render_with_damage();
         assert_eq!(scroll_geometry::<usize>(&pipeline).1.height, 2000.);
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -100_000,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -100_000.0,
+            x: 20.0,
+            y: 20.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -451,10 +659,10 @@ mod tests {
         }
         assert_eq!(scroll_geometry::<usize>(&pipeline).1.height, 3000.);
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -100_000,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -100_000.0,
+            x: 20.0,
+            y: 20.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -485,10 +693,10 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render_with_damage();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -100_000,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -100_000.0,
+            x: 20.0,
+            y: 20.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -560,10 +768,10 @@ mod tests {
         }
         clones.store(0, Ordering::Relaxed);
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -600,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -600.0,
+            x: 20.0,
+            y: 20.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -639,10 +847,10 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -400,
-            x: 100,
-            y: 400,
+            delta_x: 0.0,
+            delta_y: -400.0,
+            x: 100.0,
+            y: 400.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -691,10 +899,10 @@ mod tests {
         pipeline.render();
         let id = find_scroll_id(pipeline.element_tree().root().unwrap()).unwrap();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: -400,
-            delta_y: 0,
-            x: 400,
-            y: 50,
+            delta_x: -400.0,
+            delta_y: 0.0,
+            x: 400.0,
+            y: 50.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -754,10 +962,10 @@ mod tests {
         )
         .expect("list should contain a ScrollView element");
         let wheel = Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -400,
-            x: 10,
-            y: 10,
+            delta_x: 0.0,
+            delta_y: -400.0,
+            x: 10.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         });
@@ -833,10 +1041,10 @@ mod anchor_tests {
         pipeline.layout_initial();
         pipeline.render_with_damage();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            x: 20,
-            y: 20,
-            delta_x: 0,
-            delta_y: -400,
+            x: 20.0,
+            y: 20.0,
+            delta_x: 0.0,
+            delta_y: -400.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));

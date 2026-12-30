@@ -1,8 +1,9 @@
 //! Moving the selection of a list or grid with the keyboard.
 
 use super::ScrollView;
+use super::selection::Notify;
+use super::several::Several;
 use super::style;
-use super::table::Notify;
 use crate::color::ColorPalette;
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
@@ -31,7 +32,7 @@ pub(super) struct Layout {
 impl Layout {
     /// The item that a key goes to from `current`, or nothing if the key has no
     /// meaning here.
-    fn step(self, current: Option<usize>, key: KeyCode) -> Option<usize> {
+    pub fn step(self, current: Option<usize>, key: KeyCode) -> Option<usize> {
         let last = self.count.checked_sub(1)?;
         let forward = matches!(key, KeyCode::Down | KeyCode::Right | KeyCode::PageDown);
         let rows = match key {
@@ -72,6 +73,7 @@ pub(super) struct SelectionKeys<V: View + Clone + 'static> {
     layout: Rc<dyn Fn(Size) -> Layout>,
     /// Moves an item itself, up or down.
     move_item: Option<Rc<dyn Fn(usize, bool) -> bool>>,
+    several: Option<Rc<dyn Several>>,
     focused: Notify<bool>,
     viewport: Rc<Cell<Size>>,
 }
@@ -90,6 +92,7 @@ impl<V: View + Clone + 'static> SelectionKeys<V> {
             activate,
             layout: Rc::new(layout),
             move_item: None,
+            several: None,
             focused: Notify(focused, InvalidationKind::Paint),
             viewport: Rc::default(),
         }
@@ -97,6 +100,12 @@ impl<V: View + Clone + 'static> SelectionKeys<V> {
 
     pub fn on_move(mut self, move_item: impl Fn(usize, bool) -> bool + 'static) -> Self {
         self.move_item = Some(Rc::new(move_item));
+        self
+    }
+
+    /// Select more than one item, all of which are in `several`.
+    pub fn several(mut self, several: Option<Rc<dyn Several>>) -> Self {
+        self.several = several;
         self
     }
 
@@ -121,11 +130,25 @@ impl<V: View + Clone + 'static> SelectionKeys<V> {
             }
             return true;
         }
-        if modifiers != KeyModifiers::empty() {
+        if let Some(several) = &self.several
+            && several.key(keycode, modifiers)
+        {
+            return true;
+        }
+        let shift = KeyModifiers {
+            shift: true,
+            ..KeyModifiers::empty()
+        };
+        let extends = modifiers == shift && self.several.is_some();
+        if modifiers != KeyModifiers::empty() && !extends {
             return false;
         }
         let layout = (self.layout)(self.viewport.get());
-        let current = self.selected.get().filter(|index| *index < layout.count);
+        let current = match &self.several {
+            Some(several) => several.current(),
+            None => self.selected.get(),
+        }
+        .filter(|index| *index < layout.count);
         if keycode == KeyCode::Enter {
             let (Some(activate), Some(index)) = (&self.activate, current) else {
                 return false;
@@ -136,7 +159,10 @@ impl<V: View + Clone + 'static> SelectionKeys<V> {
         let Some(next) = layout.step(current, keycode) else {
             return false;
         };
-        if current != Some(next) {
+        if let Some(several) = &self.several {
+            several.go_to(next, extends);
+        }
+        if self.selected.get() != Some(next) {
             self.selected.set(Some(next));
         }
         true

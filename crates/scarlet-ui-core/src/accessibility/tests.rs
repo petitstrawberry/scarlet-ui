@@ -231,8 +231,8 @@ fn an_open_select_lists_its_options() {
         blue.bounds.origin.y + blue.bounds.size.height / 2.,
     );
     pipeline.handle_event(&Event::Mouse(MouseEvent::Moved {
-        x: center.x as i32,
-        y: center.y as i32,
+        x: center.x,
+        y: center.y,
     }));
     assert_eq!(tree(&pipeline).focus, blue.id);
 
@@ -487,8 +487,8 @@ fn an_open_context_menu_is_all_there_is() {
     );
     pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
         button: MouseButton::Right,
-        x: center.x as i32,
-        y: center.y as i32,
+        x: center.x,
+        y: center.y,
         click_count: 1,
     }));
     let open = tree(&pipeline);

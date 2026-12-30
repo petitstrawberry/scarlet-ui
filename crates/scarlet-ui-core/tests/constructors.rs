@@ -51,10 +51,10 @@ fn window_limits_say_whether_the_window_can_be_resized() {
 
 #[test]
 fn input_has_all_that_was_given() {
-    let change = TouchChange::new(1, 2, 3, 4, TouchPhase::Move, 5, 6, Some(7), Some(8));
+    let change = TouchChange::new(1, 2, 3, 4, TouchPhase::Move, 5.0, 6.0, Some(7), Some(8));
     assert_eq!((change.seat_id, change.serial, change.time_ns), (1, 2, 3));
     assert_eq!((change.id, change.phase), (4, TouchPhase::Move));
-    assert_eq!((change.x, change.y), (5, 6));
+    assert_eq!((change.x, change.y), (5.0, 6.0));
     assert_eq!((change.pressure, change.touch_major), (Some(7), Some(8)));
     let frame = TouchFrame::new(1, 2, 3, vec![change]);
     assert_eq!((frame.seat_id, frame.serial, frame.time_ns), (1, 2, 3));
