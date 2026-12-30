@@ -2,6 +2,13 @@
 name = "scarlet-ui-macros"
 version = "1.0.0"
 edition = "2024"
+description = "Derive and attribute macros of ScarletUI"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+keywords = ["gui", "ui", "macros", "derive"]
+categories = ["gui", "development-tools::procedural-macro-helpers"]
 
 [lib]
 proc-macro = true

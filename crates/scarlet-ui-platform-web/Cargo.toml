@@ -2,6 +2,13 @@
 name = "scarlet-ui-platform-web"
 version = "1.0.0"
 edition = "2024"
+description = "ScarletUI in the browser, on one canvas with WebGPU"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+keywords = ["gui", "ui", "web", "webgpu", "wasm"]
+categories = ["gui", "wasm"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 scarlet-ui-core = { path = "../scarlet-ui-core" }
@@ -18,3 +25,6 @@ scarlet-ui-core = { path = "../scarlet-ui-core" }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"
+
+[package.metadata.docs.rs]
+targets = ["wasm32-unknown-unknown"]
