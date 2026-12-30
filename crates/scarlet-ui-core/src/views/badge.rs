@@ -6,10 +6,12 @@ use crate::element::{
 };
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics::measure_text_sized;
+use crate::icon::IconStyle;
 use crate::renderer::PaintContext;
 use crate::state::Listenable;
 use crate::view::View;
-use crate::views::style;
+use crate::views::button::ButtonRenderObject;
+use crate::views::{IconView, style};
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -19,6 +21,12 @@ const FONT_SIZE: f32 = 11.0;
 const HEIGHT: f32 = 16.0;
 const PADDING: f32 = 4.5;
 const DOT: f32 = 8.0;
+/// How much of an icon is below a mark.
+const ON_ICON: f32 = 4.0;
+/// How much of any other view is, where a letter can be.
+const ON_VIEW: f32 = 1.0;
+/// Between a mark and what is left of the icon below it.
+const ICON_GAP: f32 = 1.5;
 /// More than the width of `99+`.
 const LARGEST: f32 = 34.0;
 /// Between a label and the badge after it.
@@ -138,24 +146,30 @@ impl Badge {
         }
     }
 
-    /// Paint it on the top right corner of something that is this wide.
-    pub(crate) fn paint_on_corner(&self, ctx: &mut PaintContext<'_>, corner: Point, width: f32) {
-        let place = self.place_on_corner(width);
-        self.paint(ctx, corner.x + place.left(), corner.y + place.center().y);
+    /// Paint it on the top right corner of an icon that is drawn with
+    /// [`beside_badge`].
+    pub(crate) fn paint_on_icon(&self, ctx: &mut PaintContext<'_>, icon: Point, size: f32) {
+        let at = corner_of_icon(size);
+        self.paint(ctx, icon.x + at.x, icon.y + at.y);
     }
+}
 
-    /// Where it is, from the corner. A longer count grows away from the view.
-    fn place_on_corner(&self, width: f32) -> Rect {
-        let size = self.size();
-        // Less of something small, such as an icon, is covered.
-        let further = if width > 24.0 { 4.0 } else { 0.0 };
-        let (left, top) = if self.mark == Mark::Dot {
-            (-4.0 - further, -3.0)
-        } else {
-            (-6.0 - further, -5.0)
-        };
-        Rect::new(Point::new(left, top), size)
+/// Where a mark on an icon of this size begins, and its middle. A longer count
+/// grows away from the icon.
+fn corner_of_icon(size: f32) -> Point {
+    // Icons have an empty edge. Whole pixels keep the mark sharp.
+    let edge = libm::roundf(size * 2.25 / 24.0);
+    Point::new(size - edge - ON_ICON, edge + 1.0)
+}
+
+/// The style of an icon with a gap around a mark of this height.
+pub(crate) fn beside_badge(style: IconStyle, height: f32, size: f32) -> IconStyle {
+    if height <= 0.0 || size <= 0.0 {
+        return style;
     }
+    let at = corner_of_icon(size);
+    let radius = height / 2.0 + ICON_GAP;
+    style.with_notch((at.x - ICON_GAP) / size, at.y / size, radius / size)
 }
 
 impl From<bool> for Badge {
@@ -182,11 +196,18 @@ from_number!(u8 u16 u32 u64 usize i32 i64);
 pub struct BadgeView<V> {
     inner: V,
     badge: Badge,
+    is_on_icon: bool,
 }
 
-impl<V> BadgeView<V> {
-    pub(crate) fn new(inner: V, badge: Badge) -> Self {
-        Self { inner, badge }
+impl<V: 'static> BadgeView<V> {
+    pub(crate) fn new(mut inner: V, badge: Badge) -> Self {
+        let icon = (&mut inner as &mut dyn Any).downcast_mut::<IconView>();
+        let is_on_icon = icon.map(|icon| icon.make_room_for(&badge)).is_some();
+        Self {
+            inner,
+            badge,
+            is_on_icon,
+        }
     }
 }
 
@@ -197,6 +218,8 @@ impl<V: View + Clone> View for BadgeView<V> {
             |view| BadgeRenderObject {
                 color: view.badge.color.current(),
                 badge: view.badge.clone(),
+                is_on_icon: view.is_on_icon,
+                radius: 0.0,
                 size: Size::ZERO,
             },
             |object, view| {
@@ -231,7 +254,51 @@ pub(crate) struct BadgeRenderObject {
     pub(crate) badge: Badge,
     /// The color that it was drawn with.
     color: Color,
+    is_on_icon: bool,
+    /// Of the corner that the mark is on.
+    radius: f32,
     size: Size,
+}
+
+/// The radius of the corners of a button, also within other modifiers.
+fn corner_radius(mut view: &dyn Element) -> f32 {
+    let size = view.bounds().size;
+    loop {
+        let object = view.render_object();
+        if object.is_some_and(|object| object.as_any().is::<ButtonRenderObject>()) {
+            let bounds = Rect::new(Point::ZERO, size);
+            return style::radius_for(bounds, style::metrics().control_radius);
+        }
+        match view.children() {
+            [child] if child.bounds().size == size => view = child.as_ref(),
+            _ => return 0.0,
+        }
+    }
+}
+
+impl BadgeRenderObject {
+    /// Where the mark begins, and its middle.
+    fn corner(&self) -> Point {
+        if self.is_on_icon {
+            // It is in the middle of its room.
+            let side = self.size.width.min(self.size.height);
+            let at = corner_of_icon(side);
+            let (x, y) = (self.size.width - side, self.size.height - side);
+            Point::new(x / 2.0 + at.x, y / 2.0 + at.y)
+        } else {
+            let middle = 3.0;
+            // A round corner has less below the mark, so it goes further in.
+            let mark = self.badge.size().height / 2.0;
+            let (from, reach) = (self.radius - middle, self.radius + mark - ON_VIEW);
+            let further = if from > 0.0 {
+                self.radius + mark - libm::sqrtf((reach * reach - from * from).max(0.0))
+            } else {
+                0.0
+            };
+            let on_view = libm::roundf(further.max(ON_VIEW));
+            Point::new(self.size.width - on_view, middle)
+        }
+    }
 }
 
 impl ElementRenderObject for BadgeRenderObject {
@@ -267,7 +334,9 @@ impl ElementRenderObject for BadgeRenderObject {
     ) -> Size {
         self.size = (children.first_mut()).map_or(Size::ZERO, |child| {
             child.set_position(Point::ZERO);
-            child.layout(constraints)
+            let size = child.layout(constraints);
+            self.radius = corner_radius(child.as_ref());
+            size
         });
         self.size
     }
@@ -282,19 +351,20 @@ impl ElementRenderObject for BadgeRenderObject {
 
     fn paint_outsets(&self) -> EdgeInsets {
         // As for the largest badge, since the one before has to be drawn over.
-        // With a pixel for soft edges.
-        let place = Rect::from_xywh(-10.0, -5.0, LARGEST, HEIGHT);
+        // With a pixel for soft edges, and some for where the others begin.
+        let at = self.corner();
+        let beyond = |room: f32| room.max(0.0) + 3.0;
         EdgeInsets::new(
-            (-place.left() - self.size.width).max(0.0) + 1.0,
-            -place.top() + 1.0,
-            LARGEST - 6.0 + 1.0,
-            (place.bottom() - self.size.height).max(0.0) + 1.0,
+            beyond(-at.x),
+            beyond(HEIGHT / 2.0 - at.y),
+            beyond(at.x + LARGEST - self.size.width),
+            beyond(at.y + HEIGHT / 2.0 - self.size.height),
         )
     }
 
     fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
-        let corner = Point::new(origin.x + self.size.width, origin.y);
-        self.badge.paint_on_corner(ctx, corner, self.size.width);
+        let at = self.corner();
+        self.badge.paint(ctx, origin.x + at.x, origin.y + at.y);
         self.badge.is_shown()
     }
 
@@ -314,7 +384,7 @@ mod tests {
     use super::*;
     use crate::accessibility::{AccessibilityNode, AccessibilityRole};
     use crate::event::MouseEvent;
-    use crate::icon::Icon;
+    use crate::icon::{Icon, IconSize};
     use crate::state::{State, generate_state_id};
     use crate::view::ViewExt;
     use crate::views::controls::tests::Host;
@@ -384,6 +454,69 @@ mod tests {
         other.tick(1000);
         other.tick(1000);
         assert!(host.screen == other.screen);
+    }
+
+    const WIDTH: usize = 360;
+
+    #[test]
+    fn a_long_count_covers_no_more_than_a_digit() {
+        fn check(view: impl View + Clone + 'static) {
+            let screen = |count: u32| {
+                Host::new(VStack::new((view.clone().badge(count), Text::new("Below")))).screen
+            };
+            // It begins at the same place, so the left end is the same.
+            let (blank, one) = (screen(0), screen(1));
+            let is_changed = |x: usize| (0..60).any(|y| blank[y * WIDTH + x] != one[y * WIDTH + x]);
+            let begin = (0..WIDTH).find(|x| is_changed(*x)).unwrap();
+            for other in [screen(42), screen(100)] {
+                for y in 0..60 {
+                    let row = y * WIDTH..y * WIDTH + begin + 4;
+                    assert!(one[row.clone()] == other[row], "at {y}");
+                }
+            }
+        }
+        check(IconView::new(Icon::Home));
+        check(Button::new("Inbox"));
+        check(Text::new("Inbox"));
+    }
+
+    fn badge_text<V>(view: &BadgeView<V>) -> String {
+        view.badge.spoken()
+    }
+
+    #[test]
+    fn a_gap_in_the_icon_shows_what_is_behind() {
+        for behind in [Color::rgb(20, 90, 200), Color::rgb(240, 220, 60)] {
+            for (badge, half) in [(Badge::count(7), HEIGHT / 2.0), (Badge::dot(), DOT / 2.0)] {
+                let icon = IconView::new(Icon::Folder)
+                    .filled()
+                    .size(IconSize::ExtraLarge);
+                let icon = icon.color(Color::BLACK).badge(badge);
+                let spoken = badge_text(&icon);
+                let view = VStack::new((icon, Text::new("Below"))).frame(320.0, 220.0);
+                let host = Host::new(view.background(behind));
+                let icon = host.find(AccessibilityRole::Text, &spoken).bounds;
+                assert_eq!(icon.size, Size::new(48.0, 48.0));
+                let corner = corner_of_icon(48.0);
+                let middle = (icon.left() + corner.x + half, icon.top() + corner.y);
+                let mut seen = 0;
+                for y in 0..260 {
+                    for x in 0..WIDTH {
+                        let (dx, dy) = (x as f32 + 0.5 - middle.0, y as f32 + 0.5 - middle.1);
+                        let away = libm::hypotf(dx, dy) - half;
+                        if dx < 0.0 && (0.71..ICON_GAP - 0.71).contains(&away) {
+                            seen += 1;
+                            assert_eq!(host.screen[y * WIDTH + x], behind.to_bgra(), "{x} {y}");
+                        }
+                    }
+                }
+                assert!(seen > 0);
+                // Below it is the icon again.
+                let (x, y) = (middle.0 - half, middle.1 + half + 4.0);
+                let ink = host.screen[y as usize * WIDTH + x as usize];
+                assert_eq!(ink, Color::BLACK.to_bgra());
+            }
+        }
     }
 
     fn tab(host: &Host, label: &str) -> AccessibilityNode {

@@ -730,6 +730,12 @@ impl NavigationSidebarRenderObject {
         self.badges.get(index).and_then(Option::as_ref)
     }
 
+    /// The style of an icon in a bar, with room for its badge.
+    fn bar_icon_style(&self, index: usize) -> IconStyle {
+        let height = self.badge(index).map_or(0.0, |badge| badge.size().height);
+        badge::beside_badge(self.icon_style, height, self.icon_size as f32)
+    }
+
     /// Paint the badge of an item in a bar on its icon, or after its text.
     fn paint_bar_badge(
         &self,
@@ -743,7 +749,7 @@ impl NavigationSidebarRenderObject {
         };
         if let Some(icon) = icon {
             let size = self.icon_size as f32;
-            badge.paint_on_corner(ctx, Point::new(icon.x + size, icon.y), size);
+            badge.paint_on_icon(ctx, icon, size);
         } else {
             badge.paint(ctx, text.right() + 4.0, text.center().y);
         }
@@ -1006,7 +1012,7 @@ impl NavigationSidebarRenderObject {
                 icon_origin,
                 icon_size,
                 icon,
-                self.icon_style,
+                self.bar_icon_style(index),
                 self.icon_color.unwrap_or(color),
             );
         }
@@ -1250,7 +1256,7 @@ impl NavigationSidebarRenderObject {
                     icon_origin,
                     icon_size,
                     icon,
-                    self.icon_style,
+                    self.bar_icon_style(index),
                     self.icon_color.unwrap_or(text_color),
                 );
             }

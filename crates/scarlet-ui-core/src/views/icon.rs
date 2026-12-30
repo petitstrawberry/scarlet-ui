@@ -6,6 +6,7 @@ use crate::geometry::{Point, Rect, Size};
 use crate::icon::{Icon, IconFill, IconSize, IconStyle, IconWeight};
 use crate::renderer::PaintContext;
 use crate::view::View;
+use crate::views::badge::{self, Badge};
 use alloc::boxed::Box;
 use core::any::Any;
 
@@ -16,6 +17,8 @@ pub struct IconView {
     size: IconSize,
     style: IconStyle,
     color: Option<AdaptiveColor>,
+    /// Makes room for a mark of this height on the corner, or zero.
+    badge_height: f32,
 }
 
 impl IconView {
@@ -34,7 +37,12 @@ impl IconView {
             size: IconSize::default(),
             style: IconStyle::default(),
             color: None,
+            badge_height: 0.0,
         }
+    }
+
+    pub(crate) fn make_room_for(&mut self, badge: &Badge) {
+        self.badge_height = badge.size().height;
     }
 
     /// Set a standard or explicit logical size.
@@ -146,16 +154,18 @@ struct IconRenderObject {
     preferred_size: IconSize,
     style: IconStyle,
     color: Option<Color>,
+    badge_height: f32,
     size: Size,
 }
 
 impl IconRenderObject {
-    fn new(icon: Icon, preferred_size: IconSize, style: IconStyle, color: Option<Color>) -> Self {
+    fn new(view: &IconView) -> Self {
         Self {
-            icon,
-            preferred_size,
-            style,
-            color,
+            icon: view.icon,
+            preferred_size: view.size,
+            style: view.style,
+            color: view.color.map(AdaptiveColor::current),
+            badge_height: view.badge_height,
             size: Size::ZERO,
         }
     }
@@ -223,7 +233,7 @@ impl ElementRenderObject for IconRenderObject {
             icon_origin,
             side,
             self.icon,
-            self.style,
+            badge::beside_badge(self.style, self.badge_height, side),
             self.color.unwrap_or_else(|| ColorPalette::current().text()),
         );
         true
@@ -245,13 +255,14 @@ impl ElementRenderObject for IconRenderObject {
             && self.preferred_size == icon.size
             && self.style == icon.style
             && self.color == icon.color.map(AdaptiveColor::current)
+            && self.badge_height == icon.badge_height
         {
             return crate::element::UpdateResult::NoChange;
         }
-        self.icon = icon.icon;
-        self.preferred_size = icon.size;
-        self.style = icon.style;
-        self.color = icon.color.map(AdaptiveColor::current);
+        *self = Self {
+            size: self.size,
+            ..Self::new(icon)
+        };
         crate::element::UpdateResult::Updated
     }
 
@@ -264,12 +275,7 @@ impl View for IconView {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::new(
             self.clone(),
-            IconRenderObject::new(
-                self.icon,
-                self.size,
-                self.style,
-                self.color.map(AdaptiveColor::current),
-            ),
+            IconRenderObject::new(self),
         ))
     }
 
@@ -282,6 +288,7 @@ impl View for IconView {
                     && self.size == previous.size
                     && self.style == previous.style
                     && self.color == previous.color
+                    && self.badge_height == previous.badge_height
             })
     }
 

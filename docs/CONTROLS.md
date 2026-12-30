@@ -182,5 +182,10 @@ A number is a count and `true` is a dot. Zero and `false` show nothing, and more
 is shown as `99+`. On a view, the badge is on the top right corner and takes no room, so
 leave some space there, also within a `ScrollView`, which cuts off what is outside.
 
+It covers a small part of an icon, and a gap around it, cut out of the icon, keeps the two
+apart on every background. For this, put `.badge` on the `IconView` before other modifiers.
+Any other view, such as a text or a button, is hardly covered. A longer count grows away
+from the view.
+
 Screen readers say the count in full after the name of the view, tab or link, or the
 `label` if there is one. A dot without a label is "New".
