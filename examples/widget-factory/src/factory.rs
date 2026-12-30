@@ -913,7 +913,8 @@ impl MovableSquare {
                 .text_style(TextStyle::Caption)
                 .tone(TextTone::Secondary)
                 .line_limit(None)
-                .frame_width(self.width),
+                .frame_width(self.width)
+                .content_alignment(Alignment::Leading),
         ]
         .spacing(6.0)
         .alignment(Alignment::Leading)
