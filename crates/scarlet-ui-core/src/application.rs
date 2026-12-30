@@ -141,6 +141,17 @@ pub trait Application: Clone + 'static {
     /// * `_environment` - Newly installed platform snapshot
     fn on_input_environment_changed(&mut self, _environment: InputEnvironment) {}
 
+    /// The settings of the operating system or browser changed, or became known.
+    ///
+    /// Open windows are described again after this, so an application that
+    /// only reads [`SystemPreferences::current`](crate::SystemPreferences::current)
+    /// for its content does not need it.
+    ///
+    /// # Arguments
+    ///
+    /// * `_preferences` - All that is known now
+    fn on_system_preferences_changed(&mut self, _preferences: &crate::SystemPreferences) {}
+
     /// Handle focus change event from window server.
     fn on_focus_changed(&mut self, _window_id: u32, _app_name: &str, _menu_titles: &str) {}
 
@@ -422,6 +433,8 @@ impl ApplicationRunner {
             .find(|declaration| declaration.opens_at_launch)
             .into_iter()
             .collect();
+        // Creating a window can tell the platform more.
+        let preferences = crate::system_preferences::generation();
         let mut slots = self.create_slots(app, declarations)?;
 
         if slots.is_empty() && app.exit_when_all_windows_closed() {
@@ -430,13 +443,14 @@ impl ApplicationRunner {
         }
 
         let mut state = RunnerLoopState::new();
+        state.applied_preferences = preferences;
         let driven = self
             .backend
             .run_event_loop(&mut |backend| Self::run_cycle(backend, app, &mut slots, &mut state))?;
         if driven {
             return Ok(());
         }
-        self.run_loop(app, &mut slots)
+        self.run_loop(app, &mut slots, state)
     }
 
     /// Own an application and prepare a non-blocking tick callback.
@@ -461,8 +475,11 @@ impl ApplicationRunner {
             .find(|declaration| declaration.opens_at_launch)
             .into_iter()
             .collect();
+        // Creating a window can tell the platform more.
+        let preferences = crate::system_preferences::generation();
         let mut slots = self.create_slots(&mut app, declarations)?;
         let mut state = RunnerLoopState::new();
+        state.applied_preferences = preferences;
         let mut finished = false;
         Ok(move || {
             let _ = &guard;
@@ -603,8 +620,8 @@ impl ApplicationRunner {
         &mut self,
         app: &mut A,
         slots: &mut Vec<WindowSlot<A>>,
+        mut state: RunnerLoopState,
     ) -> Result<()> {
-        let mut state = RunnerLoopState::new();
         while let Some(delay) = Self::run_cycle(self.backend.as_mut(), app, slots, &mut state)? {
             if !delay.is_zero() {
                 wait_for_next_event(slots, delay);
@@ -684,6 +701,13 @@ impl ApplicationRunner {
                 slot.pipeline.invalidate_input_environment();
             }
             state.applied_environment = current_environment;
+        }
+        let preferences = crate::system_preferences::generation();
+        if core::mem::replace(&mut state.applied_preferences, preferences) != preferences {
+            app.on_system_preferences_changed(&crate::SystemPreferences::current());
+            for slot in slots.iter_mut() {
+                slot.pipeline.invalidate_descriptions();
+            }
         }
 
         remove_closed_slots(slots, &close_ids);
@@ -939,6 +963,8 @@ struct RunnerLoopState {
     app_wheel_coalesce_enabled: bool,
     timing_enabled: bool,
     applied_environment: InputEnvironment,
+    /// Generation of the system preferences that the windows show.
+    applied_preferences: usize,
     spin_without_present: u32,
     /// Window whose waker the application holds: the one the loop waits on.
     waker_window: Option<WindowId>,
@@ -956,6 +982,7 @@ impl RunnerLoopState {
             app_wheel_coalesce_enabled: app_wheel_coalesce_env_enabled(),
             timing_enabled: crate::debug::frame_log_enabled(),
             applied_environment: current_input_environment(),
+            applied_preferences: crate::system_preferences::generation(),
             spin_without_present: 0,
             waker_window: None,
             waker: None,
@@ -2504,6 +2531,89 @@ mod tests {
         assert!(settle(&mut runner, &mut app).is_empty());
         probe.borrow_mut().accessibility = true;
         assert_eq!(settle(&mut runner, &mut app).len(), 1);
+    }
+
+    #[test]
+    fn a_change_of_the_system_describes_the_windows_once_and_calls_the_hook() {
+        #[derive(Clone)]
+        struct Reader(Rc<RefCell<Vec<Option<bool>>>>);
+        impl View for Reader {
+            fn create_element(&self) -> Box<dyn Element> {
+                Box::new(crate::ComponentElement::new_with_builder(
+                    self.clone(),
+                    |view| {
+                        let preferences = crate::SystemPreferences::current();
+                        view.0.borrow_mut().push(preferences.uses_24_hour_clock);
+                        Box::new(Text::new("Time"))
+                    },
+                ))
+            }
+            fn is_unchanged_from(&self, _previous: &dyn View) -> bool {
+                true
+            }
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+        }
+        #[derive(Clone)]
+        struct App {
+            read: Rc<RefCell<Vec<Option<bool>>>>,
+            told: Rc<Cell<usize>>,
+        }
+        impl Application for App {
+            fn scenes(&self) -> impl Scene {
+                Window::new("One", Reader(self.read.clone())).scene_key("one")
+            }
+            fn on_system_preferences_changed(&mut self, preferences: &crate::SystemPreferences) {
+                assert_eq!(preferences, &crate::SystemPreferences::current());
+                self.told.set(self.told.get() + 1);
+            }
+        }
+        impl View for App {
+            fn create_element(&self) -> Box<dyn Element> {
+                Text::new("App").create_element()
+            }
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+        }
+
+        let mut app = App {
+            read: Rc::default(),
+            told: Rc::default(),
+        };
+        let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe {
+            quit_emitted: [true; 2],
+            ..Default::default()
+        }));
+        let mut runner = ApplicationRunner::new(Box::new(EnvironmentTestBackend {
+            probe: probe.clone(),
+            next_window: 0,
+            negotiated_size: None,
+        }));
+        let declaration = collect_scene_declarations(&app).unwrap().remove(0);
+        let mut slots = vec![runner.create_slot(&mut app, declaration, false).unwrap()];
+        let mut state = RunnerLoopState::new();
+        let mut run = |app: &mut App| {
+            for _ in 0..5 {
+                ApplicationRunner::run_cycle(runner.backend.as_mut(), app, &mut slots, &mut state)
+                    .unwrap();
+            }
+        };
+        run(&mut app);
+        assert!(app.read.borrow_mut().drain(..).all(|read| read.is_none()));
+        run(&mut app);
+        assert!(app.read.borrow().is_empty(), "nothing to do when idle");
+
+        crate::update_system_preferences(|preferences| {
+            preferences.uses_24_hour_clock = Some(true);
+        });
+        crate::update_system_preferences(|preferences| preferences.first_weekday = Some(0));
+        run(&mut app);
+        assert_eq!(app.told.get(), 1, "both at once");
+        assert_eq!(*app.read.borrow(), [Some(true)]);
+        run(&mut app);
+        assert_eq!(app.read.borrow().len(), 1);
     }
 
     #[derive(Default)]

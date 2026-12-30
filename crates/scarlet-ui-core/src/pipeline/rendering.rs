@@ -455,6 +455,16 @@ impl RenderingPipeline {
         }
     }
 
+    /// Describe everything anew after a change that no view can tell.
+    pub(crate) fn invalidate_descriptions(&mut self) {
+        if let Some(root) = self.element_tree.root() {
+            let id = root.id();
+            // Without animation nothing is passed over for being the same as
+            // before, and motion that is under way ends.
+            crate::animation::without_animation(|| self.pipeline_owner.mark_needs_build(id));
+        }
+    }
+
     /// Extract window information from the element tree
     ///
     /// This searches the element tree for a Window View and extracts

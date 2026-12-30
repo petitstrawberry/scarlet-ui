@@ -707,3 +707,68 @@ fn setting_the_same_colors_again_costs_the_views_inside_nothing() {
     host.settle();
     assert_eq!(count.get(), before + 1);
 }
+
+#[test]
+fn a_window_follows_the_system_only_if_it_says_so() {
+    use crate::update_system_preferences;
+
+    let tell = |scheme| {
+        update_system_preferences(|preferences| preferences.color_scheme = scheme);
+    };
+    let content = || Surface::floating(Toggle::new(state(true)).padding(20.0)).frame(200.0, 100.0);
+    let shown = |scheme| {
+        let window = window(content()).decorated(true).color_scheme(scheme);
+        Host::new(window).screen
+    };
+    let [light, dark] = SCHEMES.map(shown);
+
+    let mut follows = Host::new(Following(state(()), move |()| {
+        window(content())
+            .decorated(true)
+            .follow_system_color_scheme()
+    }));
+    let mut plain = Host::new(Following(state(()), move |()| {
+        window(content()).decorated(true)
+    }));
+    for (scheme, expected) in [
+        (None, &light),
+        (Some(ColorScheme::Dark), &dark),
+        (Some(ColorScheme::Light), &light),
+        (Some(ColorScheme::Dark), &dark),
+        (None, &light),
+    ] {
+        tell(scheme);
+        follows.pipeline.invalidate_descriptions();
+        assert!(follows.settle() == expected, "{scheme:?}");
+        plain.pipeline.invalidate_descriptions();
+        assert!(plain.settle() == light, "light is the default");
+    }
+}
+
+#[test]
+fn following_the_system_combines_with_palettes_and_the_last_choice_wins() {
+    use crate::update_system_preferences;
+
+    let night = ColorPalette::dark().with(SystemColor::Surface, Color::RED);
+    let day = ColorPalette::light().with(SystemColor::Surface, Color::GREEN);
+    let surface = |around: &dyn Fn(Window<Any1>) -> Window<Any1>| {
+        seen(|view| any(around(window(view)))).1.surface()
+    };
+    for (scheme, own) in [
+        (ColorScheme::Light, Color::GREEN),
+        (ColorScheme::Dark, Color::RED),
+    ] {
+        update_system_preferences(|preferences| preferences.color_scheme = Some(scheme));
+        let both = |window: Window<Any1>| window.palettes(day.clone(), night.clone());
+        let follow = Window::follow_system_color_scheme;
+        assert_eq!(surface(&|window| follow(both(window))), own);
+        assert_eq!(surface(&|window| both(follow(window))), own, "either order");
+        // One palette is for its scheme, and chooses it when it comes last.
+        let palette = |window: Window<Any1>| window.palette(night.clone());
+        assert_eq!(surface(&|window| palette(follow(window))), Color::RED);
+        let is_night = surface(&|window| follow(palette(window))) == Color::RED;
+        assert_eq!(is_night, scheme == ColorScheme::Dark);
+        let light = surface(&|window| follow(window).color_scheme(ColorScheme::Light));
+        assert_eq!(light, ColorPalette::light().surface());
+    }
+}
