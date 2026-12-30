@@ -141,7 +141,7 @@ impl LayoutCache {
         self.bytes += bytes;
     }
 }
-// Lazy allocation keeps the no_std path and avoids a process-global font owner.
+// Lazy allocation avoids a process-global font owner.
 static LAYOUTS: Mutex<Option<LayoutCache>> = Mutex::new(None);
 struct PlanEntry {
     face: usize,
@@ -460,7 +460,7 @@ mod tests {
             FontFace::from_slice(bytes).unwrap(),
             FontFace::from_vec(bytes.to_vec()).unwrap()
         ];
-        #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         fonts.push(
             FontFace::from_collection(
                 include_bytes!("../testing/fonts/shaping-collection.ttc").to_vec(),
@@ -485,7 +485,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn concurrent_clones_share_the_face_and_release_it_with_the_font() {
         let font =

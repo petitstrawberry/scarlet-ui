@@ -139,10 +139,8 @@ use syn::{
 /// # Note for `#![no_std]` environments
 ///
 /// The generated implementation does not require the caller's std prelude.
-/// Select the UI/runtime features separately: normal Scarlet targets support
-/// `std`, while legacy `no_std` binaries still provide their Scarlet runtime
-/// through `scarlet_std`. This host doctest checks the caller's `no_std` syntax,
-/// not a freestanding binary's runtime startup.
+/// ScarletUI itself always needs `std`. This host doctest checks the caller's
+/// `no_std` syntax, not a freestanding binary's runtime startup.
 ///
 /// ```rust
 /// #![no_std]

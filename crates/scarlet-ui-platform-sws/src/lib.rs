@@ -3,22 +3,16 @@
 //! This implementation uses the sws-client library to create and manage windows.
 
 #![cfg(target_os = "scarlet")]
-#![cfg_attr(not(feature = "std"), no_std)]
-
 extern crate alloc;
-#[cfg(not(feature = "std"))]
-extern crate scarlet_std as std;
 
 mod backend;
 mod backing_refresh;
 mod clipboard;
 mod configure_batch;
-#[cfg(feature = "std")]
 mod damage_trace;
 mod file_dialog;
 mod file_dialog_policy;
 mod keyboard;
-#[cfg(feature = "std")]
 mod presentation;
 mod shared_image;
 mod sink;
@@ -91,23 +85,14 @@ fn text_input_content_hint(automatic_software_keyboard: bool) -> u32 {
     }
 }
 
-#[cfg(feature = "std")]
 use std::time::{Duration, Instant};
 
-#[cfg(feature = "std")]
 macro_rules! logln {
     ($($arg:tt)*) => {{
         use std::io::Write as _;
         // The session can close stdout along with the SWS connection.
         let _ = writeln!(std::io::stdout().lock(), $($arg)*);
     }};
-}
-
-#[cfg(not(feature = "std"))]
-macro_rules! logln {
-    ($($arg:tt)*) => {
-        scarlet_std::println!($($arg)*)
-    };
 }
 
 const DEFAULT_SCALE_MILLI: u32 = 1000;
@@ -131,10 +116,7 @@ fn sgfx_event_epoch_is_stale(backend_lost: Option<u32>, event_epoch: u32) -> boo
     backend_lost.is_some_and(|lost_epoch| event_epoch < lost_epoch)
 }
 
-#[cfg(feature = "std")]
 const DOUBLE_CLICK_THRESHOLD: Duration = Duration::from_millis(500);
-#[cfg(not(feature = "std"))]
-const DOUBLE_CLICK_EVENT_THRESHOLD: u64 = 20;
 const DOUBLE_CLICK_DISTANCE: i32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,14 +143,8 @@ impl RequestedRendererBackend {
     }
 }
 
-#[cfg(feature = "std")]
 fn renderer_backend_environment_value() -> Option<String> {
     std::env::var("SCARLET_UI_BACKEND").ok()
-}
-
-#[cfg(not(feature = "std"))]
-fn renderer_backend_environment_value() -> Option<String> {
-    std::env::var("SCARLET_UI_BACKEND")
 }
 
 fn sgfx_backend_override_requested() -> bool {
@@ -178,14 +154,8 @@ fn sgfx_backend_override_requested() -> bool {
     )
 }
 
-#[cfg(feature = "std")]
 fn activation_token_environment_value() -> Option<String> {
     std::env::var(ACTIVATION_TOKEN_ENV).ok()
-}
-
-#[cfg(not(feature = "std"))]
-fn activation_token_environment_value() -> Option<String> {
-    std::env::var(ACTIVATION_TOKEN_ENV)
 }
 
 fn take_launch_activation_token(window_type: u32) -> Option<String> {
@@ -217,7 +187,6 @@ struct SwsSgfxFrameSink {
     rejected: Vec<(SgfxCommitToken, SgfxSinkError)>,
     next_commit_serial: u64,
     lifecycle_error: Option<SgfxSinkError>,
-    #[cfg(feature = "std")]
     presentation: Option<std::sync::Arc<presentation::FrameHandoff>>,
 }
 
@@ -234,7 +203,6 @@ impl SwsSgfxFrameSink {
             rejected: Vec::new(),
             next_commit_serial: 1,
             lifecycle_error: None,
-            #[cfg(feature = "std")]
             presentation: None,
         }
     }
@@ -336,7 +304,6 @@ impl SwsSgfxFrameSink {
                     commit_serial,
                 };
                 if Self::release_retained(&mut self.retained, token) {
-                    #[cfg(feature = "std")]
                     if let Some(worker) = &self.presentation {
                         worker.observe_release(token, true);
                     }
@@ -367,7 +334,6 @@ impl SwsSgfxFrameSink {
                 if !Self::release_retained(&mut self.retained, token) {
                     self.lifecycle_error = Some(SgfxSinkError::Protocol);
                 } else {
-                    #[cfg(feature = "std")]
                     if let Some(worker) = &self.presentation {
                         worker.observe_release(token, false);
                     }
@@ -375,7 +341,6 @@ impl SwsSgfxFrameSink {
             }
             SwsEvent::SgfxBackendLost { compositor_epoch } => {
                 if compositor_epoch > self.compositor_epoch {
-                    #[cfg(feature = "std")]
                     if let Some(presentation) = &self.presentation {
                         presentation.close();
                     }
@@ -390,7 +355,6 @@ impl SwsSgfxFrameSink {
     }
 
     fn pump_lifecycle(&mut self) -> SgfxSinkResult<()> {
-        #[cfg(feature = "std")]
         if self
             .presentation
             .as_ref()
@@ -398,7 +362,6 @@ impl SwsSgfxFrameSink {
         {
             return Err(SgfxSinkError::Protocol);
         }
-        #[cfg(feature = "std")]
         if let Some(worker) = &self.presentation {
             let retained = &mut self.retained;
             worker.release_superseded(|token| {
@@ -536,7 +499,6 @@ impl SgfxFrameSink for SwsSgfxFrameSink {
         Ok(token)
     }
 
-    #[cfg(feature = "std")]
     fn flush_pending_commits(&mut self) -> SgfxSinkResult<()> {
         self.pump_lifecycle()?;
         if let Some(worker) = &self.presentation {
@@ -545,7 +507,6 @@ impl SgfxFrameSink for SwsSgfxFrameSink {
         self.pump_lifecycle()
     }
 
-    #[cfg(feature = "std")]
     fn commit_tracked_image(
         &mut self,
         identity: SgfxBufferIdentity,
@@ -634,12 +595,7 @@ struct ClickState {
     last_button: Option<MouseButton>,
     last_x: i32,
     last_y: i32,
-    #[cfg(feature = "std")]
     last_time: Option<Instant>,
-    #[cfg(not(feature = "std"))]
-    last_tick: u64,
-    #[cfg(not(feature = "std"))]
-    current_tick: u64,
     last_count: u8,
     active_button: Option<MouseButton>,
     active_count: u8,
@@ -651,12 +607,7 @@ impl Default for ClickState {
             last_button: None,
             last_x: 0,
             last_y: 0,
-            #[cfg(feature = "std")]
             last_time: None,
-            #[cfg(not(feature = "std"))]
-            last_tick: 0,
-            #[cfg(not(feature = "std"))]
-            current_tick: 0,
             last_count: 0,
             active_button: None,
             active_count: 1,
@@ -669,21 +620,12 @@ impl ClickState {
         let same_button = self.last_button == Some(button);
         let close_enough = (self.last_x - x).abs() <= DOUBLE_CLICK_DISTANCE
             && (self.last_y - y).abs() <= DOUBLE_CLICK_DISTANCE;
-        #[cfg(feature = "std")]
         let soon_enough = {
             let now = Instant::now();
             let soon = self
                 .last_time
                 .is_some_and(|last_time| now.duration_since(last_time) <= DOUBLE_CLICK_THRESHOLD);
             self.last_time = Some(now);
-            soon
-        };
-        #[cfg(not(feature = "std"))]
-        let soon_enough = {
-            self.current_tick = self.current_tick.saturating_add(1);
-            let soon =
-                self.current_tick.saturating_sub(self.last_tick) <= DOUBLE_CLICK_EVENT_THRESHOLD;
-            self.last_tick = self.current_tick;
             soon
         };
         let count = if same_button && close_enough && soon_enough {
@@ -850,7 +792,6 @@ pub struct SWSPlatformWindow {
     frame_credits_supported: bool,
     next_frame_callback_id: u64,
     pending_frame_callback_id: Option<u64>,
-    #[cfg(feature = "std")]
     presentation: Option<std::sync::Weak<presentation::FrameHandoff>>,
     fullscreen: bool,
     tablet_managed: bool,
@@ -996,24 +937,29 @@ impl PlatformBackend for SwsBackend {
         request.decoration = request.decoration.resolve_with(WindowDecoration::CUSTOM);
         validate_window_decoration(request.decoration)?;
         let conn = self.connection()?;
-        let context = conn.output_context(request.output_id.unwrap_or(u32::MAX)).ok();
+        let context = conn
+            .output_context(request.output_id.unwrap_or(u32::MAX))
+            .ok();
         if let (Some(context), WindowPlacement::At { x, y }) = (context, request.placement) {
-            request.placement = WindowPlacement::At { x: x.saturating_add(context.rect.x), y: y.saturating_add(context.rect.y) };
+            request.placement = WindowPlacement::At {
+                x: x.saturating_add(context.rect.x),
+                y: y.saturating_add(context.rect.y),
+            };
         }
         let mut window = SWSPlatformWindow::create_with_connection_and_policies(
-                conn,
-                &request.app_id,
-                &request.title,
-                request.size,
-                request.size_limits,
-                request.window_type,
-                &request.menu_titles,
-                request.focus_on_create,
-                request.active_on_focus,
-                request.opaque,
-                request.placement,
-                request.window_geometry_insets,
-            )?;
+            conn,
+            &request.app_id,
+            &request.title,
+            request.size,
+            request.size_limits,
+            request.window_type,
+            &request.menu_titles,
+            request.focus_on_create,
+            request.active_on_focus,
+            request.opaque,
+            request.placement,
+            request.window_geometry_insets,
+        )?;
         window.output_id = context.map(|context| context.id);
         window.output_origin = context.map_or((0, 0), |context| (context.rect.x, context.rect.y));
         Ok(Box::new(window))
@@ -1413,8 +1359,16 @@ impl SWSPlatformWindow {
                 .map_err(|_| scarlet_ui_core::error::Error::IoError)?;
         }
         let current_size = Size::new(
-            if actual_width == physical_width { size.width } else { Self::physical_to_logical_len_with_scale(actual_width, scale_milli) as f32 },
-            if actual_height == physical_height { size.height } else { Self::physical_to_logical_len_with_scale(actual_height, scale_milli) as f32 },
+            if actual_width == physical_width {
+                size.width
+            } else {
+                Self::physical_to_logical_len_with_scale(actual_width, scale_milli) as f32
+            },
+            if actual_height == physical_height {
+                size.height
+            } else {
+                Self::physical_to_logical_len_with_scale(actual_height, scale_milli) as f32
+            },
         );
 
         Ok(Self {
@@ -1437,7 +1391,6 @@ impl SWSPlatformWindow {
             frame_credits_supported: capabilities.is_some_and(|caps| caps.supports_frame_credits()),
             next_frame_callback_id: 1,
             pending_frame_callback_id: None,
-            #[cfg(feature = "std")]
             presentation: None,
             fullscreen: false,
             tablet_managed: false,
@@ -2024,7 +1977,6 @@ impl PlatformWindow for SWSPlatformWindow {
     }
 
     fn poll_event(&mut self) -> Option<Event> {
-        #[cfg(feature = "std")]
         if !self.quit_queued
             && self
                 .presentation
@@ -2162,7 +2114,6 @@ impl PlatformWindow for SWSPlatformWindow {
                 .request_frame_credit(self.surface_id, callback_id)
                 .map_err(|_| Error::IoError)?;
             self.pending_frame_callback_id = Some(callback_id);
-            #[cfg(feature = "std")]
             if let Some(worker) = self
                 .presentation
                 .as_ref()
@@ -2172,7 +2123,6 @@ impl PlatformWindow for SWSPlatformWindow {
             }
             return Ok(());
         }
-        #[cfg(feature = "std")]
         if let Some(worker) = self
             .presentation
             .as_ref()
@@ -2236,7 +2186,6 @@ impl PlatformWindow for SWSPlatformWindow {
             self.surface_id,
             capabilities.compositor_epoch,
         );
-        #[cfg(feature = "std")]
         let presentation = {
             let worker = std::sync::Arc::new(
                 presentation::FrameHandoff::new(self.conn.clone(), self.surface_id)
@@ -2247,10 +2196,7 @@ impl PlatformWindow for SWSPlatformWindow {
         };
         match SgfxPaintBackend::new(sink, self.current_size, self.scale_milli) {
             Ok(backend) => {
-                #[cfg(feature = "std")]
-                {
-                    self.presentation = Some(std::sync::Arc::downgrade(&presentation));
-                }
+                self.presentation = Some(std::sync::Arc::downgrade(&presentation));
                 logln!(
                     "[ScarletUI] platform-sws renderer=sgfx backend={}",
                     backend.backend_kind()
@@ -2481,10 +2427,14 @@ impl PlatformWindow for SWSPlatformWindow {
 
     fn create_popup(&mut self, position: Point, size: Size) -> Result<u32> {
         if let Some(output) = self.output_id {
-            self.conn.output_context(output).map_err(|_| Error::IoError)?;
+            self.conn
+                .output_context(output)
+                .map_err(|_| Error::IoError)?;
         }
-        let x = self.logical_to_physical_pos((position.x as i32).saturating_add(self.output_origin.0));
-        let y = self.logical_to_physical_pos((position.y as i32).saturating_add(self.output_origin.1));
+        let x =
+            self.logical_to_physical_pos((position.x as i32).saturating_add(self.output_origin.0));
+        let y =
+            self.logical_to_physical_pos((position.y as i32).saturating_add(self.output_origin.1));
 
         // Create and place the popup in one request.  This avoids exposing the
         // compositor's fallback position for one frame before move_window is
@@ -2526,7 +2476,15 @@ impl PlatformWindow for SWSPlatformWindow {
 
     fn set_workarea(&mut self, x: i32, y: i32, width: u32, height: u32) -> Result<()> {
         if let Some(output) = self.output_id {
-            return self.conn.set_output_workarea(output, self.logical_to_physical_pos(x), self.logical_to_physical_pos(y), self.logical_to_physical_len(width), self.logical_to_physical_len(height))
+            return self
+                .conn
+                .set_output_workarea(
+                    output,
+                    self.logical_to_physical_pos(x),
+                    self.logical_to_physical_pos(y),
+                    self.logical_to_physical_len(width),
+                    self.logical_to_physical_len(height),
+                )
                 .map_err(|_| scarlet_ui_core::error::Error::IoError);
         }
         self.conn
@@ -2550,7 +2508,9 @@ impl PlatformWindow for SWSPlatformWindow {
         Self: Sized,
     {
         if let Some(output) = self.output_id {
-            self.conn.output_context(output).map_err(|_| Error::IoError)?;
+            self.conn
+                .output_context(output)
+                .map_err(|_| Error::IoError)?;
         }
         let mut window = Self::create_with_connection_and_policies(
             self.conn.clone(),
@@ -2592,7 +2552,10 @@ impl PlatformWindow for SWSPlatformWindow {
 
     fn get_screen_size(&mut self) -> Result<(u32, u32)> {
         if let Some(output) = self.output_id {
-            let context = self.conn.output_context(output).map_err(|_| Error::IoError)?;
+            let context = self
+                .conn
+                .output_context(output)
+                .map_err(|_| Error::IoError)?;
             return Ok((context.rect.width, context.rect.height));
         }
         let (width, height) = self
@@ -2663,8 +2626,7 @@ impl PlatformWindow for SWSPlatformWindow {
             return Ok(());
         }
         let scale = self.scale_milli.max(1) as f32 / 1000.0;
-        // These coordinates are nonnegative. Round without std-only float
-        // methods so legacy no_std desktop applications use the same API.
+        // These coordinates are nonnegative, so adding a half rounds them.
         let pixels = |value: f32| ((value * scale).max(0.0) + 0.5) as u32;
         let physical: Vec<_> = regions
             .iter()
@@ -3056,7 +3018,6 @@ impl SWSPlatformWindow {
                     return;
                 }
                 self.pending_frame_callback_id = None;
-                #[cfg(feature = "std")]
                 if let Some(worker) = self
                     .presentation
                     .as_ref()
@@ -3094,7 +3055,16 @@ impl SWSPlatformWindow {
                     height: self.physical_to_logical_len(height),
                 });
             }
-            SwsEvent::Output(sws_protocol::outputs::OutputEvent::Window { window, output, scale_milli, logical_width, logical_height, output_x, output_y, .. }) if window == self.surface_id => {
+            SwsEvent::Output(sws_protocol::outputs::OutputEvent::Window {
+                window,
+                output,
+                scale_milli,
+                logical_width,
+                logical_height,
+                output_x,
+                output_y,
+                ..
+            }) if window == self.surface_id => {
                 self.output_id = Some(output);
                 self.output_origin = (output_x, output_y);
                 self.text_input_sync.invalidate();
@@ -3103,11 +3073,21 @@ impl SWSPlatformWindow {
                 self.configure_batch.resize(logical_width, logical_height);
             }
             SwsEvent::Output(sws_protocol::outputs::OutputEvent::Snapshot(snapshot)) => {
-                if let Some(output) = self.output_id.and_then(|id| snapshot.outputs.iter().find(|output| output.id == id)) {
-                    if let Some(configuration) = snapshot.configuration.iter().find(|configuration| configuration.id == output.id) {
+                if let Some(output) = self
+                    .output_id
+                    .and_then(|id| snapshot.outputs.iter().find(|output| output.id == id))
+                {
+                    if let Some(configuration) = snapshot
+                        .configuration
+                        .iter()
+                        .find(|configuration| configuration.id == output.id)
+                    {
                         self.output_origin = (configuration.x, configuration.y);
                     }
-                    self.push_event(Event::ScreenSizeChanged { width: self.physical_to_logical_len(output.mode.pixel_width), height: self.physical_to_logical_len(output.mode.pixel_height) });
+                    self.push_event(Event::ScreenSizeChanged {
+                        width: self.physical_to_logical_len(output.mode.pixel_width),
+                        height: self.physical_to_logical_len(output.mode.pixel_height),
+                    });
                 }
             }
             SwsEvent::OutputScaleChanged { .. } if self.output_id.is_some() => {}
