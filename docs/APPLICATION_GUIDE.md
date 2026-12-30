@@ -160,6 +160,32 @@ that delivers the result, and code that compared times into a timer.
 - `GeometryReader`, whose content depends on the room there is
 - `NavigationView`, `NavigationLink`
 
+### Sharing space in stacks
+
+A `VStack` or an `HStack` divides its height or width in this order:
+
+1. Views with a size of their own, such as a `Text` or a view with a fixed
+   `frame`, get what they need.
+2. Views that fill the space share the rest equally: a `ScrollView`, a
+   `ListView`, a `Table`, a `TextView`, a `GeometryReader`, and a view with a
+   `frame` of `f32::INFINITY`. If there is a `Spacer` as well, a frame with
+   `max_height` or `max_width` around such a view limits its share, and the
+   others get what it leaves. A frame that is `f32::INFINITY` along the stack
+   ignores a limit of its own.
+3. Each `Spacer` gets an equal part of what is left then. That can be nothing.
+
+```rust
+vstack![
+    ScrollView::new(messages), // all the height above the button
+    Spacer::new(),             // nothing
+    Button::new("Send"),
+]
+```
+
+So a `Spacer` is of use between views with a size of their own. For a gap next to
+a view that fills the space, use `spacing`, `padding`, or
+`Spacer::new().frame_height(12.0)`.
+
 ### Different views in one place
 
 `AnyView` holds a view of any type, for an `if` with two kinds of content or a
