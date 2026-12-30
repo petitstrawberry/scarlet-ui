@@ -34,8 +34,9 @@ to number the fields from 0 in every type, so `StateId::new(0)` no longer names
 the first one. Compare with the `id()` of the state instead.
 
 A `Slider` or a `Select` keeps for itself whether it is dragged or open. Two of
-them for one state do not share that, and one that is removed and comes back is
-neither dragged nor open. `Slider::get_dragging` and `Select::expanded` belong to
-the description that they are called on, and to its clones: describe the control
-once more, and the new description has a state of its own. To watch a drag from
-outside, pass a state that you keep to `Slider::dragging_state`.
+them for one state do not share that, and one that is removed and later
+described anew is neither dragged nor open. `Slider::get_dragging` and
+`Select::expanded` belong to the description that they are called on, and to its
+clones: describe the control once more, and the new description has a state of
+its own. To watch a drag from outside, pass a state that you keep to
+`Slider::dragging_state`.
