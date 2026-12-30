@@ -15,6 +15,7 @@ pub use safe_area::{SafeAreaMode, browser_safe_area_insets};
 mod text_edit;
 mod text_input;
 mod touch;
+mod wheel;
 use scarlet_ui_core::{
     Application, ApplicationRunner, Buffer, Error, Result, View,
     event::{
@@ -781,6 +782,7 @@ impl WebWindow {
         }
         let events = self.events.clone();
         let canvas = self.canvas.clone();
+        let mut gestures = wheel::WheelGestures::default();
         self.listen("wheel", move |event| {
             let Some(wheel) = event.dyn_ref::<WheelEvent>() else {
                 return;
@@ -824,7 +826,8 @@ impl WebWindow {
                     delta_y: logical[1],
                     x,
                     y,
-                    phase: WheelPhase::Moved,
+                    // The time of the event, as this can be called late.
+                    phase: gestures.phase(x, y, wheel.time_stamp()),
                     // Browser wheel events do not reliably identify a trackpad or
                     // expose gesture boundaries; do not invent captured gestures.
                     source: if mode == WheelEvent::DOM_DELTA_PIXEL {

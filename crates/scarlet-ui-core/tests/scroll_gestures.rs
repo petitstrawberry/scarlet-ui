@@ -111,3 +111,59 @@ fn a_sideways_gesture_scrolls_the_row_and_an_upward_one_the_page() {
         }
     }
 }
+
+/// A list with 140 to scroll, below the top 60 of a page.
+fn list_in_a_page() -> (ScrollView<Rectangle>, impl View + Clone + 'static) {
+    let list = ScrollView::new(Rectangle::new()).content_size(100.0, 200.0);
+    let content = vstack![
+        Rectangle::new().frame(100.0, 60.0),
+        list.clone().frame(100.0, 60.0),
+        Rectangle::new().frame(100.0, 800.0)
+    ];
+    (list, content.spacing(0.0))
+}
+
+#[test]
+fn a_page_keeps_scrolling_when_a_list_gets_below_the_pointer() {
+    use WheelPhase::{Moved, Started};
+    let cases = [
+        // Notches of a wheel that turns slowly.
+        (ScrollSource::Unknown, 250, [Moved, Moved]),
+        (ScrollSource::Wheel, 250, [Moved, Moved]),
+        // The platform says that the gesture goes on, so this is a late frame.
+        (ScrollSource::Unknown, 600, [Started, Moved]),
+    ];
+    for (source, pause, [first, next]) in cases {
+        let (list, content) = list_in_a_page();
+        let page = ScrollView::new(content);
+        let mut pipeline = pipeline(page.clone());
+        pipeline.handle_event(&wheel((0.0, -40.0), 50.0, first, source));
+        std::thread::sleep(std::time::Duration::from_millis(pause));
+        let before = offset(&pipeline, &page).1;
+        assert!(pipeline.handle_event(&wheel((0.0, -10.0), 50.0, next, source)));
+        assert!(offset(&pipeline, &page).1 > before, "{source:?} {pause}");
+        assert_eq!(offset(&pipeline, &list).1, 0.0, "{source:?} {pause}");
+    }
+}
+
+#[test]
+fn a_new_gesture_goes_to_what_is_below_the_pointer() {
+    use WheelPhase::{Moved, Started};
+    let cases = [
+        (600, 50.0, Moved),
+        // Those who move the pointer do not have to wait.
+        (250, 56.0, Moved),
+        (0, 50.0, Started),
+    ];
+    for (pause, y, next) in cases {
+        let (list, content) = list_in_a_page();
+        let page = ScrollView::new(content);
+        let mut pipeline = pipeline(page.clone());
+        let source = ScrollSource::Unknown;
+        pipeline.handle_event(&wheel((0.0, -40.0), 50.0, Moved, source));
+        std::thread::sleep(std::time::Duration::from_millis(pause));
+        assert!(pipeline.handle_event(&wheel((0.0, -10.0), y, next, source)));
+        assert_eq!(offset(&pipeline, &page).1, 40.0, "{pause} {y}");
+        assert_eq!(offset(&pipeline, &list).1, 10.0, "{pause} {y}");
+    }
+}

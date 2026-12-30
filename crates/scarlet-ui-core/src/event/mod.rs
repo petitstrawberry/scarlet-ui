@@ -12,7 +12,7 @@ mod touch;
 pub use gamepad::{GamepadButton, GamepadEvent};
 
 pub(crate) use dispatcher::WHEEL_DIRECTION_DISTANCE;
-pub use dispatcher::{EventDispatcher, HitResult, Phase};
+pub use dispatcher::{EventDispatcher, HitResult, Phase, wheel_gesture_begins};
 pub use gesture::{
     DragGestureRecognizer, Gesture, GestureManager, GestureRecognizer, LongPressGestureRecognizer,
     TapGestureRecognizer,
@@ -259,6 +259,11 @@ pub enum MouseEvent {
     /// Positive deltas move the content right/down. Platform input policy
     /// applies the user's scroll-direction preference before delivery, and
     /// ScarletUI adapters preserve that normalized direction.
+    ///
+    /// Events of [`ScrollSource::Unknown`] can all be [`WheelPhase::Moved`]. A
+    /// pause between them ends a gesture then. A platform that knows when they
+    /// happened can send the first of a gesture as [`WheelPhase::Started`], and
+    /// has to do so for each gesture from then on.
     Wheel {
         delta_x: f32,
         delta_y: f32,

@@ -19,10 +19,18 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use scarlet_scroll_motion::{ScrollMomentum, ScrollVelocityTracker};
 
-/// Discrete mouse wheels carry no gesture phase, so this idle window acts as
-/// the gesture boundary that decides when a locked scroll target may be
-/// re-targeted. See `EventDispatcher::wheel_target`.
-const WHEEL_GESTURE_IDLE: core::time::Duration = core::time::Duration::from_millis(200);
+/// Whether a scroll event without a phase begins a gesture, given the pause since
+/// the last one and how far the pointer went in between.
+///
+/// Discrete mouse wheels carry no gesture phase, so a pause decides when a locked
+/// scroll target may be re-targeted. See `EventDispatcher::wheel_target`. While
+/// the pointer rests, people take their time between the notches of a wheel, and
+/// what is below the pointer has changed because of them.
+#[doc(hidden)]
+pub fn wheel_gesture_begins(pause: Duration, moved: [f32; 2]) -> bool {
+    let has_moved = moved.iter().any(|distance| distance.abs() > 4.0);
+    pause > Duration::from_millis(if has_moved { 200 } else { 500 })
+}
 
 /// How far a gesture that no view took is added up, in logical pixels. Its
 /// direction is clear after that.
@@ -108,9 +116,12 @@ pub struct EventDispatcher {
     wheel_path: Vec<ElementId>,
     hit_path_scratch: Vec<ElementId>,
     path_spaces_scratch: Vec<Space>,
-    /// Timestamp of the most recent wheel event, used to expire idle discrete
-    /// (non-trackpad) wheel gestures via `WHEEL_GESTURE_IDLE`.
-    wheel_last_event_at: Option<Instant>,
+    /// When and where the most recent wheel event was, used to expire idle
+    /// discrete (non-trackpad) wheel gestures via `wheel_gesture_begins`.
+    wheel_last_event: Option<(Instant, Point)>,
+    /// Whether the platform tells where a gesture without phases begins. It knows
+    /// when the events happened, while a late frame here looks like a pause.
+    wheel_starts_told: bool,
     /// How far the gesture went without a view that took it.
     wheel_untaken: [f32; 2],
     left_button_down: bool,
@@ -188,7 +199,8 @@ impl EventDispatcher {
             wheel_path: Vec::new(),
             hit_path_scratch: Vec::new(),
             path_spaces_scratch: Vec::new(),
-            wheel_last_event_at: None,
+            wheel_last_event: None,
+            wheel_starts_told: false,
             wheel_untaken: [0.0; 2],
             left_button_down: false,
             modifiers: crate::event::KeyModifiers::empty(),
@@ -1038,7 +1050,12 @@ impl EventDispatcher {
         else {
             return false;
         };
-        let begins = self.wheel_idle_expired();
+        let place = Point::new(x, y);
+        let is_told = source == crate::event::ScrollSource::Unknown
+            && phase == crate::event::WheelPhase::Started;
+        self.wheel_starts_told =
+            source == crate::event::ScrollSource::Unknown && (is_told || self.wheel_starts_told);
+        let begins = is_told || !self.wheel_starts_told && self.wheel_idle_expired(place);
         // Expire an idle discrete-wheel gesture so a new gesture can
         // re-target after the user pauses. No-op without a monotonic clock.
         if begins && self.wheel_target.is_some() && !Self::wheel_uses_transaction_capture(event) {
@@ -1072,7 +1089,7 @@ impl EventDispatcher {
         if self.wheel_target.is_some() {
             self.wheel_untaken = [0.0; 2];
         }
-        self.wheel_last_event_at = (!finished).then(Instant::now);
+        self.wheel_last_event = (!finished).then(|| (Instant::now(), place));
         handled
     }
 
@@ -2295,12 +2312,13 @@ impl EventDispatcher {
     fn clear_wheel_target(&mut self) {
         self.wheel_target = None;
         self.wheel_path.clear();
-        self.wheel_last_event_at = None;
+        self.wheel_last_event = None;
     }
 
-    fn wheel_idle_expired(&self) -> bool {
-        self.wheel_last_event_at
-            .is_some_and(|last| last.elapsed() > WHEEL_GESTURE_IDLE)
+    fn wheel_idle_expired(&self, place: Point) -> bool {
+        self.wheel_last_event.is_some_and(|(at, last)| {
+            wheel_gesture_begins(at.elapsed(), [place.x - last.x, place.y - last.y])
+        })
     }
 
     fn wheel_phase_finished(&self, event: &crate::event::MouseEvent) -> bool {
