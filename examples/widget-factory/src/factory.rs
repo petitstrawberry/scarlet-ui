@@ -2,7 +2,7 @@
 //!
 //! A standalone widget showcase application built with ScarletUI.
 //! Displays all available widgets across multiple navigation pages
-//! (Overview, Controls, Inputs, Display, SGFX).
+//! (Overview, Controls, Inputs, Display).
 
 use scarlet_ui::hstack;
 use scarlet_ui::prelude::*;
@@ -1783,7 +1783,7 @@ impl WidgetFactory {
     fn sgfx_cube(&self) -> impl View + Clone + use<> {
         SgfxCanvas::from_state(
             self.cube_canvas,
-            self.row_width().min(320.0),
+            self.demo_width(320.0),
             220.0,
             self.cube_frame.clone(),
         )
@@ -1960,9 +1960,8 @@ impl WidgetFactory {
         })
     }
 
-    fn navigation(&self) -> NavigationView<[NavigationLink; 5]> {
+    fn navigation(&self) -> NavigationView<[NavigationLink; 4]> {
         let overview = self.clone();
-        let sgfx = self.clone();
         let controls = self.clone();
         let inputs = self.clone();
         let display = self.clone();
@@ -1979,9 +1978,6 @@ impl WidgetFactory {
             NavigationLink::new("Display", move || display.display_page())
                 .icon(Icon::Photo)
                 .custom_header(Self::page_header("Display", Icon::Photo)),
-            NavigationLink::new("SGFX", move || sgfx.sgfx_page())
-                .icon(Icon::Package)
-                .custom_header(Self::page_header("SGFX", Icon::Package)),
         }
         .presentation(NavigationPresentation::Automatic)
         .floating_bar_bottom_overlap(if cfg!(target_arch = "wasm32") {
@@ -2004,17 +2000,6 @@ impl WidgetFactory {
             self.row("Divider", self.divider()),
             self.row_top("ScrollView both", self.scroll_view()),
             self.configurable_layouts(),
-        }
-        .spacing(16.0)
-        .alignment(Alignment::Leading)
-        .padding(self.page_padding());
-        self.scroll_page(content)
-    }
-
-    fn sgfx_page(&self) -> impl View + Clone + use<> {
-        let content = vstack! {
-            Text::new("SGFX retained canvas").text_style(TextStyle::Callout).tone(TextTone::Secondary),
-            self.sgfx_cube(),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
@@ -2374,6 +2359,7 @@ impl WidgetFactory {
                 self.row("Aspect ratio", Self::aspect_ratio()),
                 self.row("Rectangle", self.rectangle()),
                 self.row("Drawing", self.drawings()),
+                self.row_top("SgfxCanvas", self.sgfx_cube()),
             ]
             .spacing(16.0)
             .alignment(Alignment::Leading),
@@ -3060,7 +3046,7 @@ mod tests {
                     width - safe.left - safe.right,
                     640. - safe.top - safe.bottom,
                 ));
-                for selected in 0..5 {
+                for selected in 0..4 {
                     let navigation = app.navigation();
                     navigation.selected_index_state().set(selected);
                     let mut root = navigation.create_element();
@@ -3367,6 +3353,7 @@ mod tests {
                     &[
                         "Text",
                         "Rectangle",
+                        "SgfxCanvas",
                         "Divider",
                         "Tabler Icons",
                         "Surface styles",
@@ -3379,7 +3366,6 @@ mod tests {
                         "TabView",
                     ],
                 ),
-                ("SGFX", Box::new(app.sgfx_page()), &[]),
             ];
             for (name, page, row_labels) in pages {
                 let mut root = page.create_element();

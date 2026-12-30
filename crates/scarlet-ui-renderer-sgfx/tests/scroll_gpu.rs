@@ -209,3 +209,38 @@ fn a_list_looks_the_same_after_any_frames_before() {
         }
     }
 }
+
+#[test]
+fn a_short_layer_shows_nothing_of_what_its_texture_held_before() {
+    let Some(context) = context() else {
+        return;
+    };
+    let height = SIDE as f32;
+    let mut target = Target::new(&context, 1000);
+    // More pages than there are textures, so that they are used again.
+    for page in 0..80 {
+        let mut paint = PaintContext::new();
+        let shade = page as f32 / 100.;
+        paint.fill_rect(
+            Rect::from_xywh(0., 0., height, height),
+            Color::rgb(1., shade, 0.),
+        );
+        let page = paint.into_cached_layer(Rect::from_xywh(0., 0., height, height));
+        let mut paint = PaintContext::new();
+        paint.draw_display_list(Point::ZERO, page);
+        target.draw(&paint);
+    }
+    let mut paint = PaintContext::new();
+    for index in 0..3 {
+        let mut content = PaintContext::new();
+        content.fill_rect(Rect::from_xywh(10., 10., 80., 20.), Color::BLUE);
+        let short = content.into_cached_layer(Rect::from_xywh(0., 0., 300., 40.));
+        paint.draw_display_list(Point::new(0., index as f32 * 60.), short);
+    }
+    let used = target.draw(&paint);
+    let fresh = Target::new(&context, 1000).draw(&paint);
+    let wrong = (used.chunks(4).zip(fresh.chunks(4)))
+        .filter(|(used, fresh)| used != fresh)
+        .count();
+    assert_eq!(wrong, 0, "pixels of earlier pages are left");
+}

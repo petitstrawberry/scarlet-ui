@@ -2,8 +2,14 @@
 name = "scarlet-ui-icons-tabler"
 version = "1.0.0"
 edition = "2024"
-license = "MIT"
 build = "build.rs"
+description = "Vector data of the Tabler icons that ScarletUI uses"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+keywords = ["icons", "tabler", "svg", "gui"]
+categories = ["gui", "graphics"]
 
 [build-dependencies]
 svgtypes = "0.15"

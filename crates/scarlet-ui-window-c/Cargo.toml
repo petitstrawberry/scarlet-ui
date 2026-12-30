@@ -3,6 +3,12 @@ name = "scarlet-ui-window-c"
 version = "1.0.0"
 edition = "2024"
 description = "C ABI for ScarletUI window chrome around externally rendered content"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+keywords = ["gui", "ffi", "window"]
+categories = ["gui", "development-tools::ffi"]
 
 [lib]
 name = "scarlet_ui_window"
