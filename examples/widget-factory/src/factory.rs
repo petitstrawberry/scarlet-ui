@@ -948,6 +948,114 @@ impl MovableSquare {
     }
 }
 
+/// A control of which only the look is written here. A double click brings it
+/// back to 0 dB.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct LevelKnob {
+    level: State<f32>,
+    #[view(untracked)]
+    enabled: bool,
+}
+
+impl LevelKnob {
+    fn content(&self) -> impl View + Clone + use<> {
+        let spoken = |level: f32| format!("{level:.0} dB");
+        let knob = ValueControl::new(self.level.clone(), -60.0..=6.0)
+            .snap(1.0)
+            .reset_to(0.0)
+            .value_text(spoken)
+            .enabled(self.enabled)
+            .content(KnobFace::view)
+            .accessibility_label("Level");
+        let tone = if self.enabled {
+            TextTone::Secondary
+        } else {
+            TextTone::Tertiary
+        };
+        hstack![
+            knob,
+            Text::new(spoken(self.level.get()))
+                .text_style(TextStyle::Callout)
+                .tone(tone)
+                .frame_width(48.0),
+        ]
+        .spacing(10.0)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct KnobFace {
+    fraction: f32,
+    dragging: bool,
+    hovered: bool,
+    focus_ring: bool,
+    enabled: bool,
+}
+
+impl KnobFace {
+    const DIAMETER: f32 = 40.0;
+    const RING: f32 = 4.0;
+    /// Three quarters of a circle, open at the bottom.
+    const START: f32 = 135.0;
+    const SWEEP: f32 = 270.0;
+
+    fn view(state: ValueControlState<f32>) -> impl View + Clone + use<> {
+        let face = Self {
+            fraction: state.fraction as f32,
+            dragging: state.dragging,
+            hovered: state.hovered,
+            focus_ring: state.focus_ring,
+            enabled: state.enabled,
+        };
+        Drawing::of(face, |ctx, size, face| face.draw(ctx, size))
+            .paint_outsets(EdgeInsets::all(4.0))
+            .frame(Self::DIAMETER, Self::DIAMETER)
+    }
+
+    fn draw(&self, ctx: &mut PaintContext<'_>, size: Size) {
+        let palette = ColorPalette::current();
+        let center = Point::new(size.width / 2.0, size.height / 2.0);
+        let outside = size.width.min(size.height) / 2.0;
+        let (start, sweep) = (Self::START.to_radians(), Self::SWEEP.to_radians());
+        let accent = match (self.enabled, self.dragging) {
+            (false, _) => palette.primary().with_opacity(0.4),
+            (_, true) => palette.primary().darken(0.035),
+            _ => palette.primary(),
+        };
+        let ring = outside - Self::RING / 2.0;
+        let track = palette.text_primary().with_opacity(0.13);
+        ctx.stroke_arc(center, ring, start, sweep, Self::RING, track);
+        if self.fraction > 0.0 {
+            let filled = sweep * self.fraction;
+            ctx.stroke_arc(center, ring, start, filled, Self::RING, accent);
+        }
+
+        let face = match (self.enabled, self.dragging, self.hovered) {
+            (false, ..) => 0.05,
+            (_, true, _) => 0.18,
+            (_, _, true) => 0.12,
+            _ => 0.08,
+        };
+        let face = palette.text_primary().with_opacity(face);
+        ctx.fill_circle(center, outside - 7.0, face);
+        let angle = start + sweep * self.fraction;
+        let pointer = if self.enabled {
+            palette.text_primary()
+        } else {
+            palette.text_tertiary()
+        };
+        let far = outside - 11.5;
+        let mark = Point::new(center.x + angle.cos() * far, center.y + angle.sin() * far);
+        ctx.fill_circle(mark, 2.25, pointer);
+
+        if self.focus_ring {
+            let around = std::f32::consts::TAU;
+            ctx.stroke_arc(center, outside + 2.5, 0.0, around, 2.0, palette.primary());
+        }
+    }
+}
+
 /// Asks the desktop or the browser for a notification and for attention.
 #[derive(View, Clone)]
 #[view(body = content)]
@@ -1324,6 +1432,7 @@ pub(crate) struct WidgetFactory {
     viewport: State<Size>,
     page_width: State<f32>,
     slider_value: State<f32>,
+    level: State<f32>,
     toggle_on: State<bool>,
     toggle_off: State<bool>,
     sheet_shown: State<bool>,
@@ -1378,6 +1487,7 @@ impl WidgetFactory {
             viewport: State::new(StateId::new(29), Size::new(860.0, 560.0)),
             page_width: State::new(scarlet_ui::state::generate_state_id(), 500.0),
             slider_value: State::new(StateId::new(20), 0.42),
+            level: State::new(StateId::new(129), -12.0),
             toggle_on: State::new(StateId::new(21), true),
             toggle_off: State::new(StateId::new(33), false),
             sheet_shown: State::new(StateId::new(36), false),
@@ -1782,6 +1892,14 @@ impl WidgetFactory {
         ]
         .spacing(16.0)
         .alignment(Alignment::Leading)
+    }
+
+    fn knobs(&self) -> impl View + Clone + use<> {
+        let knob = |enabled| LevelKnob {
+            level: self.level.clone(),
+            enabled,
+        };
+        hstack![knob(true), knob(false)].spacing(16.0)
     }
 
     fn badges(&self) -> impl View + Clone + use<> {
@@ -2208,6 +2326,7 @@ impl WidgetFactory {
             self.row("ProgressView", self.progress()),
             self.row_top("Gauge", self.gauges()),
             self.row("Badge", self.badges()),
+            self.row("Custom knob", self.knobs()),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
@@ -4497,5 +4616,47 @@ mod tests {
                 assert_eq!(reset.enabled_value(), value != 0.42);
             }
         }
+    }
+
+    #[test]
+    fn a_level_knob_turns_in_whole_decibels_and_springs_back_to_none() {
+        let app = WidgetFactory::new();
+        let mut pipeline = scarlet_ui::pipeline::RenderingPipeline::new();
+        let row = vstack![hstack![app.knobs(), Spacer::new()], Spacer::new()];
+        let window = Window::new("Knobs", row).decorated(false).shadow(false);
+        pipeline.set_root(window.size(Size::new(300.0, 100.0)).create_element());
+        pipeline.layout_initial();
+        let mut drag = |x: f32, count| {
+            for event in [
+                MouseEvent::ButtonPressed {
+                    button: MouseButton::Left,
+                    x,
+                    y: 20.0,
+                    click_count: count,
+                },
+                // A quarter of the way.
+                MouseEvent::Moved { x, y: 50.0 },
+                MouseEvent::ButtonReleased {
+                    button: MouseButton::Left,
+                    x,
+                    y: 50.0,
+                    click_count: count,
+                },
+            ] {
+                pipeline.handle_event(&Event::Mouse(event));
+            }
+            app.level.get()
+        };
+        // 16.5 less, in whole steps.
+        assert_eq!(drag(20.0, 1), -28.0);
+        assert_eq!(drag(20.0, 2), 0.0);
+        // The second one is disabled.
+        assert_eq!(drag(134.0, 1), 0.0);
+        let tree = pipeline.accessibility_tree();
+        let texts: Vec<_> = (tree.nodes.iter())
+            .filter(|node| node.properties.label == "Level")
+            .map(|node| (&*node.properties.value, node.properties.disabled))
+            .collect();
+        assert_eq!(texts, [("0 dB", false), ("0 dB", true)]);
     }
 }
