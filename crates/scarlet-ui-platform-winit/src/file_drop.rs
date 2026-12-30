@@ -5,24 +5,37 @@
 //! there, and only then.
 use scarlet_ui_core::file_drop::{DroppedFile, DroppedFiles, FileDrag};
 use scarlet_ui_core::geometry::Point;
+use std::collections::HashSet;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use winit::window::Window;
+
+/// A drop is reported soon after the button is up.
+const PATIENCE: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(crate) struct FileDrops {
     hovered: Vec<PathBuf>,
+    known: HashSet<PathBuf>,
     /// What `hovered` holds, once it was reported.
     files: Option<DroppedFiles>,
     dropped: Vec<PathBuf>,
     left: bool,
     at: Option<Point>,
+    /// The runner asks until there is nothing more. A pointer that moves faster
+    /// than views follow must not keep it there.
+    told: bool,
 }
 
 impl FileDrops {
     /// Winit reports several files one by one.
     pub(crate) fn hover(&mut self, path: PathBuf) {
-        self.hovered.push(path);
-        self.files = None;
+        // On X11, Winit asks for the list again if the first one takes a while,
+        // and then reports all of it twice.
+        if self.known.insert(path.clone()) {
+            self.hovered.push(path);
+            self.files = None;
+        }
     }
 
     pub(crate) fn drop(&mut self, path: PathBuf) {
@@ -32,8 +45,10 @@ impl FileDrops {
     pub(crate) fn leave(&mut self) {
         self.left |= !self.hovered.is_empty();
         self.hovered.clear();
+        self.known.clear();
         self.files = None;
         self.at = None;
+        self.told = false;
     }
 
     pub(crate) fn is_hovering(&self) -> bool {
@@ -53,7 +68,7 @@ impl FileDrops {
                 at,
             });
         }
-        if self.hovered.is_empty() {
+        if self.hovered.is_empty() || core::mem::take(&mut self.told) {
             return None;
         }
         let at = pointer().or(self.at).unwrap_or(Point::ZERO);
@@ -61,6 +76,7 @@ impl FileDrops {
             return None;
         }
         self.at = Some(at);
+        self.told = true;
         let files = self
             .files
             .get_or_insert_with(|| list(self.hovered.iter().cloned()))
@@ -84,9 +100,27 @@ pub(crate) struct Pointer {
         target_os = "openbsd"
     ))]
     connection: Option<x11rb::rust_connection::RustConnection>,
+    /// A button is, or was, held during this drag. Only X11 tells, and not for
+    /// a drag that began in a Wayland window.
+    held: bool,
+    /// Since when it is up again although files are above the window.
+    released: Option<Instant>,
 }
 
 impl Pointer {
+    /// Whether the drag must be over though Winit did not tell. On X11 it can
+    /// report files after they left already.
+    pub(crate) fn let_go(&mut self) -> bool {
+        self.released
+            .is_some_and(|since| since.elapsed() >= PATIENCE)
+    }
+
+    /// The drag ended.
+    pub(crate) fn forget(&mut self) {
+        self.held = false;
+        self.released = None;
+    }
+
     /// The place in logical pixels of the content of `window`.
     #[cfg(any(
         target_os = "linux",
@@ -97,7 +131,7 @@ impl Pointer {
     ))]
     pub(crate) fn position(&mut self, window: &Window) -> Option<Point> {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        use x11rb::protocol::xproto::ConnectionExt;
+        use x11rb::protocol::xproto::{ConnectionExt, KeyButMask};
         let id = match window.window_handle().ok()?.as_raw() {
             RawWindowHandle::Xlib(handle) => handle.window as u32,
             RawWindowHandle::Xcb(handle) => handle.window.get(),
@@ -114,6 +148,13 @@ impl Pointer {
             .and_then(|request| request.reply().ok());
         if pointer.is_none() {
             self.connection = None;
+        }
+        let buttons = KeyButMask::BUTTON1 | KeyButMask::BUTTON2 | KeyButMask::BUTTON3;
+        if (pointer.as_ref()).is_some_and(|pointer| pointer.mask.intersects(buttons)) {
+            self.held = true;
+            self.released = None;
+        } else if self.held {
+            self.released.get_or_insert_with(Instant::now);
         }
         let pointer = pointer.filter(|pointer| pointer.same_screen)?;
         Some(logical(
@@ -220,6 +261,8 @@ mod tests {
         drops.hover("/a.png".into());
         drops.hover("/b.png".into());
         assert_eq!(seen(drops.poll(at(1.0, 2.0))), "a.png+b.png at 1,2");
+        // The next cycle asks for the next place.
+        assert_eq!(seen(drops.poll(at(3.0, 2.0))), "nothing");
         assert_eq!(seen(drops.poll(at(1.0, 2.0))), "nothing");
         assert_eq!(seen(drops.poll(at(3.0, 2.0))), "a.png+b.png at 3,2");
         drops.drop("/a.png".into());
@@ -237,6 +280,8 @@ mod tests {
         drops.hover("/a".into());
         assert_eq!(seen(drops.poll(at(1.0, 1.0))), "a at 1,1");
         drops.leave();
+        drops.hover("/c".into());
+        // Reported twice.
         drops.hover("/c".into());
         assert_eq!(seen(drops.poll(at(1.0, 1.0))), "left");
         assert_eq!(seen(drops.poll(at(1.0, 1.0))), "c at 1,1");

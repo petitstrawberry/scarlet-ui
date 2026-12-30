@@ -2003,10 +2003,15 @@ impl PlatformWindow for WinitPlatformWindow {
             window,
             ..
         } = self;
-        state
-            .borrow_mut()
-            .file_drops
-            .poll(|| pointer.position(window))
+        let mut state = state.borrow_mut();
+        let drag = state.file_drops.poll(|| pointer.position(window));
+        if pointer.let_go() {
+            state.file_drops.leave();
+        }
+        if !state.file_drops.is_hovering() {
+            pointer.forget();
+        }
+        drag
     }
 
     fn wait_for_event(&mut self, timeout: Duration) {
@@ -2181,6 +2186,11 @@ impl PlatformWindow for WinitPlatformWindow {
     }
 
     fn request_attention(&mut self) -> bool {
+        if self.window.has_focus() {
+            // X11 would keep the mark until the window lost the focus and got
+            // it again.
+            return true;
+        }
         self.window
             .request_user_attention(Some(::winit::window::UserAttentionType::Informational));
         self.state.borrow_mut().wants_attention = true;
