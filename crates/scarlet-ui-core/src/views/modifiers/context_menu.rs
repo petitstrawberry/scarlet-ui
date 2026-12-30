@@ -28,8 +28,9 @@ impl<V: View + Clone> View for ContextMenu<V> {
                 size: Size::ZERO,
             },
             |object, view| {
+                // Read when it opens. Until then nothing looks different.
                 object.menu = view.menu.clone();
-                UpdateResult::Updated
+                UpdateResult::NoChange
             },
             |view| &view.inner,
         ))
