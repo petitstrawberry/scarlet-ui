@@ -210,3 +210,46 @@ fn grids_tables_and_trees_can_be_refreshed_too() {
         assert_eq!((page.begun.get(), page.spinners()), (1, 1));
     }
 }
+
+#[test]
+fn a_view_that_is_disabled_while_it_is_pulled_lets_go() {
+    use crate::element::ComponentElement;
+    /// Off once the work has begun.
+    #[derive(Clone)]
+    struct Off(State<bool>, State<bool>);
+    impl View for Off {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
+                let off = view.1.clone();
+                let rows = LazyVStack::new(100, 40.0, |_| Rectangle::new());
+                let page = ScrollView::new(rows);
+                let page = page.refreshable(view.0.clone(), move || off.set(true));
+                Box::new(page.disabled(view.1.get()))
+            }))
+        }
+
+        fn listenables(&self) -> Vec<&dyn Listenable> {
+            vec![&self.1]
+        }
+
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+    let (refreshing, off) = (state(false), state(false));
+    let mut page = Page {
+        host: Host::new(Off(refreshing.clone(), off.clone())),
+        refreshing,
+        begun: state(0),
+    };
+    page.drag(50, &[70, 130, 200, 220]);
+    assert!(off.get());
+    page.host.touch(TouchPhase::Up, (100, 220));
+    page.rest();
+    assert_eq!(page.top(), ROOM);
+    page.refreshing.set(false);
+    off.set(false);
+    page.host.frame();
+    page.rest();
+    assert_eq!(page.top(), 0.0);
+}

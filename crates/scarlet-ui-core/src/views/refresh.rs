@@ -108,6 +108,9 @@ impl<V: View + Clone> View for Refreshable<V> {
                 object.scrolled = view.scrolled.clone();
                 object.refresh = view.refresh.clone();
                 object.enabled = IsEnabled::current();
+                if !object.enabled {
+                    object.let_go();
+                }
                 if !object.follow_state() {
                     return UpdateResult::NoChange;
                 }
@@ -219,12 +222,17 @@ impl RefreshRenderObject {
     }
 
     fn release(&mut self, by: Puller) -> bool {
-        let released = self.pull.take_if(|pull| pull.by == by).is_some();
-        if released {
+        self.pull.is_some_and(|pull| pull.by == by) && self.let_go()
+    }
+
+    /// End a pull, whoever it is from. Return whether there was one.
+    fn let_go(&mut self) -> bool {
+        let pulled = self.pull.take().is_some();
+        if pulled {
             let rest = self.rest();
             motion::move_to(&mut self.shift, rest, Some(SETTLE));
         }
-        released
+        pulled
     }
 
     fn handle_wheel(&mut self, event: &MouseEvent) -> bool {
