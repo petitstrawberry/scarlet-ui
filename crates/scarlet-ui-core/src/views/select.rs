@@ -1105,8 +1105,12 @@ impl ElementRenderObject for SelectRenderObject {
                 // A new view of the same control must not close it. A binding
                 // to a part is made anew with each view, and does not tell.
                 let same = select.selected_index.is_derived() || *index == select.selected_index;
-                if same && expanded.get() && !select.expanded.get() {
-                    select.expanded.set(true);
+                if expanded.get() {
+                    if same && !select.expanded.get() {
+                        select.expanded.set(true);
+                    }
+                    // Or the old view would open the list if it came back.
+                    expanded.set(false);
                 }
                 *index = select.selected_index.clone();
                 *expanded = select.expanded.clone();

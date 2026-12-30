@@ -576,6 +576,10 @@ impl ElementRenderObject for SliderRenderObject {
                 self.focused = false;
                 self.mouse_dragging = false;
                 self.active_touch_id = None;
+                if self.dragging && slider.dragging.get() {
+                    // No release will come to say so.
+                    slider.dragging.set(false);
+                }
                 self.dragging = false;
             }
             let new_min = slider.min;

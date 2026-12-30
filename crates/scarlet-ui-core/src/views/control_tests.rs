@@ -565,3 +565,34 @@ fn nothing_is_kept_of_a_slider_or_select_that_is_gone() {
     drop(elements);
     assert!(kept.iter().all(|state| state.with(|_| ()).is_none()));
 }
+
+#[test]
+fn a_description_that_was_replaced_does_not_open_its_select_again() {
+    let index = State::new(generate_state_id(), 0);
+    let describe = || Select::new(vec![String::from("One")], index.clone());
+    let (wide, narrow) = (describe(), describe().width(100.0));
+    let mut element = wide.create_element();
+    focus(element.as_mut());
+    key(element.as_mut(), KeyCode::Enter);
+    element.update(&narrow);
+    assert!(is_open(element.as_ref()));
+    key(element.as_mut(), KeyCode::Escape);
+    element.update(&wide);
+    assert!(!is_open(element.as_ref()));
+}
+
+#[test]
+fn a_slider_disabled_during_a_drag_tells_the_dragging_state() {
+    let value = State::new(generate_state_id(), 0.5);
+    let dragging = State::new(generate_state_id(), false);
+    let describe = || Slider::new(value.clone()).dragging_state(dragging.clone());
+    let mut element = describe().create_element();
+    element.layout(LayoutConstraints::tight(200.0, 20.0));
+    slider_drag(element.as_mut(), 150, true);
+    element.update(&describe().enabled(false));
+    assert!(!is_dragged(element.as_ref()));
+    assert!(!dragging.get());
+    slider_drag(element.as_mut(), 150, false);
+    element.update(&describe());
+    assert!(!is_dragged(element.as_ref()));
+}
