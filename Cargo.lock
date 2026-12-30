@@ -2703,10 +2703,12 @@ name = "scarlet-ui-platform-web"
 version = "1.0.0"
 dependencies = [
  "gloo-render",
+ "js-sys",
  "scarlet-ui-core",
  "scarlet-ui-renderer-sgfx",
  "sgfx-backend-wgpu",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
 ]
