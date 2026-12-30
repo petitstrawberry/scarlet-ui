@@ -1512,6 +1512,40 @@ impl<'a> PaintContext<'a> {
         self.commands.push(PaintCommand::SetOpacity { opacity });
     }
 
+    /// Close clips that are still open, remove ends of clips that never began,
+    /// and restore the opacity, so that nothing painted next is affected.
+    pub(crate) fn end_open_state(&mut self) {
+        let (mut open, mut unopened) = (0usize, false);
+        let mut opacity = self.subtree_opacity;
+        for command in &self.commands {
+            match command {
+                PaintCommand::PushClip { .. } => open += 1,
+                PaintCommand::PopClip if open > 0 => open -= 1,
+                PaintCommand::PopClip => unopened = true,
+                PaintCommand::SetOpacity { opacity: value } => opacity = *value,
+                _ => {}
+            }
+        }
+        if unopened {
+            let mut open = 0usize;
+            self.commands.retain(|command| {
+                match command {
+                    PaintCommand::PushClip { .. } => open += 1,
+                    PaintCommand::PopClip if open > 0 => open -= 1,
+                    PaintCommand::PopClip => return false,
+                    _ => {}
+                }
+                true
+            });
+        }
+        for _ in 0..open {
+            self.pop_clip();
+        }
+        if opacity != self.subtree_opacity {
+            self.set_opacity(self.subtree_opacity);
+        }
+    }
+
     pub(crate) fn subtree_opacity(&self) -> f32 {
         self.subtree_opacity
     }

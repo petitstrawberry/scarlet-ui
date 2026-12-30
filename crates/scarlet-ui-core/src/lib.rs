@@ -171,11 +171,11 @@ pub use views::modifiers::{
 };
 pub use views::{
     Alert, AlertButton, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation,
-    GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
-    ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select,
-    SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView,
-    Table, TableColumn, TableSort, Toast, ToastTone, Toggle, VectorImageData, VectorTriangle,
-    VerticalSizeClass, WindowSizeClass,
+    Drawing, GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource,
+    ListView, ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility,
+    Select, SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle,
+    TabView, Table, TableColumn, TableSort, Toast, ToastTone, Toggle, VectorImageData,
+    VectorTriangle, VerticalSizeClass, WindowSizeClass,
 };
 pub use views::{
     Button, ChromeStyle, ElevationRole, FlowStack, GeometryReader, GlassMaterial, HStack,
@@ -245,7 +245,7 @@ pub mod prelude {
     pub use crate::platform::{
         PlatformWindowDefaults, WindowDecoration, WindowFrame, WindowTitleBar,
     };
-    pub use crate::renderer::{CompositorBackendKind, RendererBackendKind};
+    pub use crate::renderer::{CompositorBackendKind, PaintContext, RendererBackendKind};
     pub use crate::scene::{
         Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId,
     };
@@ -263,11 +263,11 @@ pub mod prelude {
         Toast, ToastTone,
     };
     pub use crate::views::{
-        BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
-        HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView, ProgressView,
-        ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select, SelectStyle,
-        Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView, Table,
-        TableColumn, TableSort, Toggle, VectorImageData, VectorTriangle, VerticalSizeClass,
+        BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, Drawing, GridView,
+        HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
+        ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select,
+        SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView,
+        Table, TableColumn, TableSort, Toggle, VectorImageData, VectorTriangle, VerticalSizeClass,
         WindowSizeClass,
     };
     pub use crate::views::{

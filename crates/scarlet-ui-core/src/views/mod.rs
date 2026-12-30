@@ -10,6 +10,7 @@ mod content_shell;
 pub(crate) mod controls;
 mod divider;
 pub(crate) mod drag_drop;
+mod drawing;
 mod editing;
 mod either;
 mod geometry_reader;
@@ -30,8 +31,8 @@ pub mod navigation;
 mod number_field;
 mod optional;
 mod press;
-mod reaction;
 mod progress;
+mod reaction;
 #[cfg(test)]
 pub(crate) mod rebuilt;
 mod rectangle;
@@ -70,6 +71,8 @@ pub use controls::{
 };
 pub use divider::{Divider, DividerOrientation, DividerRenderObject};
 pub use drag_drop::{DraggableView, DropDestinationView};
+pub use drawing::Drawing;
+pub(crate) use drawing::DrawingRenderObject;
 pub use either::{Either, Either3, Either4, Either5, Either6};
 pub use grid::GridView;
 pub use header::{HeaderBar, HeaderBarRenderObject};
