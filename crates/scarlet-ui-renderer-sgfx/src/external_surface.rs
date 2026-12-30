@@ -127,8 +127,10 @@ impl ExternalGpuSurface {
     /// Take all of the space that is offered instead of the size given to
     /// [`new`](Self::new), and scale the image to it.
     ///
-    /// On an axis without a limit, such as the height inside a vertical scroll
-    /// view, the given size counts. The proportions of the image are not kept.
+    /// On an axis without a limit the given size counts. Content of a scroll
+    /// view fills at least the visible area, so there the surface can be larger
+    /// than the given size, but not smaller. The proportions of the image are
+    /// not kept.
     ///
     /// ```
     /// use std::sync::Arc;
@@ -434,9 +436,12 @@ mod tests {
             assert_eq!(size_in(element.as_ref()), Some(size));
         }
 
+        // Content that scrolls has the given height, or more to fill the view.
         let mut scrolled = ScrollView::new(surface.resizable()).create_element();
-        scrolled.layout(LayoutConstraints::tight(300.0, 40.0));
-        assert_eq!(size_in(scrolled.as_ref()), Some(Size::new(300.0, 60.0)));
+        for (visible, height) in [(40.0, 60.0), (200.0, 200.0), (40.0, 60.0)] {
+            scrolled.layout(LayoutConstraints::tight(300.0, visible));
+            assert_eq!(size_in(scrolled.as_ref()), Some(Size::new(300.0, height)));
+        }
     }
 
     #[test]

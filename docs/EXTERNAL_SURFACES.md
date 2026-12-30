@@ -36,6 +36,8 @@ The view is as large as the size it was made with, and shrinks if there is less
 room. It grows back with its room.
 
 With `resizable` it takes all the room it is offered, in a stack what the other
-views leave, and the image is scaled to it. On an axis without a limit, such as the height in a vertical scroll view, the
-given size counts. The proportions of the image are not kept; give the view a
-`frame` of the right proportions if they matter.
+views leave, and the image is scaled to it. On an axis without a limit the given
+size counts. In a `ScrollView` it is at least that large along the scrolled axis
+and fills the visible area if there is more, as described in
+[Scrolling](SCROLLING.md). The proportions of the image are not kept; give the
+view a `frame` of the right proportions if they matter.
