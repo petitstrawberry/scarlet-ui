@@ -175,3 +175,87 @@ fn a_grid_moves_by_the_columns_that_fit() {
     assert_eq!(selected.get(), Some(22));
     assert!(offset(&pipeline) > 0.0);
 }
+
+/// A list that is described again when `changed` is set, in a view that
+/// `disabled` disables.
+#[derive(Clone)]
+struct Owner {
+    disabled: State<bool>,
+    changed: State<u32>,
+    selected: State<Option<usize>>,
+    outer: bool,
+}
+
+impl View for Owner {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(crate::element::ComponentElement::new_with_builder(
+            self.clone(),
+            |view| {
+                if view.outer {
+                    let inner = Owner {
+                        outer: false,
+                        ..view.clone()
+                    };
+                    return Box::new(inner.disabled(view.disabled.get()));
+                }
+                let rows = state(vec![1, 2, 3]);
+                Box::new(
+                    ListView::new(rows, view.selected.clone(), 30.0, |_, _, _| {
+                        Rectangle::new().fill(Color::RED)
+                    })
+                    .keyboard_selection(true),
+                )
+            },
+        ))
+    }
+
+    fn listenables(&self) -> Vec<&dyn Listenable> {
+        if self.outer {
+            vec![&self.disabled]
+        } else {
+            vec![&self.changed]
+        }
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+#[test]
+fn a_disabled_list_gives_up_the_focus() {
+    for changes in [false, true] {
+        let owner = Owner {
+            disabled: state(false),
+            changed: state(0),
+            selected: state(None),
+            outer: true,
+        };
+        let mut pipeline = window(owner.clone());
+        press(&mut pipeline, KeyCode::Tab);
+        assert!(press(&mut pipeline, KeyCode::Down));
+        assert_eq!(owner.selected.get(), Some(0));
+
+        if changes {
+            owner.changed.set(1);
+        }
+        owner.disabled.set(true);
+        pipeline.render_for_present().unwrap();
+        pipeline.render_for_present().unwrap();
+        assert!(!pipeline.has_dirty());
+        let tree = pipeline.element_tree();
+        assert!(tree.keyboard_focus_candidates().is_empty());
+        assert!(!press(&mut pipeline, KeyCode::Down));
+        assert_eq!(owner.selected.get(), Some(0));
+        owner.changed.set(2);
+        pipeline.render_for_present().unwrap();
+
+        owner.disabled.set(false);
+        pipeline.render_for_present().unwrap();
+        let tree = pipeline.element_tree();
+        assert!(tree.keyboard_focus_claims().is_empty(), "{changes}");
+        press(&mut pipeline, KeyCode::Tab);
+        assert!(press(&mut pipeline, KeyCode::Down));
+        assert_eq!(owner.selected.get(), Some(1));
+    }
+}

@@ -917,10 +917,164 @@ fn only_focus_from_the_keyboard_has_a_ring() {
     assert_eq!(rings(&pipeline), 0);
 }
 
+/// A view that takes keys itself, and can be disabled from outside.
+#[derive(Clone)]
+struct KeyArea {
+    focused: State<bool>,
+    disabled: State<bool>,
+    keys: Rc<Cell<u32>>,
+}
+
+impl KeyArea {
+    fn new(focused: bool, disabled: bool) -> Self {
+        Self {
+            focused: state(focused),
+            disabled: state(disabled),
+            keys: Rc::default(),
+        }
+    }
+}
+
+impl View for KeyArea {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(crate::element::ComponentElement::new_with_builder(
+            self.clone(),
+            |view| {
+                let keys = view.keys.clone();
+                Box::new(
+                    Spacer::new()
+                        .frame(100.0, 40.0)
+                        .focusable(view.focused.clone())
+                        .on_key(move |_| {
+                            keys.set(keys.get() + 1);
+                            true
+                        })
+                        .disabled(view.disabled.get()),
+                )
+            },
+        ))
+    }
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        vec![&self.disabled]
+    }
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+}
+
+#[test]
+fn focusable_respects_disabled() {
+    let area = KeyArea::new(false, false);
+    // Counts how often the state is set, as that notifies for an equal value.
+    let sets = std::sync::Arc::new(core::sync::atomic::AtomicU32::new(0));
+    let count = sets.clone();
+    crate::state::Listenable::subscribe_any(
+        &area.focused,
+        std::sync::Arc::new(move || {
+            count.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        }),
+    );
+    let mut pipeline = pipeline(
+        VStack::new((area.clone(), Toggle::new(state(false)), Spacer::new()))
+            .alignment(crate::Alignment::Leading),
+    );
+    pipeline.render_for_present().unwrap();
+    let order = pipeline.element_tree().keyboard_focus_candidates();
+    assert_eq!(order.len(), 2);
+
+    assert!(tab(&mut pipeline, false));
+    assert!(area.focused.get());
+    pipeline.handle_event(&Event::Keyboard(KeyEvent::Char { c: 'x' }));
+    assert_eq!(area.keys.get(), 1);
+    pipeline.render_for_present().unwrap();
+
+    area.disabled.set(true);
+    pipeline.render_for_present().unwrap();
+    assert!(!area.focused.get());
+    assert_eq!(sets.load(core::sync::atomic::Ordering::Relaxed), 2);
+    assert_eq!(focused(&pipeline), None);
+    let left = pipeline.element_tree().keyboard_focus_candidates();
+    assert_eq!(left, order[1..]);
+    // Neither Tab nor a click reaches it.
+    for _ in 0..2 {
+        tab(&mut pipeline, false);
+        assert_eq!(focused(&pipeline), Some(order[1]));
+    }
+    custom_objects::press(&mut pipeline, 20, 20);
+    assert_eq!(focused(&pipeline), None);
+
+    area.disabled.set(false);
+    pipeline.render_for_present().unwrap();
+    assert!(!area.focused.get());
+    assert_eq!(focused(&pipeline), None);
+    assert_eq!(pipeline.element_tree().keyboard_focus_candidates(), order);
+    custom_objects::press(&mut pipeline, 20, 20);
+    assert!(area.focused.get());
+    assert_eq!(focused(&pipeline), Some(order[0]));
+}
+
+#[test]
+fn a_disabled_focusable_gets_the_focus_it_was_asked_for_when_enabled() {
+    // Asked for before it is there, and while it is there.
+    for before in [true, false] {
+        let area = KeyArea::new(before, true);
+        let mut pipeline = pipeline(area.clone());
+        pipeline.render_for_present().unwrap();
+        area.focused.set(true);
+        pipeline.render_for_present().unwrap();
+        assert!(area.focused.get());
+        assert_eq!(focused(&pipeline), None);
+
+        area.disabled.set(false);
+        pipeline.render_for_present().unwrap();
+        assert!(area.focused.get());
+        assert!(focused(&pipeline).is_some());
+        pipeline.handle_event(&Event::Keyboard(KeyEvent::Char { c: 'x' }));
+        assert_eq!(area.keys.get(), 1);
+    }
+}
+
+#[test]
+fn a_disabled_focusable_leaves_the_focus_to_the_one_around_it() {
+    let around = state(false);
+    let area = KeyArea::new(false, false);
+    let mut pipeline = pipeline(area.clone().focusable(around.clone()));
+    tab(&mut pipeline, false);
+    tab(&mut pipeline, false);
+    pipeline.render_for_present().unwrap();
+    assert_eq!((around.get(), area.focused.get()), (false, true));
+    area.disabled.set(true);
+    for _ in 0..3 {
+        pipeline.render_for_present().unwrap();
+    }
+    assert!(!pipeline.has_dirty());
+    assert_eq!((around.get(), area.focused.get()), (true, false));
+    assert_eq!(focused_count(pipeline.element_tree().root().unwrap()), 1);
+}
+
+#[test]
+fn disabling_and_moving_the_focus_at_once() {
+    let first = KeyArea::new(true, false);
+    let second = KeyArea::new(false, true);
+    let mut pipeline = pipeline(VStack::new((first.clone(), second.clone())));
+    pipeline.render_for_present().unwrap();
+    assert!(first.focused.get());
+    second.focused.set(true);
+    second.disabled.set(false);
+    first.disabled.set(true);
+    for _ in 0..3 {
+        pipeline.render_for_present().unwrap();
+    }
+    assert_eq!((first.focused.get(), second.focused.get()), (false, true));
+    assert_eq!(focused_count(pipeline.element_tree().root().unwrap()), 1);
+    assert!(!pipeline.has_dirty());
+}
+
 /// A render object that takes the focus with the hooks alone.
 mod custom_objects {
     use super::*;
     use crate::element::{ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult};
+    use crate::environment::{EnvironmentKey, IsEnabled};
     use core::cell::RefCell;
 
     type Log = Rc<RefCell<Vec<String>>>;
@@ -1020,7 +1174,7 @@ mod custom_objects {
         }
     }
 
-    fn press(pipeline: &mut RenderingPipeline, x: i32, y: i32) {
+    pub(super) fn press(pipeline: &mut RenderingPipeline, x: i32, y: i32) {
         use crate::event::{MouseButton, MouseEvent};
         let button = MouseButton::Left;
         for event in [
@@ -1177,6 +1331,107 @@ mod custom_objects {
         pad.expect(&["focus true false"]);
         // Nor does one get it that no longer wants it.
         pad.enabled.set(false);
+        pipeline.render_for_present().unwrap();
+        assert_eq!(focused(&pipeline), None);
+        pad.expect(&[]);
+    }
+
+    /// Follows a disabled view around it, as the documentation says.
+    #[derive(Clone)]
+    struct Following(Pad);
+
+    impl View for Following {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(RenderElement::new_with_builder(self.clone(), |view| {
+                FollowingObject {
+                    pad: PadObject {
+                        pad: view.0.clone(),
+                        focused: false,
+                        size: Size::ZERO,
+                    },
+                    enabled: IsEnabled::current(),
+                }
+            }))
+        }
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+    }
+
+    struct FollowingObject {
+        pad: PadObject,
+        enabled: bool,
+    }
+
+    impl ElementRenderObject for FollowingObject {
+        fn accepts_focus(&self) -> bool {
+            self.enabled
+        }
+        fn has_focus(&self) -> bool {
+            self.pad.has_focus()
+        }
+        fn focus_changed(&mut self, focused: bool, visible: bool) -> bool {
+            self.pad.focus_changed(focused, visible)
+        }
+        fn update(&mut self, _view: &dyn View) -> UpdateResult {
+            self.enabled = IsEnabled::current();
+            self.pad.focused &= self.enabled;
+            UpdateResult::Updated
+        }
+        fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+            self.pad.layout(constraints)
+        }
+        fn size(&self) -> Size {
+            self.pad.size()
+        }
+        fn render(&mut self) {}
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn core::any::Any {
+            self
+        }
+    }
+
+    #[derive(Clone)]
+    struct Around(Following, State<bool>);
+
+    impl View for Around {
+        fn create_element(&self) -> Box<dyn Element> {
+            let build =
+                |view: &Self| -> Box<dyn View> { Box::new(view.0.clone().disabled(view.1.get())) };
+            Box::new(crate::element::ComponentElement::new_with_builder(
+                self.clone(),
+                build,
+            ))
+        }
+        fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+            vec![&self.1]
+        }
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn an_object_can_follow_a_disabled_view_around_it() {
+        let pad = Pad::new(true);
+        let disabled = state(true);
+        let mut pipeline = pipeline(Around(Following(pad.clone()), disabled.clone()));
+        pipeline.render_for_present().unwrap();
+        assert!(!tab(&mut pipeline, false));
+        pad.expect(&[]);
+
+        disabled.set(false);
+        pipeline.render_for_present().unwrap();
+        assert!(tab(&mut pipeline, false));
+        pad.expect(&["focus true false", "focus true true"]);
+
+        disabled.set(true);
+        pipeline.render_for_present().unwrap();
+        assert_eq!(focused(&pipeline), None);
+        char(&mut pipeline, 'x');
+        disabled.set(false);
         pipeline.render_for_present().unwrap();
         assert_eq!(focused(&pipeline), None);
         pad.expect(&[]);
