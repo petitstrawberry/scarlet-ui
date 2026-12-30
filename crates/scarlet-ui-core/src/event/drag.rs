@@ -89,7 +89,7 @@ fn only_clicks(element: &dyn Element) -> bool {
             || object.is::<crate::views::LinkRenderObject>()
             || object
                 .downcast_ref::<ControlRenderObject>()
-                .is_some_and(|control| !control.needs_press_ticks())
+                .is_some_and(|control| !control.needs_press_ticks() && !control.is_dragging())
             || object.is::<crate::views::modifiers::OnClickRenderObject>()
     })
 }

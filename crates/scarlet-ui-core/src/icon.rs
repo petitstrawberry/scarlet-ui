@@ -103,6 +103,26 @@ impl Default for IconSize {
 pub struct IconStyle {
     fill: IconFill,
     stroke_width_milli: u16,
+    notch: Notch,
+}
+
+/// The part of an icon that is left out for a badge on its right side: all
+/// from a half circle on. As a part of the mask it is right on every background
+/// and is drawn only once. In thousandths of a view-box unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct Notch {
+    left: i32,
+    middle: i32,
+    /// Zero for none.
+    radius: i32,
+}
+
+impl Notch {
+    const NONE: Self = Self {
+        left: 0,
+        middle: 0,
+        radius: 0,
+    };
 }
 
 impl IconStyle {
@@ -115,6 +135,7 @@ impl IconStyle {
         Self {
             fill: IconFill::Outline,
             stroke_width_milli: DEFAULT_STROKE_WIDTH_MILLI,
+            notch: Notch::NONE,
         }
     }
 
@@ -129,6 +150,7 @@ impl IconStyle {
         Self {
             fill: IconFill::Filled,
             stroke_width_milli: DEFAULT_STROKE_WIDTH_MILLI,
+            notch: Notch::NONE,
         }
     }
 
@@ -186,6 +208,18 @@ impl IconStyle {
     /// Stroke width as a floating-point value.
     pub fn get_stroke_width(self) -> f32 {
         self.stroke_width_milli as f32 / 1_000.0
+    }
+
+    /// Leave out what is right of a half circle that ends at `left` and has its
+    /// middle at `middle`, all as parts of the size of the icon.
+    pub(crate) fn with_notch(mut self, left: f32, middle: f32, radius: f32) -> Self {
+        let units = |part: f32| libm::roundf(part * TABLER_VIEWBOX_SIZE * 1_000.0) as i32;
+        self.notch = Notch {
+            left: units(left),
+            middle: units(middle),
+            radius: units(radius),
+        };
+        self
     }
 
     /// Return the selected vector treatment.
@@ -405,7 +439,25 @@ impl Coverage {
         }
     }
 
-    fn into_raster(self, key: IconMaskKey) -> RasterizedIcon {
+    fn remove(&mut self, notch: Notch) {
+        if notch.radius <= 0 {
+            return;
+        }
+        let units = |milli: i32| milli as f32 / 1_000.0;
+        let (middle, radius) = (units(notch.middle), units(notch.radius));
+        let center = units(notch.left) + radius;
+        for row in self.samples_between(middle - radius, middle + radius) {
+            let y = self.samples[row] - middle;
+            let left = center - libm::sqrtf(radius * radius - y * y);
+            for column in self.samples_between(left, f32::INFINITY) {
+                let (pixel, bit) = self.locate(column, row);
+                self.pixels[pixel] &= !bit;
+            }
+        }
+    }
+
+    fn into_raster(mut self, key: IconMaskKey) -> RasterizedIcon {
+        self.remove(key.style.notch);
         let sample_count = SUPERSAMPLE_GRID * SUPERSAMPLE_GRID;
         RasterizedIcon {
             key,
@@ -739,6 +791,23 @@ mod tests {
     use crate::renderer::{CpuPaintRenderer, PaintContext};
     use alloc::sync::Arc;
     use alloc::vec::Vec;
+
+    #[test]
+    fn a_notch_leaves_the_rest_of_the_mask() {
+        let style = IconStyle::filled();
+        let whole = rasterize_icon(Icon::Home, 48, style);
+        let cut = rasterize_icon(Icon::Home, 48, style.with_notch(0.5, 0.25, 0.25));
+        assert_ne!(whole.mask, cut.mask);
+        for (index, (whole, cut)) in whole.mask.iter().zip(cut.mask.iter()).enumerate() {
+            let (x, y) = ((index % 48) as f32 + 0.5, (index / 48) as f32 + 0.5);
+            let away = libm::hypotf((x - 36.0).min(0.0), y - 12.0) - 12.0;
+            if away < -0.8 {
+                assert_eq!(*cut, 0, "{x} {y}");
+            } else if away > 0.8 {
+                assert_eq!(whole, cut, "{x} {y}");
+            }
+        }
+    }
 
     #[test]
     fn rasterized_tabler_icon_has_visible_alpha() {

@@ -98,10 +98,12 @@ where
 {
     let mut labels = Vec::new();
     let mut icons = Vec::new();
+    let mut badges = Vec::new();
     let mut selection_callbacks = Vec::new();
     for index in 0..content.nav.links().count() {
         labels.push(content.nav.links().get_label(index).to_string());
         icons.push(content.nav.links().get_icon(index));
+        badges.push(content.nav.links().get_badge(index));
         selection_callbacks.push(content.nav.links().get_on_select(index));
     }
 
@@ -116,6 +118,7 @@ where
         content.nav.get_presentation(),
     )
     .sidebar_style(content.nav.get_sidebar_style())
+    .badges(badges)
 }
 
 fn navigation_child_views<T>(content: &NavigationContent<T>) -> Vec<Box<dyn View>>

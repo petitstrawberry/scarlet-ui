@@ -22,7 +22,7 @@ test('pixel assertions inspect real RGB changes within the selected area', () =>
   assert.equal(coloredPixels(b,area,red).count,1);
 });
 
-test('toggle detection excludes thin progress/slider tracks and fails on missing or ambiguous toggles', () => {
+test('toggle detection excludes thin progress/slider tracks and rows of badges, and fails on missing or ambiguous toggles', () => {
   const image={width:200,height:160,data:new Uint8Array(200*160*4).fill(255)};
   const area={x:20,y:10,width:170,height:140};
   const fill=(x,y,width,height)=>{
@@ -36,6 +36,8 @@ test('toggle detection excludes thin progress/slider tracks and fails on missing
   assert.equal(found.count,448);
   assert.equal(found.x,63.5);assert.equal(found.y,79.5);
   assert.deepEqual(found.area,{x:20,y:72,width:170,height:16});
+  fill(30,12,14,14);fill(80,12,28,14); // two badges in one row
+  assert.deepEqual(togglePixels(image,area),found);
   fill(50,30,28,16);
   assert.equal(togglePixels(image,area),null);
 });
