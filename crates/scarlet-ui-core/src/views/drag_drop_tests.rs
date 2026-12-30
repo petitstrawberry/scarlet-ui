@@ -572,3 +572,164 @@ fn a_scaled_destination_gets_its_own_coordinates() {
     host.drag((20, 10), (45, 55));
     assert_eq!(taken(&log), ["40,10"]);
 }
+
+mod files {
+    use super::*;
+    use crate::file_drop::{DroppedFile, DroppedFiles, FileDrag};
+
+    fn named(name: &str) -> DroppedFiles {
+        DroppedFiles::new([DroppedFile::from_path(name)])
+    }
+
+    fn unnamed() -> DroppedFiles {
+        DroppedFiles::new([DroppedFile::unnamed("image/png")])
+    }
+
+    fn destination(write: impl Fn(String) + Clone + 'static) -> impl View + Clone {
+        let (targeted, enter, dropped, around) =
+            (write.clone(), write.clone(), write.clone(), write);
+        column(vec![
+            Box::new(tile(RED).drop_destination(|_: u32, _| panic!("of another type"))),
+            Box::new(
+                tile(BLUE)
+                    .drop_destination(move |files: DroppedFiles, at| {
+                        let name = files.files()[0].name().unwrap().to_owned();
+                        dropped(alloc::format!("drop {name} at {},{}", at.x, at.y));
+                    })
+                    .accepts(|files| files.may_have_extension(&["png"]))
+                    .on_targeted(move |on| targeted(alloc::format!("targeted {on}")))
+                    .on_enter(move |_| enter("enter".into())),
+            ),
+        ])
+        .drop_destination(move |files: DroppedFiles, _| {
+            around(alloc::format!("around {}", files.files().len()));
+        })
+    }
+
+    fn at(x: f32, y: f32) -> Point {
+        Point::new(x, y)
+    }
+
+    fn drag(host: &mut Host, drag: FileDrag) -> bool {
+        let taken = host.pipeline.handle_file_drag(drag);
+        host.frame();
+        assert!(!host.is_dragging(), "the other application shows them");
+        taken
+    }
+
+    #[test]
+    fn files_from_outside_reach_the_view_below() {
+        let (log, write) = log();
+        let mut host = Host::new(destination(write));
+        let files = named("/home/me/a.png");
+        let moved = |x, y| FileDrag::Moved {
+            files: files.clone(),
+            at: at(x, y),
+        };
+        assert!(drag(&mut host, moved(10.0, 10.0)));
+        assert!(taken(&log).is_empty());
+        assert!(drag(&mut host, moved(10.0, 50.0)));
+        assert!(drag(&mut host, moved(12.0, 52.0)));
+        assert_eq!(taken(&log), ["targeted true", "enter"]);
+        // What the pointer does meanwhile is not about the drag.
+        host.move_to(10, 10);
+        host.pipeline
+            .handle_event(&Event::Focus(crate::event::FocusEvent::Lost));
+        assert!(taken(&log).is_empty());
+        let dropped = FileDrag::Dropped {
+            files: files.clone(),
+            at: at(12.0, 52.0),
+        };
+        assert!(drag(&mut host, dropped));
+        assert_eq!(taken(&log), ["targeted false", "drop a.png at 12,12"]);
+        // It is over.
+        assert!(!drag(&mut host, FileDrag::Left));
+        assert!(taken(&log).is_empty());
+        assert!(!host.pipeline.has_active_animation());
+    }
+
+    #[test]
+    fn leaving_ends_the_highlight() {
+        let (log, write) = log();
+        let mut host = Host::new(destination(write));
+        let moved = FileDrag::Moved {
+            files: unnamed(),
+            at: at(10.0, 50.0),
+        };
+        drag(&mut host, moved.clone());
+        drag(&mut host, FileDrag::Left);
+        assert_eq!(taken(&log), ["targeted true", "enter", "targeted false"]);
+        // So does a press, if the end was not reported.
+        drag(&mut host, moved);
+        host.press(10, 50);
+        assert_eq!(taken(&log), ["targeted true", "enter", "targeted false"]);
+    }
+
+    #[test]
+    fn names_that_come_with_the_drop_are_asked_for_again() {
+        let (log, write) = log();
+        let mut host = Host::new(destination(write));
+        let place = at(10.0, 50.0);
+        let files = unnamed();
+        drag(&mut host, FileDrag::Moved { files, at: place });
+        assert_eq!(taken(&log), ["targeted true", "enter"]);
+        let files = named("notes.txt");
+        drag(&mut host, FileDrag::Dropped { files, at: place });
+        assert_eq!(taken(&log), ["targeted false", "around 1"]);
+
+        // Without having been above the window before.
+        let files = named("b.png");
+        drag(&mut host, FileDrag::Dropped { files, at: place });
+        assert_eq!(
+            taken(&log),
+            [
+                "targeted true",
+                "enter",
+                "targeted false",
+                "drop b.png at 10,10"
+            ]
+        );
+    }
+
+    #[test]
+    fn files_replace_a_drag_of_the_window() {
+        let (log, write) = log();
+        let mut host = Host::new(source_and_target(write));
+        host.press(10, 10);
+        host.move_to(30, 90);
+        assert!(host.is_dragging());
+        assert!(taken(&log).contains(&String::from("target true")));
+        let files = named("a.png");
+        assert!(!host.pipeline.handle_file_drag(FileDrag::Moved {
+            files,
+            at: at(10.0, 90.0),
+        }));
+        assert!(!host.is_dragging());
+        assert!(taken(&log).contains(&String::from("target false")));
+        host.pipeline.handle_file_drag(FileDrag::Left);
+        assert!(!host.pipeline.has_active_animation());
+    }
+
+    #[test]
+    fn a_list_scrolls_below_files_at_its_edge() {
+        let (_, write) = log();
+        let mut host = Host::new(scrolling(write));
+        let before = host.pixel(150, 50);
+        let moved = FileDrag::Moved {
+            files: unnamed(),
+            at: at(150.0, 198.0),
+        };
+        drag(&mut host, moved);
+        assert!(host.pipeline.has_active_animation());
+        // One row further.
+        for _ in 0..200 {
+            host.tick(4);
+            if host.pixel(150, 50) != before {
+                break;
+            }
+        }
+        assert_ne!(host.pixel(150, 50), before);
+        drag(&mut host, FileDrag::Left);
+        assert!(!host.pipeline.has_active_animation());
+    }
+}
