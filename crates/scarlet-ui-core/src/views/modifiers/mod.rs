@@ -14,6 +14,7 @@ mod events;
 mod frame;
 mod geometry;
 mod keyboard_shortcut;
+mod lifecycle;
 mod padding;
 mod presentation;
 mod repaint_boundary;
@@ -42,6 +43,7 @@ pub use frame::{Frame, FrameRenderObject};
 pub use geometry::{OnGeometryChange, OnGeometryChangeRenderObject};
 pub use keyboard_shortcut::KeyboardShortcut;
 pub(crate) use keyboard_shortcut::for_each_shortcut;
+pub use lifecycle::{OnAppear, OnChangeOf, OnDisappear};
 pub use padding::{Padding, PaddingRenderObject};
 pub use presentation::{
     OffsetRenderObject, OffsetView, Opacity, OpacityRenderObject, TransformRenderObject,

@@ -422,6 +422,7 @@ impl PipelineOwner {
         drop(describing);
         self.place_anchored(element_tree);
         crate::animation::clear_layout_animation(self.pipeline_id);
+        crate::after_update::run_after_update();
         if !self.dirty_children.is_empty() {
             crate::element::invalidate_scroll_structure();
         } else if geometry {
@@ -802,7 +803,7 @@ impl PipelineOwner {
             if core::mem::replace(&mut self.laid_out_fonts, fonts) == fonts {
                 element_tree.relayout(constraints, pass);
             } else {
-                element_tree.layout(constraints);
+                element_tree.layout_reusing(constraints, false, pass);
             }
             if let Some(root) = element_tree.root() {
                 self.dirty_paint.insert(root.id());

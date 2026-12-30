@@ -38,6 +38,7 @@ extern crate scarlet_ui_macros;
 
 pub mod accessibility;
 mod activity;
+mod after_update;
 pub mod animation;
 pub mod application;
 pub mod buffer;
