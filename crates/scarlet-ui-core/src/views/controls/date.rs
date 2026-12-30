@@ -1,5 +1,6 @@
 //! Days and what they are called.
 
+use super::steady::widest;
 use alloc::rc::Rc;
 use alloc::string::String;
 use core::fmt;
@@ -128,6 +129,13 @@ pub(super) fn days_in_month(year: i32, month: u8) -> u8 {
     }
 }
 
+/// What `date` writes days in, if it is one of the library.
+#[derive(Clone, Copy, PartialEq)]
+enum Language {
+    English,
+    Japanese,
+}
+
 /// How a [`Calendar`](super::Calendar) and a [`DatePicker`](super::DatePicker)
 /// call days and months, English unless set.
 #[derive(Clone)]
@@ -136,6 +144,7 @@ pub struct CalendarFormat {
     pub(super) weekdays: [String; 7],
     pub(super) month: Rc<dyn Fn(i32, u8) -> String>,
     pub(super) date: Rc<dyn Fn(Date) -> String>,
+    language: Option<Language>,
     pub(super) previous: String,
     pub(super) next: String,
 }
@@ -164,6 +173,7 @@ impl CalendarFormat {
             date: Rc::new(move |date| {
                 alloc::format!("{} {} {}", date.day, &name(date.month)[..3], date.year)
             }),
+            language: Some(Language::English),
             previous: String::from("Previous month"),
             next: String::from("Next month"),
         }
@@ -175,6 +185,7 @@ impl CalendarFormat {
             weekdays: ["日", "月", "火", "水", "木", "金", "土"].map(String::from),
             month: Rc::new(|year, month| alloc::format!("{year}年{month}月")),
             date: Rc::new(|date| alloc::format!("{}年{}月{}日", date.year, date.month, date.day)),
+            language: Some(Language::Japanese),
             previous: String::from("前の月"),
             next: String::from("次の月"),
         }
@@ -218,7 +229,36 @@ impl CalendarFormat {
     /// The chosen day in a date picker, and what assistive technology calls one.
     pub fn date(mut self, text: impl Fn(Date) -> String + 'static) -> Self {
         self.date = Rc::new(text);
+        self.language = None;
         self
+    }
+
+    /// Whether both write days in the same way.
+    pub(super) fn writes_as(&self, other: &Self) -> bool {
+        match (self.language, other.language) {
+            (None, None) => Rc::ptr_eq(&self.date, &other.date),
+            (own, other) => own == other,
+        }
+    }
+
+    /// The width of the widest day. All years have four digits.
+    pub(super) fn widest_date(&self, width: &dyn Fn(&str) -> f32) -> f32 {
+        // A leap year.
+        let day = |month, day| Date {
+            year: 2028,
+            month,
+            day,
+        };
+        let text = |date| (self.date)(date);
+        let Some((month, room)) = widest((1..=12).map(|month| day(month, 28)), text, width) else {
+            return 0.0;
+        };
+        if self.language.is_some() {
+            return room;
+        }
+        // The day can be written in words, or with its weekday.
+        let days = (1..=days_in_month(month.year, month.month)).map(|at| day(month.month, at));
+        widest(days, text, width).map_or(room, |(_, most)| most.max(room))
     }
 
     /// What assistive technology calls the buttons for other months.
