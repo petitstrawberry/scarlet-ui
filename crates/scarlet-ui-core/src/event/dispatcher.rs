@@ -1744,6 +1744,11 @@ impl EventDispatcher {
             return false;
         };
         self.set_focused_element(element_tree, target_id, &path);
+        // A control with several parts begins with the one next to where Tab
+        // came from. The limit is for elements that always go on.
+        if let Some(element) = element_tree.find_event_target(target_id) {
+            (0..100).any(|_| !element.move_focus_within(!reverse));
+        }
         self.tab_stop = Some(target_id);
         self.keyboard_navigation = true;
         true

@@ -544,3 +544,35 @@ fn a_gauge_with_an_empty_range_is_empty() {
         Host::new(Gauge::new(value).range(range));
     }
 }
+
+#[test]
+fn tab_enters_a_control_at_the_part_it_comes_to_first() {
+    let (lower, upper) = (state(0.0), state(100.0));
+    let mut host = Host::new(VStack::new((
+        RangeSlider::new(lower.clone(), upper.clone())
+            .range(0.0..=100.0)
+            .step(5.0),
+        Checkbox::new("Box", state(false)),
+    )));
+    let back = |host: &mut Host| {
+        let mut modifiers = KeyModifiers::empty();
+        modifiers.shift = true;
+        let keycode = KeyCode::Tab;
+        (host.pipeline).handle_event(&Event::Keyboard(KeyEvent::Pressed { keycode, modifiers }));
+        host.frame();
+    };
+    // From the end, to the last one first.
+    back(&mut host);
+    back(&mut host);
+    host.key(KeyCode::Left);
+    assert_eq!((lower.get(), upper.get()), (0.0, 95.0));
+    back(&mut host);
+    host.key(KeyCode::Right);
+    assert_eq!((lower.get(), upper.get()), (5.0, 95.0));
+    // Once around.
+    for _ in 0..3 {
+        host.key(KeyCode::Tab);
+    }
+    host.key(KeyCode::Right);
+    assert_eq!((lower.get(), upper.get()), (10.0, 95.0));
+}
