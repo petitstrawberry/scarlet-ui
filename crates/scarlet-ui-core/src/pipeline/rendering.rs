@@ -3945,6 +3945,7 @@ impl RenderingPipeline {
     /// In a full implementation, this would route events through the
     /// EventDispatcher to the target elements.
     pub fn handle_event(&mut self, _event: &crate::event::Event) -> bool {
+        crate::graphics::set_current_scale_milli(self.scale_milli);
         self.invalidate_text_clipboard_for_event(_event);
         let key_repeats = self.track_held_key(_event);
         if self.context_menu_swallow_release
@@ -4202,6 +4203,7 @@ impl RenderingPipeline {
 
     /// Advance animations using elapsed monotonic time from the application loop.
     pub fn advance_animations(&mut self, elapsed: core::time::Duration) -> bool {
+        crate::graphics::set_current_scale_milli(self.scale_milli);
         let interaction = self.advance_interaction_animations(elapsed);
         self.advance_visual_animations(elapsed) || interaction
     }

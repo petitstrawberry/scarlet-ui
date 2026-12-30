@@ -20,7 +20,7 @@ use ab_glyph::{Font, FontArc, Glyph, InvalidFont, PxScale, PxScaleFont, ScaleFon
 
 use crate::buffer::Buffer;
 use crate::color::Color;
-use crate::geometry::Rect;
+use crate::geometry::{Point, Rect};
 use crate::os::Mutex;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -53,6 +53,33 @@ pub fn set_current_scale_milli(scale_milli: u32) {
 #[doc(hidden)]
 pub fn text_origin_physical(value: f32, scale_milli: u32) -> i32 {
     libm::floorf(value * (scale_milli.max(1) as f32 / 1000.) + 0.5) as i32
+}
+
+/// The pixel that a physical coordinate is on but for rounding errors, which come
+/// from the way through several origins.
+#[doc(hidden)]
+pub fn on_pixel(physical: f32) -> Option<f32> {
+    let nearest = libm::roundf(physical);
+    ((physical - nearest).abs() < 1. / 128.).then_some(nearest)
+}
+
+/// Where to put a picture that is drawn on its own, on the output pixel grid, and
+/// the fraction of a pixel that is left to draw in the picture. In logical pixels.
+#[doc(hidden)]
+pub fn pixel_grid_origin(origin: Point, scale_milli: u32) -> (Point, Point) {
+    let scale = scale_milli.max(1) as f32 / 1000.;
+    let split = |value: f32| {
+        let physical = value * scale;
+        match on_pixel(physical) {
+            Some(pixel) => (pixel / scale, 0.),
+            None => {
+                let base = libm::floorf(physical) / scale;
+                (base, value - base)
+            }
+        }
+    };
+    let ((x, phase_x), (y, phase_y)) = (split(origin.x), split(origin.y));
+    (Point::new(x, y), Point::new(phase_x, phase_y))
 }
 
 /// Place cached glyph masks by rounding the final baseline once. The masks

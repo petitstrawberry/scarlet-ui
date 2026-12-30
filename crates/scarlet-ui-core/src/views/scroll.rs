@@ -857,18 +857,27 @@ pub struct ScrollViewRenderObject<V: View> {
     _marker: PhantomData<V>,
 }
 
+/// The first whole pixel of the output at or past an offset, on the way there
+/// from another one. Content is on whole pixels, and less would leave a part of
+/// one covered.
+fn pixels_past(from: f32, to: f32) -> f32 {
+    let scale = crate::graphics::current_scale_milli() as f32 / 1000.0;
+    let physical = to * scale;
+    let pixel = match crate::graphics::on_pixel(physical) {
+        Some(pixel) => pixel,
+        None if to < from => libm::floorf(physical),
+        None => libm::ceilf(physical),
+    };
+    pixel / scale
+}
+
 impl<V: View> ScrollViewRenderObject<V> {
     fn moves(&self) -> usize {
         self.movable_items.map_or(0, super::reorder::moves)
     }
 
     fn take_anchor(&mut self, child: &dyn Element) {
-        self.anchor = child.scroll_anchor_within(Rect::from_xywh(
-            self.offset_x - self.safe_area_insets.left,
-            self.offset_y - self.safe_area_insets.top,
-            self.viewport_size.width,
-            self.viewport_size.height,
-        ));
+        self.anchor = child.scroll_anchor_within(self.visible_content());
         self.anchor_moves = self.moves();
     }
 
@@ -1014,6 +1023,33 @@ impl<V: View> ScrollViewRenderObject<V> {
     /// `(x, y)` scroll offset in logical pixels.
     pub fn offset(&self) -> (f32, f32) {
         (self.offset_x, self.offset_y)
+    }
+
+    /// Where the content is shown.
+    ///
+    /// That is on whole pixels of the output, as text is anyway. Shapes would look
+    /// different at each fraction of a pixel, and a renderer could not use again
+    /// what it drew of them. The offset itself keeps its fraction, so that slow
+    /// gestures add up.
+    fn content_position(&self) -> Point {
+        let (x, y) = self.shown_offset();
+        Point::new(
+            self.safe_area_insets.left - x,
+            self.safe_area_insets.top - y,
+        )
+    }
+
+    /// The offset that the content is shown at.
+    fn shown_offset(&self) -> (f32, f32) {
+        let scale = crate::graphics::current_scale_milli() as f32 / 1000.0;
+        let on_pixels = |offset: f32| libm::roundf(offset * scale) / scale;
+        (on_pixels(self.offset_x), on_pixels(self.offset_y))
+    }
+
+    /// The part of the content that is shown.
+    fn visible_content(&self) -> Rect {
+        let position = self.content_position();
+        Rect::new(Point::new(-position.x, -position.y), self.viewport_size)
     }
 
     fn max_offset_x(&self) -> f32 {
@@ -1480,14 +1516,13 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 let bottom = (self.viewport_size.height - self.bottom_overlay_inset())
                     .min(safe.bottom())
                     .max(safe.top());
+                let (_, shown) = self.shown_offset();
                 if caret.origin.y + caret.size.height > bottom {
-                    self.set_offset(
-                        self.offset_x,
-                        self.offset_y + caret.origin.y + caret.size.height - bottom,
-                    );
+                    let y = shown + caret.origin.y + caret.size.height - bottom;
+                    self.set_offset(self.offset_x, pixels_past(shown, y));
                 } else if caret.origin.y < safe.top() + covered {
-                    let y = self.offset_y + caret.origin.y - safe.top() - covered;
-                    self.set_offset(self.offset_x, y);
+                    let y = shown + caret.origin.y - safe.top() - covered;
+                    self.set_offset(self.offset_x, pixels_past(shown, y));
                 }
             }
         }
@@ -1573,12 +1608,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 },
                 ..tight
             };
-            child.set_viewport_hint(Rect::from_xywh(
-                self.offset_x - self.safe_area_insets.left,
-                self.offset_y - self.safe_area_insets.top,
-                self.viewport_size.width,
-                self.viewport_size.height,
-            ));
+            child.set_viewport_hint(self.visible_content());
             // Items that come into view can turn out to be higher or lower than
             // was assumed, which can bring others into view.
             const PASSES: usize = 4;
@@ -1624,28 +1654,15 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 if self.selection_scroll_pending {
                     self.ensure_selection_visible();
                     self.selection_scroll_pending = false;
-                    child.set_viewport_hint(Rect::from_xywh(
-                        self.offset_x - self.safe_area_insets.left,
-                        self.offset_y - self.safe_area_insets.top,
-                        self.viewport_size.width,
-                        self.viewport_size.height,
-                    ));
+                    child.set_viewport_hint(self.visible_content());
                 }
-                let has_new_items = child.set_viewport_hint(Rect::from_xywh(
-                    self.offset_x - self.safe_area_insets.left,
-                    self.offset_y - self.safe_area_insets.top,
-                    self.viewport_size.width,
-                    self.viewport_size.height,
-                ));
+                let has_new_items = child.set_viewport_hint(self.visible_content());
                 self.take_anchor(child.as_ref());
                 if !has_new_items || pass == PASSES {
                     break;
                 }
             }
-            child.set_position(Point::new(
-                self.safe_area_insets.left - self.offset_x,
-                self.safe_area_insets.top - self.offset_y,
-            ));
+            child.set_position(self.content_position());
         } else {
             self.content_size = Size::ZERO;
             self.anchor = None;
@@ -1786,6 +1803,9 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         let (mut x, mut y) = self.offset();
         self.text_input_allowance = Size::ZERO;
         if let Some((caret, mut visible)) = request {
+            // The caret is where it is shown.
+            let shown = self.shown_offset();
+            (x, y) = shown;
             let safe = crate::geometry::safe_area_rect(self.viewport_size, self.safe_area_insets);
             let left = visible.left().max(safe.left());
             let covered =
@@ -1821,6 +1841,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                     (caret.bottom() - visible.bottom()).max(0.0)
                 };
             }
+            (x, y) = (pixels_past(shown.0, x), pixels_past(shown.1, y));
         }
         let moved = self.set_offset(x, y);
         moved || old_allowance != self.text_input_allowance
@@ -2015,16 +2036,8 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
 
     fn apply_scroll_offset(&mut self, children: &mut [Box<dyn Element>]) -> ScrollOffsetUpdate {
         if let Some(child) = children.first_mut() {
-            child.set_position(Point::new(
-                self.safe_area_insets.left - self.offset_x,
-                self.safe_area_insets.top - self.offset_y,
-            ));
-            let materialized = child.set_viewport_hint(Rect::from_xywh(
-                self.offset_x - self.safe_area_insets.left,
-                self.offset_y - self.safe_area_insets.top,
-                self.viewport_size.width,
-                self.viewport_size.height,
-            ));
+            child.set_position(self.content_position());
+            let materialized = child.set_viewport_hint(self.visible_content());
             self.take_anchor(child.as_ref());
             let other_headers = children
                 .get_mut(1)

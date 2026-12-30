@@ -4,6 +4,7 @@
 use super::*;
 use scarlet_ui_core::{
     geometry::{Point, Rect},
+    graphics::{on_pixel, pixel_grid_origin},
     renderer::DisplayList,
 };
 use sgfx::ir::{BlendComponent, BlendFactor, BlendOp};
@@ -240,7 +241,7 @@ fn snap_signature(dependencies: &[(Point, f32)], origin: Point, phase: [f32; 2])
     for (point, unit) in dependencies {
         for (axis, value, origin) in [(0, point.x, origin.x), (1, point.y, origin.y)] {
             let phased = (value + phase[axis]) * unit;
-            if phased != libm::truncf(phased) && value + origin < 0. {
+            if on_pixel(phased).is_none() && value + origin < 0. {
                 snap[axis] += 1;
             }
         }
@@ -681,7 +682,7 @@ impl SgfxPaintEncoder {
             return Ok(None);
         }
         // Bake fractional offset phases into separate tiles and composite on
-        // the integer grid, preserving window-space physical text snapping.
+        // the physical grid, preserving window-space physical text snapping.
         // Fractional DPI retains the precise normal path.
         if self.tile_depth >= MAX_TILE_DEPTH
             || scale % 1000 != 0
@@ -707,8 +708,10 @@ impl SgfxPaintEncoder {
             origin.x - self.tile_translation.x,
             origin.y - self.tile_translation.y,
         );
-        let base = Point::new(libm::floorf(origin.x), libm::floorf(origin.y));
-        let phase_values = [origin.x - base.x, origin.y - base.y];
+        // On the grid of the output, so that all places on whole pixels share the
+        // same tiles.
+        let (base, phase) = pixel_grid_origin(origin, scale);
+        let phase_values = [phase.x, phase.y];
         let phase = phase_values.map(f32::to_bits);
         let unit = scale / 1000;
         let padding = if let Some(tile) = self
@@ -728,7 +731,7 @@ impl SgfxPaintEncoder {
         if side == 0 {
             return Ok(None);
         }
-        let offset = [base.x * factor, base.y * factor];
+        let offset = [base.x, base.y].map(|base| libm::roundf(base * factor));
         let bounds = FloatRect::new(
             (bounds.left() + origin.x) * factor,
             (bounds.top() + origin.y) * factor,
@@ -1130,10 +1133,9 @@ impl SgfxPaintEncoder {
                     let width = room as usize - 1;
                     core::mem::swap(&mut self.backdrop, &mut self.tile_backdrops[depth][width]);
                     let old_translation = self.tile_translation;
-                    self.tile_translation = Point::new(
-                        tile_offset.x - libm::floorf(scene_origin.x),
-                        tile_offset.y - libm::floorf(scene_origin.y),
-                    );
+                    let (scene_base, _) = pixel_grid_origin(scene_origin, scale);
+                    self.tile_translation =
+                        Point::new(tile_offset.x - scene_base.x, tile_offset.y - scene_base.y);
                     self.tile_depth += 1;
                     let budget = (
                         self.backdrop_pixels,
@@ -1981,6 +1983,54 @@ mod tests {
         );
         assert_eq!(renderer.tile_depth, 0);
         assert_eq!(renderer.tile_translation, Point::ZERO);
+    }
+
+    /// A page with glass on it, whose tiles are always whole.
+    fn glass_page(width: f32, height: f32) -> Arc<DisplayList> {
+        let mut paint = PaintContext::new();
+        paint.fill_rect(Rect::from_xywh(0., 0., width, height), UiColor::WHITE);
+        for row in 0..(height / 50.) as usize {
+            let top = row as f32 * 50.;
+            paint.fill_rounded_rect(Rect::from_xywh(0., top, width, 30.), 3., UiColor::RED);
+        }
+        let glass = Rect::from_xywh(20., height - 90., 40., 40.);
+        paint.backdrop_filter_rounded_rect(glass, 8., 4., UiColor::WHITE);
+        paint.into_cached_layer(Rect::from_xywh(0., 0., width, height))
+    }
+
+    #[test]
+    fn a_page_on_whole_pixels_has_one_set_of_tiles() {
+        for scale in [1, 2, 3] {
+            let mut renderer = SgfxPaintEncoder::new(300, 300, false).unwrap();
+            let target = renderer.target_texture(0).unwrap();
+            let size = 300. / scale as f32;
+            let list = glass_page(size, 3000.);
+            let mut trace = Trace::default();
+            // Within one row of tiles, a pixel of the output at a time.
+            for pixel in [80, 81, 82, 83, 84, 91] {
+                let mut paint = PaintContext::new();
+                paint.push_rounded_clip(Rect::from_xywh(0., 0., size, size), 0.);
+                paint.draw_display_list(
+                    Point::new(0., -(pixel as f32) / scale as f32),
+                    list.clone(),
+                );
+                paint.pop_clip();
+                renderer
+                    .encode_frame(
+                        &mut trace,
+                        0,
+                        None,
+                        &paint,
+                        UiColor::WHITE,
+                        scale * 1000,
+                        &[(0, 0, 300, 300)],
+                    )
+                    .unwrap();
+                let tiles = trace.targets.iter().filter(|drawn| **drawn != target);
+                assert_eq!(tiles.count() == 0, pixel != 80, "{pixel} at {scale}");
+                trace.targets.clear();
+            }
+        }
     }
 
     #[test]

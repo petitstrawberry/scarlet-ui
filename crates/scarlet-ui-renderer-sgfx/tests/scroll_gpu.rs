@@ -244,3 +244,56 @@ fn a_short_layer_shows_nothing_of_what_its_texture_held_before() {
         .count();
     assert_eq!(wrong, 0, "pixels of earlier pages are left");
 }
+
+#[test]
+fn a_page_looks_the_same_with_and_without_tiles_at_each_pixel() {
+    let Some(context) = context() else {
+        return;
+    };
+    let page = |height: f32, glass: bool| {
+        let mut paint = PaintContext::new();
+        // Glass on something opaque can be in tiles.
+        let ground = Rect::from_xywh(0., 0., SIDE as f32, 60. * height);
+        paint.fill_rect(ground, Color::rgb(0.95, 1., 0.9));
+        for index in 0..60 {
+            let origin = Point::new(0., index as f32 * height);
+            paint.draw_display_list(origin, row(index, 0));
+        }
+        if glass {
+            let rect = Rect::from_xywh(60.25, 200.5, 200., 60.);
+            paint.backdrop_filter_rounded_rect(rect, 12., 6., Color::WHITE.with_opacity(0.3));
+        }
+        paint
+    };
+    for (scale, glass) in [(1000, false), (2000, false), (2000, true), (3000, true)] {
+        let mut target = Target::new(&context, scale);
+        // At 1x and 2x also at fractions of a pixel.
+        let height = if scale == 3000 { ROW } else { ROW + 0.25 };
+        let bounds = Rect::from_xywh(0., 0., SIDE as f32, 60. * height);
+        let list = page(height, glass).into_cached_layer(bounds);
+        assert!(list.raster_cache_bounds().is_some());
+        for pixels in [0, 1, 2, 3, 35, 120, 121, 700] {
+            let origin = Point::new(0., -(pixels as f32) * 1000. / scale as f32);
+            let worst = |a: &[u8], b: &[u8]| (a.iter().zip(b)).map(|(a, b)| a.abs_diff(*b)).max();
+            let mut tiles = PaintContext::new();
+            tiles.draw_display_list(origin, list.clone());
+            let used = target.draw(&tiles);
+            let fresh = Target::new(&context, scale).draw(&tiles);
+            let worst_used = worst(&used, &fresh);
+            assert!(
+                worst_used <= Some(2),
+                "{worst_used:?} at {pixels} of {scale}"
+            );
+            let mut flat = PaintContext::new();
+            flat.draw_display_list(origin, page(height, glass).into_display_list());
+            let flat = Target::new(&context, scale).draw(&flat);
+            let worst_flat = worst(&used, &flat);
+            // Blurred in a tile, colors are rounded once more.
+            let limit = if glass { 12 } else { 3 };
+            assert!(
+                worst_flat <= Some(limit),
+                "{worst_flat:?} at {pixels} of {scale}, {glass}"
+            );
+        }
+    }
+}

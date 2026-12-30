@@ -973,7 +973,7 @@ impl<'a> PaintContext<'a> {
     }
 
     /// Prepare a GPU tile without changing the window-space raster snapping of
-    /// text, icons or images. The tile offset is an integral logical translation.
+    /// text, icons or images. The tile offset is an integral physical translation.
     #[doc(hidden)]
     pub fn raster_tile_context(
         &self,
@@ -1006,11 +1006,13 @@ impl<'a> PaintContext<'a> {
         let mut result = PaintContext::new();
         self.append_commands_at(&mut result, Point::ZERO, true, preserve_cached);
         let scale = scale_milli.max(1) as f32 / 1000.;
-        let base = Point::new(libm::floorf(scene_origin.x), libm::floorf(scene_origin.y));
-        let phase = Point::new(scene_origin.x - base.x, scene_origin.y - base.y);
+        let (base, phase) = crate::graphics::pixel_grid_origin(scene_origin, scale_milli);
         let mut text_positions = Vec::new();
-        let pixel_snap =
-            |value: f32, origin: f32| ((value + origin) * scale) as i32 as f32 / scale - origin;
+        let pixel_snap = |value: f32, origin: f32| {
+            let physical = (value + origin) * scale;
+            let pixel = crate::graphics::on_pixel(physical).unwrap_or(libm::truncf(physical));
+            pixel / scale - origin
+        };
         for (index, command) in result.commands.iter_mut().enumerate() {
             match command {
                 PaintCommand::DrawText {
@@ -1055,7 +1057,7 @@ impl<'a> PaintContext<'a> {
             }
         }
         // Bake the fractional scene phase into the tile's geometry, then
-        // composite at an integer logical origin. Text keeps its exact global
+        // composite at an integer physical origin. Text keeps its exact global
         // physical-pixel snap; the cached image is never fractionally resampled.
         result.translate(Point::new(offset.x + phase.x, offset.y + phase.y));
         for (index, snapped) in text_positions {

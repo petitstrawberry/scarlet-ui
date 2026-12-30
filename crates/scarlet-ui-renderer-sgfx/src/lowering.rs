@@ -4224,7 +4224,8 @@ fn fractional(value: f32) -> f32 {
 }
 
 fn truncated_scaled(value: f32, scale: f32) -> f32 {
-    truncated(value * scale)
+    let physical = value * scale;
+    scarlet_ui_core::graphics::on_pixel(physical).unwrap_or(truncated(physical))
 }
 
 fn truncated(value: f32) -> f32 {

@@ -420,7 +420,7 @@ impl SgfxPaintEncoder {
                             origin.x - self.tile_translation.x,
                             origin.y - self.tile_translation.y,
                         ),
-                        Point::new(libm::floorf(origin.x), libm::floorf(origin.y)),
+                        scarlet_ui_core::graphics::pixel_grid_origin(*origin, scale).0,
                         scale,
                     )
                 } else {

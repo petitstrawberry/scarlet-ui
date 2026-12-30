@@ -225,3 +225,32 @@ fn a_text_in_a_page_scrolls_before_the_page() {
     assert_eq!(scroll.get().y, end);
     assert_eq!(offset(&pipeline, &page).1, 20.0);
 }
+
+#[test]
+fn content_is_shown_on_whole_pixels_and_no_distance_gets_lost() {
+    fn content(element: &dyn Element) -> Option<Point> {
+        let is_scroll_view = (element.render_object())
+            .is_some_and(|object| object.as_any().is::<ScrollViewRenderObject<Rectangle>>());
+        if is_scroll_view {
+            return element.children().first().map(|child| child.position());
+        }
+        (element.children().iter()).find_map(|child| content(child.as_ref()))
+    }
+    for (scale, shown) in [
+        (1000, [0.0, 1.0, 1.0, 2.0, 2.0]),
+        (1250, [0.0, 0.8, 0.8, 1.6, 1.6]),
+        (2000, [0.5, 1.0, 1.0, 1.5, 2.0]),
+    ] {
+        let view = ScrollView::new(Rectangle::new()).content_size(100.0, 1000.0);
+        let mut pipeline = pipeline(view.clone());
+        pipeline.set_scale_milli(scale);
+        for (step, shown) in (1..).zip(shown) {
+            let source = ScrollSource::Trackpad;
+            pipeline.handle_event(&wheel((0.0, -0.375), 50.0, WheelPhase::Moved, source));
+            let offset = offset(&pipeline, &view).1;
+            assert_eq!(offset, step as f32 * 0.375);
+            let place = content(pipeline.element_tree().root().unwrap()).unwrap();
+            assert_eq!(place, Point::new(0.0, -shown), "{scale} {offset}");
+        }
+    }
+}
