@@ -27,6 +27,20 @@ or `riscv64gc-unknown-scarlet`.
 Applications that already use `std` change nothing. The feature `std` is still
 accepted, but turns on nothing: leaving it out has no effect.
 
+## Ids of states, sliders and selects
+
+The `Default` that `#[derive(View)]` writes gives each state a new id. It used
+to number the fields from 0 in every type, so `StateId::new(0)` no longer names
+the first one. Compare with the `id()` of the state instead.
+
+A `Slider` or a `Select` keeps for itself whether it is dragged or open. Two of
+them for one state do not share that, and one that is removed and later
+described anew is neither dragged nor open. `Slider::get_dragging` and
+`Select::expanded` belong to the description that they are called on, and to its
+clones: describe the control once more, and the new description has a state of
+its own. To watch a drag from outside, pass a state that you keep to
+`Slider::dragging_state`.
+
 ## New paths for drawing and renderers
 
 The modules `drawing` and `backend` are new. For now these are second paths to the

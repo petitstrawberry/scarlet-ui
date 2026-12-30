@@ -2,8 +2,11 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use scarlet_ui::element::{Element, LayoutConstraints};
+use scarlet_ui::event::{Event, MouseButton, MouseEvent, Phase};
+use scarlet_ui::views::SliderRenderObject;
 use scarlet_ui::{
-    Application, ComponentElement, Scene, SceneBuilder, State, StateId, Text, View, Window,
+    Application, ComponentElement, Scene, SceneBuilder, Slider, State, Text, View, Window,
     WindowGroup,
 };
 
@@ -45,7 +48,6 @@ fn derived_view_builds_content_and_retains_state() {
     CLONE_COUNT.store(0, Ordering::SeqCst);
     CONTENT_COUNT.store(0, Ordering::SeqCst);
     let counter = Counter::default();
-    assert_eq!(counter.count.id(), StateId::new(0));
     assert_eq!(counter.count.get(), 0);
     assert_eq!(counter.listenables().len(), 1);
 
@@ -84,8 +86,7 @@ impl Application for SceneApp {
 #[test]
 fn application_state_does_not_require_a_component_body() {
     let app = SceneApp::default();
-    assert_eq!(app.count.id(), StateId::new(0));
-    assert_eq!(app.label.id(), StateId::new(1));
+    assert_ne!(app.count.id(), app.label.id());
     assert_eq!(app.listenables().len(), 2);
     let mut builder = SceneBuilder::new();
     app.scenes().build(&mut builder);
@@ -120,4 +121,53 @@ fn mounting_bodyless_derive_reports_configuration_error() {
         "expected a body configuration diagnostic, got: {stderr}"
     );
     assert!(!stderr.contains("stack overflow"));
+}
+
+#[derive(scarlet_ui_macros::View, Clone)]
+struct Volume {
+    level: State<f32>,
+}
+
+#[derive(scarlet_ui_macros::View, Clone)]
+struct Brightness {
+    level: State<f32>,
+}
+
+#[test]
+fn every_default_has_states_with_ids_of_their_own() {
+    let (volume, second, brightness) =
+        (Volume::default(), Volume::default(), Brightness::default());
+    assert_ne!(volume.level.id(), second.level.id());
+    assert_ne!(volume.level.id(), brightness.level.id());
+    assert_eq!(volume.level.id(), volume.clone().level.id());
+}
+
+#[test]
+fn dragging_the_slider_of_one_component_leaves_another_alone() {
+    let (volume, brightness) = (Volume::default(), Brightness::default());
+    let mut dragged = Slider::new(volume.level.clone()).create_element();
+    let mut idle = Slider::new(brightness.level.clone()).create_element();
+    for element in [&mut dragged, &mut idle] {
+        element.layout(LayoutConstraints::tight(200.0, 20.0));
+    }
+    dragged.handle_event(
+        &Event::Mouse(MouseEvent::ButtonPressed {
+            button: MouseButton::Left,
+            x: 150,
+            y: 10,
+            click_count: 1,
+        }),
+        Phase::Target,
+    );
+    dragged.update(&Slider::new(volume.level.clone()));
+    idle.update(&Slider::new(brightness.level.clone()));
+    let is_dragging = |element: &dyn Element| {
+        let object = element.render_object().unwrap().as_any();
+        let slider = object.downcast_ref::<SliderRenderObject>().unwrap();
+        slider.is_dragging()
+    };
+    assert!(is_dragging(dragged.as_ref()));
+    assert!(!is_dragging(idle.as_ref()));
+    assert!(volume.level.get() > 0.7);
+    assert_eq!(brightness.level.get(), 0.0);
 }

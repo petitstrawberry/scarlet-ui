@@ -184,6 +184,8 @@ fn select_invalid_selection_shows_placeholder_and_can_be_recovered_by_keyboard()
     .create_element();
     focus(element.as_mut());
     assert_eq!(value.get(), usize::MAX);
+    // The first press opens the list, the second goes to the first option.
+    key(element.as_mut(), KeyCode::Home);
     key(element.as_mut(), KeyCode::Home);
     key(element.as_mut(), KeyCode::Enter);
     assert_eq!(value.get(), 0);
@@ -351,8 +353,10 @@ fn focused_button_paints_a_focus_ring_and_disabling_cancels_held_key() {
         .as_any_mut()
         .downcast_mut::<ButtonRenderObject>()
         .unwrap();
+    // The dispatcher sets this when the focus comes from Tab.
+    object.focus_ring = true;
     let mut ctx = PaintContext::new();
-    object.paint(&mut ctx, Point::ZERO);
+    object.paint_overlay(&mut ctx, Point::ZERO);
     assert!(ctx.commands().iter().any(|command| matches!(command, PaintCommand::StrokeRoundedRect { color, .. } if *color == crate::color::ColorPalette::default().primary())));
     object.update(&view.enabled(false));
     assert!(!object.is_focused());
@@ -424,4 +428,171 @@ fn slider_pointer_callback_rollback_updates_the_rendered_value() {
         .unwrap();
     assert_eq!(value.get(), 0.0);
     assert_eq!(object.get_value(), value.get());
+}
+
+fn slider_drag(element: &mut dyn Element, x: i32, pressed: bool) -> bool {
+    let button = MouseButton::Left;
+    let (y, click_count) = (10, 1);
+    let event = if pressed {
+        MouseEvent::ButtonPressed {
+            button,
+            x,
+            y,
+            click_count,
+        }
+    } else {
+        MouseEvent::ButtonReleased {
+            button,
+            x,
+            y,
+            click_count,
+        }
+    };
+    element.handle_event(&Event::Mouse(event), Phase::Target)
+}
+
+fn is_dragged(element: &dyn Element) -> bool {
+    let object = element.render_object().unwrap().as_any();
+    object
+        .downcast_ref::<crate::views::SliderRenderObject>()
+        .unwrap()
+        .is_dragging()
+}
+
+fn is_open(element: &dyn Element) -> bool {
+    let object = element.render_object().unwrap().as_any();
+    object
+        .downcast_ref::<crate::views::SelectRenderObject>()
+        .unwrap()
+        .is_expanded()
+}
+
+#[test]
+fn a_drag_belongs_to_one_slider_and_lasts_through_new_descriptions() {
+    // The same id by mistake, and the same value on purpose.
+    let id = crate::state::StateId::new(1);
+    let (value, other) = (State::new(id, 0.5), State::new(id, 0.5));
+    let mut first = Slider::new(value.clone()).create_element();
+    let mut second = Slider::new(other.clone()).create_element();
+    let mut third = Slider::new(value.clone()).create_element();
+    for element in [&mut first, &mut second, &mut third] {
+        element.layout(LayoutConstraints::tight(200.0, 20.0));
+    }
+    assert!(slider_drag(first.as_mut(), 150, true));
+    first.update(&Slider::new(value.clone()));
+    second.update(&Slider::new(other.clone()));
+    third.update(&Slider::new(value.clone()));
+    assert!(is_dragged(first.as_ref()));
+    assert!(!is_dragged(second.as_ref()));
+    assert!(!is_dragged(third.as_ref()));
+    assert!(value.get() > 0.7);
+    assert_eq!(other.get(), 0.5);
+    slider_drag(first.as_mut(), 150, false);
+    first.update(&Slider::new(value));
+    assert!(!is_dragged(first.as_ref()));
+}
+
+#[test]
+fn a_dragging_state_that_was_passed_in_is_followed_and_told() {
+    let value = State::new(generate_state_id(), 0.5);
+    let dragging = State::new(generate_state_id(), false);
+    let describe = || Slider::new(value.clone()).dragging_state(dragging.clone());
+    let mut element = describe().create_element();
+    element.layout(LayoutConstraints::tight(200.0, 20.0));
+    slider_drag(element.as_mut(), 150, true);
+    assert!(dragging.get());
+    element.update(&describe());
+    slider_drag(element.as_mut(), 150, false);
+    assert!(!dragging.get());
+    dragging.set(true);
+    element.update(&describe());
+    assert!(is_dragged(element.as_ref()));
+}
+
+#[test]
+fn an_open_select_stays_open_only_for_its_own_selection() {
+    let options = || vec![String::from("One"), String::from("Two")];
+    let id = crate::state::StateId::new(1);
+    let (index, other) = (State::new(id, 0), State::new(id, 0));
+    let describe = |index: &State<usize>| Select::new(options(), index.clone());
+    let mut first = describe(&index).create_element();
+    let mut second = describe(&index).create_element();
+    focus(first.as_mut());
+    key(first.as_mut(), KeyCode::Enter);
+    let again = describe(&index);
+    first.update(&again);
+    second.update(&describe(&index));
+    assert!(is_open(first.as_ref()));
+    assert!(again.expanded().get());
+    assert!(!is_open(second.as_ref()));
+
+    // Closed through the state, just before it is described once more.
+    again.expanded().set(false);
+    let again = describe(&index);
+    first.update(&again);
+    assert!(!is_open(first.as_ref()));
+    // And opened in the same way.
+    again.expanded().set(true);
+    first.update(&describe(&index));
+    assert!(is_open(first.as_ref()));
+
+    first.update(&describe(&other));
+    assert!(
+        !is_open(first.as_ref()),
+        "another selection is another list"
+    );
+    let open = describe(&other);
+    open.expanded().set(true);
+    first.update(&open);
+    assert!(is_open(first.as_ref()));
+}
+
+#[test]
+fn nothing_is_kept_of_a_slider_or_select_that_is_gone() {
+    let (value, index) = (
+        State::new(generate_state_id(), 0.5),
+        State::new(generate_state_id(), 0),
+    );
+    let slider = Slider::new(value.clone());
+    let select = Select::new(vec![String::from("One")], index.clone());
+    let kept = [
+        slider.get_dragging().downgrade(),
+        select.expanded().downgrade(),
+    ];
+    let elements = [slider.create_element(), select.create_element()];
+    drop((slider, select));
+    assert!(kept.iter().all(|state| state.with(|_| ()).is_some()));
+    drop(elements);
+    assert!(kept.iter().all(|state| state.with(|_| ()).is_none()));
+}
+
+#[test]
+fn a_description_that_was_replaced_does_not_open_its_select_again() {
+    let index = State::new(generate_state_id(), 0);
+    let describe = || Select::new(vec![String::from("One")], index.clone());
+    let (wide, narrow) = (describe(), describe().width(100.0));
+    let mut element = wide.create_element();
+    focus(element.as_mut());
+    key(element.as_mut(), KeyCode::Enter);
+    element.update(&narrow);
+    assert!(is_open(element.as_ref()));
+    key(element.as_mut(), KeyCode::Escape);
+    element.update(&wide);
+    assert!(!is_open(element.as_ref()));
+}
+
+#[test]
+fn a_slider_disabled_during_a_drag_tells_the_dragging_state() {
+    let value = State::new(generate_state_id(), 0.5);
+    let dragging = State::new(generate_state_id(), false);
+    let describe = || Slider::new(value.clone()).dragging_state(dragging.clone());
+    let mut element = describe().create_element();
+    element.layout(LayoutConstraints::tight(200.0, 20.0));
+    slider_drag(element.as_mut(), 150, true);
+    element.update(&describe().enabled(false));
+    assert!(!is_dragged(element.as_ref()));
+    assert!(!dragging.get());
+    slider_drag(element.as_mut(), 150, false);
+    element.update(&describe());
+    assert!(!is_dragged(element.as_ref()));
 }
