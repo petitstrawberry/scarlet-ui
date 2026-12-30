@@ -78,6 +78,10 @@ jobs:
         with:
           name: web-samples
           path: target/web-samples
+      - name: Install a font with characters that the samples' fonts lack
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends fonts-ipafont-gothic
       - name: Install pinned smoke dependencies
         working-directory: tools/web-smoke
         run: npm ci --ignore-scripts
