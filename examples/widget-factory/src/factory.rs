@@ -1872,6 +1872,27 @@ impl WidgetFactory {
         .alignment(Alignment::Center)
     }
 
+    fn aspect_ratio() -> impl View + Clone + use<> {
+        let tile = |mode| {
+            LANDSCAPE
+                .clone()
+                .aspect_ratio(None, mode)
+                .frame(72.0, 72.0)
+                .background(SystemColor::SurfaceVariant)
+                .clip_radius(8.0)
+        };
+        let screen = Text::new("16 : 9")
+            .text_style(TextStyle::Callout)
+            .frame(f32::INFINITY, f32::INFINITY)
+            .background(SystemColor::Blue.with_opacity(0.25))
+            .clip_radius(8.0)
+            .aspect_ratio(16.0 / 9.0, ContentMode::Fit)
+            .frame_height(72.0);
+        hstack![tile(ContentMode::Fit), tile(ContentMode::Fill), screen]
+            .spacing(8.0)
+            .alignment(Alignment::Center)
+    }
+
     fn display_page(&self) -> impl View + Clone + use<> {
         let content = vstack! {
             self.row_top(
@@ -1890,6 +1911,7 @@ impl WidgetFactory {
             self.row_top("MarkdownView", MarkdownView::new(NOTES).frame_width(self.demo_width(420.0))),
             vstack![
                 self.row("Images", Self::pictures()),
+                self.row("Aspect ratio", Self::aspect_ratio()),
                 self.row("Rectangle", self.rectangle()),
             ]
             .spacing(16.0)
