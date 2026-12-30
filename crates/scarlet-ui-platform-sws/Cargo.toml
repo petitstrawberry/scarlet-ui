@@ -2,6 +2,13 @@
 name = "scarlet-ui-platform-sws"
 version = "1.0.0"
 edition = "2024"
+description = "ScarletUI on the window server of Scarlet"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+keywords = ["gui", "ui", "scarlet", "window"]
+categories = ["gui"]
 
 [features]
 default = ["std"]

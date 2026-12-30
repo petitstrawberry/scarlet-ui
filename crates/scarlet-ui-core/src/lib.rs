@@ -185,12 +185,12 @@ pub use views::modifiers::{
     OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransformView, TransitionView,
 };
 pub use views::{
-    Alert, AlertButton, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation,
-    Drawing, GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource,
-    ListView, ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility,
-    Select, SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle,
-    TabView, Table, TableColumn, TableSort, Toast, ToastTone, Toggle, TreeView, VectorImageData,
-    VectorTriangle, VerticalSizeClass, WindowSizeClass,
+    Alert, AlertButton, Badge, BadgeView, BitmapImage, CanvasView, ContentShell, Divider,
+    DividerOrientation, Drawing, GridView, HeaderBar, HorizontalSizeClass, IconView, Image,
+    ImageFit, ImageSource, ListView, ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection,
+    ScrollbarVisibility, Select, SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem,
+    TabPane, TabStyle, TabView, Table, TableColumn, TableSort, Toast, ToastTone, Toggle, TreeView,
+    VectorImageData, VectorTriangle, VerticalSizeClass, WindowSizeClass,
 };
 pub use views::{
     Button, ChromeStyle, ElevationRole, FlowStack, GeometryReader, GlassMaterial, HStack,
@@ -199,8 +199,9 @@ pub use views::{
     WindowShadow, ZStack,
 };
 pub use views::{
-    Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, NumberField, Picker,
-    PickerStyle, SearchField, Spinner, StepValue, Stepper,
+    Calendar, CalendarFormat, Checkbox, ColorPicker, Date, DatePicker, DateTime, DateTimePicker,
+    DisclosureGroup, Gauge, GaugeStyle, NumberField, Picker, PickerStyle, RangeSlider, SearchField,
+    Spinner, StepValue, Stepper, Time, TimeFormat, TimePicker,
 };
 pub use views::{DraggableView, DropDestinationView};
 pub use views::{
@@ -289,8 +290,8 @@ pub mod prelude {
         Toast, ToastTone,
     };
     pub use crate::views::{
-        BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, Drawing, GridView,
-        HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
+        Badge, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, Drawing,
+        GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
         ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select,
         SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView,
         Table, TableColumn, TableSort, Toggle, TreeView, VectorImageData, VectorTriangle,
@@ -304,8 +305,9 @@ pub mod prelude {
         TextTone, VStack, Window, WindowContentLayout, WindowShadow, ZStack,
     };
     pub use crate::views::{
-        Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, NumberField, Picker,
-        PickerStyle, SearchField, Spinner, Stepper,
+        Calendar, CalendarFormat, Checkbox, ColorPicker, Date, DatePicker, DateTime,
+        DateTimePicker, DisclosureGroup, Gauge, GaugeStyle, NumberField, Picker, PickerStyle,
+        RangeSlider, SearchField, Spinner, Stepper, Time, TimeFormat, TimePicker,
     };
     pub use crate::views::{
         EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,

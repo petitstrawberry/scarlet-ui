@@ -1,4 +1,5 @@
 use super::date::days_in_month;
+use super::field::{self, PopupRenderObject};
 use super::{
     CalendarFormat, Control, ControlView, Date, Interaction, draw_label, fitting, label_width,
 };
@@ -7,9 +8,7 @@ use crate::accessibility::{
     AccessibilityProperties, AccessibilityRole,
 };
 use crate::color::{Color, ColorPalette};
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement};
 use crate::event::KeyCode;
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -480,18 +479,8 @@ impl View for DatePicker {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::with_view_children_and_updater(
             self.clone(),
-            |view| DatePickerRenderObject {
-                is_open: view.is_open.clone(),
-                size: Size::ZERO,
-            },
-            |object, view| {
-                // Stay open when the picker is described anew.
-                if object.is_open.get() {
-                    view.is_open.set(true);
-                }
-                object.is_open = view.is_open.clone();
-                UpdateResult::NoChange
-            },
+            |view| PopupRenderObject::new(&view.is_open, ()),
+            |object, view| object.follow(&view.is_open),
             |view| {
                 let picker = view.clone();
                 alloc::vec![Box::new(
@@ -503,40 +492,6 @@ impl View for DatePicker {
     }
 
     fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-struct DatePickerRenderObject {
-    is_open: State<bool>,
-    size: Size,
-}
-
-impl ElementRenderObject for DatePickerRenderObject {
-    fn layout(&mut self, _: LayoutConstraints) -> Size {
-        self.size
-    }
-
-    fn layout_with_children(
-        &mut self,
-        constraints: LayoutConstraints,
-        children: &mut [Box<dyn Element>],
-    ) -> Size {
-        self.size = (children.first_mut()).map_or(Size::ZERO, |child| child.layout(constraints));
-        self.size
-    }
-
-    fn size(&self) -> Size {
-        self.size
-    }
-
-    fn render(&mut self) {}
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
 }
@@ -580,59 +535,22 @@ struct DateFieldControl {
     text: String,
 }
 
-const FIELD_PADDING: f32 = 10.0;
-const FIELD_ICON: f32 = 13.0;
-
 impl Control for DateFieldControl {
     fn measure(&mut self, constraints: LayoutConstraints) -> Size {
-        let content = label_width(&self.text) + style::CONTROL_GAP + FIELD_ICON;
-        let width = (content + 2.0 * FIELD_PADDING).max(constraints.min_width);
-        Size::new(width.min(constraints.max_width), style::control_height())
+        field::measure(&self.text, constraints)
     }
 
     fn paint(&self, ctx: &mut PaintContext, bounds: Rect, state: &Interaction) {
-        let palette = ColorPalette::current();
-        let radius = style::metrics().control_radius;
-        ctx.fill_rounded_rect(bounds, radius, state.face(&palette, bounds));
-        let edge = palette.text_primary().with_opacity(0.14);
-        ctx.stroke_rounded_rect(bounds, radius, 1.0, edge);
-        let icon = Rect::from_xywh(
-            bounds.right() - FIELD_PADDING - FIELD_ICON,
-            bounds.center().y - FIELD_ICON / 2.0,
-            FIELD_ICON,
-            FIELD_ICON,
-        );
-        let x = bounds.left() + FIELD_PADDING;
-        let text = fitting(&self.text, icon.left() - style::CONTROL_GAP - x);
-        let height = bounds.size.height;
-        draw_label(
-            ctx,
-            x,
-            bounds.top(),
-            height,
-            &text,
-            state.text_color(&palette),
-        );
-        let color = if state.enabled {
-            palette.text_secondary()
-        } else {
-            palette.text_tertiary()
-        };
-        ctx.stroke_rounded_rect(icon, 2.5, 1.3, color);
-        let line = |y: f32, from: f32, to: f32| {
-            let y = icon.top() + y;
-            (
-                Point::new(icon.left() + from, y),
-                Point::new(icon.left() + to, y),
-            )
-        };
-        let (from, to) = line(4.5, 0.0, FIELD_ICON);
-        ctx.draw_line(from, to, 1.3, color);
-        let (from, to) = line(8.5, 3.5, FIELD_ICON - 3.5);
-        ctx.draw_line(from, to, 1.6, color);
-        if state.focus_ring {
-            style::keyboard_focus(ctx, bounds, radius, None);
-        }
+        field::paint(ctx, bounds, state, &self.text, |ctx, icon, color| {
+            ctx.stroke_rounded_rect(icon, 2.5, 1.3, color);
+            let mut line = |y: f32, inset: f32, width: f32| {
+                let y = icon.top() + y;
+                let from = Point::new(icon.left() + inset, y);
+                ctx.draw_line(from, Point::new(icon.right() - inset, y), width, color);
+            };
+            line(4.5, 0.0, 1.3);
+            line(8.5, 3.5, 1.6);
+        });
     }
 
     fn activate(&mut self, _at: Option<Point>) {
