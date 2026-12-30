@@ -103,15 +103,72 @@ order is kept if the drag is cancelled. To undo it, remember the order when
 The board on the "Inputs" page of the widget factory moves cards within and
 between columns this way.
 
+## Files from other applications
+
+Files that the user drags from the file manager onto the window arrive at
+destinations for `DroppedFiles`. The same code works in a browser, where they
+come from outside of the page:
+
+```rust
+use scarlet_ui_core::DroppedFiles;
+
+let area = drop_area(targeted.get())
+    .drop_destination(move |files: DroppedFiles, _at| {
+        for file in files.files() {
+            let documents = documents.clone();
+            let name = file.name().unwrap_or_default().to_owned();
+            file.read_up_to(10_000_000, move |contents| match contents {
+                Ok(contents) => add_document(&documents, name, contents),
+                Err(error) => println!("{name}: {error}"),
+            });
+        }
+    })
+    .accepts(|files| files.may_have_extension(&["txt", "md"]))
+    .on_targeted(move |on| targeted.set(on));
+```
+
+- `read` and `read_up_to` never hold up the window. The closure runs later on
+  the UI thread with all bytes of the file, or with the reason why there are
+  none. Give a limit unless you want the largest file a user could drop in
+  memory.
+- `path` tells where the file is. A browser does not tell, so it is `None`
+  there. Use it for folders, or to open a file yourself, on a thread of your
+  own.
+- `accepts`, `on_targeted` and `on_enter` work as for other values, and holding
+  files near the edge of a scroll view scrolls it. The system draws the files at
+  the pointer.
+- A browser only tells the names once the files are dropped. Until then `name`
+  is `None`, `may_have_extension` is `true`, and `media_type` may tell the kind,
+  such as `image/png`. Some browsers do not even tell the number of files. After
+  the drop, `accepts` is asked again with the names.
+
+A file that is dropped where nothing takes it is ignored. In a browser, the page
+stays open wherever on it the file lands. File inputs and other parts of the
+page that take files themselves keep working.
+
+| | Files | Where they are |
+| --- | --- | --- |
+| Windows, macOS, X11 | yes | asked from the system about 60 times a second while files are above the window |
+| Wayland | no: Winit 0.30 does not report them | |
+| Browser | yes | with each event of the browser |
+| Scarlet | not yet | |
+
+On Wayland, files arrive if the application runs through XWayland, which it does
+when it is started without `WAYLAND_DISPLAY`.
+
+A test can call `RenderingPipeline::handle_file_drag` with files made by
+`DroppedFile::from_path` or `DroppedFile::new`.
+
 ## Cost
 
 Moving the preview neither builds nor lays out any view. Only the places where
-it was and where it is are painted again.
+it was and where it is are painted again. Files from outside cost nothing until
+some are above the window.
 
 ## Limits
 
-- Values stay within one window. Files and text cannot be dragged from or to
-  other windows and applications.
+- Values stay within one window. Nothing can be dragged to other windows and
+  applications, and only files come from there, not text.
 - The shape of the pointer does not change.
 - There is no way to drag with the keyboard or a screen reader. Offer the same
   action in another way, such as a menu.
