@@ -116,6 +116,17 @@ const MAX_ACTIVITIES: usize = 16;
 /// What it costs to draw anything into a tile, in parts of the visible layer.
 const TILE_COST: f32 = 0.06;
 
+/// Where a layer with tiles that are always whole was in the frame before.
+pub(super) struct Motion {
+    cache_identity: u64,
+    scale: u32,
+    phase: [u32; 2],
+    offset: [f32; 2],
+    used: u64,
+}
+/// Tiles that were not visible for as many frames may go for the next row.
+const FRAMES_TO_KEEP: u64 = 8;
+
 /// The tiles that a layer consists of.
 #[derive(Clone, Copy)]
 struct Grid {
@@ -142,6 +153,66 @@ impl Grid {
             length(self.x, self.side[0]),
             length(self.y, self.side[1]),
         )
+    }
+
+    fn places(self) -> impl Iterator<Item = (i32, i32)> {
+        let [x0, x1] = self.x;
+        (self.y[0]..self.y[1]).flat_map(move |y| (x0..x1).map(move |x| (x, y)))
+    }
+
+    /// The row or column that is visible next when a layer goes on moving, and
+    /// how many of its tiles to draw in a frame to have them in time.
+    fn next(
+        self,
+        moved: [f32; 2],
+        bounds: FloatRect,
+        visible: FloatRect,
+        offset: [f32; 2],
+    ) -> (Self, u32) {
+        let none = (
+            Self {
+                x: [self.x[0]; 2],
+                ..self
+            },
+            0,
+        );
+        let vertical = moved[1].abs() >= moved[0].abs();
+        let axis = usize::from(vertical);
+        let (moved, side) = (moved[axis], self.side[axis] as f32);
+        let ([start, end], across) = if vertical {
+            (self.y, self.x)
+        } else {
+            (self.x, self.y)
+        };
+        let count = (across[1] - across[0]).max(0) as f32;
+        // A jump of a row and more has nothing to draw ahead for.
+        if moved == 0. || moved.abs() >= side || count == 0. || start == end {
+            return none;
+        }
+        let range = |rect: FloatRect| match vertical {
+            true => (rect.y, rect.bottom()),
+            false => (rect.x, rect.right()),
+        };
+        let ((from, to), (shown_from, shown_to)) = (range(bounds), range(visible));
+        // What is above or on the left becomes visible when the layer moves on.
+        let next = if moved > 0. { start - 1 } else { end };
+        let edge = offset[axis] + next as f32 * side;
+        if edge + side <= from || edge >= to {
+            return none;
+        }
+        // Not before it is time, as it may never become visible.
+        let distance = (edge - shown_to).max(shown_from - edge - side);
+        if distance > moved.abs() * (count + 1.) * 2. {
+            return none;
+        }
+        let each = libm::ceilf(count * moved.abs() / side).clamp(1., count);
+        let next = [next, next + 1];
+        let grid = if vertical {
+            Self { y: next, ..self }
+        } else {
+            Self { x: next, ..self }
+        };
+        (grid, each as u32)
     }
 
     fn count(&self) -> i64 {
@@ -640,6 +711,41 @@ impl SgfxPaintEncoder {
 
     /// The plan for a layer. Look it up each time, as rendering layers inside of
     /// it can insert and retire plans.
+    /// How far a layer moved since the frame before, in pixels of the output.
+    fn moved(
+        &mut self,
+        list: &DisplayList,
+        scale: u32,
+        phase: [u32; 2],
+        offset: [f32; 2],
+    ) -> [f32; 2] {
+        let now = Motion {
+            cache_identity: list.cache_identity(),
+            scale,
+            phase,
+            offset,
+            used: self.frame_serial,
+        };
+        let motions = &mut self.raster_motions;
+        if let Some(before) =
+            (motions.iter_mut()).find(|motion| motion.cache_identity == now.cache_identity)
+        {
+            let same = before.scale == scale && before.phase == phase;
+            let moved = [0, 1].map(|axis| match same {
+                true => offset[axis] - before.offset[axis],
+                false => 0.,
+            });
+            *before = now;
+            return moved;
+        }
+        if motions.len() == MAX_ACTIVITIES {
+            let oldest = (0..MAX_ACTIVITIES).min_by_key(|index| motions[*index].used);
+            motions.swap_remove(oldest.unwrap_or(0));
+        }
+        motions.push(now);
+        [0.; 2]
+    }
+
     fn layer_plan(&mut self, list: &Arc<DisplayList>, scale: u32) -> &mut LayerPlan {
         let plans = &mut self.raster_layer_plans;
         let source = Arc::downgrade(list);
@@ -864,8 +970,22 @@ impl SgfxPaintEncoder {
         tessellator.reserve(placed.min(1024) * 6);
         let mut draws = Vec::with_capacity(4);
         let separate = list.reads_backdrop();
-        for y in y0..y1 {
-            for x in x0..x1 {
+        // Filters reach into what is around, so their tiles are whole.
+        let gradual = !separate && !own_tiles && padding == 0;
+        // Drawing a row of whole tiles at once makes that one frame a heavy one.
+        // The next row is drawn a few tiles at a time before it is visible.
+        let (next, mut ahead) = if gradual || self.tile_depth > 0 {
+            (Grid { x: [x0; 2], ..grid }, 0)
+        } else {
+            let moved = self.moved(list, scale, phase, offset);
+            grid.next(moved, bounds, visible, offset)
+        };
+        let mut drew_visible = false;
+        for (grid, is_ahead) in [(grid, false), (next, true)] {
+            for (x, y) in grid.places() {
+                if is_ahead && (ahead == 0 || drew_visible) {
+                    break;
+                }
                 let tile_rect = FloatRect::new(
                     offset[0] + x as f32 * side[0] as f32,
                     offset[1] + y as f32 * side[1] as f32,
@@ -893,8 +1013,6 @@ impl SgfxPaintEncoder {
                     width: size[0],
                     height: size[1],
                 };
-                // Filters reach into what is around, so their tiles are whole.
-                let gradual = !separate && !own_tiles && padding == 0;
                 let existing = self.raster_tiles.iter().position(|tile| {
                     tile.cache_identity == list.cache_identity()
                         && tile.list != 0
@@ -908,6 +1026,9 @@ impl SgfxPaintEncoder {
                         && tile.x == x
                         && tile.y == y
                 });
+                if is_ahead && existing.is_some() {
+                    continue;
+                }
                 let slot = if let Some(slot) = existing.filter(|slot| {
                     let tile = &self.raster_tiles[*slot];
                     tile.list == list.identity()
@@ -921,10 +1042,13 @@ impl SgfxPaintEncoder {
                         .iter()
                         .enumerate()
                         .filter(|(_, tile)| tile.used != self.frame_serial && tile.room >= columns)
+                        .filter(|(_, tile)| {
+                            !is_ahead || tile.used + FRAMES_TO_KEEP <= self.frame_serial
+                        })
                         .min_by_key(|(_, tile)| tile.used)
                         .map(|(slot, _)| slot);
                     // Another width can have taken all the room.
-                    let limit = if candidate.is_some() || columns == 1 {
+                    let limit = if candidate.is_some() || columns == 1 || is_ahead {
                         pool_limit
                     } else {
                         MAX_TILES
@@ -969,6 +1093,8 @@ impl SgfxPaintEncoder {
                         self.raster_tiles.len() - 1
                     } else if let Some(slot) = candidate {
                         slot
+                    } else if is_ahead {
+                        break;
                     } else if columns > 1 {
                         self.layer_plan(list, scale).columns = 1;
                         return self.lower_cached_layer(executor, list, origin, scale, clips, full);
@@ -994,6 +1120,11 @@ impl SgfxPaintEncoder {
                     } else {
                         None
                     };
+                    if is_ahead {
+                        ahead -= 1;
+                    } else {
+                        drew_visible = true;
+                    }
                     // Commit identity only after successful rendering. Rejected
                     // submissions must never turn a partially drawn tile into a hit.
                     self.raster_tiles[slot].list = 0;
@@ -1252,6 +1383,9 @@ impl SgfxPaintEncoder {
                     };
                     slot
                 };
+                if is_ahead {
+                    continue;
+                }
                 let tile = &mut self.raster_tiles[slot];
                 tile.used = self.frame_serial;
                 // The rest of the texture can hold what it was used for before. A
@@ -2093,6 +2227,33 @@ mod tests {
             drawn.push(scrolled_tiles(&mut renderer, &layers, size, 2000));
         }
         assert_eq!(drawn[2..], [0; 8]);
+    }
+
+    #[test]
+    fn the_next_row_of_glass_tiles_is_not_drawn_at_once() {
+        let size = (2560, 1800);
+        let list = glass_page(1280., 6000.);
+        for direction in [-1., 1.] {
+            let mut renderer = SgfxPaintEncoder::new(size.0, size.1, false).unwrap();
+            let start = if direction < 0. { 0. } else { -5000. };
+            let mut draw = |distance: f32| {
+                let origin = Point::new(0., start + direction * distance);
+                scrolled_tiles(&mut renderer, &[(origin, &list)], size, 2000)
+            };
+            let first = draw(0.);
+            let row = 2560_usize.div_ceil(SIDE as usize);
+            assert!(first >= row * 4);
+            // Nothing more while nothing moves.
+            assert_eq!(draw(0.), 0);
+            // The first row can come before there was time for it.
+            let drawn: Vec<_> = (1..90).map(|step| draw(step as f32 * 40.)).collect();
+            let late = drawn.iter().skip(12).max().unwrap();
+            assert!(*late <= 2, "{direction} {drawn:?}");
+            // As many as before in all, but for one row that is ahead.
+            let rows = (89 * 80_usize).div_ceil(SIDE as usize - 64) + 2;
+            assert!(drawn.iter().sum::<usize>() <= rows * (row + 1), "{drawn:?}");
+            assert_eq!(draw(89. * 40.), 0, "nothing ahead when it stopped");
+        }
     }
 
     #[test]

@@ -272,7 +272,8 @@ fn a_page_looks_the_same_with_and_without_tiles_at_each_pixel() {
         let bounds = Rect::from_xywh(0., 0., SIDE as f32, 60. * height);
         let list = page(height, glass).into_cached_layer(bounds);
         assert!(list.raster_cache_bounds().is_some());
-        for pixels in [0, 1, 2, 3, 35, 120, 121, 700] {
+        // The later steps are even, so that the next tiles are drawn ahead.
+        for pixels in [0, 1, 2, 3, 35, 120, 200, 280, 360, 440, 520, 1500] {
             let origin = Point::new(0., -(pixels as f32) * 1000. / scale as f32);
             let worst = |a: &[u8], b: &[u8]| (a.iter().zip(b)).map(|(a, b)| a.abs_diff(*b)).max();
             let mut tiles = PaintContext::new();
