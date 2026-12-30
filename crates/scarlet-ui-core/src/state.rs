@@ -90,6 +90,13 @@ pub trait Listenable: Any {
     fn invalidation_kind(&self) -> InvalidationKind {
         InvalidationKind::Build
     }
+
+    /// Whether `other` is known to have the same value and the same subscribers,
+    /// as a clone of a state does.
+    #[doc(hidden)]
+    fn is_same_source(&self, _other: &dyn Any) -> bool {
+        false
+    }
 }
 
 impl<T: Any> Listenable for State<T> {
@@ -99,6 +106,10 @@ impl<T: Any> Listenable for State<T> {
 
     fn unsubscribe(&self, id: SubscriptionId) -> bool {
         self.unsubscribe(id)
+    }
+
+    fn is_same_source(&self, other: &dyn Any) -> bool {
+        other.downcast_ref::<Self>() == Some(self)
     }
 }
 

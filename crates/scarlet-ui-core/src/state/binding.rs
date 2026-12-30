@@ -67,6 +67,10 @@ impl<T: Any> Listenable for Binding<T> {
     fn unsubscribe(&self, id: SubscriptionId) -> bool {
         self.0.unsubscribe(id)
     }
+
+    fn is_same_source(&self, other: &dyn Any) -> bool {
+        other.downcast_ref::<Self>() == Some(self)
+    }
 }
 
 impl<T> core::fmt::Debug for Binding<T> {

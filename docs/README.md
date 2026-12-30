@@ -14,7 +14,7 @@ The repository files below are the documentation sources; the website imports th
 - [Accessibility](ACCESSIBILITY.md): screen readers, describing custom views, and testing by role and name.
 - [Animations](ANIMATIONS.md): state-driven transitions, scoped animations, interruption, and immediate updates.
 - [Sheets, alerts, popovers and tooltips](SHEETS_AND_ALERTS.md): content above the window, dismissal, and focus.
-- [Drawing](DRAWING.md): shapes, circles, lines and arcs with soft edges, and what they cost.
+- [Drawing](DRAWING.md): views that you draw yourself, shapes, circles, lines and arcs with soft edges, and what they cost.
 - [Images](IMAGES.md): JPEG, PNG and SVG pictures, reading in the background, sizes, one-color shapes, and what is supported.
 - [Images of other graphics APIs](EXTERNAL_SURFACES.md): showing a video or a 3D scene without a copy, its size, and what is shown where this is not possible.
 - [Drag and drop](DRAG_AND_DROP.md): dragging values between views, reordering, scrolling while dragging, and files from other applications.
