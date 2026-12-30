@@ -45,6 +45,16 @@ Zero on an axis stands for the size of the viewport.
 `.refreshable(refreshing, load)` lets people pull the content down from its top to
 load it again; see [Lists and grids](LISTS.md#refreshing).
 
+## Gestures
+
+A touchpad gesture belongs to the innermost view that can move in its direction,
+until it ends. One that begins over a list at its end moves the page around it,
+and so does one over a `TextView` that shows all of its text. A gesture that is
+a little diagonal still scrolls, and a view keeps it when it goes past the end.
+
+The offset keeps the fractions that a slow gesture has. The content itself is
+shown on whole pixels of the output.
+
 ## Many rows
 
 A stack lays out and keeps all of its rows. For hundreds of them or more, use

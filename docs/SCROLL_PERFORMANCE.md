@@ -283,8 +283,13 @@ with no geometry or overlay change leaves the recordings intact.
 When the inner viewport moves, the enclosing picture gets a new revision and
 repairs affected tile regions by compositing the child's cached pixels in paint
 order. Static siblings and unchanged child tiles are retained. Newly exposed
-tiles, changed content and new exact subpixel phases still require raster work;
-the cache does not promise constant work for arbitrary content.
+tiles and changed content still require raster work; the cache does not promise
+constant work for arbitrary content.
+
+A `ScrollView` keeps the fraction of its offset but shows the content on whole
+pixels of the output, so that all its positions share one set of tiles. Tiles of
+a page with glass on it are drawn whole. While such a page moves, the next row
+of them is drawn a few tiles at a time before it is visible.
 
 Tile composition keeps window-space text/image snapping through nested targets,
 including negative and fractional origins. Backdrop scratch resources are reused
