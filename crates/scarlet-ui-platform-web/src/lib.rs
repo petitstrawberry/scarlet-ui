@@ -28,8 +28,9 @@ use scarlet_ui_core::{
     renderer::{PaintBackend, RendererBackendKind},
 };
 pub use scarlet_ui_renderer_sgfx::{
-    SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject,
-    SgfxCanvasVertex, SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
+    ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SgfxCanvas, SgfxCanvasDraw,
+    SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxFrameLease,
+    SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
 };
 use std::{
     any::Any,

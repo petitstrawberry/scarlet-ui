@@ -201,7 +201,7 @@ impl SgfxTexture {
     ///
     /// The payload identifies and owns the platform image capability. A backend
     /// that recognizes it imports the image without a pixel readback or upload;
-    /// other backends reject the frame explicitly.
+    /// other backends leave the image out and draw the rest of the frame.
     pub fn external_bgra8(width: u32, height: u32, source: Arc<dyn PaintExtension>) -> Arc<Self> {
         Arc::new(Self {
             handle: SgfxTextureHandle::new(),
