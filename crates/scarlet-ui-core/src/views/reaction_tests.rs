@@ -339,22 +339,62 @@ fn dragging_along_a_bar_selects_on_release() {
 }
 
 #[test]
-fn leaving_a_bar_selects_nothing() {
-    for kind in [Bar::Bottom, Bar::Side, Bar::Tabs] {
-        let (mut host, selected) = bar(kind, 0);
-        host.settle();
-        let rest = host.screen.clone();
-        let (one, second) = (host.tab("One"), host.tab("Second"));
-        host.down(one.0, one.1);
-        host.run(5);
-        host.move_to(second.0, second.1);
-        host.run(5);
-        host.move_to(390, 150);
-        host.settle();
-        assert_eq!(host.changed_since(&rest), None, "{kind:?}");
-        host.up(390, 150);
-        host.settle();
-        assert_eq!(selected.get(), 0, "{kind:?}");
+fn leaving_a_sidebar_selects_nothing() {
+    let (mut host, selected) = bar(Bar::Side, 0);
+    host.settle();
+    let rest = host.screen.clone();
+    let (one, second) = (host.tab("One"), host.tab("Second"));
+    host.down(one.0, one.1);
+    host.run(5);
+    host.move_to(second.0, second.1);
+    host.run(5);
+    host.move_to(390, 150);
+    host.settle();
+    assert_eq!(host.changed_since(&rest), None);
+    host.up(390, 150);
+    host.settle();
+    assert_eq!(selected.get(), 0);
+}
+
+#[test]
+fn a_held_lens_follows_beside_its_bar_like_a_slider() {
+    for kind in [Bar::Bottom, Bar::Tabs] {
+        for by_touch in [false, true] {
+            let go = |host: &mut Host, phase, (x, y): (i32, i32)| match (by_touch, phase) {
+                (true, _) => host.touch(phase, x, y),
+                (false, TouchPhase::Down) => host.down(x, y),
+                (false, TouchPhase::Move) => host.move_to(x, y),
+                (false, _) => host.up(x, y),
+            };
+            let (mut host, selected) = bar(kind, 0);
+            let (one, second) = (host.tab("One"), host.tab("Second"));
+            let (third, middle) = (host.tab("Three"), HEIGHT as i32 / 2);
+            go(&mut host, TouchPhase::Down, one);
+            for step in 1..=5 {
+                let x = one.0 + (second.0 - one.0) * step / 5;
+                go(&mut host, TouchPhase::Move, (x, one.1));
+                host.run(1);
+            }
+            host.run(60);
+            let on_the_bar = host.screen.clone();
+            // Over the page, where the same place along the bar counts.
+            go(&mut host, TouchPhase::Move, (second.0, middle));
+            host.run(60);
+            let shown = host.changed_since(&on_the_bar);
+            if by_touch {
+                assert_eq!(shown, None, "{kind:?}: the lens stays");
+            }
+            go(&mut host, TouchPhase::Move, (third.0, middle));
+            host.run(3);
+            assert!(host.is_moving(), "{kind:?} touch: {by_touch}: and goes on");
+            // Beyond the end it is the last one.
+            go(&mut host, TouchPhase::Move, (WIDTH as i32 + 60, middle));
+            host.run(60);
+            assert_eq!(selected.get(), 0, "{kind:?}: nothing is chosen yet");
+            go(&mut host, TouchPhase::Up, (WIDTH as i32 + 60, middle));
+            assert_eq!(selected.get(), 2, "{kind:?} touch: {by_touch}");
+            host.settle();
+        }
     }
 }
 

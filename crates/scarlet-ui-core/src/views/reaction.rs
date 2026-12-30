@@ -18,6 +18,8 @@ const fn ms(millis: u64) -> Duration {
 
 /// A press is shown at least this long, so that a quick tap is seen as well.
 const SHORTEST_PRESS: Duration = ms(90);
+/// A strong rim inside that of the bar would look like a second frame.
+const LENS_STRENGTH: f32 = 0.45;
 /// Longer frames are taken in parts, so that a late one leads to the same end.
 const LONGEST_STEP: Duration = ms(16);
 const GLOW_FADE: Animation = Animation::ease_out(ms(220));
@@ -394,7 +396,7 @@ impl Slide {
         motion.shown = Duration::ZERO;
         motion
             .lift
-            .retarget(1.0, Some(Animation::spring(ms(340), 0.7)));
+            .retarget(1.0, Some(Animation::spring(ms(440), 0.68)));
         motion
             .span
             .retarget(item.values(), Some(Animation::spring(ms(400), 0.85)));
@@ -414,7 +416,7 @@ impl Slide {
         }
         motion
             .span
-            .retarget(target.values(), Some(Animation::spring(ms(210), 1.0)));
+            .retarget(target.values(), Some(Animation::spring(ms(270), 0.92)));
     }
 
     /// Let the mark go to where the selection is.
@@ -525,7 +527,7 @@ pub(crate) fn paint_lens(ctx: &mut PaintContext<'_>, rect: Rect, opacity: f32) {
         let tint = Color::WHITE.with_opacity(light * opacity);
         // Clear glass, but without any blur nothing would be bent.
         // A low lens would throw pieces of its label onto its own rim.
-        let strength = opacity * (rect.size.height / 64.0).min(1.0);
+        let strength = opacity * (rect.size.height / 64.0).min(1.0) * LENS_STRENGTH;
         ctx.refractive_glass_rounded_rect(rect, radius, 0.6 * opacity, tint, strength);
     } else {
         let tint = Color::WHITE.with_opacity(4.0 * light * opacity);

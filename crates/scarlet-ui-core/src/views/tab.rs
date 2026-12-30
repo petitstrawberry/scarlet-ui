@@ -737,19 +737,31 @@ impl TabViewRenderObject {
     /// Pick up the mark of the selection.
     fn grab(&mut self, at: Point) {
         if let Some(index) = self.tab_index_at(at) {
-            let home = self.tab_span(self.selected());
-            self.slide.press(home, self.tab_span(index), at.x);
+            self.hold(index, at);
         }
     }
 
-    /// Let the mark follow while the pointer or finger is on the tabs.
+    fn hold(&mut self, index: usize, at: Point) {
+        let home = self.tab_span(self.selected());
+        self.slide.press(home, self.tab_span(index), at.x);
+    }
+
+    /// The tab for what holds the mark. Like with a slider, only the place
+    /// along the bar counts, so that it can go on beside it.
+    fn held_tab_at(&self, at: Point) -> Option<usize> {
+        let last = self.labels.len().checked_sub(1)?;
+        let is_past = |index: &usize| at.x >= self.tab_rect(*index).right();
+        Some((0..last).take_while(is_past).count())
+    }
+
+    /// Let the mark follow the pointer or finger that holds it.
     fn drag(&mut self, at: Point) {
-        let Some(index) = self.tab_index_at(at) else {
-            self.slide.release();
+        let Some(index) = self.held_tab_at(at) else {
             return;
         };
+        // A drag begins with the end of the press.
         if !self.slide.is_held() {
-            self.grab(at);
+            self.hold(index, at);
         }
         let first = self.tab_span(0).center;
         let last = self.tab_span(self.labels.len() - 1).center;
@@ -761,9 +773,11 @@ impl TabViewRenderObject {
     }
 
     fn select_at(&mut self, at: Point) -> bool {
-        let Some(index) = self.tab_index_at(at) else {
-            return false;
-        };
+        self.tab_index_at(at)
+            .is_some_and(|index| self.select_index(index))
+    }
+
+    fn select_index(&mut self, index: usize) -> bool {
         if self.selected_index.get() != index {
             self.selected_index.set(index);
         }
@@ -876,14 +890,16 @@ impl TabViewRenderObject {
         match phase {
             GesturePhase::Started | GesturePhase::Moved => {
                 self.drag(at);
-                self.touch_pressed = self.tab_index_at(at).map(|index| (id, index));
+                self.touch_pressed = self.held_tab_at(at).map(|index| (id, index));
             }
             GesturePhase::Ended | GesturePhase::Cancelled => {
                 self.dragged_by = None;
                 self.touch_pressed = None;
                 self.slide.release();
-                if phase == GesturePhase::Ended {
-                    self.select_at(at);
+                if phase == GesturePhase::Ended
+                    && let Some(index) = self.held_tab_at(at)
+                {
+                    self.select_index(index);
                 }
             }
         }
@@ -1037,17 +1053,15 @@ impl ElementRenderObject for TabViewRenderObject {
                 let mut changed = hovered != self.hovered_index;
                 self.hovered_index = hovered;
                 if self.mouse_down {
-                    changed |= self.pressed_index != hovered;
-                    self.pressed_index = hovered;
+                    let held = self.held_tab_at(Point::new(x as f32, y as f32));
+                    changed |= self.pressed_index != held;
+                    self.pressed_index = held;
                 }
                 changed
             }
             MouseEvent::Exited { .. } => {
-                let changed = self.hovered_index.is_some() || self.pressed_index.is_some();
-                self.hovered_index = None;
-                self.pressed_index = None;
-                self.slide.release();
-                changed
+                // A mark that is held stays so.
+                self.hovered_index.take().is_some()
             }
             MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
@@ -1058,7 +1072,7 @@ impl ElementRenderObject for TabViewRenderObject {
                 let pressed = self.tab_index_at(Point::new(x as f32, y as f32));
                 let changed = pressed != self.pressed_index;
                 self.pressed_index = pressed;
-                self.mouse_down = true;
+                self.mouse_down = pressed.is_some();
                 self.grab(Point::new(x as f32, y as f32));
                 changed
             }
@@ -1076,10 +1090,15 @@ impl ElementRenderObject for TabViewRenderObject {
                 y,
                 ..
             } => {
-                let was_pressed = self.pressed_index.take();
-                self.mouse_down = false;
+                let at = Point::new(x as f32, y as f32);
+                let was_pressed = self.pressed_index.take().is_some();
                 self.slide.release();
-                self.select_at(Point::new(x as f32, y as f32)) || was_pressed.is_some()
+                if core::mem::take(&mut self.mouse_down)
+                    && let Some(index) = self.held_tab_at(at)
+                {
+                    return self.select_index(index);
+                }
+                self.select_at(at) || was_pressed
             }
             _ => false,
         }

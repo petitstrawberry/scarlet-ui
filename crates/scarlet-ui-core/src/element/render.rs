@@ -3085,10 +3085,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     TouchGesture::LongPress { id, x, y } => {
                         let at = Point::new(x as f32, y as f32);
                         // Whoever watches the lens for a while chooses as well.
-                        if bar.release(Holder::Touch(id))
-                            && bar.has_lens()
-                            && let Some(index) = bar.item_near(at, Holder::Touch(id))
-                        {
+                        if let Some(index) = bar.drop_lens(at, Holder::Touch(id)) {
                             choose_sidebar_item(bar, index, self.pipeline_id, self.id);
                             return true;
                         }
@@ -3105,9 +3102,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                                 bar.release(holder);
                             }
                             GesturePhase::Ended => {
-                                if bar.release(holder)
-                                    && let Some(index) = bar.item_near(at, holder)
-                                {
+                                if let Some(index) = bar.drop_lens(at, holder) {
                                     choose_sidebar_item(bar, index, self.pipeline_id, self.id);
                                 }
                             }
@@ -3997,7 +3992,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     return true;
                 }
                 MouseEvent::Exited { .. } => {
-                    render_object.relax();
+                    render_object.leave();
                     if render_object.hovered_index().is_some() {
                         render_object.set_hovered_index(None);
                         crate::pipeline::mark_element_needs_self_paint(self.pipeline_id, self.id);
@@ -4025,7 +4020,11 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     y,
                     ..
                 } => {
-                    render_object.release(Holder::Mouse);
+                    let at = Point::new(*x as f32, *y as f32);
+                    if let Some(index) = render_object.drop_lens(at, Holder::Mouse) {
+                        choose_sidebar_item(render_object, index, self.pipeline_id, self.id);
+                        return true;
+                    }
                     return activate_sidebar(render_object, *x, *y, self.pipeline_id, self.id);
                 }
                 _ => {}

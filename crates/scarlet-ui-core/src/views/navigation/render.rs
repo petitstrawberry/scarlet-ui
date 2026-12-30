@@ -45,8 +45,6 @@ const BOTTOM_BAR_TEXT_BOTTOM_INSET: f32 = 5.0;
 const CHROME_MARGIN: f32 = 8.0;
 const CHROME_GAP: f32 = 8.0;
 const FLOATING_BAR_RADIUS: f32 = 28.0;
-/// How far a finger may slip off the bar without losing the lens.
-const TOUCH_REACH: f32 = 24.0;
 /// How much larger a held row of the sidebar becomes.
 const ROW_GROWTH: f32 = 3.0;
 
@@ -543,16 +541,13 @@ impl NavigationSidebarRenderObject {
         self.item_span(self.selected_index.get())
     }
 
-    /// The item at a point, or the nearest one if the point is a little off.
-    pub(crate) fn item_near(&self, at: Point, holder: Holder) -> Option<usize> {
+    /// The item at a point. Like a slider, a bar with a lens that is held stays
+    /// so wherever the pointer goes, and only the place along it counts.
+    fn item_for(&self, at: Point, holder: Holder) -> Option<usize> {
         if let Some(index) = self.index_at_point(at.x, at.y) {
             return Some(index);
         }
-        if !self.has_lens() || self.labels.is_empty() || holder == Holder::Mouse {
-            return None;
-        }
-        let near = |value: f32, end: f32| value >= -TOUCH_REACH && value < end + TOUCH_REACH;
-        if !near(at.x, self.size.width) || !near(at.y, self.size.height) {
+        if !self.has_lens() || self.labels.is_empty() || self.held_by != Some(holder) {
             return None;
         }
         let first = self.glass_bottom_item(Point::ZERO, 0);
@@ -570,7 +565,7 @@ impl NavigationSidebarRenderObject {
     }
 
     fn grab(&mut self, at: Point, holder: Holder) {
-        let Some(index) = self.item_near(at, holder) else {
+        let Some(index) = self.item_for(at, holder) else {
             return;
         };
         if self.is_glass_bottom_bar() {
@@ -586,7 +581,7 @@ impl NavigationSidebarRenderObject {
         if self.held_by != Some(holder) {
             return;
         }
-        let Some(index) = self.item_near(at, holder) else {
+        let Some(index) = self.item_for(at, holder) else {
             self.relax();
             return;
         };
@@ -607,10 +602,24 @@ impl NavigationSidebarRenderObject {
         }
     }
 
-    /// Give up the reaction, while the button or finger can still be down.
-    pub(crate) fn relax(&mut self) {
+    /// The pointer left while its button can still be down.
+    pub(crate) fn leave(&mut self) {
+        if !self.has_lens() {
+            self.relax();
+        }
+    }
+
+    fn relax(&mut self) {
         self.slide.release();
         self.row_press.set(false);
+    }
+
+    /// The lens was let go. Return the item that it was held at.
+    pub(crate) fn drop_lens(&mut self, at: Point, holder: Holder) -> Option<usize> {
+        let index = self.item_for(at, holder);
+        (self.release(holder) && self.has_lens())
+            .then_some(index)
+            .flatten()
     }
 
     /// The press ended or was cancelled. Return whether it was this one.
@@ -888,7 +897,7 @@ impl NavigationSidebarRenderObject {
                 ctx,
                 lens,
                 radius,
-                shadow.with_opacity(shadow.a * lift),
+                shadow.with_opacity(0.45 * shadow.a * lift),
                 style::ElevationRole::Raised,
             );
             // Clear glass is not darkened by its own shadow.
