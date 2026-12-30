@@ -176,6 +176,7 @@ def normalize_api_docs(docs: Path) -> None:
         'trait.impl/scarlet_ui_core/application/trait.Application.js',
         'trait.impl/scarlet_ui_core/clipboard/trait.ClipboardProvider.js',
         'trait.impl/scarlet_ui_core/file_dialog/trait.FileDialogSession.js',
+        'trait.impl/scarlet_ui_core/file_drop/trait.FileContents.js',
         'trait.impl/scarlet_ui_core/preview/trait.PreviewSession.js',
         'trait.impl/scarlet_ui_core/preview/trait.PreviewLibrary.js',
     }
