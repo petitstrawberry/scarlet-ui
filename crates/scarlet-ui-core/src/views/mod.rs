@@ -65,7 +65,7 @@ pub use button::{Button, ButtonCallback, ButtonRenderObject};
 pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, CanvasView};
 pub use content_shell::ContentShell;
 pub use controls::{
-    Calendar, CalendarFormat, Checkbox, Date, DatePicker, DateTime, DateTimePicker,
+    Calendar, CalendarFormat, Checkbox, ColorPicker, Date, DatePicker, DateTime, DateTimePicker,
     DisclosureGroup, Gauge, GaugeStyle, Picker, PickerStyle, RangeSlider, Spinner, StepValue,
     Stepper, Time, TimeFormat, TimePicker,
 };

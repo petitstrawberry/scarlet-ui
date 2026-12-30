@@ -15,17 +15,17 @@ use core::cell::RefCell;
 const WIDTH: usize = 360;
 const HEIGHT: usize = 260;
 
-pub(super) fn state<T: Clone + 'static>(value: T) -> State<T> {
+pub(in crate::views) fn state<T: Clone + 'static>(value: T) -> State<T> {
     State::new(generate_state_id(), value)
 }
 
-pub(super) struct Host {
-    pub(super) pipeline: RenderingPipeline,
-    pub(super) screen: Vec<u32>,
+pub(in crate::views) struct Host {
+    pub(in crate::views) pipeline: RenderingPipeline,
+    pub(in crate::views) screen: Vec<u32>,
 }
 
 impl Host {
-    pub(super) fn new(content: impl View + Clone) -> Self {
+    pub(in crate::views) fn new(content: impl View + Clone) -> Self {
         let mut pipeline = RenderingPipeline::new();
         let window = Window::new("Test", content.padding(20.0)).decorated(false);
         pipeline.set_root(
@@ -56,7 +56,7 @@ impl Host {
 
     /// Present, and check that nothing old is left where only a part was drawn.
     /// Return whether anything changed.
-    pub(super) fn frame(&mut self) -> bool {
+    pub(in crate::views) fn frame(&mut self) -> bool {
         let before = self.screen.clone();
         if let Some(screen) = self.snapshot() {
             self.screen = screen;
@@ -67,13 +67,13 @@ impl Host {
         before != self.screen
     }
 
-    pub(super) fn tick(&mut self, ms: u64) -> bool {
+    pub(in crate::views) fn tick(&mut self, ms: u64) -> bool {
         self.pipeline
             .advance_visual_animations(Duration::from_millis(ms));
         self.frame()
     }
 
-    pub(super) fn key(&mut self, keycode: KeyCode) -> bool {
+    pub(in crate::views) fn key(&mut self, keycode: KeyCode) -> bool {
         let modifiers = KeyModifiers::empty();
         let pressed = Event::Keyboard(KeyEvent::Pressed { keycode, modifiers });
         let handled = self.pipeline.handle_event(&pressed);
@@ -84,12 +84,12 @@ impl Host {
         handled
     }
 
-    pub(super) fn mouse(&mut self, event: MouseEvent) {
+    pub(in crate::views) fn mouse(&mut self, event: MouseEvent) {
         self.pipeline.handle_event(&Event::Mouse(event));
         self.frame();
     }
 
-    pub(super) fn press_at(&mut self, at: Point) {
+    pub(in crate::views) fn press_at(&mut self, at: Point) {
         let (x, y) = (at.x as i32, at.y as i32);
         self.mouse(MouseEvent::Moved { x, y });
         self.mouse(MouseEvent::ButtonPressed {
@@ -100,7 +100,7 @@ impl Host {
         });
     }
 
-    pub(super) fn release_at(&mut self, at: Point) {
+    pub(in crate::views) fn release_at(&mut self, at: Point) {
         self.mouse(MouseEvent::ButtonReleased {
             button: MouseButton::Left,
             x: at.x as i32,
@@ -110,12 +110,12 @@ impl Host {
         self.tick(1000);
     }
 
-    fn click_at(&mut self, at: Point) {
+    pub(in crate::views) fn click_at(&mut self, at: Point) {
         self.press_at(at);
         self.release_at(at);
     }
 
-    pub(super) fn find(&self, role: AccessibilityRole, label: &str) -> AccessibilityNode {
+    pub(in crate::views) fn find(&self, role: AccessibilityRole, label: &str) -> AccessibilityNode {
         let tree = self.pipeline.accessibility_tree();
         let found = (tree.nodes.iter())
             .find(|node| node.properties.role == role && node.properties.label == label);
@@ -124,11 +124,15 @@ impl Host {
             .clone()
     }
 
-    fn click(&mut self, role: AccessibilityRole, label: &str) {
+    pub(in crate::views) fn click(&mut self, role: AccessibilityRole, label: &str) {
         self.click_at(self.find(role, label).bounds.center());
     }
 
-    fn act(&mut self, node: &AccessibilityNode, action: AccessibilityAction) -> bool {
+    pub(in crate::views) fn act(
+        &mut self,
+        node: &AccessibilityNode,
+        action: AccessibilityAction,
+    ) -> bool {
         let request = AccessibilityActionRequest {
             target: node.id,
             action,

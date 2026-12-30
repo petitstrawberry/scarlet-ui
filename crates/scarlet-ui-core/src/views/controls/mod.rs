@@ -3,10 +3,12 @@
 
 mod calendar;
 mod checkbox;
+mod color_picker;
 mod date;
 mod disclosure;
 mod field;
 mod gauge;
+mod hsv;
 #[cfg(test)]
 mod motion_tests;
 mod picker;
@@ -17,9 +19,12 @@ mod stepper;
 pub(super) mod tests;
 mod time;
 mod time_picker;
+#[cfg(test)]
+mod value_tests;
 
 pub use calendar::{Calendar, DatePicker};
 pub use checkbox::Checkbox;
+pub use color_picker::ColorPicker;
 pub use date::{CalendarFormat, Date};
 pub use disclosure::DisclosureGroup;
 pub use gauge::{Gauge, GaugeStyle};
