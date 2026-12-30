@@ -1093,8 +1093,8 @@ pub(crate) fn handle_text_field_keyboard(
         KeyEvent::Pressed {
             keycode: KeyCode::Char(key),
             modifiers,
-        } if let Some(revert) = Revert::of(key, modifiers) => {
-            take_back(field, render_object, revert)
+        } => {
+            Revert::of(key, modifiers).is_some_and(|revert| take_back(field, render_object, revert))
         }
         KeyEvent::Pressed {
             keycode: KeyCode::Enter,
@@ -1111,9 +1111,10 @@ pub(crate) fn handle_text_field_keyboard(
         KeyEvent::Pressed {
             keycode: keycode @ (KeyCode::Up | KeyCode::Down),
             modifiers,
-        } if modifiers == KeyModifiers::empty()
-            && let Some(number) = &field.number =>
-        {
+        } if modifiers == KeyModifiers::empty() => {
+            let Some(number) = &field.number else {
+                return false;
+            };
             render_object.step_number(&**number, keycode == KeyCode::Up);
             true
         }
