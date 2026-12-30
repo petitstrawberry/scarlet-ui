@@ -184,6 +184,8 @@ struct Shared<T, K> {
     focused: Notify<bool>,
     reveal: State<Option<(f32, f32)>>,
     viewport_height: Cell<f32>,
+    /// The height of the rows as they are now.
+    row_height: State<f32>,
     /// How often the items have been arranged.
     arranged: Cell<usize>,
 }
@@ -205,6 +207,14 @@ impl<K: Clone> Clone for Options<K> {
     }
 }
 
+impl<K> Options<K> {
+    fn wanted_row_height(&self) -> f32 {
+        let is_touch = current_input_environment().interaction_mode() == InteractionMode::Touch;
+        let default = if is_touch { TOUCH_TARGET } else { ROW_HEIGHT };
+        self.row_height.unwrap_or(default)
+    }
+}
+
 impl<T: 'static, K: Ord + Clone + Send + 'static> Shared<T, K> {
     fn new(source: Source<T, K>, options: Options<K>) -> Self {
         let own = state(None);
@@ -212,6 +222,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> Shared<T, K> {
             Selection::None => Selection::One(own.clone()),
             given => given.clone(),
         };
+        let row_height = options.wanted_row_height();
         Self {
             source,
             nodes: RefCell::new(Rc::new(Nodes::new(BTreeSet::new()))),
@@ -221,6 +232,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> Shared<T, K> {
             focused: Notify(state(false), InvalidationKind::Paint),
             reveal: state(None),
             viewport_height: Cell::new(0.0),
+            row_height: state(row_height),
             arranged: Cell::new(0),
         }
     }
@@ -235,9 +247,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> Shared<T, K> {
     }
 
     fn row_height(&self) -> f32 {
-        let is_touch = current_input_environment().interaction_mode() == InteractionMode::Touch;
-        let default = if is_touch { TOUCH_TARGET } else { ROW_HEIGHT };
-        self.options.row_height.unwrap_or(default)
+        self.row_height.get()
     }
 
     /// Start over with other items.
@@ -629,6 +639,11 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TreeRe
     }
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+        // People can have changed to using their fingers.
+        let row_height = self.shared.options.wanted_row_height();
+        if self.shared.row_height() != row_height {
+            self.shared.row_height.set(row_height);
+        }
         self.size = constraints.constrain(Size::new(constraints.max_width, constraints.max_height));
         self.size
     }
@@ -751,7 +766,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Content<T, K> {
     }
 
     fn listenables(&self) -> Vec<&dyn Listenable> {
-        vec![&self.shared.options.expanded]
+        vec![&self.shared.options.expanded, &self.shared.row_height]
     }
 
     /// Scrolling to an item or having the focus does not concern the rows.

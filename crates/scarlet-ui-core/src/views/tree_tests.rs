@@ -315,3 +315,22 @@ fn describing_it_again_the_same_changes_nothing() {
     host.frame();
     assert_eq!(names(&host)[3..5], [(2, 21), (2, 22)]);
 }
+
+#[test]
+fn rows_grow_when_people_begin_to_use_their_fingers() {
+    use crate::input_environment::{
+        InputEnvironment, install_input_environment, install_test_input_environment,
+    };
+    let _guard = install_test_input_environment(InputEnvironment::desktop());
+    let (expanded, selected) = (state(keys([])), state(None));
+    let mut host = Host::new(tree(&expanded).selection(selected.clone()));
+    assert_eq!(rows(&host)[3].bounds.size.height, ROW_HEIGHT);
+    let tablet = InputEnvironment::new(1, Some(true), None, true, false, false, false);
+    install_input_environment(tablet);
+    host.pipeline.invalidate_input_environment();
+    host.frame();
+    let bounds = rows(&host)[3].bounds;
+    assert_eq!(bounds.size.height, TOUCH_TARGET);
+    host.tap((150, bounds.center().y as i32));
+    assert_eq!(selected.get(), Some(4));
+}
