@@ -33,15 +33,7 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
-#[cfg(all(feature = "std", feature = "legacy-scarlet-std"))]
-compile_error!("scarlet-ui features `std` and `legacy-scarlet-std` are mutually exclusive");
-
-#[cfg(not(any(feature = "std", feature = "legacy-scarlet-std")))]
-compile_error!("scarlet-ui requires either the `std` or `legacy-scarlet-std` feature");
-
 extern crate alloc;
-#[cfg(not(feature = "std"))]
-extern crate scarlet_std as std;
 
 // Import procedural macros crate (derives work automatically)
 extern crate scarlet_ui_macros;
@@ -102,13 +94,6 @@ pub mod __private {
 macro_rules! logln {
     ($($arg:tt)*) => {
         std::println!($($arg)*)
-    };
-}
-
-#[cfg(not(feature = "std"))]
-macro_rules! logln {
-    ($($arg:tt)*) => {
-        scarlet_std::println!($($arg)*)
     };
 }
 

@@ -2,12 +2,8 @@
 //!
 //! Provides Canvas for drawing text, shapes, and managing glyph caches.
 
-#[cfg(not(feature = "std"))]
-use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-#[cfg(not(feature = "std"))]
-use core::sync::atomic::AtomicU32;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 #[path = "graphics/shaping.rs"]
@@ -26,10 +22,6 @@ use ab_glyph::FontVec;
 use crate::buffer::Buffer;
 use crate::color::Color;
 use crate::geometry::Rect;
-#[cfg(not(feature = "std"))]
-use crate::logln as println;
-#[cfg(not(feature = "std"))]
-use crate::os::File;
 use crate::os::Mutex;
 
 #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
@@ -44,8 +36,6 @@ use font_discovery::{DiscoveredFont, FontDiscovery};
 std::thread_local! {
     static CURRENT_SCALE_MILLI: core::cell::Cell<u32> = const { core::cell::Cell::new(1000) };
 }
-#[cfg(not(feature = "std"))]
-static CURRENT_SCALE_MILLI: AtomicU32 = AtomicU32::new(1000);
 
 /// Return the current rendering thread's UI scale in milli-units.
 pub fn current_scale_milli() -> u32 {
@@ -53,19 +43,12 @@ pub fn current_scale_milli() -> u32 {
     {
         CURRENT_SCALE_MILLI.with(|scale| scale.get())
     }
-    #[cfg(not(feature = "std"))]
-    {
-        CURRENT_SCALE_MILLI.load(Ordering::Relaxed).max(1)
-    }
 }
 
 /// Set the current rendering thread's UI scale in milli-units.
-/// Without `std`, the rendering context remains process-wide.
 pub fn set_current_scale_milli(scale_milli: u32) {
     #[cfg(feature = "std")]
     CURRENT_SCALE_MILLI.with(|scale| scale.set(scale_milli.max(1)));
-    #[cfg(not(feature = "std"))]
-    CURRENT_SCALE_MILLI.store(scale_milli.max(1), Ordering::Relaxed);
 }
 
 /// Snap a logical text origin once, on the output pixel grid.
@@ -480,16 +463,6 @@ fn glyph_cache_get_or_rasterize(
     Some(entry)
 }
 
-/// The first that is installed is the UI font, the others stand in for glyphs
-/// it does not have. M PLUS 1 has the Japanese ones and is small enough to load
-/// in every application.
-#[cfg(not(feature = "std"))]
-const FONT_PATHS: &[&str] = &[
-    "/share/fonts/Inter-Regular.ttf",
-    "/share/fonts/Mplus1-Regular.ttf",
-    "/share/fonts/JetBrainsMonoNerdFontMono-Regular.ttf",
-];
-
 static NEXT_FONT_STACK_ID: AtomicUsize = AtomicUsize::new(1);
 
 fn next_font_stack_id() -> usize {
@@ -782,46 +755,6 @@ pub fn clear_default_font_fallbacks() {
     clear_text_caches();
 }
 
-#[cfg(not(feature = "std"))]
-fn set_default_font_owned(font_bytes: Vec<u8>) -> Result<(), InvalidFont> {
-    let leaked: &'static [u8] = Box::leak(font_bytes.into_boxed_slice());
-    set_default_font(leaked)
-}
-
-#[cfg(not(feature = "std"))]
-fn add_fallback_font_owned(font_bytes: Vec<u8>) -> Result<(), InvalidFont> {
-    let leaked: &'static [u8] = Box::leak(font_bytes.into_boxed_slice());
-    add_default_font_fallback(leaked)
-}
-
-#[cfg(not(feature = "std"))]
-fn read_font_file(path: &str) -> Option<Vec<u8>> {
-    let mut file = match File::open(path) {
-        Ok(f) => f,
-        Err(e) => {
-            if crate::debug::is_enabled() {
-                println!("[scarlet-ui] Failed to open font '{}': {:?}", path, e);
-            }
-            return None;
-        }
-    };
-
-    let mut bytes = Vec::new();
-    let mut buf = [0u8; 4096];
-    loop {
-        let n = match file.read(&mut buf) {
-            Ok(n) => n,
-            Err(_) => return None,
-        };
-        if n == 0 {
-            break;
-        }
-        bytes.extend_from_slice(&buf[..n]);
-    }
-
-    Some(bytes)
-}
-
 #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
 fn load_fonts_from_rootfs_once() {
     // A caller must not observe `load_attempted` before discovery finishes:
@@ -863,34 +796,6 @@ fn load_fonts_from_rootfs() {
         state.font = Some(font);
         state.discovery = Some(discovery);
         state.cache_id = next_font_stack_id();
-    }
-}
-
-#[cfg(not(feature = "std"))]
-fn load_fonts_from_rootfs_once() {
-    let should_try = {
-        let mut state = DEFAULT_FONT.lock();
-        if state.font.is_some() || state.load_attempted {
-            false
-        } else {
-            state.load_attempted = true;
-            true
-        }
-    };
-
-    if !should_try {
-        return;
-    }
-
-    for path in FONT_PATHS {
-        let Some(bytes) = read_font_file(path) else {
-            continue;
-        };
-        if DEFAULT_FONT.lock().font.is_none() {
-            let _ = set_default_font_owned(bytes);
-        } else {
-            let _ = add_fallback_font_owned(bytes);
-        }
     }
 }
 

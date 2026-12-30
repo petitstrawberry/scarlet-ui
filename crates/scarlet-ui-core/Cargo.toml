@@ -5,7 +5,6 @@ edition = "2024"
 
 [features]
 default = ["std"]
-legacy-scarlet-std = ["dep:scarlet-std"]
 std = ["dep:fontique", "dep:raw-window-handle", "dep:unicode-script"]
 # SVG pictures in `Image`. Adds about 1.4 MB to an application.
 svg = ["std", "dep:resvg"]
@@ -14,7 +13,6 @@ preview = ["std", "dep:inventory", "dep:libloading"]
 [dependencies]
 hashbrown = { version = "=0.15.5", default-features = false, features = ["default-hasher", "inline-more"] }
 scarlet-scroll-motion = { path = "../scarlet-scroll-motion" }
-scarlet-std = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", package = "scarlet-std", optional = true }
 libm = { version = "0.2", default-features = false }
 scarlet-ui-macros = { path = "../scarlet-ui-macros" }
 scarlet-ui-icons-tabler = { path = "../scarlet-ui-icons-tabler" }

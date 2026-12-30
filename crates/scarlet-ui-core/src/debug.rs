@@ -60,16 +60,6 @@ fn repaint_boundary_log_env_enabled() -> bool {
     })
 }
 
-#[cfg(not(feature = "std"))]
-fn wheel_log_env_enabled() -> bool {
-    false
-}
-
-#[cfg(not(feature = "std"))]
-fn repaint_boundary_log_env_enabled() -> bool {
-    false
-}
-
 /// Enable focused input/frame timing via `SCARLET_UI_FRAME_LOG=1`.
 /// The environment flag is read once; ordinary frames do not allocate or log.
 pub fn frame_log_enabled() -> bool {
@@ -81,10 +71,6 @@ pub fn frame_log_enabled() -> bool {
                 .is_ok_and(|value| matches!(value.as_str(), "1" | "true"))
         })
     }
-    #[cfg(not(feature = "std"))]
-    {
-        false
-    }
 }
 
 /// Disable retained GPU paint for controlled A/B measurements.
@@ -95,10 +81,6 @@ pub fn retained_paint_enabled() -> bool {
         *ENABLED.get_or_init(|| {
             std::env::var("SCARLET_UI_RETAINED_PAINT").map_or(true, |value| value != "0")
         })
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        true
     }
 }
 

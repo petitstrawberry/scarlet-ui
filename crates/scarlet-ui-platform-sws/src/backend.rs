@@ -115,8 +115,6 @@ fn diagnostic(stage: Stage, operation: &'static str, source: impl fmt::Debug) ->
 fn log_render_error(error: &Error) {
     #[cfg(feature = "std")]
     std::println!("[ScarletUI SGFX] frame failed: {error}");
-    #[cfg(not(feature = "std"))]
-    scarlet_std::println!("[ScarletUI SGFX] frame failed: {error}");
 }
 
 /// Result returned by the SWS SGFX paint backend.

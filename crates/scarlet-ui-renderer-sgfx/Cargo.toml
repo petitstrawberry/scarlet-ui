@@ -5,9 +5,6 @@ edition = "2024"
 
 [features]
 default = ["std"]
-legacy-scarlet-std = [
-    "scarlet-ui-core/legacy-scarlet-std",
-]
 std = [
     "scarlet-ui-core/std",
     "sgfx/std",

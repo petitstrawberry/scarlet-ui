@@ -26,46 +26,19 @@ std::thread_local! {
     };
 }
 
-#[cfg(not(feature = "std"))]
-static CURRENT: crate::os::Mutex<BTreeMap<u32, PendingBuilds>> =
-    crate::os::Mutex::new(BTreeMap::new());
-#[cfg(not(feature = "std"))]
-static HAS_PENDING: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
 fn replace_pending(pending: Option<PendingBuilds>) -> Option<PendingBuilds> {
     #[cfg(feature = "std")]
     {
         CURRENT.with(|current| current.replace(pending))
     }
-    #[cfg(not(feature = "std"))]
-    {
-        if pending.is_none() && !HAS_PENDING.load(core::sync::atomic::Ordering::Relaxed) {
-            return None;
-        }
-        let task = std::task::getpid();
-        let mut current = CURRENT.lock();
-        let previous = match pending {
-            Some(pending) => current.insert(task, pending),
-            None => current.remove(&task),
-        };
-        HAS_PENDING.store(!current.is_empty(), core::sync::atomic::Ordering::Relaxed);
-        previous
-    }
 }
 
 // Only inspect/copy metadata in this callback. Never invoke Element or View
-// code while a RefCell borrow or the legacy task-map mutex is held.
+// code while the RefCell borrow is held.
 fn with_pending<R>(inspect: impl FnOnce(Option<&mut PendingBuilds>) -> R) -> R {
     #[cfg(feature = "std")]
     {
         CURRENT.with(|current| inspect(current.borrow_mut().as_mut()))
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        if !HAS_PENDING.load(core::sync::atomic::Ordering::Relaxed) {
-            return inspect(None);
-        }
-        inspect(CURRENT.lock().get_mut(&std::task::getpid()))
     }
 }
 

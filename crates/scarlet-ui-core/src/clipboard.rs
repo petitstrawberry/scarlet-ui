@@ -135,8 +135,6 @@ impl TextClipboard {
                     "clipboard provider failed".into(),
                 ))
             });
-            #[cfg(not(feature = "std"))]
-            let result = operation(release.0.provider.as_ref());
             // Publish readiness only after the service can accept the next op.
             drop(release);
             complete(&completion, result);
@@ -144,11 +142,6 @@ impl TextClipboard {
         #[cfg(feature = "std")]
         let started = std::thread::Builder::new()
             .name("text-clipboard".into())
-            .spawn(task)
-            .map(|thread| drop(thread))
-            .map_err(|_| ());
-        #[cfg(not(feature = "std"))]
-        let started = scarlet_std::thread::Builder::new()
             .spawn(task)
             .map(|thread| drop(thread))
             .map_err(|_| ());

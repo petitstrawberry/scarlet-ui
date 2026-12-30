@@ -6,8 +6,6 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 extern crate alloc;
-#[cfg(not(feature = "std"))]
-extern crate scarlet_std as std;
 
 mod backend;
 mod backing_refresh;
@@ -103,13 +101,6 @@ macro_rules! logln {
     }};
 }
 
-#[cfg(not(feature = "std"))]
-macro_rules! logln {
-    ($($arg:tt)*) => {
-        scarlet_std::println!($($arg)*)
-    };
-}
-
 const DEFAULT_SCALE_MILLI: u32 = 1000;
 const ACTIVATION_TOKEN_ENV: &str = "SWS_ACTIVATION_TOKEN";
 static ACTIVATION_TOKEN_CONSUMED: AtomicBool = AtomicBool::new(false);
@@ -133,8 +124,6 @@ fn sgfx_event_epoch_is_stale(backend_lost: Option<u32>, event_epoch: u32) -> boo
 
 #[cfg(feature = "std")]
 const DOUBLE_CLICK_THRESHOLD: Duration = Duration::from_millis(500);
-#[cfg(not(feature = "std"))]
-const DOUBLE_CLICK_EVENT_THRESHOLD: u64 = 20;
 const DOUBLE_CLICK_DISTANCE: i32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,11 +155,6 @@ fn renderer_backend_environment_value() -> Option<String> {
     std::env::var("SCARLET_UI_BACKEND").ok()
 }
 
-#[cfg(not(feature = "std"))]
-fn renderer_backend_environment_value() -> Option<String> {
-    std::env::var("SCARLET_UI_BACKEND")
-}
-
 fn sgfx_backend_override_requested() -> bool {
     !matches!(
         sgfx::BackendPreference::from_environment(),
@@ -181,11 +165,6 @@ fn sgfx_backend_override_requested() -> bool {
 #[cfg(feature = "std")]
 fn activation_token_environment_value() -> Option<String> {
     std::env::var(ACTIVATION_TOKEN_ENV).ok()
-}
-
-#[cfg(not(feature = "std"))]
-fn activation_token_environment_value() -> Option<String> {
-    std::env::var(ACTIVATION_TOKEN_ENV)
 }
 
 fn take_launch_activation_token(window_type: u32) -> Option<String> {
@@ -636,10 +615,6 @@ struct ClickState {
     last_y: i32,
     #[cfg(feature = "std")]
     last_time: Option<Instant>,
-    #[cfg(not(feature = "std"))]
-    last_tick: u64,
-    #[cfg(not(feature = "std"))]
-    current_tick: u64,
     last_count: u8,
     active_button: Option<MouseButton>,
     active_count: u8,
@@ -653,10 +628,6 @@ impl Default for ClickState {
             last_y: 0,
             #[cfg(feature = "std")]
             last_time: None,
-            #[cfg(not(feature = "std"))]
-            last_tick: 0,
-            #[cfg(not(feature = "std"))]
-            current_tick: 0,
             last_count: 0,
             active_button: None,
             active_count: 1,
@@ -676,14 +647,6 @@ impl ClickState {
                 .last_time
                 .is_some_and(|last_time| now.duration_since(last_time) <= DOUBLE_CLICK_THRESHOLD);
             self.last_time = Some(now);
-            soon
-        };
-        #[cfg(not(feature = "std"))]
-        let soon_enough = {
-            self.current_tick = self.current_tick.saturating_add(1);
-            let soon =
-                self.current_tick.saturating_sub(self.last_tick) <= DOUBLE_CLICK_EVENT_THRESHOLD;
-            self.last_tick = self.current_tick;
             soon
         };
         let count = if same_button && close_enough && soon_enough {
@@ -2693,8 +2656,7 @@ impl PlatformWindow for SWSPlatformWindow {
             return Ok(());
         }
         let scale = self.scale_milli.max(1) as f32 / 1000.0;
-        // These coordinates are nonnegative. Round without std-only float
-        // methods so legacy no_std desktop applications use the same API.
+        // These coordinates are nonnegative, so adding a half rounds them.
         let pixels = |value: f32| ((value * scale).max(0.0) + 0.5) as u32;
         let physical: Vec<_> = regions
             .iter()

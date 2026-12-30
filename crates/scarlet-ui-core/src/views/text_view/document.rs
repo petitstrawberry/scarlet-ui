@@ -26,8 +26,8 @@ pub struct TextDocument {
 #[derive(Debug, Default)]
 struct DocumentSnapshot {
     root: tree::Root,
-    // Race-safe, alloc-only initialization also supports legacy Scarlet. Two
-    // concurrent first readers may compute equivalent text; one result is kept.
+    // Race-safe initialization. Two concurrent first readers may compute
+    // equivalent text; one result is kept.
     flat: OnceBox<String>,
 }
 

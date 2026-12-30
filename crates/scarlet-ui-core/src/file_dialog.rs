@@ -5,14 +5,12 @@ use core::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "std")]
 use std::path::{Path, PathBuf};
 
-/// Platform path without lossy UTF-8 conversion. Normal std builds preserve
-/// native `PathBuf`/`OsString`; the legacy Scarlet runtime uses UTF-8 paths.
+/// Platform path without lossy UTF-8 conversion. Preserves the native
+/// `PathBuf`/`OsString`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileDialogPath {
     #[cfg(feature = "std")]
     inner: PathBuf,
-    #[cfg(not(feature = "std"))]
-    inner: String,
 }
 impl FileDialogPath {
     pub fn is_absolute(&self) -> bool {
@@ -20,29 +18,17 @@ impl FileDialogPath {
         {
             self.inner.is_absolute()
         }
-        #[cfg(not(feature = "std"))]
-        {
-            self.inner.starts_with('/')
-        }
     }
     pub fn to_str(&self) -> Option<&str> {
         #[cfg(feature = "std")]
         {
             self.inner.to_str()
         }
-        #[cfg(not(feature = "std"))]
-        {
-            Some(&self.inner)
-        }
     }
     fn contains_nul(&self) -> bool {
         #[cfg(feature = "std")]
         {
             self.inner.to_string_lossy().contains('\0')
-        }
-        #[cfg(not(feature = "std"))]
-        {
-            self.inner.contains('\0')
         }
     }
     #[cfg(feature = "std")]
@@ -439,8 +425,6 @@ mod tests {
         // A rooted Unix path is not absolute on Windows (it lacks a drive).
         #[cfg(feature = "std")]
         let directory = FileDialogPath::from(std::env::temp_dir());
-        #[cfg(not(feature = "std"))]
-        let directory = FileDialogPath::from("/tmp");
         options.initial_directory = Some(directory);
         for name in ["", "../x", "..", "a/b", "a\\b", "a\0b"] {
             options.default_name = Some(name.into());
@@ -462,8 +446,6 @@ mod tests {
         assert_eq!(options.validate(), Ok(()));
         #[cfg(feature = "std")]
         let directory = FileDialogPath::from(std::env::temp_dir().join("project"));
-        #[cfg(not(feature = "std"))]
-        let directory = FileDialogPath::from("/tmp/project");
         options.initial_directory = Some(directory);
         options.title = "Open project folder".into();
         assert_eq!(options.validate(), Ok(()));

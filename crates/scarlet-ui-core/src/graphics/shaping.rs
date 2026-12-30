@@ -141,7 +141,7 @@ impl LayoutCache {
         self.bytes += bytes;
     }
 }
-// Lazy allocation keeps the no_std path and avoids a process-global font owner.
+// Lazy allocation avoids a process-global font owner.
 static LAYOUTS: Mutex<Option<LayoutCache>> = Mutex::new(None);
 struct PlanEntry {
     face: usize,

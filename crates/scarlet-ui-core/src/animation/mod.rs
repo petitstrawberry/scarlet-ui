@@ -54,24 +54,10 @@ std::thread_local! {
     };
 }
 
-// The legacy runtime has no typed TLS. Getpid identifies the calling task in
-// that runtime, so detached workers cannot inherit the UI task's transaction.
-#[cfg(not(feature = "std"))]
-static CURRENT: crate::os::Mutex<alloc::collections::BTreeMap<u32, Transaction>> =
-    crate::os::Mutex::new(alloc::collections::BTreeMap::new());
-
 pub(crate) fn current_transaction() -> Transaction {
     #[cfg(feature = "std")]
     {
         CURRENT.with(|current| current.get())
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        CURRENT
-            .lock()
-            .get(&std::task::getpid())
-            .copied()
-            .unwrap_or_default()
     }
 }
 
@@ -79,16 +65,6 @@ fn replace_transaction(transaction: Transaction) -> Transaction {
     #[cfg(feature = "std")]
     {
         CURRENT.with(|current| current.replace(transaction))
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        let mut current = CURRENT.lock();
-        let task = std::task::getpid();
-        if transaction == Transaction::default() {
-            current.remove(&task).unwrap_or_default()
-        } else {
-            current.insert(task, transaction).unwrap_or_default()
-        }
     }
 }
 

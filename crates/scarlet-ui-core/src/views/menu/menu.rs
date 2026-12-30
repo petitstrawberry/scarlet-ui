@@ -534,8 +534,6 @@ impl crate::element::ElementRenderObject for MenuRenderObject {
                     // Draw separator line
                     #[cfg(feature = "std")]
                     let sep_y = (current_y + MENU_SEPARATOR_ROW_HEIGHT / 2.0).floor() as i32;
-                    #[cfg(not(feature = "std"))]
-                    let sep_y = libm::floorf(current_y + MENU_SEPARATOR_ROW_HEIGHT / 2.0) as i32;
                     canvas.fill_rect(
                         MENU_TEXT_INSET as i32,
                         sep_y,
@@ -703,8 +701,6 @@ impl MenuRenderObject {
             if matches!(item.action, MenuAction::Separator) {
                 #[cfg(feature = "std")]
                 let separator_offset = (MENU_SEPARATOR_ROW_HEIGHT / 2.0).floor();
-                #[cfg(not(feature = "std"))]
-                let separator_offset = libm::floorf(MENU_SEPARATOR_ROW_HEIGHT / 2.0);
                 ctx.fill_rect(
                     Rect::from_xywh(
                         origin.x + MENU_TEXT_INSET,

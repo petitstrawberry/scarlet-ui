@@ -6,12 +6,6 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
-#[cfg(all(feature = "std", feature = "legacy-scarlet-std"))]
-compile_error!("`std` and `legacy-scarlet-std` are mutually exclusive");
-
-#[cfg(not(any(feature = "std", feature = "legacy-scarlet-std")))]
-compile_error!("either `std` or `legacy-scarlet-std` must be enabled");
-
 extern crate alloc;
 
 mod canvas;

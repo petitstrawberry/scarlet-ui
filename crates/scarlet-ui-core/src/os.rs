@@ -18,11 +18,6 @@ impl<T> Mutex<T> {
     }
 }
 
-#[cfg(not(feature = "std"))]
-pub use scarlet_std::fs::File;
-#[cfg(not(feature = "std"))]
-pub use scarlet_std::sync::Mutex;
-
 /// Run work on a detached thread.
 ///
 /// This is used for callbacks that may perform blocking IPC or filesystem I/O
@@ -33,15 +28,6 @@ where
     F: FnOnce() + Send + 'static,
 {
     drop(std::thread::spawn(task));
-}
-
-/// Run work on a detached Scarlet userspace thread.
-#[cfg(not(feature = "std"))]
-pub fn spawn_detached<F>(task: F)
-where
-    F: FnOnce() + Send + 'static,
-{
-    drop(scarlet_std::thread::spawn(task));
 }
 
 /// Defer a callback to a browser microtask. Browser callbacks must not block.
