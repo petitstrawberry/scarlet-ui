@@ -12,7 +12,8 @@
 //!   can come out wrong, and a face that is shaped for the first time after
 //!   that can panic. If the file got shorter, reading beyond its new end ends
 //!   the process on Unix.
-//! - Windows does not let a font be removed or written over while it is mapped.
+//! - Windows refuses to shorten a file while it is mapped, and can refuse to
+//!   remove it.
 
 use ab_glyph::{
     CodepointIdIter, Font, FontArc, FontRef, GlyphId, GlyphSvg, InvalidFont, Outline, v2,
