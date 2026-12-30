@@ -1011,6 +1011,20 @@ pub trait ViewExt: View {
         crate::environment::EnvironmentView::changing(self, move |outer| outer.with_tint(color))
     }
 
+    /// Decide whether this view and everything inside it keeps movement to a
+    /// minimum, whatever the system says.
+    ///
+    /// `false` is for movement that is what the view is about, such as in a
+    /// game. See [`ReduceMotion`](crate::ReduceMotion) for what it changes.
+    fn reduce_motion(self, reduces: bool) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::environment::EnvironmentView::changing(self, move |outer| {
+            outer.with_reduced_motion(reduces)
+        })
+    }
+
     /// Change the look of what appears above the window from inside this view:
     /// alerts, sheets, popovers, tooltips, menus and the options of a select.
     ///

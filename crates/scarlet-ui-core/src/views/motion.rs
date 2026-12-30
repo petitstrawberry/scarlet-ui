@@ -3,7 +3,9 @@
 //! Their state changes at once, and so do input and accessibility. Only the
 //! picture follows, and only while it does is there anything to animate.
 
-use crate::animation::{Animated, Animation, current_transaction};
+use crate::animation::{Animatable, Animated, Animation, current_transaction};
+use crate::environment::EnvironmentKey;
+use crate::system_preferences::ReduceMotion;
 use core::time::Duration;
 
 /// One frame. Motion begins this far in, so that the frame that answers the
@@ -19,8 +21,26 @@ pub(crate) fn press_animation(pressed: bool) -> Animation {
     }
 }
 
-/// Move a value to a target, unless the change asks for no animation.
+/// The animation of what moves, turns or changes its size, which happens at
+/// once where motion is reduced.
+pub(crate) fn movement(animation: Option<Animation>) -> Option<Animation> {
+    animation.filter(|_| !ReduceMotion::current())
+}
+
+/// End movement that began before motion was reduced. Return whether anything
+/// looks different.
+pub(crate) fn arrive<T: Animatable>(value: &mut Animated<T>) -> bool {
+    value.is_active() && ReduceMotion::current() && value.finish()
+}
+
+/// Move a value to a target, unless the change asks for no animation or motion
+/// is reduced.
 pub(crate) fn move_to(value: &mut Animated<f32>, target: f32, animation: Option<Animation>) {
+    fade_to(value, target, movement(animation));
+}
+
+/// The same for what does not move, such as an opacity.
+pub(crate) fn fade_to(value: &mut Animated<f32>, target: f32, animation: Option<Animation>) {
     let animation = animation.filter(|_| !current_transaction().disables_animations);
     if value.retarget(target, animation) {
         value.advance(HEAD_START);
@@ -51,7 +71,7 @@ impl Reveal {
     pub fn set_open(&mut self, open: bool, animates: bool) {
         let fade = Animation::ease_out(Duration::from_millis(if open { 80 } else { 100 }));
         let end = if open { 1.0 } else { 0.0 };
-        move_to(&mut self.shown, end, animates.then_some(fade));
+        fade_to(&mut self.shown, end, animates.then_some(fade));
     }
 
     /// Whether there is still anything to draw.

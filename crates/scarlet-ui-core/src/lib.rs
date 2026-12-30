@@ -75,6 +75,7 @@ pub mod renderer;
 pub mod scene;
 mod schedule;
 pub mod state;
+pub mod system_preferences;
 #[cfg(test)]
 pub(crate) mod testing;
 pub mod view;
@@ -167,6 +168,7 @@ pub use schedule::{TimerHandle, after, every, run_on_ui_thread};
 pub use state::{
     Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId, generate_state_id,
 };
+pub use system_preferences::{ReduceMotion, SystemPreferences, update_system_preferences};
 pub use view::{View, ViewExt, ViewKey};
 pub use views::AnyView;
 pub use views::modifiers::{
@@ -260,6 +262,7 @@ pub mod prelude {
     };
     pub use crate::schedule::{TimerHandle, after, every, run_on_ui_thread};
     pub use crate::state::{Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId};
+    pub use crate::system_preferences::{ReduceMotion, SystemPreferences};
     pub use crate::view::{View, ViewExt, ViewKey};
     pub use crate::views::AnyView;
     pub use crate::views::modifiers::AccessibilityChildren;

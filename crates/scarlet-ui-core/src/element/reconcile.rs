@@ -14,6 +14,34 @@ fn keys_match(element: &dyn Element, view: &dyn View) -> bool {
     element.view_key() == view.key()
 }
 
+std::thread_local! {
+    static DESCRIBES_ALL: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+fn describe_all(all: bool) -> bool {
+    DESCRIBES_ALL.replace(all)
+}
+
+fn describes_all() -> bool {
+    DESCRIBES_ALL.get()
+}
+
+/// While this exists and `all` is set, views are described again even if they
+/// are the same as before: something changed that they cannot tell.
+pub(crate) struct Describing(bool);
+
+impl Describing {
+    pub(crate) fn new(all: bool) -> Self {
+        Self(describe_all(all))
+    }
+}
+
+impl Drop for Describing {
+    fn drop(&mut self) {
+        describe_all(self.0);
+    }
+}
+
 /// Whether an element showing `current`, described in `environment`, can be left
 /// as it is. States that it listens to update it by themselves.
 pub(super) fn update_changes_nothing(
@@ -25,6 +53,7 @@ pub(super) fn update_changes_nothing(
         && environment.is_current()
         // Running animations have to end.
         && !crate::animation::current_transaction().disables_animations
+        && !describes_all()
 }
 
 fn update_retained_child(

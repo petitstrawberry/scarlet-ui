@@ -5,10 +5,12 @@
 
 use crate::animation::{Animatable, Animated, Animation, current_transaction};
 use crate::color::{Color, ColorPalette, ColorScheme};
+use crate::environment::EnvironmentKey;
 use crate::geometry::{Affine, EdgeInsets, Offset, Point, Rect, Size};
 use crate::glass::{GlassLens, GlassQuality, glass_quality};
 use crate::input_environment::{InteractionMode, current_input_environment};
 use crate::renderer::PaintContext;
+use crate::system_preferences::ReduceMotion;
 use crate::views::style;
 use alloc::boxed::Box;
 use core::time::Duration;
@@ -74,12 +76,15 @@ impl Press {
         }
         motion.shown = Duration::ZERO;
         motion.relaxes = false;
-        motion
-            .width
-            .retarget(1.0, Some(Animation::spring(ms(240), 0.8)));
-        motion
-            .height
-            .retarget(1.0, Some(Animation::spring(ms(270), 0.75)));
+        // Where motion is reduced only the light answers.
+        if !ReduceMotion::current() {
+            motion
+                .width
+                .retarget(1.0, Some(Animation::spring(ms(240), 0.8)));
+            motion
+                .height
+                .retarget(1.0, Some(Animation::spring(ms(270), 0.75)));
+        }
         // The light comes at once, before anything has moved.
         motion.glow = Animated::new(1.0);
     }
@@ -435,10 +440,15 @@ impl SlideMotion {
     }
 }
 
+/// Whether the mark is at the selected item at all times.
+fn rests() -> bool {
+    current_transaction().disables_animations || ReduceMotion::current()
+}
+
 impl Slide {
     /// The selection changed from the item at `from` to the one at `to`.
     pub(crate) fn start(&mut self, from: Span, to: Span) {
-        if current_transaction().disables_animations {
+        if rests() {
             self.0 = None;
         } else {
             // At once, or the mark would be seen in its new place first.
@@ -454,7 +464,7 @@ impl Slide {
     /// Pick up the mark, which rests at `home`, at the item that was pressed.
     /// `at` is where along the bar.
     pub(crate) fn press(&mut self, home: Span, item: Span, at: f32) {
-        if current_transaction().disables_animations {
+        if rests() {
             return;
         }
         let motion = self.0.get_or_insert_with(|| SlideMotion::at(home));

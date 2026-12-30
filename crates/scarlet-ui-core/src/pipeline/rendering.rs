@@ -455,6 +455,14 @@ impl RenderingPipeline {
         }
     }
 
+    /// Describe everything anew after a change that no view can tell.
+    pub(crate) fn invalidate_descriptions(&mut self) {
+        if let Some(root) = self.element_tree.root() {
+            let id = root.id();
+            self.pipeline_owner.mark_needs_full_build(id);
+        }
+    }
+
     /// Extract window information from the element tree
     ///
     /// This searches the element tree for a Window View and extracts
