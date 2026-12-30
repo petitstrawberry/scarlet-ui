@@ -219,15 +219,20 @@ pub(crate) fn presented_by(layer: &dyn Element, presenter: ElementId) -> bool {
 }
 
 /// Put the panel of `layer`, a child of a window, next to the presenting view,
-/// whose bounds are given in window coordinates. The presenter was laid out in
-/// the same pass, so this comes after it. Returns the element that changed.
-pub(crate) fn place_anchored(layer: &mut dyn Element, anchor: Rect) -> Option<ElementId> {
+/// whose bounds are given in window coordinates, and its own `size` without the
+/// effects around it. The presenter was laid out in the same pass, so this comes
+/// after it. Returns the element that changed.
+pub(crate) fn place_anchored(
+    layer: &mut dyn Element,
+    anchor: Rect,
+    size: Size,
+) -> Option<ElementId> {
     let origin = layer.position();
     let anchor = Rect::new(
         Point::new(anchor.left() - origin.x, anchor.top() - origin.y),
         anchor.size,
     );
-    replace_panel(layer, |object| object.follow_anchor(anchor)).map(|(layer, _)| layer)
+    replace_panel(layer, |object| object.follow_anchor(anchor, size)).map(|(layer, _)| layer)
 }
 
 /// Put the preview of a drag, a child of a window, where the drag is now.
@@ -801,6 +806,8 @@ pub(crate) struct ModalLayerRenderObject {
     at_bottom: bool,
     /// Bounds of the presenting view, once it was laid out.
     anchor: Option<Rect>,
+    /// The size of that view without the effects around it.
+    anchor_size: Size,
     /// Those to place the panel by, which do not change with the size of the
     /// view.
     held: Rect,
@@ -815,8 +822,9 @@ impl ModalLayerRenderObject {
     /// Take the new bounds of the presenting view. The panel goes where the view
     /// goes, but stays in place while the view gets another size, as a field does
     /// when a value is chosen in the panel.
-    fn follow_anchor(&mut self, new: Rect) {
+    fn follow_anchor(&mut self, new: Rect, new_size: Size) {
         let old = self.anchor.replace(new);
+        let old_size = core::mem::replace(&mut self.anchor_size, new_size);
         let places_anew = core::mem::take(&mut self.places_anew);
         let Some(old) = old.filter(|_| !places_anew) else {
             self.held = new;
@@ -824,11 +832,15 @@ impl ModalLayerRenderObject {
         };
         let is_beside = matches!(self.edge, Some(Edge::Leading | Edge::Trailing));
         // The start and the length of what to hold in one direction.
-        let follow = |held: (f32, f32), old: (f32, f32), new: (f32, f32), faces: bool| {
+        let follow = |held: (f32, f32), old: (f32, f32), new: (f32, f32), same, faces: bool| {
             let is_away = held.0 > new.0 + new.1 || held.0 + held.1 < new.0;
-            // Moving a rectangle can round its size.
-            if (old.1 - new.1).abs() < 0.01 {
-                (held.0 + new.0 - old.0, held.1)
+            if held.1 <= 0.0 || old.1 <= 0.0 {
+                // An effect had made it vanish.
+                new
+            } else if same {
+                // It was moved, or scaled together with what is around it.
+                let scale = new.1 / old.1;
+                (new.0 + (held.0 - old.0) * scale, held.1 * scale)
             } else if is_away {
                 new
             } else if faces {
@@ -841,8 +853,10 @@ impl ModalLayerRenderObject {
         };
         let across = |rect: Rect| (rect.left(), rect.size.width);
         let down = |rect: Rect| (rect.top(), rect.size.height);
-        let (left, width) = follow(across(self.held), across(old), across(new), is_beside);
-        let (top, height) = follow(down(self.held), down(old), down(new), !is_beside);
+        let same = old_size.width == new_size.width;
+        let (left, width) = follow(across(self.held), across(old), across(new), same, is_beside);
+        let same = old_size.height == new_size.height;
+        let (top, height) = follow(down(self.held), down(old), down(new), same, !is_beside);
         self.held = Rect::from_xywh(left, top, width, height);
     }
 

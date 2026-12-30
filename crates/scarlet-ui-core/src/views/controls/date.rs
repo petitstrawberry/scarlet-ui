@@ -236,12 +236,24 @@ impl CalendarFormat {
     /// Whether both write days in the same way.
     pub(super) fn writes_as(&self, other: &Self) -> bool {
         match (self.language, other.language) {
-            (None, None) => Rc::ptr_eq(&self.date, &other.date),
+            // A function that is made anew for each frame often does the same.
+            (None, None) => {
+                let days = [(1, 1), (5, 9), (9, 28), (12, 31)];
+                Rc::ptr_eq(&self.date, &other.date)
+                    || days.into_iter().all(|(month, day)| {
+                        let day = Date {
+                            year: 2028,
+                            month,
+                            day,
+                        };
+                        (self.date)(day) == (other.date)(day)
+                    })
+            }
             (own, other) => own == other,
         }
     }
 
-    /// The width of the widest day. All years have four digits.
+    /// The width of the widest day in years of four digits.
     pub(super) fn widest_date(&self, width: &dyn Fn(&str) -> f32) -> f32 {
         // A leap year.
         let day = |month, day| Date {
@@ -250,7 +262,10 @@ impl CalendarFormat {
             day,
         };
         let text = |date| (self.date)(date);
-        let Some((month, room)) = widest((1..=12).map(|month| day(month, 28)), text, width) else {
+        // Late in each month and on the same weekday, so that only the names of
+        // the months make a difference.
+        let months = (1..=12).map(|month| day(month, 28 - day(month, 28).weekday()));
+        let Some((month, room)) = widest(months, text, width) else {
             return 0.0;
         };
         if self.language.is_some() {

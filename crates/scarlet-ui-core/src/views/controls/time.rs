@@ -167,10 +167,16 @@ impl TimeFormat {
     }
 
     /// Whether both write times in the same way.
-    pub(super) fn writes_as(&self, other: &Self) -> bool {
+    pub(super) fn writes_as(&self, other: &Self, seconds: bool) -> bool {
         let same_text = match (&self.text, &other.text) {
             (None, None) => true,
-            (Some(own), Some(other)) => Rc::ptr_eq(own, other),
+            // A function that is made anew for each frame often does the same.
+            (Some(own), Some(other)) => {
+                let times = [0, 9 * 3600 + 5 * 60, 12 * 3600, 23 * 3600 + 59 * 60 + 48];
+                Rc::ptr_eq(own, other)
+                    || (times.into_iter().map(|at| Time { seconds: at }))
+                        .all(|time| own(time, seconds) == other(time, seconds))
+            }
             _ => false,
         };
         same_text
@@ -199,7 +205,9 @@ impl TimeFormat {
             }
             best
         };
-        let hour = take(&mut (0..24).map(|hour| time(hour, 0, 0))).hour();
+        // Full hours can have words of their own, such as noon.
+        take(&mut (0..24).map(|hour| time(hour, 0, 0)));
+        let hour = take(&mut (0..24).map(|hour| time(hour, 58, 0))).hour();
         let minute = take(&mut (0..60).map(|minute| time(hour, minute, 0))).minute();
         if seconds {
             take(&mut (0..60).map(|second| time(hour, minute, second)));

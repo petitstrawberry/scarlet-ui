@@ -150,6 +150,15 @@ fn a_time_field_keeps_its_width() {
         assert_same(&edges(times(), time(1, 11, 0), move |at| {
             TimePicker::new(at).format(TimeFormat::english().text(words))
         }));
+        // The hour with a word of its own is not the widest one at other times.
+        let words = |time: Time, _: bool| match (time.hour(), time.minute()) {
+            (12, 0) => "AAAAAAAAAAAAAA".to_string(),
+            (11, minute) => format!("{minute} AAAAAAAAAAAA"),
+            (hour, minute) => format!("{minute} {hour}"),
+        };
+        assert_same(&edges(times(), time(1, 11, 0), move |at| {
+            TimePicker::new(at).format(TimeFormat::english().text(words))
+        }));
     });
 }
 
@@ -172,6 +181,20 @@ fn a_date_field_keeps_its_width() {
             move |date: Date| format!("{} {}", names[date.weekday() as usize % 7], date.day());
         assert_same(&edges(days(), start, move |date| {
             DatePicker::new(date).format(CalendarFormat::english().date(long))
+        }));
+        // The longest month does not have the longest weekday on its last days.
+        let both = |date: Date| {
+            let weekday = if date.weekday() == 3 {
+                "AAAAAAAAAA"
+            } else {
+                "A"
+            };
+            let month = if date.month() == 6 { "P" } else { "PPPP" };
+            format!("{weekday} {month} {}", date.day())
+        };
+        let all = (0..366).map(|day| Date::new(2028, 1, 1).unwrap().add_days(day));
+        assert_same(&edges(all, start, move |date| {
+            DatePicker::new(date).format(CalendarFormat::english().date(both))
         }));
     });
 }
@@ -322,6 +345,43 @@ fn an_open_panel_stays_while_its_view_gets_another_width() {
         above.set(30.0);
         host.frame();
         assert_eq!(panel(&host), (first.0, first.1 + 20.0), "it still follows");
+
+        // In another window, the view is where it would have been from the start.
+        width.set(140.0);
+        host.frame();
+        let held = panel(&host);
+        host.0.resize(Size::new(500.0, 300.0));
+        host.frame();
+        assert!(panel(&host).0 > held.0, "centered on the wider view");
+    });
+}
+
+/// A view that is scaled together with what is around it does not get another
+/// size of its own.
+#[test]
+fn an_open_panel_follows_a_view_that_is_scaled() {
+    with_fonts(|| {
+        let place = |scales: [f32; 2]| {
+            let scale = state(scales[0]);
+            let shown = state(true);
+            let view = Rebuilt::new(scale.clone(), move |scale| {
+                let field = Button::new("Field")
+                    .frame(100.0, 28.0)
+                    .popover(shown.clone(), || Text::new("Panel").padding(20.0))
+                    .presentation_label("Options");
+                HStack::new((Text::new("Beside").frame(260.0, 28.0), field)).scale_effect(scale)
+            });
+            let mut host = Host::new(view);
+            scale.set(scales[1]);
+            host.frame();
+            host.find(Dialog, "Options").bounds
+        };
+        let expected = place([1.0, 1.0]);
+        for start in [0.0, 0.8] {
+            let found = place([start, 1.0]);
+            let far = (found.left() - expected.left()).abs();
+            assert!(far <= 1.0, "{start}: {found:?} {expected:?}");
+        }
     });
 }
 

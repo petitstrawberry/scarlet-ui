@@ -1256,6 +1256,22 @@ mod tests {
     }
 
     #[test]
+    fn an_open_menu_stays_in_place_when_another_option_is_chosen() {
+        let options = ["One", "Two words", "A longer third one"].map(String::from);
+        let mut select =
+            SelectRenderObject::new(options.to_vec(), 0, false, 260.0, 32.0, String::new(), 6);
+        select.select_style = SelectStyle::Menu;
+        select.layout(LayoutConstraints::loose(260.0, 100.0));
+        select.set_expanded(true);
+        let place = select.popup_rect();
+        select.selected_index = 2;
+        assert_eq!(select.popup_rect(), place);
+        select.set_expanded(false);
+        select.set_expanded(true);
+        assert_ne!(select.popup_rect(), place, "opened at the new option");
+    }
+
+    #[test]
     fn select_labels_are_pixel_clipped_inside_control_and_popup_indicator_gutter() {
         for expanded in [false, true] {
             let mut select = sample_select(expanded);

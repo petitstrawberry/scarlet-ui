@@ -267,7 +267,8 @@ impl Control for TimeFieldControl {
     fn replace(&mut self, new: Self) -> bool {
         let mut changed = self.text != new.text;
         let (old, options) = (&self.view.options, &new.view.options);
-        let same = old.seconds == options.seconds && old.format.writes_as(&options.format);
+        let same =
+            old.seconds == options.seconds && old.format.writes_as(&options.format, old.seconds);
         let room = self.room();
         let kept = core::mem::replace(self, new).room;
         if same {
