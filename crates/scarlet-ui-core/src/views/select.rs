@@ -3,9 +3,7 @@
 //! Select displays the current value and expands into a list of options when
 //! clicked.
 
-use crate::os::Mutex;
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -21,24 +19,6 @@ use crate::state::{Binding, State};
 use crate::view::View;
 use crate::views::motion::Reveal;
 use crate::views::style;
-
-static SELECT_EXPANDED_REGISTRY: Mutex<BTreeMap<crate::state::StateId, State<bool>>> =
-    Mutex::new(BTreeMap::new());
-
-fn select_expanded_state(selected_index: &State<usize>) -> State<bool> {
-    if selected_index.is_derived() {
-        // Nothing would find it again; see `SelectRenderObject::update`.
-        return State::initial(crate::state::generate_state_id());
-    }
-    let id = selected_index.id();
-    let mut registry = SELECT_EXPANDED_REGISTRY.lock();
-    if let Some(state) = registry.get(&id) {
-        return state.clone();
-    }
-    let state: State<bool> = State::initial(crate::state::generate_state_id());
-    registry.insert(id, state.clone());
-    state
-}
 
 /// Select change callback type.
 pub type SelectChangeCallback = Box<dyn Fn(usize) + 'static>;
@@ -88,12 +68,10 @@ impl Select {
     ///
     /// A Select view bound to the supplied state.
     pub fn new(options: Vec<String>, selected_index: impl Into<Binding<usize>>) -> Self {
-        let selected_index = selected_index.into().into_state();
-        let expanded = select_expanded_state(&selected_index);
         Self {
             options,
-            selected_index,
-            expanded,
+            selected_index: selected_index.into().into_state(),
+            expanded: State::default(),
             on_change: None,
             width: 260.0,
             row_height: None,
@@ -192,6 +170,10 @@ impl Select {
 
     /// Get the expanded state.
     ///
+    /// It belongs to this description and its clones. The control keeps its list
+    /// open when it is described anew for the same selection, but follows the
+    /// state of the new description from then on.
+    ///
     /// # Returns
     ///
     /// State storing whether the option list is open.
@@ -232,7 +214,7 @@ impl View for Select {
         .with_row_height(self.row_height)
         .with_enabled(self.enabled)
         .with_style(self.select_style);
-        object.expanded_id = Some(self.expanded.id());
+        object.followed = Some((self.selected_index.clone(), self.expanded.clone()));
         object.animates = true;
         Box::new(RenderElement::new(self.clone(), object))
     }
@@ -262,8 +244,9 @@ pub struct SelectRenderObject {
     options: Vec<String>,
     selected_index: usize,
     expanded: bool,
-    /// The state that `expanded` follows, if it was made for a view.
-    expanded_id: Option<crate::state::StateId>,
+    /// The selection and the state that `expanded` follows, if it was made for a
+    /// view.
+    followed: Option<(State<usize>, State<bool>)>,
     width: f32,
     row_height: Option<f32>,
     placeholder: String,
@@ -313,7 +296,7 @@ impl SelectRenderObject {
             options,
             selected_index,
             expanded,
-            expanded_id: None,
+            followed: None,
             width,
             row_height: Some(row_height),
             placeholder,
@@ -1116,13 +1099,17 @@ impl ElementRenderObject for SelectRenderObject {
         if let Some(select) = new_view.as_any().downcast_ref::<Select>() {
             let new_options = select.options.clone();
             let new_selected_index = select.selected_index.get();
-            let expanded_id = Some(select.expanded.id());
-            if self.expanded_id != expanded_id {
-                if self.expanded_id.is_some() && select.selected_index.is_derived() {
-                    // A new view of the same control must not close it.
-                    select.expanded.set(self.expanded);
+            if let Some((index, expanded)) = &mut self.followed
+                && *expanded != select.expanded
+            {
+                // A new view of the same control must not close it. A binding
+                // to a part is made anew with each view, and does not tell.
+                let same = select.selected_index.is_derived() || *index == select.selected_index;
+                if same && expanded.get() && !select.expanded.get() {
+                    select.expanded.set(true);
                 }
-                self.expanded_id = expanded_id;
+                *index = select.selected_index.clone();
+                *expanded = select.expanded.clone();
             }
             let new_expanded = select.expanded.get();
             let new_width = select.width;
