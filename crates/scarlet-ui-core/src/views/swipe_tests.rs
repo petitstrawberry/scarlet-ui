@@ -19,6 +19,17 @@ fn actions(log: &Log, id: usize) -> SwipeActions {
         .trailing([action("Delete").destructive(), action("Move")])
 }
 
+/// How far a row opens for its trailing buttons. A label can be wider than the
+/// least width of a button, depending on the font of the machine.
+fn trailing_width() -> f32 {
+    let width = |action: &SwipeAction| button_width(action);
+    actions(&state(Vec::new()), 0)
+        .trailing
+        .iter()
+        .map(width)
+        .sum()
+}
+
 /// Rows of 40 points in a window of 300.
 fn rows(log: &Log, full: bool) -> ScrollView<LazyVStack> {
     let log = log.clone();
@@ -89,7 +100,7 @@ fn a_finger_uncovers_buttons_that_a_tap_runs() {
     let mut host = Host::new(rows(&log, false));
     swipe(&mut host, 60, 250, 150);
     let open = places(&host)[1];
-    assert_eq!(open, -2.0 * MIN_BUTTON_WIDTH);
+    assert_eq!(open, -trailing_width());
     assert_eq!(places(&host)[0], 0.0);
     host.tap((290, 60));
     rest(&mut host);
@@ -175,7 +186,7 @@ fn two_fingers_on_a_trackpad_uncover_the_buttons() {
     let log = state(Vec::new());
     let mut host = Host::new(rows(&log, true));
     trackpad(&mut host, 60, &[(-10, -1), (-30, -12), (-400, 0)]);
-    assert_eq!(places(&host)[1], -2.0 * MIN_BUTTON_WIDTH);
+    assert_eq!(places(&host)[1], -trailing_width());
     assert!(log.get().is_empty(), "momentum is not a full swipe");
     trackpad(&mut host, 60, &[(10, -1), (400, 0)]);
     assert_eq!(places(&host)[1], 0.0, "and it stops there");
