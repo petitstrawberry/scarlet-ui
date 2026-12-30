@@ -17,6 +17,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::f32::consts::PI;
 use core::ops::RangeInclusive;
 use core::time::Duration;
 
@@ -277,14 +278,22 @@ impl GaugeRenderObject {
             ctx.stroke_arc(center, radius, start, sweep, width, color);
         };
         arc(ctx, 0.0, 1.0, track_color(palette));
-        // The ends are round, so parts next to each other need a gap for both.
-        let end = (width / 2.0) / (radius * SWEEP.to_radians());
-        for (from, to, color) in &self.look.1 {
+        // As on a bar, the parts touch each other. The first one that has a value
+        // gives it its color, so it is drawn last.
+        for (from, to, color) in self.look.1.iter().rev() {
+            // Below the part before it, so that nothing shows between them.
+            let touches = self.look.1.iter().any(|(_, end, _)| end == from);
+            let below = if touches {
+                0.5 / (radius * SWEEP.to_radians())
+            } else {
+                0.0
+            };
             let (from, to) = (view.part(*from), view.part(*to));
-            let from = if from > 0.0 { from + end * 1.3 } else { from };
-            let to = if to < 1.0 { to - end * 1.3 } else { to };
             if to > from {
-                arc(ctx, from, to, color.with_opacity(color.a * FAINT));
+                let color = color.with_opacity(color.a * FAINT);
+                let color = color.blend_over(track_color(palette));
+                let part = ring_part(center, radius, width / 2.0, (from - below).max(0.0), to);
+                ctx.fill_path(part, color);
             }
         }
         if self.shown.value() > 0.0 {
@@ -304,6 +313,34 @@ impl GaugeRenderObject {
         let color = palette.text_secondary();
         line(ctx, y, &view.label, 11.0 * scale, bounds.size.width, color);
     }
+}
+
+/// The outline of a part of the ring. It is cut off straight, except at the ends
+/// of the ring, which are round.
+fn ring_part(center: Point, radius: f32, half: f32, from: f32, to: f32) -> Vec<Point> {
+    let angle = |part: f32| (START + part * SWEEP).to_radians();
+    let mut path = Vec::new();
+    let mut arc = |center: Point, radius: f32, start: f32, turn: f32| {
+        let steps = libm::ceilf(turn.abs() * libm::sqrtf(radius) * 1.5).max(1.0);
+        for step in 0..=steps as usize {
+            let (sin, cos) = libm::sincosf(start + turn * step as f32 / steps);
+            path.push(Point::new(center.x + radius * cos, center.y + radius * sin));
+        }
+    };
+    let on_ring = |angle: f32| {
+        let (sin, cos) = libm::sincosf(angle);
+        Point::new(center.x + radius * cos, center.y + radius * sin)
+    };
+    let (start, end) = (angle(from), angle(to));
+    arc(center, radius + half, start, end - start);
+    if to >= 1.0 {
+        arc(on_ring(end), half, end, PI);
+    }
+    arc(center, radius - half, end, start - end);
+    if from <= 0.0 {
+        arc(on_ring(start), half, start + PI, PI);
+    }
+    path
 }
 
 /// How much of a color shows on the track.

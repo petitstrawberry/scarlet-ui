@@ -6,6 +6,7 @@ use crate::BackendFrame;
 use crate::PaintBackend;
 use crate::accessibility::AccessibilityRole::{Button, Group, Meter, RadioButton, Slider};
 use crate::accessibility::{AccessibilityNode, AccessibilityRole};
+use crate::color::SystemColor;
 use crate::event::TouchGesture;
 use crate::view::ViewExt;
 use crate::views::rebuilt::Rebuilt;
@@ -751,4 +752,25 @@ fn a_gauge_draws_its_text_within_its_bounds() {
         let x = index % width;
         assert!(a == b || (165..=235).contains(&x), "at {x}");
     }
+}
+
+#[test]
+fn the_colors_of_a_gauge_touch_each_other() {
+    let gauge = Gauge::new(0.0).label("Disk").style(GaugeStyle::Circular);
+    let plain = Host::new(gauge.clone());
+    let host = Host::new(
+        (gauge.band(0.0..=0.5, SystemColor::Success)).band(0.5..=1.0, SystemColor::Error),
+    );
+    let bounds = host.find(Meter, "Disk").bounds;
+    let y = bounds.top() as usize + 3;
+    let middle = bounds.center().x as usize;
+    for x in middle - 6..middle + 6 {
+        let [track, color] = [&plain, &host].map(|host| channels(host.screen[y * 360 + x]));
+        let far = (0..3).map(|at| (track[at] - color[at]).abs()).max();
+        assert!(far > Some(20), "{track:?} {color:?} at {}", x - middle);
+    }
+}
+
+fn channels(pixel: u32) -> [i32; 3] {
+    [16, 8, 0].map(|shift| (pixel >> shift & 0xFF) as i32)
 }
