@@ -3083,8 +3083,8 @@ impl SWSPlatformWindow {
             SwsEvent::InputPanelOcclusion(area) if area.window_id == self.surface_id => {
                 let occlusion = (area.width > 0 && area.height > 0).then(|| {
                     Rect::from_xywh(
-                        self.physical_to_logical_pos(area.x) as f32,
-                        self.physical_to_logical_pos(area.y) as f32,
+                        self.physical_to_logical_pos(area.x).trunc(),
+                        self.physical_to_logical_pos(area.y).trunc(),
                         self.physical_to_logical_len(area.width) as f32,
                         self.physical_to_logical_len(area.height) as f32,
                     )
