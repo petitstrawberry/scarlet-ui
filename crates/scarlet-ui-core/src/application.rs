@@ -547,7 +547,14 @@ impl ApplicationRunner {
             window_geometry_insets: window_info.window_geometry_insets,
         };
 
-        let mut window = backend.create_window(request)?;
+        let remembered = pipeline
+            .element_tree()
+            .root()
+            .and_then(find_remembered_frame);
+        let mut window = match remembered {
+            Some(key) => backend.create_remembered_window(request, &key)?,
+            None => backend.create_window(request)?,
+        };
         sync_output_scale(&mut pipeline, window.as_ref());
         pipeline.set_safe_area_insets(window.safe_area_insets());
         let negotiated_size = window.size();
@@ -669,6 +676,12 @@ impl ApplicationRunner {
             if !slot_closing && let Some(pending) = pending_mouse_motion.take() {
                 slot_closing = handle_window_event(app, slot, pending, &mut close_ids)?;
             }
+            while !slot_closing && let Some(drag) = slot.window.poll_file_drag() {
+                any_event = true;
+                slot.pipeline.handle_file_drag(drag);
+                slot_closing = handle_emitted_window_events(app, slot, &mut close_ids)?;
+                sync_after_event(slot)?;
+            }
             while !slot_closing && let Some(request) = slot.window.poll_accessibility_action() {
                 any_event = true;
                 slot.pipeline.perform_accessibility_action(&request);
@@ -720,6 +733,17 @@ impl ApplicationRunner {
         crate::schedule::run_due();
         handle_file_dialog_requests(slots);
         Self::handle_application_commands_with_backend(backend, app, slots)?;
+        for key in command::take_attention_requests() {
+            for slot in slots
+                .iter_mut()
+                .filter(|slot| slot.context.scene_key == key)
+            {
+                slot.window.request_attention();
+            }
+        }
+        for (notification, receipt) in crate::notification::take_requests() {
+            backend.show_notification(notification, receipt);
+        }
         if slots.is_empty() && app.exit_when_all_windows_closed() {
             app.on_shutdown();
             return Ok(None);
@@ -1130,6 +1154,15 @@ fn find_window_size_limits(element: &dyn Element) -> Option<WindowSizeLimits> {
         }
     }
     None
+}
+
+fn find_remembered_frame(element: &dyn Element) -> Option<String> {
+    element.remembered_frame().or_else(|| {
+        element
+            .children()
+            .iter()
+            .find_map(|child| find_remembered_frame(child.as_ref()))
+    })
 }
 
 fn sync_text_input(window: &mut dyn PlatformWindow, pipeline: &RenderingPipeline) {
@@ -2640,6 +2673,9 @@ mod tests {
         accessibility: bool,
         accessibility_trees: Vec<crate::accessibility::AccessibilityTree>,
         accessibility_action: Option<crate::accessibility::AccessibilityActionRequest>,
+        remembered: Vec<String>,
+        file_drags: std::collections::VecDeque<crate::file_drop::FileDrag>,
+        attention: Vec<usize>,
     }
 
     struct EnvironmentTestBackend {
@@ -2671,6 +2707,15 @@ mod tests {
                 size: self.negotiated_size.unwrap_or(request.size),
                 probe: self.probe.clone(),
             }))
+        }
+
+        fn create_remembered_window(
+            &mut self,
+            request: WindowCreateRequest,
+            key: &str,
+        ) -> Result<Box<dyn PlatformWindow>> {
+            self.probe.borrow_mut().remembered.push(key.into());
+            self.create_window(request)
         }
 
         fn run_event_loop(
@@ -2712,6 +2757,13 @@ mod tests {
         }
     }
     impl PlatformWindow for EnvironmentTestWindow {
+        fn poll_file_drag(&mut self) -> Option<crate::file_drop::FileDrag> {
+            self.probe.borrow_mut().file_drags.pop_front()
+        }
+        fn request_attention(&mut self) -> bool {
+            self.probe.borrow_mut().attention.push(self.index);
+            true
+        }
         fn focus(&mut self) -> Result<()> {
             self.probe.borrow_mut().dialog_focuses.push(self.index);
             Ok(())
@@ -3812,6 +3864,66 @@ mod tests {
             next_window: 0,
             negotiated_size: None,
         }))
+    }
+
+    #[test]
+    fn a_window_that_remembers_its_frame_is_created_with_its_key() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut app = SceneContractApp::new([true, true]);
+        let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe::default()));
+        let mut runner = menu_runtime_runner(probe.clone());
+        let declare = |window: Window<Text>| WindowDeclaration {
+            key: SceneWindowKey::main(),
+            view: Box::new(window),
+            opens_at_launch: true,
+        };
+        let window = Window::new("Window", Text::new("Text"));
+        let windows = vec![
+            declare(window.clone()),
+            declare(window.clone().remember_frame("notes")),
+        ];
+        runner.create_slots(&mut app, windows).unwrap();
+        assert_eq!(probe.borrow().remembered, ["notes"]);
+    }
+
+    #[test]
+    fn attention_and_notifications_reach_the_platform() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut idle = IdleFixture::new();
+        idle.settle();
+        command::request_attention("idle");
+        command::request_attention("another");
+        let shown = crate::notification::Notification::new("Done").show();
+        idle.cycle();
+        assert_eq!(idle.probe.borrow().attention, [0]);
+        // The test platform has none.
+        assert!(matches!(
+            shown.take_result(),
+            Some(Err(crate::notification::NotificationError::Unsupported(_)))
+        ));
+        idle.settle();
+        assert_eq!(idle.probe.borrow().attention, [0]);
+    }
+
+    #[test]
+    fn files_from_outside_are_handled_after_the_events() {
+        use crate::file_drop::{DroppedFile, DroppedFiles, FileDrag};
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut idle = IdleFixture::new();
+        idle.settle();
+        let files = DroppedFiles::new([DroppedFile::unnamed("")]);
+        let at = crate::geometry::Point::new(5.0, 5.0);
+        idle.probe.borrow_mut().file_drags = [
+            FileDrag::Moved {
+                files: files.clone(),
+                at,
+            },
+            FileDrag::Dropped { files, at },
+        ]
+        .into();
+        assert!(idle.cycle() < PARKED_WAIT);
+        assert!(idle.probe.borrow().file_drags.is_empty());
+        idle.settle();
     }
 
     #[test]

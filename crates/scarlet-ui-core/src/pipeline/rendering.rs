@@ -4049,6 +4049,20 @@ impl RenderingPipeline {
         handled
     }
 
+    /// Handle files that another application drags over this window. Returns
+    /// whether a view would take or took them.
+    pub fn handle_file_drag(&mut self, drag: crate::file_drop::FileDrag) -> bool {
+        if self.context_menu.is_some() {
+            self.close_context_menu();
+            self.request_redraw();
+        }
+        let taken = self
+            .event_dispatcher
+            .drag_files(&mut self.element_tree, drag);
+        self.sync_drag_preview();
+        taken
+    }
+
     /// Whether a shared popup currently owns keyboard and pointer input.
     pub fn context_menu_is_open(&self) -> bool {
         self.context_menu.is_some()

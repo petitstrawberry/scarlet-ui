@@ -9,7 +9,8 @@ scarlet-ui-renderer-sgfx = { path = "../scarlet-ui-renderer-sgfx" }
 sgfx-backend-wgpu = { git = "https://github.com/petitstrawberry/sgfx", rev = "570855384f6a75ebd8f23d84dca29c6de65bdbb3" }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["ResizeObserver", "InputEventInit", "InputEvent", "HtmlTextAreaElement", "CssStyleDeclaration", "Node", "FocusOptions", "FocusEvent", "VisualViewport", "MediaQueryList", "ScrollIntoViewOptions", "ScrollLogicalPosition", "Window", "Document", "HtmlCanvasElement", "CanvasRenderingContext2d", "TextMetrics", "ImageData", "Navigator", "HtmlElement", "Element", "DomRect", "PointerEvent", "MouseEvent", "KeyboardEvent", "WheelEvent", "Event", "AddEventListenerOptions", "EventTarget", "console"] }
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["ResizeObserver", "InputEventInit", "InputEvent", "HtmlTextAreaElement", "CssStyleDeclaration", "Node", "FocusOptions", "FocusEvent", "VisualViewport", "MediaQueryList", "ScrollIntoViewOptions", "ScrollLogicalPosition", "Window", "Document", "HtmlCanvasElement", "CanvasRenderingContext2d", "TextMetrics", "ImageData", "Navigator", "HtmlElement", "Element", "DomRect", "PointerEvent", "MouseEvent", "KeyboardEvent", "WheelEvent", "Event", "AddEventListenerOptions", "EventTarget", "console", "DragEvent", "DataTransfer", "DataTransferItem", "DataTransferItemList", "File", "FileList", "Blob", "Notification", "NotificationOptions", "NotificationPermission"] }
 gloo-render = "0.2"
 
 [dev-dependencies]

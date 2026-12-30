@@ -13,6 +13,7 @@ platform-winit = [
     "dep:scarlet-ui-platform-winit",
     "scarlet-ui-platform-winit/accessibility",
     "scarlet-ui-platform-winit/portal",
+    "scarlet-ui-platform-winit/notifications",
     "scarlet-ui-platform-winit/sgfx",
 ]
 svg = ["scarlet-ui-core/svg"]

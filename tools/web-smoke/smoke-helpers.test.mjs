@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {browserEnvironment, localRequest, artifactPath, changedPixels, coloredPixels, red, hasTextOnWhite, offscreenScrollTop, togglePixels, inputsGeometry} from './smoke-helpers.mjs';
+import {browserEnvironment, localRequest, artifactPath, changedPixels, coloredPixels, red, hasTextOnWhite, offscreenScrollTop, togglePixels, inputsGeometry, standsStill} from './smoke-helpers.mjs';
 
 test('browser environment strips workflow tokens and unknown keys', () => {
   assert.deepEqual(browserEnvironment({PATH:'/bin', HOME:'/tmp/home', DISPLAY:':99', GITHUB_TOKEN:'secret', ACTIONS_RUNTIME_TOKEN:'secret', AWS_SECRET_ACCESS_KEY:'secret', CUSTOM_SECRET:'secret'}), {PATH:'/bin', HOME:'/tmp/home', DISPLAY:':99'});
@@ -117,4 +117,9 @@ test('Inputs geometry rejects missing, extra and unrendered surfaces', () => {
   assert.throws(()=>inputsGeometry(frame,16,92),/Inputs must show/);
   frame.data.fill(0);
   assert.throws(()=>inputsGeometry(frame,16,92),/Inputs must show/);
+});
+test('a picture stands still once three in a row are the same', () => {
+  const frame=value=>({width:1,height:1,data:Buffer.from([value,0,0,255])});
+  const still=standsStill();
+  assert.deepEqual([1,1,2,2,2,2,3].map(value=>still(frame(value))),[false,false,false,false,true,true,false]);
 });
