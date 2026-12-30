@@ -1241,6 +1241,7 @@ impl ElementRenderObject for TextViewRenderObject {
             || self.material != view.material.map(Glass::current)
             || self.text_color != view.text_color.current()
             || self.decorations != view.decorations
+            || self.inlay_hints != view.inlay_hints
             || self.placeholder_color != view.placeholder_color.current()
             || self.selection_color != view.current_selection_color()
             || self.current_line_color != view.current_line_color.current()
