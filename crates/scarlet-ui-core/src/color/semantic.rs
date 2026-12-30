@@ -160,7 +160,7 @@ impl SemanticColor {
             // Base Colors - dark gray/black
             background: Color::rgb(26u8, 27u8, 30u8),
             background_secondary: Color::rgb(31u8, 33u8, 37u8),
-            background_tertiary: Color::rgb(39u8, 41u8, 46u8),
+            background_tertiary: Color::rgb(50u8, 52u8, 58u8),
 
             // Text Colors - Apple label colors
             text: Color::rgb(239u8, 240u8, 243u8),

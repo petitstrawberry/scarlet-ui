@@ -325,6 +325,11 @@ pub trait RenderObject: Any {
         None
     }
 
+    /// A context menu is about to open at a point of this object, for something
+    /// in it, around it or itself. Called before the menu is built, so that a
+    /// list can select what the menu is about.
+    fn context_menu_opens(&self, _local_point: Point) {}
+
     /// Describe this object to assistive technology. Built-in controls do so
     /// already. Called only while such technology is active.
     fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
@@ -629,6 +634,20 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// Whether a finger that moves sideways scrolls this object, which then
+    /// goes before a row around it that can be swiped.
+    #[doc(hidden)]
+    fn scrolls_sideways(&self) -> bool {
+        false
+    }
+
+    /// Whether this is a row that a swipe pushes aside. It is told with a
+    /// cancelled press of the contact `u64::MAX` when something else is used.
+    #[doc(hidden)]
+    fn can_be_swiped(&self) -> bool {
+        false
+    }
+
     /// Direction in which this control can claim a drag from `local_point`.
     fn touch_drag_axis(&self, _local_point: Point) -> Option<crate::event::TouchDragAxis> {
         None
@@ -838,6 +857,13 @@ pub trait RenderObject: Any {
     /// layout and scrolling; an ancestor's hint must not replace it.
     fn owns_child_viewport(&self) -> bool {
         false
+    }
+
+    /// How much at the top of this viewport is below something that stays there
+    /// while the first child is scrolled.
+    #[doc(hidden)]
+    fn covered_top(&self) -> f32 {
+        0.0
     }
 
     /// Accept the bottom portion of this viewport covered by container chrome.

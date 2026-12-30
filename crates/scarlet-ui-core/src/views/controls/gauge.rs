@@ -244,7 +244,7 @@ impl GaugeRenderObject {
         }
         let width = bounds.size.width;
         let track = Rect::from_xywh(bounds.left(), top + height - TRACK, width, TRACK);
-        style::track(ctx, track, track_color(palette));
+        style::track(ctx, track, style::track_color(palette));
         ctx.push_rounded_clip(track, TRACK / 2.0);
         for (from, to, color) in &self.look.1 {
             let (from, to) = (view.part(*from) * width, view.part(*to) * width);
@@ -277,7 +277,7 @@ impl GaugeRenderObject {
             let sweep = ((to - from) * SWEEP).to_radians();
             ctx.stroke_arc(center, radius, start, sweep, width, color);
         };
-        arc(ctx, 0.0, 1.0, track_color(palette));
+        arc(ctx, 0.0, 1.0, style::track_color(palette));
         // As on a bar, the parts touch each other. The first one that has a value
         // gives it its color, so it is drawn last.
         for (from, to, color) in self.look.1.iter().rev() {
@@ -291,7 +291,7 @@ impl GaugeRenderObject {
             let (from, to) = (view.part(*from), view.part(*to));
             if to > from {
                 let color = color.with_opacity(color.a * FAINT);
-                let color = color.blend_over(track_color(palette));
+                let color = color.blend_over(style::track_color(palette));
                 let part = ring_part(center, radius, width / 2.0, (from - below).max(0.0), to);
                 ctx.fill_path(part, color);
             }
@@ -345,12 +345,6 @@ fn ring_part(center: Point, radius: f32, half: f32, from: f32, to: f32) -> Vec<P
 
 /// How much of a color shows on the track.
 const FAINT: f32 = 0.28;
-
-fn track_color(palette: &ColorPalette) -> Color {
-    let section = style::surface_color(palette, style::SurfaceRole::Section);
-    let mark = palette.text_primary().with_opacity(0.09);
-    mark.blend_over(section)
-}
 
 fn width_of(text: &str, size: f32) -> f32 {
     if text.is_empty() {

@@ -173,7 +173,7 @@ impl RenderingPipeline {
         };
         let mut scrollers = Vec::new();
         let mut around = Space::WINDOW;
-        for ancestor in path.iter().take(path.len().saturating_sub(1)) {
+        for (ancestor, inside) in path.iter().zip(path.iter().skip(1)) {
             let Some(element) = self.element_tree.find_element(*ancestor) else {
                 return false;
             };
@@ -182,12 +182,17 @@ impl RenderingPipeline {
                 .accessibility()
                 .and_then(|info| info.properties.scroll)
             {
-                scrollers.push((*ancestor, space, element.bounds().size, scroll.offset));
+                let covered = element
+                    .render_object()
+                    .filter(|_| (element.children().first()).is_some_and(|it| it.id() == *inside))
+                    .map_or(0.0, |object| object.covered_top());
+                let size = element.bounds().size;
+                scrollers.push((*ancestor, space, size, covered, scroll.offset));
             }
             around = space.children_of(element);
         }
         let mut moved = false;
-        for (scroller, space, viewport, offset) in scrollers.into_iter().rev() {
+        for (scroller, space, viewport, covered, offset) in scrollers.into_iter().rev() {
             let target = space.local_rect(bounds);
             // Prefer the start of something larger than the viewport.
             let distance = |start: f32, end: f32, length: f32| {
@@ -202,7 +207,12 @@ impl RenderingPipeline {
             };
             let wanted = Point::new(
                 offset.x + distance(target.left(), target.right(), viewport.width),
-                offset.y + distance(target.top(), target.bottom(), viewport.height),
+                offset.y
+                    + distance(
+                        target.top() - covered,
+                        target.bottom() - covered,
+                        viewport.height - covered,
+                    ),
             );
             // Others can only show what this one does.
             let shown = |bounds: Rect| {

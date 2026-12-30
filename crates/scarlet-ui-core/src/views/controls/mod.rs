@@ -5,7 +5,7 @@ mod calendar;
 mod checkbox;
 mod color_picker;
 mod date;
-mod disclosure;
+pub(crate) mod disclosure;
 mod field;
 mod gauge;
 mod hsv;
@@ -13,7 +13,7 @@ mod hsv;
 mod motion_tests;
 mod picker;
 mod range_slider;
-mod spinner;
+pub(crate) mod spinner;
 mod stepper;
 #[cfg(test)]
 pub(super) mod tests;
