@@ -663,6 +663,10 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// The element has left the tree for good.
+    #[doc(hidden)]
+    fn unmounted(&mut self) {}
+
     /// Layout this RenderObject and its children
     ///
     /// Container render objects can override this to implement custom layout
@@ -1857,6 +1861,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         for child in &mut self.children {
             child.unmount();
         }
+        self.render_object.unmounted();
         self.unsubscribe_view_listenables();
         self.presentation_changed();
         if self.animation_registered {
