@@ -568,14 +568,15 @@ impl EventDispatcher {
             return false;
         }
         let armed = *armed;
-        self.gestures.armed.clear();
         let asks = element_tree
             .find_element(armed.target)
             .and_then(|element| element.render_object())
             .is_some_and(|object| object.gestures().contains(&armed.spec));
         if !asks {
+            self.gestures.armed.retain(|armed| !armed.is_long_press());
             return false;
         }
+        self.gestures.armed.clear();
         self.disarm_drag();
         self.release_press(element_tree, armed);
         self.gestures.spent |= armed.contact.is_none();
@@ -657,7 +658,9 @@ impl EventDispatcher {
                 ..
             } => self.gestures.release_handler = None,
             // What is below the pointer is no longer what was pressed.
-            MouseEvent::Wheel { .. } => self.gestures.armed.retain(|armed| !armed.is_long_press()),
+            MouseEvent::Wheel { .. } | MouseEvent::Exited { .. } => {
+                self.gestures.armed.retain(|armed| !armed.is_long_press())
+            }
             _ => {}
         }
         false

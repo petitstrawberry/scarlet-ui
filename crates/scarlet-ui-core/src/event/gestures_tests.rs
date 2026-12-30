@@ -343,7 +343,7 @@ mod drag {
     }
 
     #[test]
-    fn scaled_views_get_their_own_coordinates() {
+    fn scaled_and_turned_views_get_their_own_coordinates() {
         let log = Log::default();
         let mut host = Host::one(
             tile()
@@ -355,6 +355,14 @@ mod drag {
         host.move_to(60.0, 20.0);
         host.release(60.0, 20.0);
         log.expect(["start 50,20", "move 20,0", "end 20,0"]);
+        let mut host = Host::one(
+            tile()
+                .on_drag_gesture(DragGesture::new(), log.drags())
+                .rotation_effect(90.0),
+        );
+        host.press(50.0, 20.0);
+        host.move_to(50.0, 40.0);
+        log.expect(["start 50,20", "move 20,0"]);
     }
 
     #[test]
@@ -700,6 +708,25 @@ mod cancel {
     }
 
     #[test]
+    fn a_view_with_another_gesture_in_its_place_cancels() {
+        let log = Log::default();
+        let step = state(0);
+        let write = log.clone();
+        let mut host = Host::one(live(&step, move |step| match step {
+            0 => tile().on_drag_gesture(DragGesture::new(), write.drags()),
+            _ => tile().on_tap_gesture(1, |_| {}),
+        }));
+        host.press(20.0, 10.0);
+        host.move_to(40.0, 10.0);
+        step.set(1);
+        host.frame();
+        assert_eq!(log.counts(), (1, 0, 1));
+        host.move_to(60.0, 10.0);
+        host.release(60.0, 10.0);
+        log.expect(NOTHING);
+    }
+
+    #[test]
     fn a_new_root_leaves_nothing_behind() {
         let log = Log::default();
         let mut host = Host::one(tile().on_drag_gesture(DragGesture::new(), log.drags()));
@@ -893,6 +920,14 @@ mod nesting {
         host.touch(1, TouchPhase::Move, 60.0, 60.0);
         host.touch(1, TouchPhase::Up, 60.0, 60.0);
         log.expect(NOTHING);
+        host.tick(1000);
+        // One around the gesture does not get the finger either.
+        host.touch(1, TouchPhase::Down, 20.0, 20.0);
+        host.tick(500);
+        assert!(!host.pipeline.has_drag_preview());
+        host.touch(1, TouchPhase::Move, 60.0, 20.0);
+        host.touch(1, TouchPhase::Up, 60.0, 20.0);
+        assert_eq!(log.counts(), (1, 1, 0));
     }
 
     fn scrolled(host: &Host) -> (bool, bool) {
@@ -1291,7 +1326,7 @@ mod long_press {
 
     #[test]
     fn what_becomes_something_else_is_no_long_press() {
-        let ways: [fn(&mut Host); 9] = [
+        let ways: [fn(&mut Host); 10] = [
             |host| {
                 host.press(20.0, 10.0);
                 host.release(20.0, 10.0);
@@ -1311,6 +1346,10 @@ mod long_press {
             |host| {
                 host.press(20.0, 10.0);
                 host.send(Event::Focus(FocusEvent::Lost));
+            },
+            |host| {
+                host.press(2.0, 10.0);
+                host.send(Event::Mouse(MouseEvent::Exited { x: -1.0, y: 10.0 }));
             },
             |host| {
                 host.touch(1, TouchPhase::Down, 20.0, 10.0);
@@ -1458,5 +1497,44 @@ mod long_press {
         host.tick(1000);
         host.release(60.0, 10.0);
         assert_eq!(log.counts(), (1, 1, 0));
+    }
+
+    #[test]
+    fn a_long_press_that_ends_early_leaves_the_drag_around_it() {
+        let log = Log::default();
+        let step = state(false);
+        let write = log.clone();
+        let mut host = Host::one(live(&step, move |disabled| {
+            tile()
+                .on_long_press_gesture(LongPressGesture::new(), |_| {})
+                .disabled(disabled)
+                .on_drag_gesture(DragGesture::new(), write.drags())
+        }));
+        host.press(20.0, 10.0);
+        step.set(true);
+        host.frame();
+        host.tick(600);
+        assert!(!host.pipeline.has_active_animation());
+        host.move_to(40.0, 10.0);
+        host.release(40.0, 10.0);
+        assert_eq!(log.counts(), (1, 1, 0));
+    }
+
+    #[test]
+    fn a_list_that_keeps_the_finger_from_a_drag_can_be_held() {
+        let log = Log::default();
+        let mut host = Host::one(
+            ScrollView::new(AnyView::new(
+                Rectangle::new().fill(Color::BLUE).frame(300.0, 1000.0),
+            ))
+            .content_size(300.0, 1000.0)
+            .frame(300.0, 200.0)
+            .on_drag_gesture(DragGesture::new(), log.drags())
+            .on_long_press_gesture(LongPressGesture::new(), log.presses()),
+        );
+        host.touch(1, TouchPhase::Down, 50.0, 100.0);
+        host.tick(600);
+        host.touch(1, TouchPhase::Up, 50.0, 100.0);
+        log.expect(["Touch at 50,100"]);
     }
 }

@@ -606,11 +606,12 @@ impl EventDispatcher {
                     is_swipe = object.can_be_swiped();
                     dragger = Some(*id);
                     if gestures::takes_drags(object) {
+                        dragger = None;
                         // A list in a view that can be dragged still scrolls.
                         if scrolls_inside && axis == TouchDragAxis::Both {
                             return None;
                         }
-                        dragged = dragger.take();
+                        dragged = Some(*id);
                     }
                     Some(axis)
                 });

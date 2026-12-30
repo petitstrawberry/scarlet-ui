@@ -89,6 +89,10 @@ impl<V: View + Clone> View for GestureView<V> {
                 size: Size::ZERO,
             },
             |object, view| {
+                if !matches!(view.spec, GestureSpec::Drag(_)) {
+                    // The new action is for another gesture.
+                    object.cancel_after_update();
+                }
                 object.spec = view.spec;
                 object.action = view.action.clone();
                 object.enabled = IsEnabled::current();
@@ -186,6 +190,9 @@ impl ElementRenderObject for GestureRenderObject {
             return false;
         }
         if let GestureInput::Drag(event) = gesture {
+            if !matches!(self.spec, GestureSpec::Drag(_)) {
+                return false;
+            }
             // One that was cancelled while it went on has ended here.
             if event.phase != GesturePhase::Started && self.running.is_none() {
                 return false;
