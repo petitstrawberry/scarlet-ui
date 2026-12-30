@@ -1231,6 +1231,61 @@ pub trait ViewExt: View {
         crate::views::modifiers::GestureView::drag(self, gesture, action)
     }
 
+    /// Run `action` when this view is clicked or tapped `count` times in a row.
+    ///
+    /// With a count of 2 it runs for the second click. Nothing waits to see
+    /// whether more clicks follow, so an action for one click runs before one
+    /// for two. A click on a button inside does not count.
+    ///
+    /// For what a single click does, use a [`Button`](crate::views::Button) or
+    /// [`on_click`](Self::on_click). Those can be used with a screen reader, and
+    /// a button also with the keyboard. A gesture cannot, so offer what several
+    /// clicks do in another way as well.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let zoom = State::new(StateId::new(1), 2.0_f32);
+    /// let map = Text::new("Map").on_tap_gesture(2, move |_| zoom.set(1.0));
+    /// ```
+    fn on_tap_gesture(
+        self,
+        count: u8,
+        action: impl Fn(crate::event::TapEvent) + 'static,
+    ) -> crate::views::modifiers::GestureView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::GestureView::tap(self, count, action)
+    }
+
+    /// Run `action` when this view is held down without moving, while it is
+    /// still down. Nothing else follows from that press, a click included.
+    ///
+    /// On a [`draggable`](Self::draggable) view a finger lifts the item after
+    /// 0.4 seconds, which is earlier than the default here. Choose a shorter
+    /// time, or do not put both on one view. Few people find a long press by
+    /// themselves, and a screen reader cannot make one, so offer the same in
+    /// another way as well.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let editing = State::new(StateId::new(1), false);
+    /// let title = Text::new("Title")
+    ///     .on_long_press_gesture(LongPressGesture::new(), move |_| editing.set(true));
+    /// ```
+    fn on_long_press_gesture(
+        self,
+        gesture: crate::event::LongPressGesture,
+        action: impl Fn(crate::event::LongPressEvent) + 'static,
+    ) -> crate::views::modifiers::GestureView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::GestureView::long_press(self, gesture, action)
+    }
+
     /// Let the user drag this view onto a
     /// [`drop_destination`](Self::drop_destination) for values of type `T` in
     /// the same window, which gets a clone of `payload`.

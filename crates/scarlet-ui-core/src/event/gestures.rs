@@ -12,6 +12,13 @@ use crate::event::{
 };
 use crate::geometry::{Offset, Point, Size};
 use alloc::vec::Vec;
+use core::time::Duration;
+
+/// How far the mouse moves with its button down before a click is none.
+const CLICK_SLOP: f32 = 5.0;
+/// How soon and how close a tap follows another one to count with it.
+const TAPS_WITHIN_NS: u64 = 400_000_000;
+const TAPS_SLOP: f32 = 24.0;
 
 /// When and how a drag begins. See
 /// [`ViewExt::on_drag_gesture`](crate::ViewExt::on_drag_gesture).
@@ -63,6 +70,44 @@ impl Default for DragGesture {
     }
 }
 
+/// When a press counts as a long one. See
+/// [`ViewExt::on_long_press_gesture`](crate::ViewExt::on_long_press_gesture).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LongPressGesture {
+    minimum_duration: Duration,
+    maximum_distance: f32,
+}
+
+impl LongPressGesture {
+    /// Half a second, during which the pointer moves by less than 8 logical
+    /// pixels.
+    pub const fn new() -> Self {
+        Self {
+            minimum_duration: Duration::from_millis(500),
+            maximum_distance: 8.0,
+        }
+    }
+
+    /// How long the button or the finger stays down.
+    pub const fn minimum_duration(mut self, duration: Duration) -> Self {
+        self.minimum_duration = duration;
+        self
+    }
+
+    /// How far the pointer may move meanwhile. In a scroll view, a finger
+    /// scrolls after 8 pixels whatever this is.
+    pub const fn maximum_distance(mut self, distance: f32) -> Self {
+        self.maximum_distance = distance;
+        self
+    }
+}
+
+impl Default for LongPressGesture {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// What a gesture was made with. A pen counts as a mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -94,12 +139,41 @@ pub struct DragEvent {
     pub pointer: PointerKind,
 }
 
+/// One click or tap, or several in a row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct TapEvent {
+    /// Where it was, in the coordinates of the view.
+    pub location: Point,
+    pub size: Size,
+    /// How many there were in a row, this one included.
+    pub count: u8,
+    pub modifiers: KeyModifiers,
+    pub pointer: PointerKind,
+}
+
+/// A press that has lasted long enough, and still goes on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct LongPressEvent {
+    /// Where the button or the finger went down, in the coordinates of the view.
+    pub location: Point,
+    pub size: Size,
+    pub modifiers: KeyModifiers,
+    pub pointer: PointerKind,
+}
+
 /// A gesture that a render object takes part in.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum GestureSpec {
     Drag(DragGesture),
+    /// `count` is at least 1.
+    Tap {
+        count: u8,
+    },
+    LongPress(LongPressGesture),
 }
 
 /// A gesture that was recognized.
@@ -108,6 +182,8 @@ pub enum GestureSpec {
 #[non_exhaustive]
 pub enum GestureInput {
     Drag(DragEvent),
+    Tap(TapEvent),
+    LongPress(LongPressEvent),
 }
 
 #[derive(Default)]
@@ -118,6 +194,17 @@ pub(super) struct Gestures {
     /// The mouse button is still down after its gesture has ended, and what is
     /// left of the press has no effect.
     spent: bool,
+    /// Who used the last release of the left button.
+    pub(super) release_handler: Option<ElementId>,
+    last_tap: Option<LastTap>,
+}
+
+/// The last tap of a finger. The platform counts clicks, but not taps.
+struct LastTap {
+    target: ElementId,
+    at: Point,
+    time_ns: u64,
+    count: u8,
 }
 
 /// A press that can still become a gesture.
@@ -131,7 +218,27 @@ struct Armed {
     at: Point,
     /// The finger. The mouse has none.
     contact: Option<TouchChange>,
+    /// How long the press has lasted.
+    held: Duration,
     clicks: u8,
+}
+
+impl Armed {
+    fn local(&self, at: Point) -> Point {
+        let (x, y) = EventDispatcher::localize_point(at.x, at.y, self.space);
+        Point::new(x, y)
+    }
+
+    fn pointer(&self) -> PointerKind {
+        match self.contact {
+            None => PointerKind::Mouse,
+            Some(_) => PointerKind::Touch,
+        }
+    }
+
+    fn is_long_press(&self) -> bool {
+        matches!(self.spec, GestureSpec::LongPress(_))
+    }
 }
 
 /// A drag that has begun.
@@ -144,6 +251,23 @@ struct Session {
     modifiers: KeyModifiers,
     contact: Option<u64>,
     clicks: u8,
+}
+
+/// The text in `path` that a finger edits or selects.
+pub(super) fn touched_text(element_tree: &ElementTree, path: &[ElementId]) -> Option<ElementId> {
+    path.iter().rev().copied().find(|id| {
+        element_tree.find_element(*id).is_some_and(|element| {
+            element.text_is_read_only() || element.text_input_state().is_some()
+        })
+    })
+}
+
+/// Taps of different counts do not exclude each other.
+fn same_kind(a: &GestureSpec, b: &GestureSpec) -> bool {
+    match (a, b) {
+        (GestureSpec::Tap { count: a }, GestureSpec::Tap { count: b }) => a == b,
+        _ => core::mem::discriminant(a) == core::mem::discriminant(b),
+    }
 }
 
 /// Whether this object asks for drags, and for nothing less.
@@ -184,8 +308,12 @@ impl EventDispatcher {
                 }
                 // The views around one that uses the press for itself only have
                 // what a press on a button leaves them.
-                if Some(*id) == handler && specs.is_empty() && !only_clicks(current) {
-                    armed.clear();
+                if Some(*id) == handler && specs.is_empty() {
+                    if only_clicks(current) {
+                        armed.retain(|armed| !matches!(armed.spec, GestureSpec::Tap { .. }));
+                    } else {
+                        armed.clear();
+                    }
                 }
                 for spec in specs {
                     if matches!(spec, GestureSpec::Drag(_))
@@ -201,14 +329,11 @@ impl EventDispatcher {
                         size: current.bounds().size,
                         at,
                         contact,
+                        held: Duration::ZERO,
                         clicks,
                     };
                     // The innermost one of each kind.
-                    let kind = core::mem::discriminant(spec);
-                    match armed
-                        .iter_mut()
-                        .find(|outer| core::mem::discriminant(&outer.spec) == kind)
-                    {
+                    match armed.iter_mut().find(|outer| same_kind(&outer.spec, spec)) {
                         Some(outer) => *outer = new,
                         None => armed.push(new),
                     }
@@ -218,6 +343,11 @@ impl EventDispatcher {
                 .get(depth + 1)
                 .and_then(|next| element_tree.child_on_path(current, depth, *next));
         }
+        // One click acts before two of them do.
+        armed.sort_unstable_by_key(|armed| match armed.spec {
+            GestureSpec::Tap { count } => count,
+            _ => 0,
+        });
         // Nothing else has used the press, so there is nothing to wait for.
         let at_once = armed.iter().copied().find(|armed| {
             contact.is_none()
@@ -231,6 +361,18 @@ impl EventDispatcher {
             self.captured_path.clear();
             self.captured_point = None;
             self.begin_gesture(element_tree, armed);
+        }
+    }
+
+    /// The view `by` has a use of its own for the touch that has just begun, so
+    /// that holding it means nothing to those around it.
+    pub(super) fn keep_touch(&mut self, element_tree: &ElementTree, by: ElementId) {
+        if self.gestures.armed.iter().any(Armed::is_long_press)
+            && let Some(path) = element_tree.find_path_ids(by)
+        {
+            self.gestures.armed.retain(|armed| {
+                !armed.is_long_press() || armed.target == by || !path.contains(&armed.target)
+            });
         }
     }
 
@@ -289,8 +431,12 @@ impl EventDispatcher {
         match event {
             Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
+                x,
+                y,
                 ..
             }) => {
+                let handler = self.gestures.release_handler;
+                self.finish_tap(element_tree, Point::new(*x, *y), None, handler);
                 self.gestures.armed.retain(|armed| armed.contact.is_some());
             }
             Event::TouchFrame(frame) => {
@@ -314,6 +460,136 @@ impl EventDispatcher {
         self.gestures
             .armed
             .retain(|armed| armed.contact.is_none_or(|contact| contact.id != id));
+    }
+
+    /// A finger has tapped. `handler` is the view that has used the tap.
+    pub(super) fn finish_touch_tap(
+        &mut self,
+        element_tree: &mut ElementTree,
+        change: TouchChange,
+        handler: Option<ElementId>,
+    ) {
+        let first = self
+            .gestures
+            .armed
+            .iter()
+            .find(|armed| matches!(armed.spec, GestureSpec::Tap { .. }));
+        let Some(target) = first.map(|armed| armed.target) else {
+            return;
+        };
+        let at = Point::new(change.x, change.y);
+        let count = self
+            .gestures
+            .last_tap
+            .as_ref()
+            .filter(|last| {
+                last.target == target
+                    && change.time_ns.saturating_sub(last.time_ns) <= TAPS_WITHIN_NS
+                    && distance(at, last.at) <= TAPS_SLOP
+            })
+            .map_or(1, |last| last.count.saturating_add(1));
+        self.gestures.last_tap = Some(LastTap {
+            target,
+            at,
+            time_ns: change.time_ns,
+            count,
+        });
+        self.finish_tap(element_tree, at, Some((change.id, count)), handler);
+    }
+
+    /// Run the taps that are complete with a release at `at`. `touch` is the
+    /// finger with the number of its taps.
+    fn finish_tap(
+        &mut self,
+        element_tree: &mut ElementTree,
+        at: Point,
+        touch: Option<(u64, u8)>,
+        handler: Option<ElementId>,
+    ) {
+        let id = touch.map(|(id, _)| id);
+        let complete = |armed: &Armed| {
+            let clicks = touch.map_or(armed.clicks, |(_, count)| count);
+            armed.contact.map(|contact| contact.id) == id
+                && (id.is_some() || distance(at, armed.at) < CLICK_SLOP)
+                && matches!(armed.spec, GestureSpec::Tap { count } if clicks % count == 0)
+        };
+        if !self.gestures.armed.iter().any(complete) {
+            return;
+        }
+        let Some(under) = self.hit_test_with_path_ids(element_tree, at) else {
+            return;
+        };
+        // What is inside a view goes first.
+        let around = handler
+            .and_then(|handler| element_tree.find_path_ids(handler))
+            .unwrap_or_default();
+        for index in 0..self.gestures.armed.len() {
+            let armed = self.gestures.armed[index];
+            if !complete(&armed)
+                || !under.contains(&armed.target)
+                || (around.contains(&armed.target) && handler != Some(armed.target))
+            {
+                continue;
+            }
+            let event = TapEvent {
+                location: armed.local(at),
+                size: armed.size,
+                count: touch.map_or(armed.clicks, |(_, count)| count),
+                modifiers: self.modifiers,
+                pointer: armed.pointer(),
+            };
+            if let Some(element) = element_tree.find_event_target(armed.target) {
+                element.handle_gesture(&GestureInput::Tap(event));
+            }
+        }
+    }
+
+    /// Whether a press may become a long one, which only time can tell.
+    pub(super) fn gesture_needs_ticks(&self) -> bool {
+        self.gestures.armed.iter().any(Armed::is_long_press)
+    }
+
+    pub(super) fn advance_long_press(
+        &mut self,
+        element_tree: &mut ElementTree,
+        elapsed: Duration,
+    ) -> bool {
+        let Some(armed) = self
+            .gestures
+            .armed
+            .iter_mut()
+            .find(|armed| armed.is_long_press())
+        else {
+            return false;
+        };
+        armed.held = armed.held.saturating_add(elapsed);
+        if !matches!(armed.spec, GestureSpec::LongPress(press) if armed.held >= press.minimum_duration)
+        {
+            return false;
+        }
+        let armed = *armed;
+        self.gestures.armed.clear();
+        let asks = element_tree
+            .find_element(armed.target)
+            .and_then(|element| element.render_object())
+            .is_some_and(|object| object.gestures().contains(&armed.spec));
+        if !asks {
+            return false;
+        }
+        self.disarm_drag();
+        self.release_press(element_tree, armed);
+        self.gestures.spent |= armed.contact.is_none();
+        self.hide_tooltip(element_tree);
+        let event = LongPressEvent {
+            location: armed.local(armed.at),
+            size: armed.size,
+            modifiers: self.modifiers,
+            pointer: armed.pointer(),
+        };
+        if let Some(element) = element_tree.find_event_target(armed.target) {
+            element.handle_gesture(&GestureInput::LongPress(event));
+        }
+        true
     }
 
     fn use_up_press(&mut self, element_tree: &mut ElementTree, event: &MouseEvent) -> bool {
@@ -361,6 +637,9 @@ impl EventDispatcher {
                             if distance(at, armed.at) >= drag.minimum_distance.max(1.0))
                 });
                 let Some(armed) = drag else {
+                    self.gestures.armed.retain(|armed| {
+                        armed.contact.is_some() || stays_a_press(armed, at, CLICK_SLOP)
+                    });
                     return false;
                 };
                 self.release_press(element_tree, armed);
@@ -373,6 +652,12 @@ impl EventDispatcher {
                 button: MouseButton::Left,
                 ..
             } => self.gestures.armed.retain(|armed| armed.contact.is_some()),
+            MouseEvent::ButtonReleased {
+                button: MouseButton::Left,
+                ..
+            } => self.gestures.release_handler = None,
+            // What is below the pointer is no longer what was pressed.
+            MouseEvent::Wheel { .. } => self.gestures.armed.retain(|armed| !armed.is_long_press()),
             _ => {}
         }
         false
@@ -380,14 +665,29 @@ impl EventDispatcher {
 
     /// What was pressed must neither act on the release nor look pressed.
     fn release_press(&mut self, element_tree: &mut ElementTree, armed: Armed) {
-        self.dispatch_mouse(
-            element_tree,
-            &MouseEvent::ButtonCancelled {
-                button: MouseButton::Left,
-                x: armed.at.x,
-                y: armed.at.y,
-            },
-        );
+        match armed.contact {
+            None => {
+                self.dispatch_mouse(
+                    element_tree,
+                    &MouseEvent::ButtonCancelled {
+                        button: MouseButton::Left,
+                        x: armed.at.x,
+                        y: armed.at.y,
+                    },
+                );
+            }
+            // What the finger does from here on has no route.
+            Some(contact) => {
+                let cancel = TouchChange {
+                    phase: TouchPhase::Cancel,
+                    ..contact
+                };
+                let changes = alloc::vec![cancel];
+                let frame =
+                    TouchFrame::new(contact.seat_id, contact.serial, contact.time_ns, changes);
+                self.dispatch_touch_frame(element_tree, &frame);
+            }
+        }
     }
 
     fn drag_with_mouse(&mut self, element_tree: &mut ElementTree, event: &MouseEvent) -> bool {
@@ -438,6 +738,14 @@ impl EventDispatcher {
             // Several fingers mean something else.
             self.gestures.armed.retain(|armed| armed.contact.is_none());
         }
+        let at = Point::new(change.x, change.y);
+        if change.phase == TouchPhase::Move {
+            // Whether it is still a tap is for the touch arena to say.
+            self.gestures.armed.retain(|armed| {
+                armed.contact.is_none_or(|contact| contact.id != change.id)
+                    || stays_a_press(armed, at, f32::INFINITY)
+            });
+        }
         let Some(contact) = self
             .gestures
             .session
@@ -446,7 +754,6 @@ impl EventDispatcher {
         else {
             return;
         };
-        let at = Point::new(change.x, change.y);
         match change.phase {
             TouchPhase::Down => self.end_gesture(element_tree, GesturePhase::Cancelled),
             _ if change.id != contact => {}
@@ -581,6 +888,16 @@ impl EventDispatcher {
         if missing {
             self.end_gesture(element_tree, GesturePhase::Cancelled);
         }
+    }
+}
+
+/// Whether a pointer that is now at `at` can still tap, or press for long.
+fn stays_a_press(armed: &Armed, at: Point, slop: f32) -> bool {
+    let moved = distance(at, armed.at);
+    match armed.spec {
+        GestureSpec::Drag(_) => true,
+        GestureSpec::Tap { .. } => moved < slop,
+        GestureSpec::LongPress(press) => moved < press.maximum_distance,
     }
 }
 

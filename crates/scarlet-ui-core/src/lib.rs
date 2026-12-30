@@ -130,7 +130,10 @@ pub use element::{
 };
 pub use environment::{EnvironmentKey, EnvironmentView, IsEnabled};
 pub use error::{Error, RenderFailure, RenderFailureKind, Result};
-pub use event::{DragEvent, DragGesture, GesturePhase, PointerKind, TouchDragAxis};
+pub use event::{
+    DragEvent, DragGesture, GesturePhase, LongPressEvent, LongPressGesture, PointerKind, TapEvent,
+    TouchDragAxis,
+};
 pub use event::{
     Event, EventDispatcher, FocusEvent, GamepadButton, GamepadEvent, InputEvent, KeyCode, KeyEvent,
     LifecycleEvent, MouseButton, MouseEvent, ScrollSource, Shortcut, WheelPhase,
@@ -239,7 +242,8 @@ pub mod prelude {
     pub use crate::environment::{EnvironmentKey, IsEnabled};
     pub use crate::error::{Error, Result};
     pub use crate::event::{
-        DragEvent, DragGesture, GesturePhase, KeyCode, KeyModifiers, PointerKind, TouchDragAxis,
+        DragEvent, DragGesture, GesturePhase, KeyCode, KeyModifiers, LongPressEvent,
+        LongPressGesture, PointerKind, TapEvent, TouchDragAxis,
     };
     pub use crate::event::{
         Event, FocusEvent, GamepadButton, GamepadEvent, KeyEvent, LifecycleEvent, MouseButton,

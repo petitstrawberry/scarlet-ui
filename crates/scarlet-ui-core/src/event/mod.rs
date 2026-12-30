@@ -10,7 +10,9 @@ mod shortcut;
 mod touch;
 pub use gamepad::{GamepadButton, GamepadEvent};
 
-pub use dispatcher::{DragEvent, DragGesture, PointerKind};
+pub use dispatcher::{
+    DragEvent, DragGesture, LongPressEvent, LongPressGesture, PointerKind, TapEvent,
+};
 pub use dispatcher::{EventDispatcher, HitResult, Phase};
 #[doc(hidden)]
 pub use dispatcher::{GestureInput, GestureSpec};

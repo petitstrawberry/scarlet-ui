@@ -484,6 +484,36 @@ mod drag {
     }
 }
 
+#[test]
+fn a_press_without_gestures_costs_no_memory() {
+    let mut tree = ElementTree::new();
+    tree.set_root(window(Button::new("Press").frame(300.0, 200.0)));
+    let mut events = EventDispatcher::new();
+    for down in [true, false] {
+        let (button, x, y, click_count) = (MouseButton::Left, 50.0, 50.0, 1);
+        events.dispatch(
+            &mut tree,
+            &Event::Mouse(if down {
+                MouseEvent::ButtonPressed {
+                    button,
+                    x,
+                    y,
+                    click_count,
+                }
+            } else {
+                MouseEvent::ButtonReleased {
+                    button,
+                    x,
+                    y,
+                    click_count,
+                }
+            }),
+        );
+        assert_eq!(events.gestures.armed.capacity(), 0);
+        assert!(!events.gesture_needs_ticks());
+    }
+}
+
 mod cancel {
     use super::*;
 
@@ -962,5 +992,471 @@ mod nesting {
         assert_eq!(log.counts(), (0, 0, 1));
         host.release(40.0, 10.0);
         log.expect(NOTHING);
+    }
+}
+
+mod tap {
+    use super::*;
+
+    impl Log {
+        fn taps(&self) -> impl Fn(TapEvent) + 'static {
+            let log = self.clone();
+            move |tap| {
+                log.note(format!(
+                    "{} at {},{}",
+                    tap.count, tap.location.x, tap.location.y
+                ))
+            }
+        }
+    }
+
+    impl Host {
+        /// Clicks in a row, counted as the platforms do.
+        fn clicks(&mut self, count: u8, x: f32, y: f32) {
+            for click in 1..=count {
+                self.button(MouseButton::Left, true, x, y, click);
+                self.button(MouseButton::Left, false, x, y, click);
+            }
+        }
+
+        /// A tap that begins `ms` after the last event.
+        fn tap(&mut self, x: f32, y: f32, ms: u64) {
+            self.now += ms * 1_000_000;
+            self.touch(1, TouchPhase::Down, x, y);
+            self.touch(1, TouchPhase::Up, x, y);
+        }
+    }
+
+    #[test]
+    fn every_full_count_of_clicks_is_one_tap() {
+        for (count, expected) in [
+            (0, vec!["1", "2", "3", "4"]),
+            (1, vec!["1", "2", "3", "4"]),
+            (2, vec!["2", "4"]),
+            (3, vec!["3"]),
+        ] {
+            let log = Log::default();
+            let write = log.clone();
+            let mut host = Host::one(tile().on_tap_gesture(count, move |tap| {
+                assert_eq!(tap.location, Point::new(20.0, 10.0));
+                assert_eq!(tap.size, Size::new(100.0, 40.0));
+                write.note(format!("{}", tap.count));
+            }));
+            host.clicks(4, 20.0, 10.0);
+            assert_eq!(log.0.take(), expected, "count {count}");
+            for _ in 0..4 {
+                host.tap(20.0, 10.0, 100);
+            }
+            assert_eq!(log.0.take(), expected, "count {count} with a finger");
+        }
+    }
+
+    #[test]
+    fn one_tap_acts_before_two_do() {
+        for swapped in [false, true] {
+            let log = Log::default();
+            let (one, two) = (log.noting("one"), log.noting("two"));
+            let (first, second) = if swapped { (2, 1) } else { (1, 2) };
+            let act = move |count| {
+                let (one, two) = (one.clone(), two.clone());
+                move |_| if count == 1 { one() } else { two() }
+            };
+            let mut host = Host::one(
+                tile()
+                    .on_tap_gesture(first, act(first))
+                    .on_tap_gesture(second, act(second)),
+            );
+            host.clicks(2, 20.0, 10.0);
+            log.expect(["one", "one", "two"]);
+        }
+    }
+
+    #[test]
+    fn taps_count_together_by_time_and_place() {
+        let log = Log::default();
+        let mut host = Host::column(vec![
+            Box::new(tile().on_tap_gesture(1, log.taps())),
+            Box::new(tile().on_tap_gesture(1, log.taps())),
+        ]);
+        host.tap(20.0, 10.0, 0);
+        host.tap(30.0, 10.0, 300);
+        log.expect(["1 at 20,10", "2 at 30,10"]);
+        host.tap(30.0, 10.0, 500);
+        log.expect(["1 at 30,10"]);
+        host.tap(70.0, 10.0, 100);
+        log.expect(["1 at 70,10"]);
+        // Close to the last one, but on another view.
+        host.tap(70.0, 30.0, 500);
+        host.tap(70.0, 45.0, 100);
+        log.expect(["1 at 70,30", "1 at 70,5"]);
+    }
+
+    #[test]
+    fn a_press_that_goes_elsewhere_is_no_tap() {
+        let log = Log::default();
+        let mut host = Host::column(vec![
+            Box::new(tile().on_tap_gesture(1, log.taps())),
+            Box::new(
+                tile()
+                    .on_tap_gesture(1, log.taps())
+                    .on_drag_gesture(DragGesture::new(), log.drags()),
+            ),
+            Box::new(tile().on_tap_gesture(1, log.taps()).draggable(1_u32)),
+        ]);
+        // Out of the view, and out of it by little.
+        host.press(20.0, 10.0);
+        host.move_to(20.0, 60.0);
+        host.move_to(20.0, 10.0);
+        host.release(20.0, 10.0);
+        host.press(20.0, 38.0);
+        host.move_to(20.0, 41.0);
+        host.release(20.0, 41.0);
+        log.expect(NOTHING);
+        host.press(20.0, 10.0);
+        host.move_to(22.0, 10.0);
+        host.release(22.0, 10.0);
+        log.expect(["1 at 22,10"]);
+        host.swipe((20.0, 10.0), (60.0, 10.0));
+        log.expect(NOTHING);
+        host.press(20.0, 50.0);
+        host.move_to(40.0, 50.0);
+        host.release(20.0, 50.0);
+        host.swipe((20.0, 50.0), (60.0, 50.0));
+        assert_eq!(log.counts(), (2, 2, 0));
+        host.clicks(1, 20.0, 50.0);
+        log.expect(["1 at 20,10"]);
+        host.press(20.0, 100.0);
+        host.move_to(40.0, 100.0);
+        host.release(20.0, 100.0);
+        host.tick(1000);
+        host.touch(1, TouchPhase::Down, 20.0, 100.0);
+        host.tick(500);
+        host.touch(1, TouchPhase::Up, 20.0, 100.0);
+        host.tick(1000);
+        log.expect(NOTHING);
+        host.clicks(1, 20.0, 100.0);
+        host.tap(20.0, 100.0, 1000);
+        log.expect(["1 at 20,20", "1 at 20,20"]);
+    }
+
+    #[test]
+    fn a_button_inside_takes_the_click_and_one_around_gets_it_too() {
+        let log = Log::default();
+        let mut host = Host::column(vec![
+            Box::new(
+                Button::new("Press")
+                    .on_click(log.noting("click"))
+                    .frame(100.0, 40.0)
+                    .on_tap_gesture(1, log.taps()),
+            ),
+            Box::new(
+                tile()
+                    .on_tap_gesture(2, log.taps())
+                    .on_click(log.noting("click")),
+            ),
+        ]);
+        host.clicks(1, 50.0, 20.0);
+        host.tap(50.0, 20.0, 0);
+        log.expect(["click", "click"]);
+        host.clicks(2, 50.0, 60.0);
+        let mut seen = log.0.take();
+        seen.sort_unstable();
+        assert_eq!(seen, ["2 at 50,20", "click", "click"]);
+        host.tap(50.0, 60.0, 1000);
+        host.tap(50.0, 60.0, 100);
+        let mut seen = log.0.take();
+        seen.sort_unstable();
+        assert_eq!(seen, ["2 at 50,20", "click", "click"]);
+    }
+
+    #[test]
+    fn a_double_click_in_a_row_leaves_the_selection_to_the_list() {
+        let log = Log::default();
+        let selected = state(std::collections::BTreeSet::new());
+        let write = log.clone();
+        let mut host = Host::one(
+            ListView::new(
+                state(vec![0_u32, 1, 2]),
+                state(None),
+                40.0,
+                move |_, _, _| tile().on_tap_gesture(2, write.taps()),
+            )
+            .multiple_selection(selected.clone(), |row| *row)
+            .frame(300.0, 200.0),
+        );
+        host.button(MouseButton::Left, true, 20.0, 50.0, 1);
+        host.button(MouseButton::Left, false, 20.0, 50.0, 1);
+        assert_eq!(selected.get(), [1].into());
+        log.expect(NOTHING);
+        host.button(MouseButton::Left, true, 20.0, 50.0, 2);
+        host.button(MouseButton::Left, false, 20.0, 50.0, 2);
+        log.expect(["2 at 20,10"]);
+        host.tap(20.0, 90.0, 0);
+        host.tap(20.0, 90.0, 100);
+        assert_eq!(selected.get(), [2].into());
+        log.expect(["2 at 20,10"]);
+    }
+
+    #[test]
+    fn a_tap_with_a_disabled_view_or_another_button_is_none() {
+        let log = Log::default();
+        let mut host = Host::column(vec![
+            Box::new(tile().on_tap_gesture(1, log.taps()).disabled(true)),
+            Box::new(tile().on_tap_gesture(1, log.taps())),
+        ]);
+        host.clicks(1, 20.0, 10.0);
+        host.tap(20.0, 10.0, 0);
+        host.button(MouseButton::Right, true, 20.0, 50.0, 1);
+        host.button(MouseButton::Right, false, 20.0, 50.0, 1);
+        host.press(20.0, 50.0);
+        host.button(MouseButton::Right, true, 20.0, 50.0, 1);
+        host.button(MouseButton::Right, false, 20.0, 50.0, 1);
+        host.release(20.0, 50.0);
+        log.expect(NOTHING);
+    }
+}
+
+mod long_press {
+    use super::*;
+
+    impl Log {
+        fn presses(&self) -> impl Fn(LongPressEvent) + 'static {
+            let log = self.clone();
+            move |press| {
+                let Point { x, y } = press.location;
+                log.note(format!("{:?} at {x},{y}", press.pointer));
+            }
+        }
+    }
+
+    #[test]
+    fn it_acts_once_while_the_view_is_held_and_no_click_follows() {
+        let log = Log::default();
+        let mut host = Host::one(
+            tile()
+                .on_tap_gesture(1, {
+                    let tap = log.noting("tap");
+                    move |_| tap()
+                })
+                .on_long_press_gesture(LongPressGesture::new(), log.presses())
+                .on_click(log.noting("click")),
+        );
+        host.tick(1000);
+        assert!(!host.pipeline.has_active_animation());
+        host.press(20.0, 10.0);
+        assert!(host.pipeline.has_active_animation(), "time has to pass");
+        host.move_to(22.0, 10.0);
+        host.tick(400);
+        log.expect(NOTHING);
+        host.tick(200);
+        log.expect(["Mouse at 20,10"]);
+        assert!(!host.pipeline.has_active_animation(), "once is enough");
+        host.tick(1000);
+        host.move_to(60.0, 10.0);
+        host.release(22.0, 10.0);
+        log.expect(NOTHING);
+        host.touch(1, TouchPhase::Down, 20.0, 10.0);
+        host.tick(600);
+        log.expect(["Touch at 20,10"]);
+        assert!(!host.pipeline.has_active_animation(), "once is enough");
+        host.tick(1000);
+        host.touch(1, TouchPhase::Up, 20.0, 10.0);
+        log.expect(NOTHING);
+        // The next press is one like any other.
+        host.click(20.0, 10.0);
+        let mut seen = log.0.take();
+        seen.sort_unstable();
+        assert_eq!(seen, ["click", "tap"]);
+        host.tick(1000);
+        host.touch(1, TouchPhase::Down, 20.0, 10.0);
+        host.touch(1, TouchPhase::Up, 20.0, 10.0);
+        let mut seen = log.0.take();
+        seen.sort_unstable();
+        assert_eq!(seen, ["click", "tap"]);
+        assert!(!host.pipeline.has_active_animation());
+    }
+
+    #[test]
+    fn time_and_distance_can_be_chosen() {
+        let log = Log::default();
+        let press = LongPressGesture::new()
+            .minimum_duration(Duration::from_millis(200))
+            .maximum_distance(30.0);
+        let mut host = Host::one(tile().on_long_press_gesture(press, log.presses()));
+        host.press(20.0, 10.0);
+        host.move_to(45.0, 10.0);
+        host.tick(250);
+        log.expect(["Mouse at 20,10"]);
+    }
+
+    #[test]
+    fn what_becomes_something_else_is_no_long_press() {
+        let ways: [fn(&mut Host); 9] = [
+            |host| {
+                host.press(20.0, 10.0);
+                host.release(20.0, 10.0);
+            },
+            |host| {
+                host.press(20.0, 10.0);
+                host.move_to(40.0, 10.0);
+            },
+            |host| {
+                host.press(20.0, 10.0);
+                host.button(MouseButton::Right, true, 20.0, 10.0, 1);
+            },
+            |host| {
+                host.press(20.0, 10.0);
+                host.wheel(20.0, 10.0, 10.0);
+            },
+            |host| {
+                host.press(20.0, 10.0);
+                host.send(Event::Focus(FocusEvent::Lost));
+            },
+            |host| {
+                host.touch(1, TouchPhase::Down, 20.0, 10.0);
+                host.touch(1, TouchPhase::Up, 20.0, 10.0);
+            },
+            |host| {
+                host.touch(1, TouchPhase::Down, 20.0, 10.0);
+                host.touch(1, TouchPhase::Move, 40.0, 10.0);
+            },
+            |host| {
+                host.touch(1, TouchPhase::Down, 20.0, 10.0);
+                host.touch(2, TouchPhase::Down, 60.0, 10.0);
+            },
+            |host| {
+                host.touch(1, TouchPhase::Down, 20.0, 10.0);
+                host.touch(1, TouchPhase::Cancel, 20.0, 10.0);
+            },
+        ];
+        for (index, way) in ways.into_iter().enumerate() {
+            let log = Log::default();
+            let mut host =
+                Host::one(tile().on_long_press_gesture(LongPressGesture::new(), log.presses()));
+            host.tick(1000);
+            way(&mut host);
+            assert!(!host.pipeline.has_active_animation(), "way {index}");
+            host.tick(1000);
+            assert!(log.0.take().is_empty(), "way {index}");
+        }
+    }
+
+    #[test]
+    fn a_view_that_is_gone_or_disabled_meanwhile_is_not_pressed() {
+        for disabled in [false, true] {
+            let log = Log::default();
+            let step = state(0);
+            let write = log.clone();
+            let mut host = Host::one(live(&step, move |step| {
+                let view = tile().on_long_press_gesture(LongPressGesture::new(), write.presses());
+                match step {
+                    0 => AnyView::new(view),
+                    _ if disabled => AnyView::new(view.disabled(true)),
+                    _ => AnyView::new(tile()),
+                }
+            }));
+            host.press(20.0, 10.0);
+            step.set(1);
+            host.frame();
+            host.tick(1000);
+            log.expect(NOTHING);
+            assert!(!host.pipeline.has_active_animation());
+        }
+    }
+
+    #[test]
+    fn a_button_inside_is_held_or_clicked() {
+        let log = Log::default();
+        let mut host = Host::one(
+            Button::new("Press")
+                .on_click(log.noting("click"))
+                .frame(100.0, 40.0)
+                .on_long_press_gesture(LongPressGesture::new(), log.presses()),
+        );
+        host.click(50.0, 20.0);
+        log.expect(["click"]);
+        host.press(50.0, 20.0);
+        host.tick(600);
+        host.release(50.0, 20.0);
+        log.expect(["Mouse at 50,20"]);
+        host.touch(1, TouchPhase::Down, 50.0, 20.0);
+        host.tick(600);
+        host.touch(1, TouchPhase::Up, 50.0, 20.0);
+        log.expect(["Touch at 50,20"]);
+    }
+
+    #[test]
+    fn what_is_held_for_itself_is_not_pressed_for_long() {
+        let log = Log::default();
+        let text = state(String::from("Some words"));
+        let mut host = Host::column(vec![
+            Box::new(
+                Slider::new(state(0.0_f32))
+                    .frame(100.0, 40.0)
+                    .on_long_press_gesture(LongPressGesture::new(), log.presses()),
+            ),
+            Box::new(
+                TextField::new(text)
+                    .frame(100.0, 40.0)
+                    .on_long_press_gesture(LongPressGesture::new(), log.presses()),
+            ),
+        ]);
+        for y in [20.0, 60.0] {
+            host.press(50.0, y);
+            host.tick(1000);
+            host.release(50.0, y);
+            host.touch(1, TouchPhase::Down, 50.0, y);
+            host.tick(1000);
+            host.touch(1, TouchPhase::Up, 50.0, y);
+        }
+        log.expect(NOTHING);
+    }
+
+    #[test]
+    fn a_finger_that_scrolls_does_not_press_for_long() {
+        let log = Log::default();
+        let mut host = Host::one(
+            ScrollView::new(
+                Rectangle::new()
+                    .fill(Color::BLUE)
+                    .frame(300.0, 1000.0)
+                    .on_long_press_gesture(LongPressGesture::new(), log.presses()),
+            )
+            .content_size(300.0, 1000.0)
+            .frame(300.0, 200.0),
+        );
+        host.touch(1, TouchPhase::Down, 50.0, 100.0);
+        host.touch(1, TouchPhase::Move, 50.0, 60.0);
+        host.tick(1000);
+        host.touch(1, TouchPhase::Up, 50.0, 60.0);
+        host.tick(3000);
+        log.expect(NOTHING);
+        host.touch(1, TouchPhase::Down, 50.0, 100.0);
+        host.tick(600);
+        assert_eq!(log.0.take().len(), 1);
+        host.touch(1, TouchPhase::Move, 50.0, 60.0);
+        host.touch(1, TouchPhase::Up, 50.0, 60.0);
+        host.tick(1000);
+        log.expect(NOTHING);
+    }
+
+    #[test]
+    fn a_drag_after_a_long_press_waits_for_the_next_press() {
+        let log = Log::default();
+        let mut host = Host::one(
+            tile()
+                .on_drag_gesture(DragGesture::new(), log.drags())
+                .on_long_press_gesture(LongPressGesture::new(), log.presses()),
+        );
+        host.press(20.0, 10.0);
+        host.tick(600);
+        host.move_to(60.0, 10.0);
+        host.release(60.0, 10.0);
+        log.expect(["Mouse at 20,10"]);
+        host.press(20.0, 10.0);
+        host.move_to(60.0, 10.0);
+        host.tick(1000);
+        host.release(60.0, 10.0);
+        assert_eq!(log.counts(), (1, 1, 0));
     }
 }

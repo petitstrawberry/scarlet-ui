@@ -11,8 +11,8 @@ use crate::element::{
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
-    DragEvent, DragGesture, Event, GestureInput, GesturePhase, GestureSpec, MouseButton,
-    MouseEvent, Phase, TouchDragAxis,
+    DragEvent, DragGesture, Event, GestureInput, GesturePhase, GestureSpec, LongPressEvent,
+    LongPressGesture, MouseButton, MouseEvent, Phase, TapEvent, TouchDragAxis,
 };
 use crate::geometry::{Point, Size};
 use crate::state::Listenable;
@@ -39,8 +39,39 @@ impl<V: View> GestureView<V> {
             inner,
             spec: GestureSpec::Drag(gesture),
             action: Rc::new(move |input| {
-                let GestureInput::Drag(event) = input;
-                action(event);
+                if let GestureInput::Drag(event) = input {
+                    action(event);
+                }
+            }),
+        }
+    }
+
+    pub(crate) fn tap(inner: V, count: u8, action: impl Fn(TapEvent) + 'static) -> Self {
+        Self {
+            inner,
+            spec: GestureSpec::Tap {
+                count: count.max(1),
+            },
+            action: Rc::new(move |input| {
+                if let GestureInput::Tap(event) = input {
+                    action(event);
+                }
+            }),
+        }
+    }
+
+    pub(crate) fn long_press(
+        inner: V,
+        gesture: LongPressGesture,
+        action: impl Fn(LongPressEvent) + 'static,
+    ) -> Self {
+        Self {
+            inner,
+            spec: GestureSpec::LongPress(gesture),
+            action: Rc::new(move |input| {
+                if let GestureInput::LongPress(event) = input {
+                    action(event);
+                }
             }),
         }
     }
@@ -154,15 +185,16 @@ impl ElementRenderObject for GestureRenderObject {
         if !self.enabled {
             return false;
         }
-        let GestureInput::Drag(event) = gesture;
-        // One that was cancelled while it went on has ended here.
-        if event.phase != GesturePhase::Started && self.running.is_none() {
-            return false;
+        if let GestureInput::Drag(event) = gesture {
+            // One that was cancelled while it went on has ended here.
+            if event.phase != GesturePhase::Started && self.running.is_none() {
+                return false;
+            }
+            self.running = match event.phase {
+                GesturePhase::Started | GesturePhase::Moved => Some(*event),
+                GesturePhase::Ended | GesturePhase::Cancelled => None,
+            };
         }
-        self.running = match event.phase {
-            GesturePhase::Started | GesturePhase::Moved => Some(*event),
-            GesturePhase::Ended | GesturePhase::Cancelled => None,
-        };
         (self.action)(*gesture);
         true
     }

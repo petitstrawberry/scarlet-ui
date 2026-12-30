@@ -8,7 +8,10 @@ mod drag;
 #[path = "gestures.rs"]
 mod gestures;
 
-pub use gestures::{DragEvent, DragGesture, GestureInput, GestureSpec, PointerKind};
+pub use gestures::{
+    DragEvent, DragGesture, GestureInput, GestureSpec, LongPressEvent, LongPressGesture,
+    PointerKind, TapEvent,
+};
 
 use crate::clock::Instant;
 use crate::element::{
@@ -235,6 +238,7 @@ impl EventDispatcher {
         self.scroll_momentum.is_some()
             || self.pointer_drag_animation.is_some()
             || self.drag_needs_ticks()
+            || self.gesture_needs_ticks()
             || self
                 .touch_routes
                 .iter()
@@ -249,6 +253,7 @@ impl EventDispatcher {
     ) -> bool {
         let mut advanced = self.advance_scroll_momentum(element_tree, elapsed);
         advanced |= self.advance_drag(element_tree, elapsed);
+        advanced |= self.advance_long_press(element_tree, elapsed);
         if let Some(id) = self.pointer_drag_animation.take()
             && self.left_button_down
             && self.captured_id == Some(id)
@@ -586,7 +591,7 @@ impl EventDispatcher {
                 });
                 let spaces = Self::path_spaces(element_tree, &path);
                 let (mut scrolls_sideways, mut is_swipe) = (false, false);
-                let (mut scrolls, mut dragged) = (false, None);
+                let (mut scrolls, mut dragged, mut dragger) = (false, None, None);
                 let drag_axis = path.iter().zip(&spaces).rev().find_map(|(id, space)| {
                     let object = element_tree.find_event_target(*id)?.render_object()?;
                     if object.can_be_swiped() && scrolls_sideways {
@@ -599,12 +604,13 @@ impl EventDispatcher {
                     scrolls |= object.accepts_touch_scroll();
                     let axis = object.touch_drag_axis(local)?;
                     is_swipe = object.can_be_swiped();
+                    dragger = Some(*id);
                     if gestures::takes_drags(object) {
                         // A list in a view that can be dragged still scrolls.
                         if scrolls_inside && axis == TouchDragAxis::Both {
                             return None;
                         }
-                        dragged = Some(*id);
+                        dragged = dragger.take();
                     }
                     Some(axis)
                 });
@@ -650,6 +656,16 @@ impl EventDispatcher {
                         Some(change),
                         1,
                     );
+                    // A slider and a repeating button are held for themselves,
+                    // and in a text it selects a word.
+                    if self.gesture_needs_ticks()
+                        && let Some(id) = press_repeat
+                            .map(|repeat| repeat.target)
+                            .or(dragger.filter(|_| !is_swipe))
+                            .or_else(|| gestures::touched_text(element_tree, &path))
+                    {
+                        self.keep_touch(element_tree, id);
+                    }
                 }
                 self.touch_routes.push(TouchRoute {
                     id: change.id,
@@ -704,9 +720,19 @@ impl EventDispatcher {
             } else {
                 None
             };
-            handled |= self
-                .dispatch_touch_to_path(element_tree, &path, &Event::Touch(change))
-                .0;
+            let (used, user) =
+                self.dispatch_touch_to_path(element_tree, &path, &Event::Touch(change));
+            handled |= used;
+            if used && change.phase == TouchPhase::Down {
+                match user {
+                    None => self.disarm_gestures(),
+                    Some(id) => {
+                        if !element_tree.find_element(id).is_some_and(drag::only_clicks) {
+                            self.keep_touch(element_tree, id);
+                        }
+                    }
+                }
+            }
             if change.phase == TouchPhase::Down
                 && let Some(target) = self.touch_routes[route_index]
                     .press_repeat
@@ -844,6 +870,10 @@ impl EventDispatcher {
                     &Event::TouchGesture(gesture),
                 );
                 handled |= consumed;
+                if matches!(gesture, TouchGesture::Tap { .. }) && (consumer.is_some() || !consumed)
+                {
+                    self.finish_touch_tap(element_tree, change, consumer);
+                }
                 if matches!(gesture, TouchGesture::Drag { .. })
                     && let Some(consumer) = consumer
                 {
@@ -1511,6 +1541,10 @@ impl EventDispatcher {
                 self.captured_id = None;
                 self.captured_path.clear();
                 self.captured_point = None;
+                self.gestures.release_handler = handled_id;
+                if handled_in_capture {
+                    self.disarm_gestures();
+                }
             }
             let result = handled || wheel_target_locked;
             self.path_spaces_scratch = path_spaces;
