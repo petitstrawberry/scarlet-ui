@@ -92,7 +92,7 @@ pub(super) fn around(
 }
 
 /// A scrolling view that is pulled down to refresh what it shows. See
-/// [`ScrollView::refreshable`].
+/// [`ScrollView::refreshable`](crate::views::ScrollView::refreshable).
 #[derive(Clone)]
 pub struct Refreshable<V: View> {
     content: V,
