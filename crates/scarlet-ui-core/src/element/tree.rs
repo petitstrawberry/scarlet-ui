@@ -15,6 +15,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use crate::element::{Element, ElementId, Space, TextInputElementState, layout_state};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::pipeline::{MountContext, PipelineId};
+use crate::views::section_headers::HeaderLayerElement;
 
 /// Global counter for generating unique Element IDs
 static ELEMENT_ID_COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -480,6 +481,7 @@ impl ElementTree {
                 root,
                 Point::ZERO,
                 root.bounds(),
+                &mut Vec::new(),
                 &mut candidates,
             );
         }
@@ -495,8 +497,13 @@ impl ElementTree {
         element: &dyn Element,
         parent_origin: Point,
         viewport: Rect,
+        // What comes before an element although it is somewhere else.
+        before: &mut Vec<(ElementId, Vec<ElementId>)>,
         candidates: &mut Vec<ElementId>,
     ) {
+        while let Some(index) = before.iter().position(|it| it.0 == element.id()) {
+            candidates.extend(before.remove(index).1);
+        }
         if element.is_leaving() {
             return;
         }
@@ -543,8 +550,39 @@ impl ElementTree {
         if Self::is_tab_stop(element) && bounds.overlaps(&viewport) {
             candidates.push(element.id());
         }
+        let around = before.len();
+        let layer = element.children().get(1);
+        let layer = layer.and_then(|layer| HeaderLayerElement::of(layer.as_ref()));
+        if let Some(layer) = layer {
+            // Section headers come before the items below them.
+            for (header, item) in layer.headers() {
+                let mut inside = Vec::new();
+                Self::collect_keyboard_focus_candidates(
+                    header,
+                    origin,
+                    viewport,
+                    &mut Vec::new(),
+                    &mut inside,
+                );
+                if !inside.is_empty() {
+                    before.push((item, inside));
+                }
+            }
+        }
         for child in &element.children()[element.modal_start()..] {
-            Self::collect_keyboard_focus_candidates(child.as_ref(), origin, viewport, candidates);
+            if layer.is_none_or(|layer| layer.id() != child.id()) {
+                Self::collect_keyboard_focus_candidates(
+                    child.as_ref(),
+                    origin,
+                    viewport,
+                    before,
+                    candidates,
+                );
+            }
+        }
+        if layer.is_some() {
+            let left = before.split_off(around.min(before.len()));
+            candidates.extend(left.into_iter().flat_map(|(_, inside)| inside));
         }
     }
 
@@ -896,10 +934,10 @@ mod text_input_tests {
         dispatcher.dispatch(
             &mut tree,
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -1000,
-                x: 20,
-                y: 20,
+                delta_x: 0.0,
+                delta_y: -1000.0,
+                x: 20.0,
+                y: 20.0,
                 phase: WheelPhase::Started,
                 source: ScrollSource::Trackpad,
             }),

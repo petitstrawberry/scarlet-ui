@@ -2,7 +2,7 @@
 use scarlet_ui_core::views::ScrollViewRenderObject;
 use scarlet_ui_core::{event::*, pipeline::RenderingPipeline, prelude::*};
 
-fn touch(serial: u64, phase: TouchPhase, x: i32, y: i32) -> Event {
+fn touch(serial: u64, phase: TouchPhase, x: f32, y: f32) -> Event {
     Event::TouchFrame(TouchFrame {
         seat_id: 0,
         serial,
@@ -57,15 +57,15 @@ fn offset<V: View + 'static>(element: &dyn Element, view: &ScrollView<V>) -> (f3
 fn vertical_diagonal_and_reversal_moves_update_before_rendering() {
     // Include horizontal-dominant motion and leaving the hit-test bounds.
     for xs in [
-        [50, 50, 50, 50, 50],
-        [50, 30, 10, -10, 20],
-        [50, 30, 60, -10, 100],
+        [50.0, 50.0, 50.0, 50.0, 50.0],
+        [50.0, 30.0, 10.0, -10.0, 20.0],
+        [50.0, 30.0, 60.0, -10.0, 100.0],
     ] {
         for render_each_move in [false, true] {
             let view = ScrollView::new(Rectangle::new()).content_size(100.0, 1000.0);
             let mut pipeline = pipeline(view.clone());
-            pipeline.handle_event(&touch(1, TouchPhase::Down, xs[0], 80));
-            for (index, (y, expected)) in [(68, 12.0), (56, 24.0), (44, 36.0), (60, 20.0)]
+            pipeline.handle_event(&touch(1, TouchPhase::Down, xs[0], 80.0));
+            for (index, (y, expected)) in [(68.0, 12.0), (56.0, 24.0), (44.0, 36.0), (60.0, 20.0)]
                 .into_iter()
                 .enumerate()
             {
@@ -89,7 +89,7 @@ fn vertical_diagonal_and_reversal_moves_update_before_rendering() {
                     assert!(!pipeline.has_dirty());
                 }
             }
-            pipeline.handle_event(&touch(6, TouchPhase::Cancel, xs[4], 60));
+            pipeline.handle_event(&touch(6, TouchPhase::Cancel, xs[4], 60.0));
             assert!(!pipeline.has_active_animation());
             pipeline.teardown();
         }
@@ -103,13 +103,13 @@ fn nested_horizontal_start_does_not_starve_vertical_diagonal_motion() {
         .axes(ScrollAxis::Horizontal)
         .content_size(500.0, 100.0);
     let mut pipeline = pipeline(outer.clone());
-    pipeline.handle_event(&touch(1, TouchPhase::Down, 80, 80));
-    assert!(pipeline.handle_event(&touch(2, TouchPhase::Move, 60, 80)));
+    pipeline.handle_event(&touch(1, TouchPhase::Down, 80.0, 80.0));
+    assert!(pipeline.handle_event(&touch(2, TouchPhase::Move, 60.0, 80.0)));
     assert_eq!(
         offset(pipeline.element_tree().root().unwrap(), &outer),
         (20.0, 0.0)
     );
-    assert!(pipeline.handle_event(&touch(3, TouchPhase::Move, 59, 60)));
+    assert!(pipeline.handle_event(&touch(3, TouchPhase::Move, 59.0, 60.0)));
     assert_eq!(
         offset(pipeline.element_tree().root().unwrap(), &inner),
         (0.0, 20.0)
@@ -119,12 +119,12 @@ fn nested_horizontal_start_does_not_starve_vertical_diagonal_motion() {
         (20.0, 0.0)
     );
     // Returning to horizontal motion can still hand off to the same ancestor.
-    assert!(pipeline.handle_event(&touch(4, TouchPhase::Move, 49, 60)));
+    assert!(pipeline.handle_event(&touch(4, TouchPhase::Move, 49.0, 60.0)));
     assert_eq!(
         offset(pipeline.element_tree().root().unwrap(), &outer),
         (30.0, 0.0)
     );
-    pipeline.handle_event(&touch(5, TouchPhase::Cancel, 49, 60));
+    pipeline.handle_event(&touch(5, TouchPhase::Cancel, 49.0, 60.0));
     assert!(!pipeline.has_active_animation());
     pipeline.teardown();
 }
@@ -140,13 +140,13 @@ fn nested_initial_edge_handoff_allows_child_to_scroll_after_reversal() {
         offset(pipeline.element_tree().root().unwrap(), &inner),
         (0.0, 200.0)
     );
-    pipeline.handle_event(&touch(1, TouchPhase::Down, 50, 80));
-    assert!(pipeline.handle_event(&touch(2, TouchPhase::Move, 40, 60)));
+    pipeline.handle_event(&touch(1, TouchPhase::Down, 50.0, 80.0));
+    assert!(pipeline.handle_event(&touch(2, TouchPhase::Move, 40.0, 60.0)));
     assert_eq!(
         offset(pipeline.element_tree().root().unwrap(), &outer),
         (0.0, 20.0)
     );
-    assert!(pipeline.handle_event(&touch(3, TouchPhase::Move, 45, 70)));
+    assert!(pipeline.handle_event(&touch(3, TouchPhase::Move, 45.0, 70.0)));
     assert_eq!(
         offset(pipeline.element_tree().root().unwrap(), &inner),
         (0.0, 190.0)
@@ -155,7 +155,7 @@ fn nested_initial_edge_handoff_allows_child_to_scroll_after_reversal() {
         offset(pipeline.element_tree().root().unwrap(), &outer),
         (0.0, 20.0)
     );
-    pipeline.handle_event(&touch(4, TouchPhase::Cancel, 45, 70));
+    pipeline.handle_event(&touch(4, TouchPhase::Cancel, 45.0, 70.0));
     assert!(!pipeline.has_active_animation());
     pipeline.teardown();
 }
@@ -165,18 +165,18 @@ fn child_first_handoff_returns_on_reversal_and_momentum_follows_last_consumer() 
     let inner = ScrollView::new(Rectangle::new()).content_size(100.0, 120.0);
     let outer = ScrollView::new(inner.clone().frame(100.0, 100.0)).content_size(100.0, 500.0);
     let mut pipeline = pipeline(outer.clone());
-    pipeline.handle_event(&touch(1, TouchPhase::Down, 50, 80));
-    assert!(pipeline.handle_event(&touch(2, TouchPhase::Move, 40, 60)));
+    pipeline.handle_event(&touch(1, TouchPhase::Down, 50.0, 80.0));
+    assert!(pipeline.handle_event(&touch(2, TouchPhase::Move, 40.0, 60.0)));
     assert_eq!(
         offset(pipeline.element_tree().root().unwrap(), &inner),
         (0.0, 20.0)
     );
-    assert!(pipeline.handle_event(&touch(3, TouchPhase::Move, 30, 40)));
+    assert!(pipeline.handle_event(&touch(3, TouchPhase::Move, 30.0, 40.0)));
     assert_eq!(
         offset(pipeline.element_tree().root().unwrap(), &outer),
         (0.0, 20.0)
     );
-    assert!(pipeline.handle_event(&touch(4, TouchPhase::Move, 35, 50)));
+    assert!(pipeline.handle_event(&touch(4, TouchPhase::Move, 35.0, 50.0)));
     assert_eq!(
         offset(pipeline.element_tree().root().unwrap(), &inner),
         (0.0, 10.0)
@@ -187,8 +187,8 @@ fn child_first_handoff_returns_on_reversal_and_momentum_follows_last_consumer() 
     );
     // A final upward move leaves the child as the last consumer. Release starts
     // motion there, even though the ancestor consumed an earlier move.
-    assert!(pipeline.handle_event(&touch(5, TouchPhase::Move, 30, 45)));
-    pipeline.handle_event(&touch(6, TouchPhase::Up, 30, 45));
+    assert!(pipeline.handle_event(&touch(5, TouchPhase::Move, 30.0, 45.0)));
+    pipeline.handle_event(&touch(6, TouchPhase::Up, 30.0, 45.0));
     assert!(pipeline.has_active_animation());
     assert!(pipeline.advance_animations(core::time::Duration::from_millis(8)));
     assert!(offset(pipeline.element_tree().root().unwrap(), &inner).1 > 15.0);
@@ -196,12 +196,12 @@ fn child_first_handoff_returns_on_reversal_and_momentum_follows_last_consumer() 
         offset(pipeline.element_tree().root().unwrap(), &outer),
         (0.0, 20.0)
     );
-    pipeline.handle_event(&touch(7, TouchPhase::Down, 50, 50));
+    pipeline.handle_event(&touch(7, TouchPhase::Down, 50.0, 50.0));
     assert!(
         !pipeline.has_active_animation(),
         "a new contact stops the fling"
     );
-    pipeline.handle_event(&touch(8, TouchPhase::Cancel, 50, 50));
+    pipeline.handle_event(&touch(8, TouchPhase::Cancel, 50.0, 50.0));
     pipeline.teardown();
 }
 
@@ -212,40 +212,40 @@ fn touch_arena_slop_is_radial_and_scroll_never_relocks_on_reversal() {
         Event::TouchFrame(frame) => frame.changes[0],
         _ => unreachable!(),
     };
-    arena.process(change(1, TouchPhase::Down, 0, 0), true);
+    arena.process(change(1, TouchPhase::Down, 0.0, 0.0), true);
     assert!(
         arena
-            .process(change(2, TouchPhase::Move, 5, 5), true)
+            .process(change(2, TouchPhase::Move, 5.0, 5.0), true)
             .is_empty()
     );
     assert_eq!(
-        arena.process(change(3, TouchPhase::Move, 6, 6), true),
+        arena.process(change(3, TouchPhase::Move, 6.0, 6.0), true),
         vec![
             TouchGesture::CancelPress { id: 7 },
             TouchGesture::Scroll {
                 id: 7,
                 phase: GesturePhase::Started,
-                delta_x: 6,
-                delta_y: 6
+                delta_x: 6.0,
+                delta_y: 6.0
             },
         ]
     );
     assert_eq!(
-        arena.process(change(4, TouchPhase::Move, 5, 4), true),
+        arena.process(change(4, TouchPhase::Move, 5.0, 4.0), true),
         vec![TouchGesture::Scroll {
             id: 7,
             phase: GesturePhase::Moved,
-            delta_x: -1,
-            delta_y: -2
+            delta_x: -1.0,
+            delta_y: -2.0
         },]
     );
     assert_eq!(
-        arena.process(change(5, TouchPhase::Up, 5, 4), true),
+        arena.process(change(5, TouchPhase::Up, 5.0, 4.0), true),
         vec![TouchGesture::Scroll {
             id: 7,
             phase: GesturePhase::Ended,
-            delta_x: 0,
-            delta_y: 0
+            delta_x: 0.0,
+            delta_y: 0.0
         },]
     );
 }

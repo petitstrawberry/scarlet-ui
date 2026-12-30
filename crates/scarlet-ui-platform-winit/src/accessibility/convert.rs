@@ -26,6 +26,7 @@ fn role(role: AccessibilityRole) -> Role {
         AccessibilityRole::Slider => Role::Slider,
         AccessibilityRole::Stepper => Role::SpinButton,
         AccessibilityRole::ProgressIndicator => Role::ProgressIndicator,
+        AccessibilityRole::Meter => Role::Meter,
         AccessibilityRole::TextField => Role::TextInput,
         AccessibilityRole::PasswordField => Role::PasswordInput,
         AccessibilityRole::SearchField => Role::SearchInput,
@@ -33,6 +34,8 @@ fn role(role: AccessibilityRole) -> Role {
         AccessibilityRole::Image => Role::Image,
         AccessibilityRole::List => Role::List,
         AccessibilityRole::ListItem => Role::ListItem,
+        AccessibilityRole::Tree => Role::Tree,
+        AccessibilityRole::TreeItem => Role::TreeItem,
         AccessibilityRole::Table => Role::Table,
         AccessibilityRole::ColumnHeader => Role::ColumnHeader,
         AccessibilityRole::Row => Role::Row,
@@ -141,6 +144,9 @@ pub(super) fn node(node: &AccessibilityNode, runs: Option<&TextRuns>, scale: f64
     }
     if properties.heading_level > 0 {
         out.set_level(properties.heading_level.into());
+    }
+    if properties.level > 0 {
+        out.set_level(properties.level);
     }
     match properties.live {
         AccessibilityLive::Off => {}

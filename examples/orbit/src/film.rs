@@ -296,7 +296,7 @@ fn film() {
             .is_some_and(|step| began.elapsed() >= Duration::from_millis(step[0].parse().unwrap()))
         {
             let step = steps.next().unwrap();
-            let at = |i: usize| step[i].parse::<i32>().unwrap();
+            let at = |i: usize| step[i].parse::<f32>().unwrap();
             let send = |event| studio.events.borrow_mut().push_back(event);
             let mouse = |event| send(Event::Mouse(event));
             let press = |x, y, click_count| MouseEvent::ButtonPressed { button: MouseButton::Left, x, y, click_count };
@@ -306,7 +306,7 @@ fn film() {
                 "burst" => studio
                     .burst
                     .borrow_mut()
-                    .extend((0..at(3)).map(|i| format!("{folder}/{}_{i:02}", step[2]))),
+                    .extend((0..at(3) as usize).map(|i| format!("{folder}/{}_{i:02}", step[2]))),
                 "move" => mouse(MouseEvent::Moved { x: at(2), y: at(3) }),
                 "down" => mouse(press(at(2), at(3), 1)),
                 "up" => mouse(release(at(2), at(3), 1)),
@@ -322,7 +322,7 @@ fn film() {
                     mouse(MouseEvent::ButtonReleased { button, x, y, click_count: 1 });
                 }
                 "wheel" => mouse(MouseEvent::Wheel {
-                    delta_x: 0,
+                    delta_x: 0.0,
                     delta_y: at(4),
                     x: at(2),
                     y: at(3),

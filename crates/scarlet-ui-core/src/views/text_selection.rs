@@ -358,13 +358,13 @@ impl dyn SelectableText + '_ {
                 click_count,
             } => {
                 if let Some(selecting) = self.with_lines() {
-                    selecting.press(Point::new(x as f32, y as f32), click_count as u32);
+                    selecting.press(Point::new(x, y), click_count as u32);
                 }
                 true
             }
             MouseEvent::Moved { x, y } if is_dragging => {
                 if let Some(selecting) = self.with_lines() {
-                    selecting.drag_to(Point::new(x as f32, y as f32));
+                    selecting.drag_to(Point::new(x, y));
                 }
                 true
             }
@@ -490,13 +490,10 @@ mod tests {
         }
 
         /// Where to press for the letter at `byte`.
-        fn point(&mut self, byte: usize) -> (i32, i32) {
+        fn point(&mut self, byte: usize) -> (f32, f32) {
             let lines = self.text().selection_lines();
             let line = lines.iter().find(|line| line.range().end >= byte).unwrap();
-            (
-                libm::roundf(line.x_of(byte)) as i32,
-                (line.top + line.height * 0.5) as i32,
-            )
+            (line.x_of(byte), line.top + line.height * 0.5)
         }
 
         fn press(&mut self, byte: usize, click_count: u8) {
@@ -563,7 +560,7 @@ mod tests {
             text.press(11, 3);
             assert_eq!(text.selected(), "The quick brown fox jumps");
             text.text()
-                .handle_mouse(&MouseEvent::Moved { x: 5, y: 900 });
+                .handle_mouse(&MouseEvent::Moved { x: 5.0, y: 900.0 });
             assert_eq!(text.selected(), content);
         }
     }
@@ -573,8 +570,8 @@ mod tests {
         let mut text = Fixture::new(Text::new("one\ntwo"), 200.0);
         text.text().handle_mouse(&MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 3,
-            y: 500,
+            x: 3.0,
+            y: 500.0,
             click_count: 1,
         });
         text.drag(0);
@@ -667,8 +664,8 @@ mod tests {
         text.press(3, 1);
         let release = MouseEvent::ButtonReleased {
             button: MouseButton::Left,
-            x: 3,
-            y: 3,
+            x: 3.0,
+            y: 3.0,
             click_count: 1,
         };
         assert!(

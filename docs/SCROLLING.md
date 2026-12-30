@@ -40,6 +40,11 @@ because it has no size of its own. As the background of the content, in a
 surfaces such as a timeline or a map. It does not follow what is in the content.
 Zero on an axis stands for the size of the viewport.
 
+## Refreshing
+
+`.refreshable(refreshing, load)` lets people pull the content down from its top to
+load it again; see [Lists and grids](LISTS.md#refreshing).
+
 ## Many rows
 
 A stack lays out and keeps all of its rows. For hundreds of them or more, use

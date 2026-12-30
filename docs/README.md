@@ -10,7 +10,7 @@ The repository files below are the documentation sources; the website imports th
 - [Colors](COLORS.md): light and dark, own palettes, and colors that adapt.
 - [Bindings and the environment](STATE_AND_ENVIRONMENT.md): editing a part of a state, values for a whole subtree, what to do when a view comes or goes, and disabling a part of a window.
 - [Rich text](RICH_TEXT.md): pieces with their own look, Markdown documents, links, selecting and copying, and fonts.
-- [Controls for forms](CONTROLS.md): check boxes, pickers, numbers, dates, search, and the keys for editing text.
+- [Controls for forms](CONTROLS.md): check boxes, pickers, numbers, dates, times, colors, gauges, badges, search, and the keys for editing text.
 - [Accessibility](ACCESSIBILITY.md): screen readers, describing custom views, and testing by role and name.
 - [Animations](ANIMATIONS.md): state-driven transitions, scoped animations, interruption, and immediate updates.
 - [Sheets, alerts, popovers and tooltips](SHEETS_AND_ALERTS.md): content above the window, dismissal, and focus.
@@ -21,8 +21,9 @@ The repository files below are the documentation sources; the website imports th
 - [Services of the system](SYSTEM_SERVICES.md): remembering where a window was, notifications, asking for attention, and opening addresses.
 - [Keyboard](KEYBOARD.md): moving with Tab, shortcuts, selecting in lists with the arrow keys, and keys for a render object.
 - [Scrolling](SCROLLING.md): content of any height, views that fill space, and a given content size.
-- [Lists and grids](LISTS.md): long collections, items of different heights, loading more at the end, footers, and changing the order.
+- [Lists and grids](LISTS.md): long collections, items of different heights, sections with headers, selecting several, commands beside a row, refreshing, loading more at the end, footers, and changing the order.
 - [Tables](TABLES.md): columns, sorting, column widths, and row selection.
+- [Trees](TREES.md): items that contain others, what is expanded, and loading it on demand.
 - [Platforms and backends](PLATFORM_GUIDE.md): feature selection, SGFX dependencies, crate layout, and platform integration.
 - [Live preview](LIVE_PREVIEW.md): preview declarations, host commands, state ownership, and reload.
 - [Preview server protocol](PREVIEW_PROTOCOL.md): editor integration and the complete Protocol v1 wire format.

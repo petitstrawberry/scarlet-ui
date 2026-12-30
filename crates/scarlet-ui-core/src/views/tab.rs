@@ -23,7 +23,7 @@ use crate::view::View;
 use crate::views::reaction::{self, Mark, Slide, Span};
 use crate::views::style;
 use crate::views::style::Glass;
-use crate::views::{HorizontalSizeClass, WindowSizeClass};
+use crate::views::{Badge, HorizontalSizeClass, WindowSizeClass, badge};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
@@ -109,6 +109,7 @@ impl TabBarPlacement {
 #[derive(Clone)]
 pub struct TabItem {
     label: String,
+    badge: Option<Badge>,
     content_builder: Rc<dyn Fn() -> Box<dyn View>>,
 }
 
@@ -130,8 +131,15 @@ impl TabItem {
         let builder = move || -> Box<dyn View> { Box::new(content_builder()) };
         Self {
             label: label.into(),
+            badge: None,
             content_builder: Rc::new(builder),
         }
+    }
+
+    /// Show a count or a dot after the label. See [`Badge`].
+    pub fn badge(mut self, badge: impl Into<Badge>) -> Self {
+        self.badge = Some(badge.into()).filter(Badge::is_shown);
+        self
     }
 
     /// Return the tab label.
@@ -462,6 +470,14 @@ impl TabView {
             .collect()
     }
 
+    fn badges(&self) -> Vec<Option<Badge>> {
+        // Without any, there is nothing to keep.
+        if self.tabs.iter().all(|tab| tab.badge.is_none()) {
+            return Vec::new();
+        }
+        self.tabs.iter().map(|tab| tab.badge.clone()).collect()
+    }
+
     fn active_content(&self) -> Box<dyn View> {
         if self.tabs.is_empty() {
             Box::new(crate::views::Spacer::new())
@@ -531,6 +547,7 @@ fn tab_render_object(view: &TabViewContent) -> TabViewRenderObject {
         style.text_color,
         style.selected_text_color,
     );
+    render_object.badges = view.tabs.badges();
     render_object.material = view.tabs.material.map(Glass::current);
     render_object.indicator_color = style.indicator_color;
     render_object.indicator_height = style.indicator_height;
@@ -540,6 +557,8 @@ fn tab_render_object(view: &TabViewContent) -> TabViewRenderObject {
 /// Render object for [`TabView`].
 pub struct TabViewRenderObject {
     labels: Vec<String>,
+    /// Empty, or one for each label.
+    badges: Vec<Option<Badge>>,
     selected_index: State<usize>,
     hovered_index: Option<usize>,
     pressed_index: Option<usize>,
@@ -664,6 +683,7 @@ impl TabViewRenderObject {
             slide: Slide::default(),
             was_updated: true,
             labels,
+            badges: Vec::new(),
             selected_index,
             hovered_index: None,
             pressed_index: None,
@@ -728,16 +748,28 @@ impl TabViewRenderObject {
         }
     }
 
-    fn tab_width(&self, label: &str) -> f32 {
-        let (text_width, _) = graphics::measure_text_sized(label, self.font_size);
-        text_width as f32 + self.tab_padding * 2.0
+    fn tab_width(&self, index: usize) -> f32 {
+        let (text_width, _) = graphics::measure_text_sized(&self.labels[index], self.font_size);
+        let badge = (self.badge(index)).map_or(0.0, |badge| badge::GAP + badge.size().width);
+        text_width as f32 + badge + self.tab_padding * 2.0
+    }
+
+    fn badge(&self, index: usize) -> Option<&Badge> {
+        self.badges.get(index).and_then(Option::as_ref)
+    }
+
+    /// Paint the badge of a tab, which ends where the padding begins.
+    fn paint_badge(&self, ctx: &mut PaintContext, index: usize, tab: Rect) {
+        if let Some(badge) = self.badge(index) {
+            let left = tab.right() - self.tab_padding - badge.size().width;
+            badge.paint(ctx, left, tab.top() + self.tab_bar_height / 2.0);
+        }
     }
 
     fn bar_rect(&self) -> Rect {
         let width = if self.material.is_some() {
-            self.labels
-                .iter()
-                .map(|label| self.tab_width(label))
+            (0..self.labels.len())
+                .map(|index| self.tab_width(index))
                 .sum::<f32>()
                 .min(self.size.width)
         } else {
@@ -752,16 +784,13 @@ impl TabViewRenderObject {
     }
 
     fn tab_rect(&self, index: usize) -> Rect {
-        let x: f32 = self
-            .labels
-            .iter()
-            .take(index)
-            .map(|label| self.tab_width(label))
-            .sum();
-        let width = self
-            .labels
-            .get(index)
-            .map_or(0.0, |label| self.tab_width(label));
+        let count = self.labels.len();
+        let x: f32 = (0..index.min(count)).map(|tab| self.tab_width(tab)).sum();
+        let width = if index < count {
+            self.tab_width(index)
+        } else {
+            0.0
+        };
         Rect::from_xywh(
             self.bar_rect().origin.x + x,
             self.tab_bar_origin_y(),
@@ -874,6 +903,8 @@ impl TabViewRenderObject {
                 color,
                 self.font_size,
             );
+            let tab = Rect::from_xywh(left, origin.y + rect.top(), rect.size.width, 0.0);
+            self.paint_badge(ctx, index, tab);
         }
     }
 
@@ -997,11 +1028,13 @@ impl ElementRenderObject for TabViewRenderObject {
             .iter()
             .enumerate()
             .map(|(index, label)| {
+                let badge = self.badge(index).map(Badge::spoken).unwrap_or_default();
                 AccessibilityPart::new(
                     index as u32 + 2,
                     self.tab_rect(index),
                     AccessibilityProperties::new(AccessibilityRole::Tab)
                         .label(label.as_str())
+                        .value(badge)
                         .selected(index == selected)
                         .actions(AccessibilityActions::ACTIVATE),
                 )
@@ -1068,12 +1101,11 @@ impl ElementRenderObject for TabViewRenderObject {
             Event::Touch(change) if phase == Phase::Target => {
                 return match change.phase {
                     TouchPhase::Down => {
-                        let pressed =
-                            self.tab_index_at(Point::new(change.x as f32, change.y as f32));
+                        let pressed = self.tab_index_at(Point::new(change.x, change.y));
                         let next = pressed.map(|index| (change.id, index));
                         if self.touch_pressed.is_none() {
                             self.touch_pressed = next;
-                            self.grab(Point::new(change.x as f32, change.y as f32));
+                            self.grab(Point::new(change.x, change.y));
                             next.is_some()
                         } else {
                             false
@@ -1109,13 +1141,13 @@ impl ElementRenderObject for TabViewRenderObject {
                 y,
                 ..
             }) => {
-                return self.handle_drag(*id, *drag, Point::new(*x as f32, *y as f32));
+                return self.handle_drag(*id, *drag, Point::new(*x, *y));
             }
             // Whoever watches the lens for a while chooses as well.
             Event::TouchGesture(
                 TouchGesture::Tap { x, y, .. } | TouchGesture::LongPress { x, y, .. },
             ) => {
-                return self.select_at(Point::new(*x as f32, *y as f32));
+                return self.select_at(Point::new(*x, *y));
             }
             _ => {}
         }
@@ -1127,13 +1159,13 @@ impl ElementRenderObject for TabViewRenderObject {
         match *mouse_event {
             MouseEvent::Moved { x, y } | MouseEvent::Entered { x, y } => {
                 if self.mouse_down {
-                    self.drag(Point::new(x as f32, y as f32));
+                    self.drag(Point::new(x, y));
                 }
-                let hovered = self.tab_index_at(Point::new(x as f32, y as f32));
+                let hovered = self.tab_index_at(Point::new(x, y));
                 let mut changed = hovered != self.hovered_index;
                 self.hovered_index = hovered;
                 if self.mouse_down {
-                    let held = self.held_tab_at(Point::new(x as f32, y as f32));
+                    let held = self.held_tab_at(Point::new(x, y));
                     changed |= self.pressed_index != held;
                     self.pressed_index = held;
                 }
@@ -1149,11 +1181,11 @@ impl ElementRenderObject for TabViewRenderObject {
                 y,
                 ..
             } => {
-                let pressed = self.tab_index_at(Point::new(x as f32, y as f32));
+                let pressed = self.tab_index_at(Point::new(x, y));
                 let changed = pressed != self.pressed_index;
                 self.pressed_index = pressed;
                 self.mouse_down = pressed.is_some();
-                self.grab(Point::new(x as f32, y as f32));
+                self.grab(Point::new(x, y));
                 changed
             }
             MouseEvent::ButtonCancelled {
@@ -1170,7 +1202,7 @@ impl ElementRenderObject for TabViewRenderObject {
                 y,
                 ..
             } => {
-                let at = Point::new(x as f32, y as f32);
+                let at = Point::new(x, y);
                 let was_pressed = self.pressed_index.take().is_some();
                 self.slide.release();
                 if core::mem::take(&mut self.mouse_down)
@@ -1310,6 +1342,7 @@ impl ElementRenderObject for TabViewRenderObject {
                 text_color,
                 self.font_size,
             );
+            self.paint_badge(ctx, index, rect);
         }
 
         // The selection indicator meets the content edge. Explicit custom
@@ -1368,8 +1401,12 @@ impl ElementRenderObject for TabViewRenderObject {
 
         let labels = content.tabs.labels();
         let from = self.tab_span(self.shown_index);
-        let same_tabs = self.labels == labels && self.tab_bar_height == content.tabs.tab_bar_height;
+        let badges = content.tabs.badges();
+        let same_tabs = self.labels == labels
+            && self.badges == badges
+            && self.tab_bar_height == content.tabs.tab_bar_height;
         self.labels = labels;
+        self.badges = badges;
         self.selected_index = content.tabs.selected_index_state().clone();
         let selected = self.selected();
         if !same_tabs {
@@ -1544,8 +1581,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 80,
-                y: 12,
+                x: 80.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1578,8 +1615,8 @@ mod tests {
                 time_ns: 1,
                 id: 1,
                 phase,
-                x: 80,
-                y: 12,
+                x: 80.0,
+                y: 12.0,
                 pressure: None,
                 touch_major: None,
             })
@@ -1598,8 +1635,8 @@ mod tests {
         assert!(tabs.handle_event(
             &Event::TouchGesture(TouchGesture::Tap {
                 id: 1,
-                x: 80,
-                y: 12,
+                x: 80.0,
+                y: 12.0,
             }),
             Phase::Target,
         ));
@@ -1617,7 +1654,7 @@ mod tests {
         let mut tabs = tab_render_object(&content);
         tabs.layout(LayoutConstraints::tight(300.0, 180.0));
         let at = tabs.tab_rect(1).center();
-        let (x, y) = (at.x as i32, at.y as i32);
+        let (x, y) = (at.x, at.y);
         let gesture = TouchGesture::LongPress { id: 1, x, y };
         assert!(tabs.handle_event(&Event::TouchGesture(gesture), Phase::Target));
         assert_eq!(tabs.selected(), 1);
@@ -1701,8 +1738,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 80,
-                y: 162,
+                x: 80.0,
+                y: 162.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1732,8 +1769,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 12,
-                y: 12,
+                x: 12.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1743,8 +1780,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 12,
-                y: 12,
+                x: 12.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1774,8 +1811,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 80,
-                y: 12,
+                x: 80.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1785,8 +1822,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
-                x: 80,
-                y: 12,
+                x: 80.0,
+                y: 12.0,
             }),
             Phase::Target,
         ));
@@ -2001,8 +2038,8 @@ mod tests {
         tabs.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: (tabs.tab_rect(0).origin.x + 12.0) as i32,
-                y: 12,
+                x: tabs.tab_rect(0).origin.x + 12.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -2013,8 +2050,8 @@ mod tests {
         tabs.handle_event(
             &Event::Mouse(MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
-                x: (tabs.tab_rect(0).origin.x + 12.0) as i32,
-                y: 12,
+                x: tabs.tab_rect(0).origin.x + 12.0,
+                y: 12.0,
             }),
             Phase::Target,
         );
@@ -2104,8 +2141,8 @@ mod tests {
             let editor = tabs.tab_rect(1);
             tabs.handle_event(
                 &Event::Mouse(MouseEvent::Moved {
-                    x: (editor.origin.x + 1.0) as i32,
-                    y: (editor.origin.y + 1.0) as i32,
+                    x: editor.origin.x + 1.0,
+                    y: editor.origin.y + 1.0,
                 }),
                 Phase::Target,
             );
@@ -2237,8 +2274,8 @@ mod tests {
         tabs.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 12,
-                y: 12,
+                x: 12.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,

@@ -877,13 +877,13 @@ fn other_offers_end_like_a_fresh_layout() {
     }
 }
 
-fn wheel(pipeline: &mut RenderingPipeline, delta_y: i32) {
+fn wheel(pipeline: &mut RenderingPipeline, delta_y: f32) {
     pipeline.handle_event(&crate::event::Event::Mouse(
         crate::event::MouseEvent::Wheel {
-            delta_x: 0,
+            delta_x: 0.0,
             delta_y,
-            x: 60,
-            y: 60,
+            x: 60.0,
+            y: 60.0,
             phase: crate::event::WheelPhase::Moved,
             source: crate::event::ScrollSource::Trackpad,
         },
@@ -918,7 +918,7 @@ fn other_window_sizes_end_like_a_fresh_recording() {
                         pipeline.resize(Size::new(size.0 as f32, size.1 as f32));
                     }
                     3 => list.cells[next(120)].set(next(36) as u32),
-                    4 => wheel(&mut pipeline, next(400) as i32 - 200),
+                    4 => wheel(&mut pipeline, next(400) as f32 - 200.0),
                     _ => list.order.update(|order| {
                         let row = order.remove(next(order.len()));
                         order.insert(next(order.len()), row);
@@ -964,7 +964,7 @@ fn rows_out_of_sight_wait_while_a_window_changes_its_size() {
         assert!(visits < 520, "{visits} of {count}");
         assert!(pipeline.retained_paint.has_deferred_paint());
     }
-    wheel(&mut pipeline, -40);
+    wheel(&mut pipeline, -40.0);
     pipeline.render_for_present().unwrap();
     assert!(!pipeline.retained_paint.has_deferred_paint());
 }

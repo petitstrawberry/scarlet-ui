@@ -12,25 +12,30 @@ use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
 };
+use crate::environment::{EnvironmentKey, EnvironmentView};
 use crate::event::{Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, WheelPhase};
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive, LayerPrimitiveKind};
 use crate::renderer::PaintContext;
-use crate::state::{Listenable, State, StateId};
+use crate::state::{Binding, Listenable, State, StateId};
 use crate::view::View;
 use crate::views::modifiers::RepaintBoundary;
+use crate::views::refresh::Scrolled;
+use crate::views::section_headers::{HeaderLayer, HeaderPlace, HeadersOfList, SectionHeaders};
 use crate::views::style;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::cell::{Cell, RefCell};
 use core::marker::PhantomData;
 
 const DEFAULT_AXIS_LOCK_RATIO: f32 = 1.35;
 const DEFAULT_AXIS_LOCK_MIN_DELTA: f32 = 2.0;
 const DEFAULT_EXCLUSIVE_AXIS_LOCK_RATIO: f32 = 4.0;
-const DEFAULT_EXCLUSIVE_AXIS_LOCK_MIN_DELTA: f32 = 1.0;
+/// None, as a slow gesture on a touchpad moves by parts of a pixel at a time.
+const DEFAULT_EXCLUSIVE_AXIS_LOCK_MIN_DELTA: f32 = 0.0;
 /// What a wheel that turns in notches is multiplied by. Touchpads say how far to
 /// move, as do browsers, and move by just that unless a view chose otherwise.
 const DEFAULT_WHEEL_SENSITIVITY: f32 = 0.25;
@@ -61,7 +66,8 @@ impl ScrollAxis {
 struct SelectionScrollTarget {
     axis: ScrollAxis,
     identity: usize,
-    index: usize,
+    /// The item, among some of the same height, or `None` for a range.
+    index: Option<usize>,
     item_extent: f32,
     offset: f32,
 }
@@ -78,7 +84,7 @@ fn resolved_selection_range(
         SelectionScrollTarget {
             axis: ScrollAxis::Vertical,
             identity,
-            index: 0,
+            index: None,
             offset: start,
             item_extent: end - start,
         },
@@ -147,6 +153,8 @@ pub struct ScrollView<V: View> {
     exclusive_axis_lock_min_delta: f32,
     scrollbar_visibility: ScrollbarVisibility,
     scrollbar_color: Option<AdaptiveColor>,
+    /// Told how far the content is scrolled down.
+    scrolled: Option<Scrolled>,
     selection_index_state: Option<State<Option<usize>>>,
     /// A list with movable items, whose selection goes along with them.
     movable_items: Option<StateId>,
@@ -154,6 +162,9 @@ pub struct ScrollView<V: View> {
     selection_item_extent: Option<f32>,
     selection_target: Option<SelectionScrollTarget>,
     selection_range_resolver: Option<SelectionRangeResolver>,
+    /// Where section headers stay in view. Each mounted view has its own.
+    header_place: RefCell<Option<Rc<HeaderPlace>>>,
+    headers_of_list: Option<HeadersOfList>,
 }
 
 impl<V: View> ScrollView<V> {
@@ -183,12 +194,15 @@ impl<V: View> ScrollView<V> {
             exclusive_axis_lock_min_delta: DEFAULT_EXCLUSIVE_AXIS_LOCK_MIN_DELTA,
             scrollbar_visibility: ScrollbarVisibility::default(),
             scrollbar_color: None,
+            scrolled: None,
             selection_index_state: None,
             movable_items: None,
             selection_range_state: None,
             selection_item_extent: None,
             selection_target: None,
             selection_range_resolver: None,
+            header_place: RefCell::new(None),
+            headers_of_list: None,
         }
     }
 
@@ -366,7 +380,8 @@ impl<V: View> ScrollView<V> {
     /// # Arguments
     ///
     /// * `ratio` - Required dominant ratio for the enabled axis.
-    /// * `min_delta` - Minimum enabled-axis delta before scrolling applies.
+    /// * `min_delta` - Minimum enabled-axis delta before scrolling applies. It is
+    ///   `0.0` unless set. One event of a touchpad can move by less than a pixel.
     ///
     /// # Returns
     ///
@@ -443,7 +458,7 @@ impl<V: View> ScrollView<V> {
         self.selection_target = index.map(|index| SelectionScrollTarget {
             axis: ScrollAxis::Vertical,
             identity: index,
-            index,
+            index: Some(index),
             item_extent,
             offset: 0.0,
         });
@@ -480,7 +495,7 @@ impl<V: View> ScrollView<V> {
             Some(SelectionScrollTarget {
                 axis,
                 identity: 0,
-                index: 0,
+                index: None,
                 offset: start.max(0.0),
                 item_extent: end - start.max(0.0),
             })
@@ -513,10 +528,72 @@ impl<V: View> ScrollView<V> {
         self.selection_target = index.get().map(|index| SelectionScrollTarget {
             axis: ScrollAxis::Vertical,
             identity: index,
-            index,
+            index: Some(index),
             item_extent,
             offset: 0.0,
         });
+        self
+    }
+
+    /// Let people refresh what is shown by pulling it down from its top, with a
+    /// finger or with two on a trackpad.
+    ///
+    /// Once it is pulled far enough, `refreshing` becomes true and `action` runs
+    /// on the UI thread, where it must not wait. A spinner turns above the
+    /// content until the application sets the state to false. It does as well if
+    /// the application sets the state to true by itself.
+    ///
+    /// ```no_run
+    /// # use scarlet_ui_core::prelude::*;
+    /// # fn fetch() -> Vec<String> { Vec::new() }
+    /// # fn example(news: State<Vec<String>>, refreshing: State<bool>, page: Text) {
+    /// let done = refreshing.clone();
+    /// let page = ScrollView::new(page).refreshable(refreshing, move || {
+    ///     let (news, done) = (news.clone(), done.clone());
+    ///     std::thread::spawn(move || {
+    ///         let latest = fetch();
+    ///         scarlet_ui_core::run_on_ui_thread(move || {
+    ///             news.set(latest);
+    ///             done.set(false);
+    ///         });
+    ///     });
+    /// });
+    /// # }
+    /// ```
+    pub fn refreshable(
+        self,
+        refreshing: impl Into<Binding<bool>>,
+        action: impl Fn() + 'static,
+    ) -> super::Refreshable<Self>
+    where
+        V: Clone + 'static,
+    {
+        let scrolled = Scrolled::default();
+        let content = self.report_scrolled(Some(scrolled.clone()));
+        super::refresh::Refresh::new(refreshing, action).around(content, scrolled)
+    }
+
+    /// Keep the [section headers](super::LazyVStack::section_headers) of the
+    /// [`LazyVStack`](super::LazyVStack) inside in view: a header stays at the
+    /// top as long as its section is under it, until the next one pushes it out.
+    ///
+    /// The items pass below the headers, so give these a background or
+    /// [`glass`](crate::ViewExt::glass). If there are several stacks with
+    /// headers, only those of the first one stay in view.
+    pub fn sticky_headers(self, sticky: bool) -> Self {
+        self.header_place.replace(sticky.then(Rc::default));
+        self
+    }
+
+    /// Count the headers when scrolling to an index.
+    pub(super) fn headers_of_list(mut self, headers: Option<HeadersOfList>) -> Self {
+        self.headers_of_list = headers;
+        self
+    }
+
+    /// Keep how far the content is scrolled down where others can read it.
+    pub(super) fn report_scrolled(mut self, scrolled: Option<Scrolled>) -> Self {
+        self.scrolled = scrolled;
         self
     }
 
@@ -561,7 +638,7 @@ impl<V: View> ScrollView<V> {
                     SelectionScrollTarget {
                         axis: ScrollAxis::Vertical,
                         identity: 0,
-                        index: 0,
+                        index: None,
                         offset: start.max(0.0),
                         item_extent: end - start.max(0.0),
                     },
@@ -572,7 +649,7 @@ impl<V: View> ScrollView<V> {
             return index.get().map(|index| SelectionScrollTarget {
                 axis: ScrollAxis::Vertical,
                 identity: index,
-                index,
+                index: Some(index),
                 item_extent: self.selection_item_extent.unwrap_or(1.0),
                 offset: 0.0,
             });
@@ -679,17 +756,34 @@ impl<V: View> ScrollView<V> {
     }
 }
 
+fn content_boundary(content: impl View + Clone) -> Box<dyn View> {
+    Box::new(
+        RepaintBoundary::new(content)
+            .max_cache_pixels(AUTO_REPAINT_BOUNDARY_MAX_PIXELS)
+            .cache_nested_boundaries(false),
+    )
+}
+
 impl<V: View + Clone + 'static> View for ScrollView<V> {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::with_view_children(
             self.clone(),
             ScrollViewRenderObject::<V>::from_view,
             |view| {
-                vec![Box::new(
-                    RepaintBoundary::new(view.inner.clone())
-                        .max_cache_pixels(AUTO_REPAINT_BOUNDARY_MAX_PIXELS)
-                        .cache_nested_boundaries(false),
-                )]
+                let place = view.header_place.borrow().clone();
+                if place.is_none() && HeaderPlace::current().is_none() {
+                    return vec![content_boundary(view.inner.clone())];
+                }
+                // Headers inside of this one do not belong to one around it.
+                let content = EnvironmentView::changing(view.inner.clone(), {
+                    let place = place.clone();
+                    move |outer| outer.with_comparable::<HeaderPlace>(place.clone())
+                });
+                let layer = place.map(|place| Box::new(HeaderLayer(place)) as Box<dyn View>);
+                [content_boundary(content)]
+                    .into_iter()
+                    .chain(layer)
+                    .collect()
             },
         ))
     }
@@ -749,8 +843,11 @@ pub struct ScrollViewRenderObject<V: View> {
     /// What stays in place when something above it changes, and what holds it.
     anchor: Option<(crate::element::ElementId, crate::element::ScrollAnchor)>,
     movable_items: Option<StateId>,
+    scrolled: Option<(Scrolled, Rc<Cell<f32>>)>,
     /// How often people had moved the items when the anchor was taken.
     anchor_moves: usize,
+    header_place: Option<Rc<HeaderPlace>>,
+    headers_of_list: Option<HeadersOfList>,
     _marker: PhantomData<V>,
 }
 
@@ -811,7 +908,10 @@ impl<V: View> ScrollViewRenderObject<V> {
             selection_scroll_pending: false,
             anchor: None,
             movable_items: None,
+            scrolled: None,
             anchor_moves: 0,
+            header_place: None,
+            headers_of_list: None,
             _marker: PhantomData,
         }
     }
@@ -852,7 +952,35 @@ impl<V: View> ScrollViewRenderObject<V> {
         render_object.selection_target = view.current_selection_target(Size::ZERO);
         render_object.selection_scroll_pending = render_object.selection_target.is_some();
         render_object.movable_items = view.movable_items;
+        render_object.report_to(view.scrolled.as_ref());
+        if let Some(place) = view.header_place.borrow_mut().as_mut() {
+            // A copy of the view can be mounted somewhere else.
+            *place = Rc::default();
+            render_object.header_place = Some(place.clone());
+        }
+        render_object.headers_of_list = view.headers_of_list.clone();
         render_object
+    }
+
+    fn report_to(&mut self, scrolled: Option<&Scrolled>) {
+        let known = self.scrolled.take();
+        self.scrolled = scrolled.map(|scrolled| match known {
+            Some(known) if known.0.is_same_as(scrolled) => known,
+            _ => (scrolled.clone(), scrolled.record()),
+        });
+    }
+
+    /// The section headers above the items that are scrolled to by index.
+    fn section_headers(&self) -> Option<Rc<SectionHeaders>> {
+        match &self.headers_of_list {
+            Some(headers) => headers.borrow().clone(),
+            None => self.header_place.as_ref()?.headers(),
+        }
+    }
+
+    /// How much of the visible region is below a header.
+    fn covered_by_header(&self) -> f32 {
+        (self.header_place.as_ref()).map_or(0.0, |place| place.covered())
     }
 
     /// Return the current viewport size.
@@ -904,6 +1032,9 @@ impl<V: View> ScrollViewRenderObject<V> {
     fn clamp_offsets(&mut self) {
         self.offset_x = clamp_f32(self.offset_x, 0.0, self.max_offset_x());
         self.offset_y = clamp_f32(self.offset_y, 0.0, self.max_offset_y());
+        if let Some((_, scrolled)) = &self.scrolled {
+            scrolled.set(self.offset_y);
+        }
     }
 
     fn set_offset(&mut self, x: f32, y: f32) -> bool {
@@ -922,8 +1053,27 @@ impl<V: View> ScrollViewRenderObject<V> {
             return None;
         }
 
-        let item_top = target.offset + target.index as f32 * target.item_extent;
-        let item_bottom = item_top + target.item_extent;
+        let index = target.index.unwrap_or(0);
+        let mut item_top = target.offset + index as f32 * target.item_extent;
+        let mut item_extent = target.item_extent;
+        let covered = if horizontal {
+            0.0
+        } else {
+            self.covered_by_header()
+        };
+        if !horizontal {
+            // A range is given with the headers in it.
+            let headers = target.index.and_then(|_| self.section_headers());
+            let own = headers.map_or(0.0, |headers| {
+                item_top += headers.above(index);
+                headers.own(index)
+            });
+            // Show the header of the first item, and have no other in the way.
+            let above = covered.max(own);
+            item_top += own - above;
+            item_extent += above;
+        }
+        let item_bottom = item_top + item_extent;
         let viewport_top = if horizontal {
             self.offset_x
         } else {
@@ -944,7 +1094,12 @@ impl<V: View> ScrollViewRenderObject<V> {
         let next_offset = if item_top < viewport_top {
             item_top
         } else if item_bottom > viewport_bottom {
-            item_bottom - viewport_extent
+            let next = item_bottom - viewport_extent;
+            if covered > 0.0 {
+                next.min(item_top)
+            } else {
+                next
+            }
         } else {
             viewport_top
         };
@@ -961,9 +1116,9 @@ impl<V: View> ScrollViewRenderObject<V> {
         }
     }
 
-    fn normalized_wheel_delta(&self, delta_x: i32, delta_y: i32, scale: f32) -> (f32, f32) {
-        let raw_x = delta_x as f32 * self.horizontal_wheel_direction.multiplier();
-        let raw_y = delta_y as f32 * self.vertical_wheel_direction.multiplier();
+    fn normalized_wheel_delta(&self, delta_x: f32, delta_y: f32, scale: f32) -> (f32, f32) {
+        let raw_x = delta_x * self.horizontal_wheel_direction.multiplier();
+        let raw_y = delta_y * self.vertical_wheel_direction.multiplier();
 
         match self.axes {
             ScrollAxis::Both if self.axis_lock_ratio > 1.0 => {
@@ -1029,12 +1184,12 @@ impl<V: View> ScrollViewRenderObject<V> {
                 ScrollAxis::Vertical => {
                     return (
                         0.0,
-                        delta_y as f32 * self.vertical_wheel_direction.multiplier() * scale,
+                        delta_y * self.vertical_wheel_direction.multiplier() * scale,
                     );
                 }
                 ScrollAxis::Horizontal => {
                     return (
-                        delta_x as f32 * self.horizontal_wheel_direction.multiplier() * scale,
+                        delta_x * self.horizontal_wheel_direction.multiplier() * scale,
                         0.0,
                     );
                 }
@@ -1287,6 +1442,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             })
             .map_or(0., |area| self.viewport_size.height - area.origin.y);
         self.clamp_offsets();
+        let covered = (self.header_place.as_ref()).map_or(0., |place| place.covered_for_caret());
         if occlusion.is_some() && (reveal || before.0 != self.keyboard_bottom_inset) {
             if let Some(caret) = caret {
                 // A fully covered inner viewport must reveal within itself
@@ -1301,8 +1457,9 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                         self.offset_x,
                         self.offset_y + caret.origin.y + caret.size.height - bottom,
                     );
-                } else if caret.origin.y < safe.top() {
-                    self.set_offset(self.offset_x, self.offset_y + caret.origin.y - safe.top());
+                } else if caret.origin.y < safe.top() + covered {
+                    let y = self.offset_y + caret.origin.y - safe.top() - covered;
+                    self.set_offset(self.offset_x, y);
                 }
             }
         }
@@ -1466,6 +1623,11 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             self.anchor = None;
             self.clamp_offsets();
         }
+        if let (Some(place), Some(layer)) = (&self.header_place, children.get_mut(1)) {
+            place.set_line(self.safe_area_insets.top);
+            let size = self.viewport_size;
+            layer.layout(LayoutConstraints::tight(size.width, size.height));
+        }
 
         self.viewport_size
     }
@@ -1520,10 +1682,19 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         self.selection_range_resolver = scroll_view.selection_range_resolver.clone();
         self.selection_target = scroll_view.current_selection_target(self.viewport_size);
         self.movable_items = scroll_view.movable_items;
+        self.report_to(scroll_view.scrolled.as_ref());
+        self.headers_of_list = scroll_view.headers_of_list.clone();
+        let mut place = scroll_view.header_place.borrow_mut();
+        if let Some(place) = place.as_mut() {
+            // As when it is mounted, a copy can be somewhere else.
+            *place = self.header_place.take().unwrap_or_default();
+        }
+        self.header_place = place.clone();
+        drop(place);
         let followed = scroll_view.movable_items.is_some_and(|items| {
             super::reorder::selection_followed(
                 items,
-                self.selection_target.map(|target| target.index),
+                self.selection_target.and_then(|target| target.index),
             )
         });
         if ((self.selection_target != old_selection_target && !followed)
@@ -1581,7 +1752,9 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         if let Some((caret, mut visible)) = request {
             let safe = crate::geometry::safe_area_rect(self.viewport_size, self.safe_area_insets);
             let left = visible.left().max(safe.left());
-            let top = visible.top().max(safe.top());
+            let covered =
+                (self.header_place.as_ref()).map_or(0.0, |place| place.covered_for_caret());
+            let top = visible.top().max(safe.top() + covered);
             visible = Rect::from_xywh(
                 left,
                 top,
@@ -1617,6 +1790,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         moved || old_allowance != self.text_input_allowance
     }
 
+    fn scrolls_sideways(&self) -> bool {
+        self.axes.allows_x() && self.max_offset_x() > 0.0
+    }
+
     fn accepts_touch_scroll(&self) -> bool {
         (self.axes.allows_x() && self.max_offset_x() > 0.0)
             || (self.axes.allows_y() && self.max_offset_y() > 0.0)
@@ -1649,7 +1826,12 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             } else {
                 (self.offset_x, self.viewport_size.width, self.max_offset_x())
             };
-            let page = (extent * 0.9).max(1.0);
+            let covered = if vertical {
+                self.covered_by_header()
+            } else {
+                0.0
+            };
+            let page = ((extent - covered) * 0.9).max(1.0);
             let next = match keycode {
                 KeyCode::PageUp => offset - page,
                 KeyCode::PageDown => offset + page,
@@ -1717,7 +1899,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         let old_scrollbar_active = self.scrollbar_active;
 
         let (scaled_x, scaled_y) = if direct_touch {
-            (delta_x as f32, delta_y as f32)
+            (delta_x, delta_y)
         } else {
             let Event::Mouse(mouse) = event else {
                 return false;
@@ -1806,7 +1988,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 self.viewport_size.height,
             ));
             self.take_anchor(child.as_ref());
-            if materialized {
+            let other_headers = children
+                .get_mut(1)
+                .is_some_and(|layer| layer.set_viewport_hint(Rect::default()));
+            if materialized || other_headers {
                 // Newly visible virtual rows have new paint content. Moving
                 // the old retained scene alone leaves those rows blank.
                 return ScrollOffsetUpdate::ChildrenChanged;
@@ -1844,6 +2029,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             self.selection_scroll_pending = true;
         }
         Some(changed)
+    }
+
+    fn covered_top(&self) -> f32 {
+        self.covered_by_header()
     }
 
     fn owns_view_state(&self) -> bool {
@@ -1968,47 +2157,47 @@ mod tests {
             Event::Mouse(MouseEvent::Wheel {
                 delta_x: x,
                 delta_y: y,
-                x: 10,
-                y: 10,
+                x: 10.0,
+                y: 10.0,
                 phase,
                 source,
             })
         };
         assert!(object.handle_event(
-            &event(0, -20, WheelPhase::Started, ScrollSource::Trackpad),
+            &event(0.0, -20.0, WheelPhase::Started, ScrollSource::Trackpad),
             Phase::Target
         ));
         for _ in 0..10 {
             assert!(object.handle_event(
-                &event(4, -8, WheelPhase::Moved, ScrollSource::Trackpad),
+                &event(4.0, -8.0, WheelPhase::Moved, ScrollSource::Trackpad),
                 Phase::Target
             ));
         }
         assert_eq!(object.offset(), (0.0, 100.0));
         // Discrete wheels still use per-event axis matching.
         assert!(!object.handle_event(
-            &event(4, -8, WheelPhase::Moved, ScrollSource::Wheel),
+            &event(4.0, -8.0, WheelPhase::Moved, ScrollSource::Wheel),
             Phase::Target
         ));
         object.handle_event(
-            &event(0, 0, WheelPhase::Ended, ScrollSource::Trackpad),
+            &event(0.0, 0.0, WheelPhase::Ended, ScrollSource::Trackpad),
             Phase::Target,
         );
         assert!(!object.handle_event(
-            &event(4, -8, WheelPhase::Started, ScrollSource::Trackpad),
+            &event(4.0, -8.0, WheelPhase::Started, ScrollSource::Trackpad),
             Phase::Target
         ));
         assert_eq!(object.offset(), (0.0, 100.0));
         assert!(object.handle_event(
-            &event(0, -20, WheelPhase::Moved, ScrollSource::Trackpad),
+            &event(0.0, -20.0, WheelPhase::Moved, ScrollSource::Trackpad),
             Phase::Target
         ));
         object.handle_event(
-            &event(0, 0, WheelPhase::Cancelled, ScrollSource::Trackpad),
+            &event(0.0, 0.0, WheelPhase::Cancelled, ScrollSource::Trackpad),
             Phase::Target,
         );
         assert!(!object.handle_event(
-            &event(4, -8, WheelPhase::Moved, ScrollSource::Trackpad),
+            &event(4.0, -8.0, WheelPhase::Moved, ScrollSource::Trackpad),
             Phase::Target
         ));
     }
@@ -2021,10 +2210,10 @@ mod tests {
             for phase in [WheelPhase::Started, WheelPhase::Moved] {
                 object.handle_event(
                     &Event::Mouse(MouseEvent::Wheel {
-                        delta_x: 0,
-                        delta_y: -32,
-                        x: 10,
-                        y: 10,
+                        delta_x: 0.0,
+                        delta_y: -32.0,
+                        x: 10.0,
+                        y: 10.0,
                         phase,
                         source,
                     }),
@@ -2060,10 +2249,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -80,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -80.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2073,10 +2262,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -10_000,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -10_000.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2086,10 +2275,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: 80,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: 80.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2109,10 +2298,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -80,
-                delta_y: -10,
-                x: 10,
-                y: 10,
+                delta_x: -80.0,
+                delta_y: -10.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2133,10 +2322,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 100,
-                delta_y: 0,
-                x: 10,
-                y: 10,
+                delta_x: 100.0,
+                delta_y: 0.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2146,10 +2335,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -50,
-                delta_y: 0,
-                x: 10,
-                y: 10,
+                delta_x: -50.0,
+                delta_y: 0.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2169,10 +2358,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -80,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -80.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2182,10 +2371,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -8,
-                delta_y: -40,
-                x: 10,
-                y: 10,
+                delta_x: -8.0,
+                delta_y: -40.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2195,10 +2384,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -28,
-                delta_y: -8,
-                x: 10,
-                y: 10,
+                delta_x: -28.0,
+                delta_y: -8.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2208,10 +2397,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -4,
-                delta_y: 0,
-                x: 10,
-                y: 10,
+                delta_x: -4.0,
+                delta_y: 0.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2221,10 +2410,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -80,
-                delta_y: -8,
-                x: 10,
-                y: 10,
+                delta_x: -80.0,
+                delta_y: -8.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2244,10 +2433,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -80,
-                delta_y: 0,
-                x: 10,
-                y: 10,
+                delta_x: -80.0,
+                delta_y: 0.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2257,10 +2446,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -40,
-                delta_y: -8,
-                x: 10,
-                y: 10,
+                delta_x: -40.0,
+                delta_y: -8.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2270,10 +2459,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -8,
-                delta_y: -28,
-                x: 10,
-                y: 10,
+                delta_x: -8.0,
+                delta_y: -28.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2283,10 +2472,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -4,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -4.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2296,10 +2485,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -8,
-                delta_y: -80,
-                x: 10,
-                y: 10,
+                delta_x: -8.0,
+                delta_y: -80.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2319,10 +2508,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: 40,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: 40.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2332,10 +2521,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -100,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -100.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2345,10 +2534,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -40,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -40.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2368,10 +2557,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -40,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -40.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2553,10 +2742,10 @@ mod tests {
         ));
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -200,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -200.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2613,10 +2802,10 @@ mod tests {
         outer.layout(LayoutConstraints::tight(100.0, 100.0));
 
         let wheel = Event::Mouse(MouseEvent::Wheel {
-            delta_x: -8,
-            delta_y: -40,
-            x: 10,
-            y: 10,
+            delta_x: -8.0,
+            delta_y: -40.0,
+            x: 10.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         });
@@ -2650,10 +2839,10 @@ mod tests {
         outer.layout(LayoutConstraints::tight(100.0, 100.0));
 
         let wheel = Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -32,
-            x: 10,
-            y: 10,
+            delta_x: 0.0,
+            delta_y: -32.0,
+            x: 10.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         });
@@ -2706,10 +2895,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -40,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -40.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2719,10 +2908,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: 0,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: 0.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Ended,
                 source: ScrollSource::Trackpad,
             }),

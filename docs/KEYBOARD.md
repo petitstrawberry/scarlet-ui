@@ -93,8 +93,16 @@ fit at the moment.
 This is for rows that are not controls themselves. A button in a row is a stop of
 its own, and has the focus after a click on it.
 
-`Table` does this by itself. Views that take keys in another way can use
-`focusable` with `on_key`.
+With `multiple_selection`, Shift extends the selection, Ctrl or Command and A
+selects everything and Escape nothing. While `selecting` is on, the arrow keys add
+the items they reach to those that are selected. In a `TreeView` the right and left arrow keys
+show and hide what an item contains, and go to the first item in it or the one
+around it. See [Lists and grids](LISTS.md#selecting-several-items) and
+[Trees](TREES.md).
+
+`Table` and `TreeView` do this by themselves. Views that take keys in another way can use
+`focusable` with `on_key`. While something around them is `disabled`, they do not
+take the focus, and one that had it sets its state to `false`.
 
 ## Keys for a render object
 
@@ -114,7 +122,9 @@ Shift+Tab always move on.
 - `focus_changed` is also called when only `visible` changes. If it sets a state,
   compare first, as setting an equal value notifies too.
 - An object that stops accepting the focus, because it is disabled for example,
-  has to say `false` in `has_focus` as well.
+  has to say `false` in `has_focus` as well. `disabled` around the view does not
+  do this for it: read `IsEnabled::current()` where the object is made and
+  updated. Forget the focus then, or it is back once the object is enabled.
 - Take a new description in `update`. An object that is made again instead gets
   the focus again, with `visible` as `false` if its element stays.
 - An object that is removed while it has the focus is only told if its removal is

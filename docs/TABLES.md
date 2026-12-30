@@ -86,10 +86,13 @@ let table = table.sort_order(order.clone());
 | Shift and click | Selects from the last clicked row to this one |
 | Up, Down | Selects the previous or next row and scrolls to it. Shift extends |
 | Ctrl or Command and A | Selects all rows |
+| Escape | Clears a selection of any number of rows |
 | Page Up, Page Down, Home, End | Scroll and leave the selection alone |
 | Double click, Enter | Calls `on_activate` |
 
-The keys need the focus, which a click on a row or Tab gives to the table.
+The keys need the focus, which a click on a row or Tab gives to the table. Turn on
+`selecting` to have each tap or click add a row or remove it, as fingers have no
+other way to select several. See [Selecting several items](LISTS.md#selecting-several-items).
 
 ## Large collections
 

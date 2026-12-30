@@ -138,7 +138,7 @@ fn window(content: impl View + Clone) -> RenderingPipeline {
     pipeline
 }
 
-fn click(pipeline: &mut RenderingPipeline, x: i32, y: i32) {
+fn click(pipeline: &mut RenderingPipeline, x: f32, y: f32) {
     pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x, y }));
     pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
         button: MouseButton::Left,
@@ -222,13 +222,13 @@ fn rows_built_while_scrolling_see_it() {
     )));
     let expected = [("cell", 4, "nobody"), ("row", 3, "nobody")];
     readers.expect(&expected);
-    for y in [50, 160] {
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 50, y }));
+    for y in [50.0, 160.0] {
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 50.0, y }));
         for _ in 0..10 {
             pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -200,
-                x: 50,
+                delta_x: 0.0,
+                delta_y: -200.0,
+                x: 50.0,
                 y,
                 source: crate::event::ScrollSource::Wheel,
                 phase: crate::event::WheelPhase::Moved,
@@ -358,7 +358,7 @@ fn a_disabled_view_disables_its_controls_until_it_is_enabled() {
     };
     let press_all = |pipeline: &mut RenderingPipeline, at: &[(Point, bool)]| {
         for (center, _) in &at[..3] {
-            click(pipeline, center.x as i32, center.y as i32);
+            click(pipeline, center.x, center.y);
         }
     };
 

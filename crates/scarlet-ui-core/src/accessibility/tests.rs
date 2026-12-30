@@ -231,8 +231,8 @@ fn an_open_select_lists_its_options() {
         blue.bounds.origin.y + blue.bounds.size.height / 2.,
     );
     pipeline.handle_event(&Event::Mouse(MouseEvent::Moved {
-        x: center.x as i32,
-        y: center.y as i32,
+        x: center.x,
+        y: center.y,
     }));
     assert_eq!(tree(&pipeline).focus, blue.id);
 
@@ -487,8 +487,8 @@ fn an_open_context_menu_is_all_there_is() {
     );
     pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
         button: MouseButton::Right,
-        x: center.x as i32,
-        y: center.y as i32,
+        x: center.x,
+        y: center.y,
         click_count: 1,
     }));
     let open = tree(&pipeline);
@@ -546,6 +546,29 @@ fn drawn_title_bar_buttons_control_the_window() {
         [Event::Window(WindowEvent::MaximizeRequested)]
     ));
     find(&tree(&pipeline), AccessibilityRole::Button, "Restore");
+}
+
+#[test]
+fn a_disabled_focusable_offers_no_focus() {
+    for disabled in [false, true] {
+        let focused = state(false);
+        let mut pipeline = window(
+            Rectangle::new()
+                .fill(Color::BLACK)
+                .frame(50., 50.)
+                .accessibility_label("Board")
+                .focusable(focused.clone())
+                .disabled(disabled),
+        );
+        let board = find(&tree(&pipeline), AccessibilityRole::Image, "Board");
+        let offered = board
+            .properties
+            .actions
+            .contains(AccessibilityActions::FOCUS);
+        assert_eq!(offered, !disabled);
+        perform(&mut pipeline, board.id, AccessibilityAction::Focus);
+        assert_eq!(focused.get(), !disabled);
+    }
 }
 
 #[test]

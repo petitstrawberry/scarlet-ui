@@ -134,7 +134,10 @@ impl Values {
         })))
     }
 
-    fn with_comparable<K: EnvironmentKey<Value: PartialEq>>(self, value: K::Value) -> Self {
+    pub(crate) fn with_comparable<K: EnvironmentKey<Value: PartialEq>>(
+        self,
+        value: K::Value,
+    ) -> Self {
         Self(Some(Rc::new(Entry {
             key: TypeId::of::<K>(),
             value: Box::new(value),

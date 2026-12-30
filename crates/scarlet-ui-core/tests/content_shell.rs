@@ -21,13 +21,13 @@ fn shell(p: &RenderingPipeline) -> &dyn Element {
     p.element_tree().root().unwrap().children()[0].as_ref()
 }
 
-fn wheel(p: &mut RenderingPipeline, amount: i32) {
-    p.handle_event(&Event::Mouse(MouseEvent::Moved { x: 150, y: 140 }));
+fn wheel(p: &mut RenderingPipeline, amount: f32) {
+    p.handle_event(&Event::Mouse(MouseEvent::Moved { x: 150.0, y: 140.0 }));
     assert!(p.handle_event(&Event::Mouse(MouseEvent::Wheel {
-        delta_x: 0,
+        delta_x: 0.0,
         delta_y: -amount,
-        x: 150,
-        y: 140,
+        x: 150.0,
+        y: 140.0,
         phase: WheelPhase::Moved,
         source: ScrollSource::Trackpad,
     })));
@@ -53,7 +53,7 @@ fn scroll_viewport_underlaps_both_slots_but_first_and_last_items_remain_safe() {
     assert_eq!(children[0].children()[0].bounds().size.width, 298.);
     assert_eq!(children[1].bounds(), Rect::from_xywh(90., 20., 298., 60.));
     assert_eq!(children[2].bounds(), Rect::from_xywh(10., 20., 80., 266.));
-    wheel(&mut p, 10000);
+    wheel(&mut p, 10000.0);
     p.render_for_present().unwrap();
     let viewport = &shell(&p).children()[0];
     assert_eq!(
@@ -113,7 +113,7 @@ fn scrolling_repaints_the_live_header_backdrop_without_escaping_the_viewport() {
     };
     let before_overlap = before.get_pixel(150, 52);
     let before_top = before.get_pixel(150, 4);
-    wheel(&mut p, 80);
+    wheel(&mut p, 80.0);
     let PresentedFrame::Cpu { buffer: after, .. } = p.render_for_present().unwrap() else {
         panic!()
     };
@@ -196,20 +196,20 @@ fn header_controls_receive_hits_before_scrolled_content_beneath_them() {
         ),
     );
     p.render_for_present().unwrap();
-    wheel(&mut p, 80);
+    wheel(&mut p, 80.0);
     p.render_for_present().unwrap();
-    p.handle_event(&Event::Mouse(MouseEvent::Moved { x: 150, y: 52 }));
+    p.handle_event(&Event::Mouse(MouseEvent::Moved { x: 150.0, y: 52.0 }));
     for event in [
         MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 150,
-            y: 52,
+            x: 150.0,
+            y: 52.0,
             click_count: 1,
         },
         MouseEvent::ButtonReleased {
             button: MouseButton::Left,
-            x: 150,
-            y: 52,
+            x: 150.0,
+            y: 52.0,
             click_count: 1,
         },
     ] {
@@ -323,7 +323,7 @@ fn live_header_extensions_relayout_in_both_presentations_preserving_scrolled_con
             .sidebar_width(80.),
         );
         p.render_for_present().unwrap();
-        wheel(&mut p, 80);
+        wheel(&mut p, 80.0);
         p.render_for_present().unwrap();
         let nav = &shell(&p).children()[0];
         let content_id = nav.children()[0].id();
@@ -340,18 +340,18 @@ fn live_header_extensions_relayout_in_both_presentations_preserving_scrolled_con
                 scrolled_y + height - 40.
             );
         }
-        p.handle_event(&Event::Mouse(MouseEvent::Moved { x: 240, y: 20 }));
+        p.handle_event(&Event::Mouse(MouseEvent::Moved { x: 240.0, y: 20.0 }));
         for event in [
             MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 240,
-                y: 20,
+                x: 240.0,
+                y: 20.0,
                 click_count: 1,
             },
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 240,
-                y: 20,
+                x: 240.0,
+                y: 20.0,
                 click_count: 1,
             },
         ] {

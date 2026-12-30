@@ -276,7 +276,7 @@ mod tests {
         assert!(render.advance_visual_animation(Duration::from_millis(250)));
         assert_eq!(render.current_color(), Color::gray(0.25));
         assert!(render.handle_event(
-            &Event::Mouse(MouseEvent::Entered { x: 1, y: 1 }),
+            &Event::Mouse(MouseEvent::Entered { x: 1.0, y: 1.0 }),
             Phase::Target
         ));
         assert_eq!(render.current_color(), Color::RED);
@@ -288,7 +288,7 @@ mod tests {
         assert_eq!(render.get_color(), Color::gray(0.5));
         assert_eq!(render.current_color(), Color::RED);
         assert!(render.handle_event(
-            &Event::Mouse(MouseEvent::Exited { x: -1, y: -1 }),
+            &Event::Mouse(MouseEvent::Exited { x: -1.0, y: -1.0 }),
             Phase::Target
         ));
         assert_eq!(render.current_color(), Color::gray(0.5));
@@ -378,11 +378,11 @@ mod tests {
             "grid must remain virtualized"
         );
 
-        for (x, expected_bounds) in [(20, (0, 0, 100, 60)), (120, (0, 0, 200, 60))] {
-            pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x, y: 20 }));
+        for (x, expected_bounds) in [(20.0, (0, 0, 100, 60)), (120.0, (0, 0, 200, 60))] {
+            pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x, y: 20.0 }));
             let (buffer, damage) = pipeline.render_with_damage().expect("hover color changes");
             assert_eq!(buffer.get_pixel(x as u32, 20), Some(Color::WHITE.to_bgra()));
-            if x > 100 {
+            if x > 100.0 {
                 assert_eq!(buffer.get_pixel(20, 20), Some(Color::BLACK.to_bgra()));
             }
             let damage = damage.expect("hover damage stays local");
@@ -401,13 +401,16 @@ mod tests {
                 initial_builds,
                 "hover must not rebuild any grid cells"
             );
-            pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: x + 1, y: 21 }));
+            pipeline.handle_event(&Event::Mouse(MouseEvent::Moved {
+                x: x + 1.0,
+                y: 21.0,
+            }));
             assert!(
                 !pipeline.has_dirty(),
                 "motion inside one cell changes no pixels"
             );
         }
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Exited { x: -1, y: -1 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Exited { x: -1.0, y: -1.0 }));
         assert!(
             pipeline.render_with_damage().is_some(),
             "exit must clear the hover"
@@ -424,7 +427,7 @@ mod tests {
         let mut element = view.create_element();
         element.layout(LayoutConstraints::tight(30.0, 30.0));
         element.handle_event(
-            &Event::Mouse(MouseEvent::Entered { x: 1, y: 1 }),
+            &Event::Mouse(MouseEvent::Entered { x: 1.0, y: 1.0 }),
             Phase::Target,
         );
         let updated = Spacer::new()
@@ -440,7 +443,7 @@ mod tests {
             .unwrap();
         assert_eq!(render.current_color(), Color::RED);
         element.handle_event(
-            &Event::Mouse(MouseEvent::Exited { x: -1, y: -1 }),
+            &Event::Mouse(MouseEvent::Exited { x: -1.0, y: -1.0 }),
             Phase::Target,
         );
         let render = element

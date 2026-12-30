@@ -24,8 +24,8 @@ Sheets, alerts, popovers, context menus, tooltips and drag previews look like th
 view they come from. The view itself gets no background; add one with
 `.background(SystemColor::Background)`.
 
-Menu bars are outside of the window: those of the operating system keep its look,
-and the one drawn in a browser is light.
+Menu bars of the operating system keep its look. The one drawn in a browser has
+the colors of the window.
 
 ## The scheme of the system
 
@@ -62,6 +62,14 @@ color of the browser's own bars in HTML and CSS:
 ```html
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)">
+```
+
+If the application chooses the scheme itself, follow the canvas instead. It has
+the attribute `data-color-scheme`, which is `light` or `dark`:
+
+```css
+body { background: #ffffff }
+:root:has(canvas[data-color-scheme=dark]) body { background: #292929 }
 ```
 
 ## Colors that adapt

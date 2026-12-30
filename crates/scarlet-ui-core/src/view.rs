@@ -270,6 +270,19 @@ pub trait ViewExt: View {
         crate::views::modifiers::TransitionView::new(self, transition)
     }
 
+    /// Have commands beside a row that appear when a finger or two on a trackpad
+    /// push it aside. A right-click menu offers the same commands, and so does
+    /// assistive technology.
+    fn swipe_actions(
+        self,
+        actions: crate::views::SwipeActions,
+    ) -> crate::views::SwipeActionsView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::SwipeActionsView::new(self, actions)
+    }
+
     /// Attach a right-click menu, preserving the wrapped view's layout and focus.
     /// Commands use the same callbacks, enabled states and separators as [`crate::views::Menu`].
     fn context_menu(self, menu: crate::views::Menu) -> crate::views::modifiers::ContextMenu<Self>
@@ -778,7 +791,21 @@ pub trait ViewExt: View {
     }
 
     /// Observe pointer movement within this view without consuming the event.
-    fn on_mouse_move<F: Fn(i32, i32) + Clone + 'static>(
+    ///
+    /// The callback gets the place in this view's own coordinates, in logical
+    /// pixels from its top left corner. They have fractions wherever the
+    /// platform knows more than whole pixels.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let place = State::new(StateId::new(1), (0.0, 0.0));
+    /// let moved = place.clone();
+    /// let _canvas = Rectangle::new()
+    ///     .frame(200.0, 100.0)
+    ///     .on_mouse_move(move |x: f32, y: f32| moved.set((x, y)));
+    /// ```
+    fn on_mouse_move<F: Fn(f32, f32) + Clone + 'static>(
         self,
         callback: F,
     ) -> crate::views::modifiers::OnMouseMove<Self, F>
@@ -795,12 +822,13 @@ pub trait ViewExt: View {
     ///
     /// # Arguments
     ///
-    /// * `callback` - Function called with horizontal and vertical deltas
+    /// * `callback` - Function called with horizontal and vertical deltas, in
+    ///   the units of the platform and with fractions
     ///
     /// # Returns
     ///
     /// A modifier that observes pointer-lock motion.
-    fn on_mouse_delta<F: Fn(i32, i32) + Clone + 'static>(
+    fn on_mouse_delta<F: Fn(f32, f32) + Clone + 'static>(
         self,
         callback: F,
     ) -> crate::views::modifiers::OnMouseDelta<Self, F>
@@ -1046,6 +1074,10 @@ pub trait ViewExt: View {
 
     /// Make this view accept keyboard focus.
     ///
+    /// Inside a [`disabled`](Self::disabled) view it does not take the focus.
+    /// If it had the focus, `focused` becomes `false`. Setting `focused` to
+    /// `true` meanwhile focuses the view once it is enabled.
+    ///
     /// # Arguments
     /// * `focused` - State that tracks whether the view is focused.
     fn focusable(
@@ -1229,7 +1261,7 @@ pub trait ViewExt: View {
     }
 
     /// Disable the buttons, toggles, sliders, text fields, selects and
-    /// `on_click` actions in this view.
+    /// `on_click` actions in this view, and the focus of `focusable` views.
     ///
     /// A control is enabled only if nothing around it is disabled, and it is
     /// not disabled by itself. A sheet that is presented from inside stays
@@ -1270,6 +1302,18 @@ pub trait ViewExt: View {
         Self: Sized,
     {
         crate::views::modifiers::Clip::new(self, radius)
+    }
+
+    /// Put a count or a dot on the top right corner of this view.
+    ///
+    /// Takes a number, a `bool` for a dot, or a [`Badge`](crate::Badge). Zero
+    /// and `false` show nothing. The badge takes no room in the layout, and is
+    /// read together with the view by assistive technology.
+    fn badge(self, badge: impl Into<crate::views::Badge>) -> crate::views::BadgeView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::BadgeView::new(self, badge.into())
     }
 
     /// Draw a sharp border over this view.

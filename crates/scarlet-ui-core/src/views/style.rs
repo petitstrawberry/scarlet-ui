@@ -460,6 +460,14 @@ pub(crate) fn control_height() -> f32 {
     }
 }
 
+/// Room for a finger in touch mode, around something that can look smaller.
+pub(crate) fn touch_target(size: f32) -> f32 {
+    match current_input_environment().interaction_mode() {
+        InteractionMode::Pointer => size,
+        InteractionMode::Touch => size.max(44.0),
+    }
+}
+
 pub(crate) fn control_padding(explicit: Option<f32>) -> EdgeInsets {
     if let Some(padding) = explicit {
         return EdgeInsets::new(padding, padding, padding, padding);
@@ -634,11 +642,17 @@ pub(crate) fn text_selection_highlight(accent: Color, surface: Color) -> Color {
         .blend_over(surface)
 }
 
-pub(crate) fn selected_item_surface(accent: Color, surface: Color) -> Color {
+/// The highlight of a selected item. It is translucent, since the items do not
+/// know what they are on: a window is not as dark as the background color.
+pub(crate) fn selected_item_tint(accent: Color) -> Color {
     accent
         .lighten(SELECTED_ITEM_TINT_LIFT)
         .with_opacity(SELECTED_ITEM_MIX)
-        .blend_over(surface)
+}
+
+#[cfg(test)]
+fn selected_item_surface(accent: Color, surface: Color) -> Color {
+    selected_item_tint(accent).blend_over(surface)
 }
 
 pub(crate) const fn elevation_outsets(elevation: ElevationRole) -> EdgeInsets {
@@ -801,6 +815,14 @@ pub(crate) fn popover_surface(
 
 pub(crate) fn item_highlight(ctx: &mut PaintContext<'_>, rect: Rect, color: Color) {
     ctx.fill_rounded_rect(rect, radius_for(rect, metrics().item_radius), color);
+}
+
+/// The part of a slider or progress bar that is not filled.
+pub(crate) fn track_color(palette: &ColorPalette) -> Color {
+    palette
+        .text_primary()
+        .with_opacity(0.13)
+        .blend_over(surface_color(palette, SurfaceRole::Section))
 }
 
 pub(crate) fn track(ctx: &mut PaintContext<'_>, rect: Rect, color: Color) {
@@ -1007,6 +1029,24 @@ mod tests {
             surface_color(&palette, SurfaceRole::Floating),
             palette.surface()
         );
+    }
+
+    #[test]
+    fn sections_and_tracks_differ_from_the_window_around_them() {
+        for palette in [ColorPalette::light(), ColorPalette::dark()] {
+            let apart = |color: Color, from: Color| {
+                [(color.r, from.r), (color.g, from.g), (color.b, from.b)]
+                    .into_iter()
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f32::max)
+            };
+            let window = palette.color(crate::color::SystemColor::WindowBackground);
+            let section = surface_color(&palette, SurfaceRole::Section);
+            assert!(apart(section, window) > 0.03, "{section:?} on {window:?}");
+            for ground in [window, section, palette.surface()] {
+                assert!(apart(track_color(&palette), ground) > 0.08, "{ground:?}");
+            }
+        }
     }
 
     #[test]

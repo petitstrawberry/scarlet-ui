@@ -30,14 +30,14 @@ fn explicit_keyboard_close_blurs_only_the_editor_and_touch_can_refocus_it() {
     // again by a user click, without recreating the window or its text state.
     pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
         button: crate::event::MouseButton::Left,
-        x: 20,
-        y: 20,
+        x: 20.0,
+        y: 20.0,
         click_count: 1,
     }));
     pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
         button: crate::event::MouseButton::Left,
-        x: 20,
-        y: 20,
+        x: 20.0,
+        y: 20.0,
         click_count: 1,
     }));
     frame(&mut pipeline);
@@ -135,10 +135,10 @@ fn mounted_text_view_reveals_caret_without_resizing_or_overriding_manual_scroll(
     }
 
     assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-        delta_x: 0,
-        delta_y: 150,
-        x: 80,
-        y: 100,
+        delta_x: 0.0,
+        delta_y: 150.0,
+        x: 80.0,
+        y: 100.0,
         phase: WheelPhase::Moved,
         source: ScrollSource::Wheel,
     })));
@@ -384,10 +384,10 @@ fn native_keyboard_reveal_keeps_the_caret_below_the_scroll_safe_area() {
     pipeline.handle_event(&Event::TabletPresentationChanged { active: true });
     panel(&mut pipeline, Some(KEYBOARD));
     assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-        delta_x: 0,
-        delta_y: -140,
-        x: 450,
-        y: 100,
+        delta_x: 0.0,
+        delta_y: -140.0,
+        x: 450.0,
+        y: 100.0,
         phase: WheelPhase::Moved,
         source: ScrollSource::Wheel,
     })));

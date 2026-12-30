@@ -7,35 +7,16 @@ use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{EdgeInsets, Offset, Point, Rect, Size};
-use crate::os::Mutex;
 use crate::renderer::PaintContext;
 use crate::state::{Binding, State};
 use crate::view::View;
 use crate::views::{motion, style};
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::ops::Range;
 use core::time::Duration;
-
-static SLIDER_DRAGGING_REGISTRY: Mutex<BTreeMap<crate::state::StateId, State<bool>>> =
-    Mutex::new(BTreeMap::new());
-
-fn slider_dragging_state(value_state: &State<f32>) -> State<bool> {
-    if value_state.is_derived() {
-        // Nothing would find it again; the render object knows of its drag.
-        return State::initial(crate::state::generate_state_id());
-    }
-    let id = value_state.id();
-    let mut registry = SLIDER_DRAGGING_REGISTRY.lock();
-    if let Some(state) = registry.get(&id) {
-        return state.clone();
-    }
-    let state: State<bool> = State::initial(crate::state::generate_state_id());
-    registry.insert(id, state.clone());
-    state
-}
 
 /// Slider View
 #[derive(Clone)]
@@ -52,13 +33,12 @@ impl Slider {
     /// Create a new Slider
     pub fn new(value: impl Into<Binding<f32>>) -> Self {
         let value = value.into().into_state();
-        let dragging = slider_dragging_state(&value);
         Self {
             value,
             enabled: true,
             min: 0.0,
             max: 1.0,
-            dragging,
+            dragging: State::default(),
             on_change: None,
         }
     }
@@ -88,7 +68,8 @@ impl Slider {
         self
     }
 
-    /// Set dragging state store
+    /// Set the state that tells whether the slider is dragged. Without one, that
+    /// is known only to the slider itself.
     pub fn dragging_state(mut self, dragging: State<bool>) -> Self {
         self.dragging = dragging;
         self
@@ -143,7 +124,8 @@ impl Slider {
         (self.max - self.min) / 100.0
     }
 
-    /// Get dragging state
+    /// Get dragging state. Unless it was set with [`Slider::dragging_state`], it
+    /// belongs to this description and its clones, and not to one made later.
     pub fn get_dragging(&self) -> &State<bool> {
         &self.dragging
     }
@@ -272,7 +254,7 @@ impl SliderRenderObject {
     }
 
     fn thumb_diameter(&self) -> f32 {
-        style::metrics().slider_thumb_diameter + 4.0
+        thumb_width()
     }
 
     fn track_metrics(&self) -> (f32, f32) {
@@ -492,79 +474,25 @@ impl ElementRenderObject for SliderRenderObject {
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
         let height = libm::ceilf(self.size.height) as u32;
         let (track_start, track_width) = self.track_metrics();
-        let center_y = height as f32 / 2.0;
-        let track_thickness = style::metrics().slider_track_thickness + 2.0;
-        let track_y = center_y - track_thickness / 2.0;
-        let fill_width = self.shown() * track_width;
-        let palette = ColorPalette::current();
-        let track_color = palette
-            .text_primary()
-            .with_opacity(0.13)
-            .blend_over(style::surface_color(&palette, style::SurfaceRole::Section));
-        let fill_color = if self.dragging {
-            palette.primary().darken(0.035)
-        } else if !self.enabled {
-            // On the track, which must not become fainter below it.
-            style::disabled_accent(palette.primary()).blend_over(track_color)
-        } else {
-            palette.primary()
-        };
-        let thumb_color = style::GlassMaterial::thumb().tint;
-        let thumb_color = if self.dragging {
-            thumb_color.darken(0.035)
-        } else {
-            thumb_color
-        };
-        let thumb_radius = self.thumb_diameter().max(1.0) / 2.0;
-        let thumb_center = Point::new(origin.x + track_start + fill_width, origin.y + center_y);
-
-        style::track(
+        let center_y = origin.y + height as f32 / 2.0;
+        let filled = self.shown() * track_width;
+        let left = origin.x + track_start;
+        let track = (left, track_width);
+        paint_track(
             ctx,
-            Rect::from_xywh(
-                origin.x + track_start,
-                origin.y + track_y,
-                track_width,
-                track_thickness,
-            ),
-            track_color,
+            track,
+            0.0..filled,
+            center_y,
+            self.enabled,
+            self.dragging,
         );
-        if fill_width > 0.0 {
-            style::track(
-                ctx,
-                Rect::from_xywh(
-                    origin.x + track_start,
-                    origin.y + track_y,
-                    fill_width,
-                    track_thickness,
-                ),
-                fill_color,
-            );
-        }
-        let held = self.held.value();
-        let thumb_size = Size::new(thumb_radius * 2.0 + 5.0 * held, 16.0 + 6.0 * held);
-        let thumb = Rect::from_xywh(
-            thumb_center.x - thumb_size.width / 2.0,
-            thumb_center.y - thumb_size.height / 2.0,
-            thumb_size.width,
-            thumb_size.height,
-        );
-        let radius = thumb_size.height / 2.0;
-        ctx.draw_rounded_rect_shadow(
-            thumb,
-            radius,
-            Offset::new(0.0, 0.5),
-            2.0,
-            0.0,
-            Color::BLACK.with_opacity(0.035),
-        );
-        style::paint_glass_material(
+        let thumb = Point::new(left + filled, center_y);
+        paint_thumb(
             ctx,
             thumb,
-            radius,
-            style::GlassMaterial {
-                tint: thumb_color,
-                ..style::GlassMaterial::thumb()
-            },
+            self.thumb_diameter(),
+            self.held.value(),
+            self.dragging,
         );
         true
     }
@@ -595,6 +523,10 @@ impl ElementRenderObject for SliderRenderObject {
                 self.focused = false;
                 self.mouse_dragging = false;
                 self.active_touch_id = None;
+                if self.dragging && slider.dragging.get() {
+                    // No release will come to say so.
+                    slider.dragging.set(false);
+                }
                 self.dragging = false;
             }
             let new_min = slider.min;
@@ -630,6 +562,82 @@ impl ElementRenderObject for SliderRenderObject {
             crate::element::UpdateResult::Replaced
         }
     }
+}
+
+/// The track from `left` on with a width, and the part of it that is filled.
+pub(super) fn paint_track(
+    ctx: &mut PaintContext,
+    (left, width): (f32, f32),
+    filled: Range<f32>,
+    center_y: f32,
+    enabled: bool,
+    dragging: bool,
+) {
+    let thickness = style::metrics().slider_track_thickness + 2.0;
+    let palette = ColorPalette::current();
+    let track_color = style::track_color(&palette);
+    let fill_color = if dragging {
+        palette.primary().darken(0.035)
+    } else if !enabled {
+        // On the track, which must not become fainter below it.
+        style::disabled_accent(palette.primary()).blend_over(track_color)
+    } else {
+        palette.primary()
+    };
+    let part = |from: f32, width: f32| {
+        Rect::from_xywh(left + from, center_y - thickness / 2.0, width, thickness)
+    };
+    style::track(ctx, part(0.0, width), track_color);
+    if filled.end > filled.start {
+        style::track(
+            ctx,
+            part(filled.start, filled.end - filled.start),
+            fill_color,
+        );
+    }
+}
+
+/// A thumb that has grown by `held` of what it does while it is dragged.
+pub(super) fn paint_thumb(
+    ctx: &mut PaintContext,
+    center: Point,
+    diameter: f32,
+    held: f32,
+    dragging: bool,
+) {
+    let material = style::GlassMaterial::thumb();
+    let tint = if dragging {
+        material.tint.darken(0.035)
+    } else {
+        material.tint
+    };
+    let size = Size::new(diameter.max(1.0) + 5.0 * held, 16.0 + 6.0 * held);
+    let thumb = Rect::from_xywh(
+        center.x - size.width / 2.0,
+        center.y - size.height / 2.0,
+        size.width,
+        size.height,
+    );
+    let radius = size.height / 2.0;
+    ctx.draw_rounded_rect_shadow(
+        thumb,
+        radius,
+        Offset::new(0.0, 0.5),
+        2.0,
+        0.0,
+        Color::BLACK.with_opacity(0.035),
+    );
+    style::paint_glass_material(
+        ctx,
+        thumb,
+        radius,
+        style::GlassMaterial { tint, ..material },
+    );
+}
+
+/// The width of a thumb at rest.
+pub(super) fn thumb_width() -> f32 {
+    style::metrics().slider_thumb_diameter + 4.0
 }
 
 #[cfg(test)]

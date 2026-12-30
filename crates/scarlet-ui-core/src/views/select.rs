@@ -3,9 +3,7 @@
 //! Select displays the current value and expands into a list of options when
 //! clicked.
 
-use crate::os::Mutex;
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -21,24 +19,6 @@ use crate::state::{Binding, State};
 use crate::view::View;
 use crate::views::motion::Reveal;
 use crate::views::style;
-
-static SELECT_EXPANDED_REGISTRY: Mutex<BTreeMap<crate::state::StateId, State<bool>>> =
-    Mutex::new(BTreeMap::new());
-
-fn select_expanded_state(selected_index: &State<usize>) -> State<bool> {
-    if selected_index.is_derived() {
-        // Nothing would find it again; see `SelectRenderObject::update`.
-        return State::initial(crate::state::generate_state_id());
-    }
-    let id = selected_index.id();
-    let mut registry = SELECT_EXPANDED_REGISTRY.lock();
-    if let Some(state) = registry.get(&id) {
-        return state.clone();
-    }
-    let state: State<bool> = State::initial(crate::state::generate_state_id());
-    registry.insert(id, state.clone());
-    state
-}
 
 /// Select change callback type.
 pub type SelectChangeCallback = Box<dyn Fn(usize) + 'static>;
@@ -88,12 +68,10 @@ impl Select {
     ///
     /// A Select view bound to the supplied state.
     pub fn new(options: Vec<String>, selected_index: impl Into<Binding<usize>>) -> Self {
-        let selected_index = selected_index.into().into_state();
-        let expanded = select_expanded_state(&selected_index);
         Self {
             options,
-            selected_index,
-            expanded,
+            selected_index: selected_index.into().into_state(),
+            expanded: State::default(),
             on_change: None,
             width: 260.0,
             row_height: None,
@@ -192,6 +170,10 @@ impl Select {
 
     /// Get the expanded state.
     ///
+    /// It belongs to this description and its clones. The control keeps its list
+    /// open when it is described anew for the same selection, but follows the
+    /// state of the new description from then on.
+    ///
     /// # Returns
     ///
     /// State storing whether the option list is open.
@@ -232,7 +214,7 @@ impl View for Select {
         .with_row_height(self.row_height)
         .with_enabled(self.enabled)
         .with_style(self.select_style);
-        object.expanded_id = Some(self.expanded.id());
+        object.followed = Some((self.selected_index.clone(), self.expanded.clone()));
         object.animates = true;
         Box::new(RenderElement::new(self.clone(), object))
     }
@@ -262,14 +244,17 @@ pub struct SelectRenderObject {
     options: Vec<String>,
     selected_index: usize,
     expanded: bool,
-    /// The state that `expanded` follows, if it was made for a view.
-    expanded_id: Option<crate::state::StateId>,
+    /// The selection and the state that `expanded` follows, if it was made for a
+    /// view.
+    followed: Option<(State<usize>, State<bool>)>,
     width: f32,
     row_height: Option<f32>,
     placeholder: String,
     max_visible_rows: usize,
     select_style: SelectStyle,
     scroll_offset: usize,
+    /// What the wheel moved since the last row.
+    wheel_rest: f32,
     popup_viewport: Option<Rect>,
     buffer_origin: Point,
     hovered_index: Option<usize>,
@@ -313,13 +298,14 @@ impl SelectRenderObject {
             options,
             selected_index,
             expanded,
-            expanded_id: None,
+            followed: None,
             width,
             row_height: Some(row_height),
             placeholder,
             max_visible_rows,
             select_style: SelectStyle::Form,
             scroll_offset: 0,
+            wheel_rest: 0.0,
             popup_viewport: None,
             buffer_origin: Point::ZERO,
             hovered_index: None,
@@ -397,6 +383,7 @@ impl SelectRenderObject {
         // What is chosen from now on must not change what only fades away.
         self.leaving = (!open).then(|| self.popup_face());
         self.expanded = open;
+        self.wheel_rest = 0.0;
         self.reveal.set_open(open, self.animates);
         self.drop_faded();
     }
@@ -490,6 +477,16 @@ impl SelectRenderObject {
         self.scroll_offset = self
             .scroll_offset
             .min(self.options.len().saturating_sub(visible));
+    }
+
+    /// Scroll an open popup by a row each time the wheel or the fingers on a
+    /// touchpad moved by at least a pixel.
+    pub(crate) fn scroll_by_wheel(&mut self, delta: f32) {
+        self.wheel_rest += delta;
+        if self.wheel_rest.abs() >= 1.0 {
+            self.scroll_rows(if self.wheel_rest > 0.0 { 1 } else { -1 });
+            self.wheel_rest %= 1.0;
+        }
     }
 
     /// Scroll an open popup by option rows without changing its selected value.
@@ -921,7 +918,7 @@ impl ElementRenderObject for SelectRenderObject {
 
     fn captures_wheel_event(&self, event: &crate::event::MouseEvent) -> bool {
         matches!(event, crate::event::MouseEvent::Wheel { x, y, .. }
-            if self.expanded && self.popup_rect().contains(Point::new(*x as f32, *y as f32)))
+            if self.expanded && self.popup_rect().contains(Point::new(*x, *y)))
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1116,13 +1113,21 @@ impl ElementRenderObject for SelectRenderObject {
         if let Some(select) = new_view.as_any().downcast_ref::<Select>() {
             let new_options = select.options.clone();
             let new_selected_index = select.selected_index.get();
-            let expanded_id = Some(select.expanded.id());
-            if self.expanded_id != expanded_id {
-                if self.expanded_id.is_some() && select.selected_index.is_derived() {
-                    // A new view of the same control must not close it.
-                    select.expanded.set(self.expanded);
+            if let Some((index, expanded)) = &mut self.followed
+                && *expanded != select.expanded
+            {
+                // A new view of the same control must not close it. A binding
+                // to a part is made anew with each view, and does not tell.
+                let same = select.selected_index.is_derived() || *index == select.selected_index;
+                if expanded.get() {
+                    if same && !select.expanded.get() {
+                        select.expanded.set(true);
+                    }
+                    // Or the old view would open the list if it came back.
+                    expanded.set(false);
                 }
-                self.expanded_id = expanded_id;
+                *index = select.selected_index.clone();
+                *expanded = select.expanded.clone();
             }
             let new_expanded = select.expanded.get();
             let new_width = select.width;
@@ -1449,6 +1454,37 @@ mod tests {
             260.0,
             "right window edge clamps otherwise overflowing menu"
         );
+    }
+
+    #[test]
+    fn a_wheel_scrolls_a_row_at_a_time_and_a_touchpad_does_not_run_ahead() {
+        let mut select = SelectRenderObject::new(
+            (0..100).map(|i| alloc::format!("Option {i}")).collect(),
+            0,
+            false,
+            260.0,
+            36.0,
+            String::new(),
+            8,
+        );
+        select.layout(LayoutConstraints::loose(260.0, 100.0));
+        select.set_expanded(true);
+        select.scroll_rows(50);
+        let start = select.scroll_offset as i32;
+        let mut after = |deltas: &[f32]| {
+            deltas
+                .iter()
+                .for_each(|delta| select.scroll_by_wheel(*delta));
+            select.scroll_offset as i32 - start
+        };
+        let row = after(&[32.0]);
+        assert_eq!(row.abs(), 1);
+        assert_eq!(after(&[-32.0]), 0);
+        assert_eq!(after(&[0.25; 3]), 0);
+        assert_eq!(after(&[0.25]), row);
+        assert_eq!(after(&[0.25; 8]), 3 * row);
+        assert_eq!(after(&[-0.25; 12]), 0);
+        assert_eq!(after(&[0.0]), 0);
     }
 
     #[test]

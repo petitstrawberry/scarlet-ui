@@ -79,10 +79,10 @@ fn a_toast_waits_while_the_pointer_is_on_it() {
         .find(AccessibilityRole::Group, "Read me")
         .bounds
         .center();
-    host.click_at(center.x as i32, center.y as i32);
+    host.click_at(center.x, center.y);
     wait(&mut host, 450);
     assert_eq!(shown(&host), ["Read me"]);
-    let away = MouseEvent::Moved { x: 5, y: 5 };
+    let away = MouseEvent::Moved { x: 5.0, y: 5.0 };
     host.pipeline.handle_event(&Event::Mouse(away));
     wait(&mut host, 60);
     assert_eq!(shown(&host), ["Read me"], "still a little longer");
@@ -103,9 +103,9 @@ fn only_the_toasts_themselves_take_clicks_and_they_are_above_a_sheet() {
     let mut host = Host::new(content);
     host.settle();
     let toast = host.find(AccessibilityRole::Group, "Hello").bounds;
-    host.click_at(toast.left() as i32 - 5, toast.center().y as i32);
+    host.click_at(toast.left() - 5.0, toast.center().y);
     assert_eq!(*calls.borrow(), ["below"]);
-    host.click_at(toast.center().x as i32, toast.center().y as i32);
+    host.click_at(toast.center().x, toast.center().y);
     assert_eq!(calls.borrow().len(), 1);
     open.set(true);
     host.settle();
@@ -178,7 +178,7 @@ fn an_action_can_show_its_toast_again() {
     host.settle();
     wait(&mut host, 600);
     host.click("Retry");
-    let away = MouseEvent::Moved { x: 5, y: 5 };
+    let away = MouseEvent::Moved { x: 5.0, y: 5.0 };
     host.pipeline.handle_event(&Event::Mouse(away));
     wait(&mut host, 600);
     assert_eq!(shown(&host), ["Failed"], "its time starts anew");

@@ -3993,15 +3993,32 @@ impl RenderingPipeline {
             ..
         }) = _event
         {
-            let point = Point::new(*x as f32, *y as f32);
+            let point = Point::new(*x, *y);
             let menu = self
                 .event_dispatcher
                 .hit_test_with_path(&self.element_tree, point)
                 .and_then(|hit| {
-                    hit.path.iter().rev().find_map(|element| {
-                        let menu = element.render_object()?.context_menu()?;
-                        Some((menu, element.environment().cloned()))
-                    })
+                    // The path begins at what was hit, and the closest one wins.
+                    let has_menu = |element: &&&dyn crate::element::Element| {
+                        let object = element.render_object();
+                        object.is_some_and(|object| object.context_menu().is_some())
+                    };
+                    let provider = hit.path.iter().find(has_menu)?;
+                    let mut around = crate::element::Space::WINDOW;
+                    for element in hit.path.iter().rev() {
+                        let space = around.enter(*element);
+                        if let Some(object) = element.render_object() {
+                            let flat = space.flat_point(point);
+                            let origin = space.origin;
+                            object.context_menu_opens(Point::new(
+                                flat.x - origin.x,
+                                flat.y - origin.y,
+                            ));
+                        }
+                        around = space.children_of(*element);
+                    }
+                    let menu = provider.render_object()?.context_menu()?;
+                    Some((menu, provider.environment().cloned()))
                 })
                 .or_else(|| Some((self.text_edit_context_menu(point)?, None)));
             if let Some((menu, environment)) = menu {
@@ -4373,10 +4390,10 @@ mod tests {
         pipeline.render_with_damage().unwrap();
         assert!(saw_primitives.get());
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -1_000_000,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -1_000_000.0,
+            x: 20.0,
+            y: 20.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -4436,7 +4453,7 @@ mod tests {
         assert_eq!(attempts.get(), 1);
     }
 
-    fn touch_frame(serial: u64, id: u64, phase: TouchPhase, x: i32, y: i32) -> Event {
+    fn touch_frame(serial: u64, id: u64, phase: TouchPhase, x: f32, y: f32) -> Event {
         Event::TouchFrame(TouchFrame {
             seat_id: 0,
             serial,
@@ -4469,8 +4486,8 @@ mod tests {
         pipeline.layout_initial();
 
         for event in [
-            touch_frame(1, 1, TouchPhase::Down, 50, 10),
-            touch_frame(2, 1, TouchPhase::Move, 250, 11),
+            touch_frame(1, 1, TouchPhase::Down, 50.0, 10.0),
+            touch_frame(2, 1, TouchPhase::Move, 250.0, 11.0),
         ] {
             pipeline.handle_event(&event);
         }
@@ -4490,14 +4507,14 @@ mod tests {
                 .1
         };
         assert_eq!(offset(&pipeline), 0.0);
-        pipeline.handle_event(&touch_frame(3, 1, TouchPhase::Up, 300, 11));
+        pipeline.handle_event(&touch_frame(3, 1, TouchPhase::Up, 300.0, 11.0));
         assert!(!dragging.get());
         let committed = value.get();
 
         for event in [
-            touch_frame(4, 2, TouchPhase::Down, 50, 10),
-            touch_frame(5, 2, TouchPhase::Move, 51, -30),
-            touch_frame(6, 2, TouchPhase::Up, 51, -30),
+            touch_frame(4, 2, TouchPhase::Down, 50.0, 10.0),
+            touch_frame(5, 2, TouchPhase::Move, 51.0, -30.0),
+            touch_frame(6, 2, TouchPhase::Up, 51.0, -30.0),
         ] {
             pipeline.handle_event(&event);
         }
@@ -4520,18 +4537,18 @@ mod tests {
         pipeline.sync_select_popup_viewports();
         pipeline.reset_paint_test_counters();
         for serial in 1..=20 {
-            pipeline.handle_event(&touch_frame(serial, 1, TouchPhase::Move, 10, 10));
+            pipeline.handle_event(&touch_frame(serial, 1, TouchPhase::Move, 10.0, 10.0));
         }
         assert_eq!(pipeline.paint_test_counters.popup_viewport_syncs, 0);
-        pipeline.handle_event(&touch_frame(21, 1, TouchPhase::Down, 10, 10));
-        pipeline.handle_event(&touch_frame(22, 1, TouchPhase::Up, 10, 10));
+        pipeline.handle_event(&touch_frame(21, 1, TouchPhase::Down, 10.0, 10.0));
+        pipeline.handle_event(&touch_frame(22, 1, TouchPhase::Up, 10.0, 10.0));
         assert!(expanded.get());
         // Opening was processed synchronously. The next event must discover
         // the popup even without a render between events in the same batch.
-        pipeline.handle_event(&touch_frame(23, 2, TouchPhase::Move, 10, 10));
+        pipeline.handle_event(&touch_frame(23, 2, TouchPhase::Move, 10.0, 10.0));
         assert!(pipeline.select_overlay_active);
         let syncs = pipeline.paint_test_counters.popup_viewport_syncs;
-        pipeline.handle_event(&touch_frame(24, 2, TouchPhase::Move, 10, 20));
+        pipeline.handle_event(&touch_frame(24, 2, TouchPhase::Move, 10.0, 20.0));
         assert_eq!(pipeline.paint_test_counters.popup_viewport_syncs, syncs + 1);
         pipeline.teardown();
     }
@@ -4543,16 +4560,16 @@ mod tests {
         toggle_pipeline.set_root(Toggle::new(is_on.clone()).create_element());
         toggle_pipeline.layout_initial();
         for event in [
-            touch_frame(1, 1, TouchPhase::Down, 10, 10),
-            touch_frame(2, 1, TouchPhase::Move, 10, 30),
-            touch_frame(3, 1, TouchPhase::Up, 10, 30),
+            touch_frame(1, 1, TouchPhase::Down, 10.0, 10.0),
+            touch_frame(2, 1, TouchPhase::Move, 10.0, 30.0),
+            touch_frame(3, 1, TouchPhase::Up, 10.0, 30.0),
         ] {
             toggle_pipeline.handle_event(&event);
         }
         assert!(!is_on.get());
-        toggle_pipeline.handle_event(&touch_frame(4, 2, TouchPhase::Down, 10, 10));
+        toggle_pipeline.handle_event(&touch_frame(4, 2, TouchPhase::Down, 10.0, 10.0));
         assert!(!is_on.get());
-        toggle_pipeline.handle_event(&touch_frame(5, 2, TouchPhase::Up, 10, 10));
+        toggle_pipeline.handle_event(&touch_frame(5, 2, TouchPhase::Up, 10.0, 10.0));
         assert!(is_on.get());
 
         let selected = State::new(crate::state::generate_state_id(), 0);
@@ -4566,8 +4583,8 @@ mod tests {
         let mut select_pipeline = RenderingPipeline::new();
         select_pipeline.set_root(select.create_element());
         select_pipeline.layout_initial();
-        select_pipeline.handle_event(&touch_frame(6, 3, TouchPhase::Down, 10, 10));
-        select_pipeline.handle_event(&touch_frame(7, 3, TouchPhase::Up, 10, 10));
+        select_pipeline.handle_event(&touch_frame(6, 3, TouchPhase::Down, 10.0, 10.0));
+        select_pipeline.handle_event(&touch_frame(7, 3, TouchPhase::Up, 10.0, 10.0));
         assert!(expanded.get());
         let trigger_height = select_pipeline
             .element_tree()
@@ -4578,11 +4595,11 @@ mod tests {
             .height;
         // The form popup is detached: 6px gap, 4px inset, then row centers.
         // Rows keep their preferred height even when the root trigger stretches.
-        let second_row_y = (trigger_height + 6.0 + 4.0 + row_height * 1.5) as i32;
-        select_pipeline.handle_event(&touch_frame(8, 4, TouchPhase::Down, 10, second_row_y));
+        let second_row_y = trigger_height + 6.0 + 4.0 + row_height * 1.5;
+        select_pipeline.handle_event(&touch_frame(8, 4, TouchPhase::Down, 10.0, second_row_y));
         assert_eq!(selected.get(), 0);
         assert!(expanded.get());
-        select_pipeline.handle_event(&touch_frame(9, 4, TouchPhase::Up, 10, second_row_y));
+        select_pipeline.handle_event(&touch_frame(9, 4, TouchPhase::Up, 10.0, second_row_y));
         assert_eq!(selected.get(), 1);
         assert!(!expanded.get());
     }
@@ -4683,7 +4700,7 @@ mod tests {
             let baseline = pipeline.render().unwrap().as_slice().to_vec();
             let (id, origin) =
                 find_select(pipeline.element_tree.root().unwrap(), Point::ZERO).unwrap();
-            let click = |pressed: bool, x: i32, y: i32| {
+            let click = |pressed: bool, x: f32, y: f32| {
                 Event::Mouse(if pressed {
                     MouseEvent::ButtonPressed {
                         button: MouseButton::Left,
@@ -4700,8 +4717,8 @@ mod tests {
                     }
                 })
             };
-            let trigger_x = (origin.x + 245.0) as i32;
-            let trigger_y = (origin.y + 18.0) as i32;
+            let trigger_x = origin.x + 245.0;
+            let trigger_y = origin.y + 18.0;
             pipeline.handle_event(&click(true, trigger_x, trigger_y));
             pipeline.handle_event(&click(false, trigger_x, trigger_y));
             assert!(expanded.get());
@@ -4720,9 +4737,9 @@ mod tests {
                     select_ro.option_index_at_point(Point::new(*x as f32 - origin.x, -6.0))
                         == Some(0)
                 })
-                .unwrap()
-                + 12;
-            let first_y = (origin.y - 6.0) as i32;
+                .unwrap() as f32
+                + 12.0;
+            let first_y = origin.y - 6.0;
             let changed_above = ((origin.y as i32 - 20).max(0)..origin.y as i32).any(|y| {
                 (0..400).any(|x| opened[y as usize * 400 + x] != baseline[y as usize * 400 + x])
             });
@@ -4791,9 +4808,9 @@ mod tests {
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_root(navigation.create_element());
         pipeline.layout_initial();
-        pipeline.handle_event(&touch_frame(1, 1, TouchPhase::Down, 32, 72));
+        pipeline.handle_event(&touch_frame(1, 1, TouchPhase::Down, 32.0, 72.0));
         assert_eq!(selected.get(), 0);
-        pipeline.handle_event(&touch_frame(2, 1, TouchPhase::Up, 32, 72));
+        pipeline.handle_event(&touch_frame(2, 1, TouchPhase::Up, 32.0, 72.0));
         assert_eq!(selected.get(), 1);
         assert_eq!(callback_count.get(), 1);
     }
@@ -4830,16 +4847,16 @@ mod tests {
                 }],
             })
         };
-        let down = frame(1, 7, TouchPhase::Down, 10, 10);
-        let up = frame(2, 7, TouchPhase::Up, 10, 10);
+        let down = frame(1, 7, TouchPhase::Down, 10.0, 10.0);
+        let up = frame(2, 7, TouchPhase::Up, 10.0, 10.0);
         pipeline.handle_event(&down);
         pipeline.handle_event(&up);
         assert_eq!(clicks.get(), 1);
         assert_eq!(hovers.get(), 0);
 
-        let down = frame(3, 8, TouchPhase::Down, 10, 10);
-        let moved = frame(4, 8, TouchPhase::Move, 10, 30);
-        let up = frame(5, 8, TouchPhase::Up, 10, 30);
+        let down = frame(3, 8, TouchPhase::Down, 10.0, 10.0);
+        let moved = frame(4, 8, TouchPhase::Move, 10.0, 30.0);
+        let up = frame(5, 8, TouchPhase::Up, 10.0, 30.0);
         for event in [&down, &moved, &up] {
             pipeline.handle_event(event);
         }
@@ -4868,7 +4885,7 @@ mod tests {
                     time_ns: serial * 16_000_000,
                     id: 7,
                     phase,
-                    x: 50,
+                    x: 50.0,
                     y,
                     pressure: None,
                     touch_major: None,
@@ -4876,11 +4893,11 @@ mod tests {
             })
         };
         for event in [
-            frame(1, TouchPhase::Down, 80),
-            frame(2, TouchPhase::Move, 60),
-            frame(3, TouchPhase::Move, 40),
-            frame(4, TouchPhase::Move, 20),
-            frame(5, TouchPhase::Up, 20),
+            frame(1, TouchPhase::Down, 80.0),
+            frame(2, TouchPhase::Move, 60.0),
+            frame(3, TouchPhase::Move, 40.0),
+            frame(4, TouchPhase::Move, 20.0),
+            frame(5, TouchPhase::Up, 20.0),
         ] {
             pipeline.handle_event(&event);
         }
@@ -4904,7 +4921,7 @@ mod tests {
         assert!(offset(&pipeline) > released_offset);
         assert!(pipeline.has_dirty());
 
-        pipeline.handle_event(&frame(6, TouchPhase::Down, 50));
+        pipeline.handle_event(&frame(6, TouchPhase::Down, 50.0));
         let interrupted_offset = offset(&pipeline);
         assert!(!pipeline.has_active_animation());
         pipeline.advance_animations(core::time::Duration::from_millis(100));
@@ -4917,10 +4934,10 @@ mod tests {
         );
         pipeline.layout_initial();
         for event in [
-            frame(7, TouchPhase::Down, 80),
-            frame(8, TouchPhase::Move, 60),
-            frame(9, TouchPhase::Move, 40),
-            frame(10, TouchPhase::Up, 40),
+            frame(7, TouchPhase::Down, 80.0),
+            frame(8, TouchPhase::Move, 60.0),
+            frame(9, TouchPhase::Move, 40.0),
+            frame(10, TouchPhase::Up, 40.0),
         ] {
             pipeline.handle_event(&event);
         }
@@ -4946,10 +4963,10 @@ mod tests {
         pipeline.layout_initial();
 
         for (serial, phase, y) in [
-            (1, TouchPhase::Down, 80),
-            (2, TouchPhase::Move, 60),
-            (3, TouchPhase::Move, 40),
-            (4, TouchPhase::Up, 40),
+            (1, TouchPhase::Down, 80.0),
+            (2, TouchPhase::Move, 60.0),
+            (3, TouchPhase::Move, 40.0),
+            (4, TouchPhase::Up, 40.0),
         ] {
             pipeline.handle_event(&Event::TouchFrame(TouchFrame {
                 seat_id: 0,
@@ -4961,7 +4978,7 @@ mod tests {
                     time_ns: serial * 16_000_000,
                     id: 9,
                     phase,
-                    x: 50,
+                    x: 50.0,
                     y,
                     pressure: None,
                     touch_major: None,
@@ -5450,10 +5467,10 @@ mod tests {
         );
 
         assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -20,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -20.0,
+            x: 20.0,
+            y: 20.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         })));
@@ -5488,7 +5505,7 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render_with_damage();
 
-        assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10, y: 10 })));
+        assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10.0, y: 10.0 })));
         let (_, damage) = pipeline
             .render_with_damage()
             .expect("navigation hover should render a frame");
@@ -5496,7 +5513,7 @@ mod tests {
 
         assert_eq!(damage, &[(0, 0, 150, 40)]);
 
-        assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10, y: 50 })));
+        assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10.0, y: 50.0 })));
         let (_, damage) = pipeline
             .render_with_damage()
             .expect("moving hover between rows should render a frame");
@@ -5504,7 +5521,7 @@ mod tests {
 
         assert_eq!(damage, &[(0, 0, 150, 80)]);
 
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 200, y: 50 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 200.0, y: 50.0 }));
         let (_, damage) = pipeline
             .render_with_damage()
             .expect("leaving the sidebar should clear its hover");
@@ -5532,15 +5549,15 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render_with_damage();
 
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10, y: 10 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10.0, y: 10.0 }));
         assert_eq!(entered.get(), 1);
         assert_eq!(exited.get(), 0);
 
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 50, y: 10 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 50.0, y: 10.0 }));
         assert_eq!(entered.get(), 1);
         assert_eq!(exited.get(), 0);
 
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 900, y: 700 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 900.0, y: 700.0 }));
         assert_eq!(entered.get(), 1);
         assert_eq!(exited.get(), 1);
     }
@@ -5584,8 +5601,8 @@ mod tests {
                                 } else {
                                     TouchPhase::Up
                                 },
-                                x: 10,
-                                y: 10,
+                                x: 10.0,
+                                y: 10.0,
                                 pressure: None,
                                 touch_major: None,
                             }],
@@ -5594,15 +5611,15 @@ mod tests {
                         Event::Mouse(if pressed {
                             MouseEvent::ButtonPressed {
                                 button: MouseButton::Left,
-                                x: 10,
-                                y: 10,
+                                x: 10.0,
+                                y: 10.0,
                                 click_count: 1,
                             }
                         } else {
                             MouseEvent::ButtonReleased {
                                 button: MouseButton::Left,
-                                x: 10,
-                                y: 10,
+                                x: 10.0,
+                                y: 10.0,
                                 click_count: 1,
                             }
                         })
@@ -5629,14 +5646,14 @@ mod tests {
         pipeline.render_with_damage();
         pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 10,
-            y: 10,
+            x: 10.0,
+            y: 10.0,
             click_count: 1,
         }));
         pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
             button: MouseButton::Left,
-            x: 200,
-            y: 200,
+            x: 200.0,
+            y: 200.0,
             click_count: 1,
         }));
         assert_eq!(count.get(), 0);
@@ -5656,14 +5673,14 @@ mod tests {
         for event in [
             MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 10,
-                y: 10,
+                x: 10.0,
+                y: 10.0,
                 click_count: 1,
             },
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 10,
-                y: 10,
+                x: 10.0,
+                y: 10.0,
                 click_count: 1,
             },
         ] {
@@ -5685,21 +5702,21 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render_with_damage();
 
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10, y: 10 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10.0, y: 10.0 }));
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 10,
-                y: 10,
+                x: 10.0,
+                y: 10.0,
                 click_count: 1,
             }))
         );
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 200, y: 200 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 200.0, y: 200.0 }));
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 200,
-                y: 200,
+                x: 200.0,
+                y: 200.0,
                 click_count: 1,
             }))
         );
@@ -5725,39 +5742,39 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render_with_damage();
 
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10, y: 10 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10.0, y: 10.0 }));
         assert_eq!(hover_enter_count.get(), 1);
         pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 10,
-            y: 10,
+            x: 10.0,
+            y: 10.0,
             click_count: 1,
         }));
         pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonCancelled {
             button: MouseButton::Left,
-            x: 10,
-            y: 10,
+            x: 10.0,
+            y: 10.0,
         }));
         assert_eq!(click_count.get(), 0);
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Exited { x: 10, y: 10 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Exited { x: 10.0, y: 10.0 }));
         assert_eq!(hover_exit_count.get(), 1);
 
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10, y: 10 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10.0, y: 10.0 }));
         assert_eq!(hover_enter_count.get(), 2);
         pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 10,
-            y: 10,
+            x: 10.0,
+            y: 10.0,
             click_count: 1,
         }));
         pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
             button: MouseButton::Left,
-            x: 10,
-            y: 10,
+            x: 10.0,
+            y: 10.0,
             click_count: 1,
         }));
         assert_eq!(click_count.get(), 1);
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Exited { x: 10, y: 10 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Exited { x: 10.0, y: 10.0 }));
         assert_eq!(hover_exit_count.get(), 2);
     }
 
@@ -5781,15 +5798,15 @@ mod tests {
 
         pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 10,
-            y: 50,
+            x: 10.0,
+            y: 50.0,
             click_count: 1,
         }));
         assert!(
             !pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
-                x: 10,
-                y: 50,
+                x: 10.0,
+                y: 50.0,
             }))
         );
         assert_eq!(selected_index.get(), 0);
@@ -5814,15 +5831,15 @@ mod tests {
 
         pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 10,
-            y: 10,
+            x: 10.0,
+            y: 10.0,
             click_count: 1,
         }));
         assert!(
             !pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
-                x: 10,
-                y: 10,
+                x: 10.0,
+                y: 10.0,
             }))
         );
         assert_eq!(selected_index.get(), 0);
@@ -5840,21 +5857,21 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render_with_damage();
 
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10, y: 10 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 10.0, y: 10.0 }));
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 10,
-                y: 10,
+                x: 10.0,
+                y: 10.0,
                 click_count: 1,
             }))
         );
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 900, y: 700 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 900.0, y: 700.0 }));
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 900,
-                y: 700,
+                x: 900.0,
+                y: 700.0,
                 click_count: 1,
             }))
         );
@@ -5894,10 +5911,10 @@ mod tests {
 
     fn warm_scroll_event() -> Event {
         Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -40,
-            x: 10,
-            y: 10,
+            delta_x: 0.0,
+            delta_y: -40.0,
+            x: 10.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         })
@@ -5957,10 +5974,10 @@ mod tests {
         pipeline.render_with_damage();
 
         assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -40,
-            x: 10,
-            y: 40,
+            delta_x: 0.0,
+            delta_y: -40.0,
+            x: 10.0,
+            y: 40.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         })));
@@ -6008,10 +6025,10 @@ mod tests {
 
         for _ in 0..4 {
             assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -40,
-                x: 60,
-                y: 80,
+                delta_x: 0.0,
+                delta_y: -40.0,
+                x: 60.0,
+                y: 80.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Wheel,
             })));
@@ -6058,10 +6075,10 @@ mod tests {
         );
 
         assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -40,
-            x: 60,
-            y: 80,
+            delta_x: 0.0,
+            delta_y: -40.0,
+            x: 60.0,
+            y: 80.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         })));
@@ -6411,10 +6428,10 @@ mod tests {
         assert_ne!(initial_outside, red.to_bgra());
 
         assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -40,
-            x: 100,
-            y: 120,
+            delta_x: 0.0,
+            delta_y: -40.0,
+            x: 100.0,
+            y: 120.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         })));
@@ -6445,10 +6462,10 @@ mod tests {
         // Stay within the already materialized row range. Crossing a virtual
         // row boundary must repaint new content, rather than move old pixels.
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -1,
-            x: 10,
-            y: 10,
+            delta_x: 0.0,
+            delta_y: -1.0,
+            x: 10.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         }));
@@ -6496,8 +6513,8 @@ mod tests {
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 32,
-                y: 72,
+                x: 32.0,
+                y: 72.0,
                 click_count: 1,
             }))
         );
@@ -6509,10 +6526,10 @@ mod tests {
         pipeline.reset_paint_test_counters();
 
         assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -40,
-            x: 220,
-            y: 10,
+            delta_x: 0.0,
+            delta_y: -40.0,
+            x: 220.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         })));
@@ -6635,8 +6652,8 @@ mod tests {
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 10,
-                y: 45,
+                x: 10.0,
+                y: 45.0,
                 click_count: 1,
             }))
         );
@@ -6652,10 +6669,10 @@ mod tests {
         pipeline.reset_paint_test_counters();
 
         assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -40,
-            x: 220,
-            y: 10,
+            delta_x: 0.0,
+            delta_y: -40.0,
+            x: 220.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         })));
@@ -6805,8 +6822,8 @@ mod tests {
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 10,
-                y: 125,
+                x: 10.0,
+                y: 125.0,
                 click_count: 1,
             }))
         );
@@ -6826,10 +6843,10 @@ mod tests {
         pipeline.reset_paint_test_counters();
 
         assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -240,
-            x: 220,
-            y: 30,
+            delta_x: 0.0,
+            delta_y: -240.0,
+            x: 220.0,
+            y: 30.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         })));
@@ -6963,10 +6980,10 @@ mod tests {
         assert!(initial_child_count < 100);
 
         assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -900,
-            x: 10,
-            y: 10,
+            delta_x: 0.0,
+            delta_y: -900.0,
+            x: 10.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         })));
@@ -7004,10 +7021,10 @@ mod tests {
         let before = Arc::as_ptr(&pipeline.layer_store.chunk(chunk_id).unwrap().buffer);
 
         assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -40,
-            x: 10,
-            y: 10,
+            delta_x: 0.0,
+            delta_y: -40.0,
+            x: 10.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         })));
@@ -7226,8 +7243,8 @@ mod tests {
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 32,
-                y: 72,
+                x: 32.0,
+                y: 72.0,
                 click_count: 1,
             }))
         );
@@ -7266,8 +7283,8 @@ mod tests {
             .element_and_absolute_origin_for_path(&toggle_path)
             .expect("toggle origin should resolve");
         let toggle_size = toggle_element.bounds().size;
-        let click_x = (toggle_origin.x + toggle_size.width * 0.5) as i32;
-        let click_y = (toggle_origin.y + toggle_size.height * 0.5) as i32;
+        let click_x = toggle_origin.x + toggle_size.width * 0.5;
+        let click_y = toggle_origin.y + toggle_size.height * 0.5;
 
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {

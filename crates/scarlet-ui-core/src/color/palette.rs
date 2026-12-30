@@ -68,6 +68,15 @@ impl ColorPalette {
         crate::environment::with_palette(Clone::clone)
     }
 
+    /// Draw with this palette around it. For platform backends, which draw
+    /// menus outside of any view.
+    #[doc(hidden)]
+    pub fn draw_with<T>(&self, draw: impl FnOnce() -> T) -> T {
+        let around = crate::environment::current();
+        let _scope = around.with_palette(self.clone()).enter();
+        draw()
+    }
+
     /// Change one color.
     pub fn with(mut self, role: SystemColor, color: Color) -> Self {
         *self.color_mut(role) = color;
