@@ -7,8 +7,8 @@ use crate::renderer::{BackendFrame, PaintBackend};
 use crate::state::{State, generate_state_id};
 use crate::view::{View, ViewExt};
 use crate::views::{
-    HStack, LazyVStack, Rectangle, ScrollView, Select, Spacer, Surface, SurfaceRole, Text, VStack,
-    Window, ZStack,
+    ContentMode, HStack, LazyVStack, Rectangle, ScrollView, Select, Spacer, Surface, SurfaceRole,
+    Text, VStack, Window, ZStack,
 };
 use alloc::rc::Rc;
 use core::cell::RefCell;
@@ -285,6 +285,34 @@ fn changes_in_wrapped_views_end_like_a_fresh_layout() {
             ))
             .spacing(2.0),
         )
+    });
+}
+
+/// The ratio can follow from a size that is not the one offered at last.
+#[test]
+fn changes_in_views_with_a_ratio_end_like_a_fresh_layout() {
+    check("ratio", |cells| {
+        let stack = |index: usize| VStack::new((cell(&cells[index]), cell(&cells[index + 1])));
+        let own = |index: usize, mode| cell(&cells[index]).aspect_ratio(None, mode);
+        let view = VStack::new((
+            HStack::new((
+                own(0, ContentMode::Fit).frame(40.0, 30.0),
+                own(1, ContentMode::Fill).frame(30.0, 30.0).clip(),
+                stack(2).padding(1.0).aspect_ratio(None, ContentMode::Fit),
+            ))
+            .frame_height(40.0),
+            stack(4)
+                .opacity(0.9)
+                .aspect_ratio(3.0, ContentMode::Fit)
+                .frame_width(60.0),
+            HStack::new((cell(&cells[6]), own(7, ContentMode::Fit))).frame_height(20.0),
+            row(&cells[8..])
+                .frame_height(20.0)
+                .aspect_ratio(None, ContentMode::Fit),
+            own(11, ContentMode::Fit),
+        ))
+        .spacing(2.0);
+        Box::new(view)
     });
 }
 

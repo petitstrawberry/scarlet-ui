@@ -1377,6 +1377,12 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         found
     }
 
+    fn sets_aspect_ratio(&self) -> bool {
+        (self.render_object.as_any())
+            .downcast_ref::<crate::views::modifiers::AspectRatioRenderObject>()
+            .is_some_and(|object| object.sets_size())
+    }
+
     fn finds_fill_width(&self) -> bool {
         if let Some(frame) = self
             .render_object
@@ -1394,6 +1400,9 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             .and_then(|chain| chain.explicit_fill_width())
         {
             return fills;
+        }
+        if self.sets_aspect_ratio() {
+            return false;
         }
 
         if self.render_object.fill_width() {
@@ -1430,6 +1439,9 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             .and_then(|chain| chain.explicit_fill_height())
         {
             return fills;
+        }
+        if self.sets_aspect_ratio() {
+            return false;
         }
 
         if self.render_object.fill_height() {

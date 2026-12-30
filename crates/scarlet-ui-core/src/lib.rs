@@ -172,9 +172,9 @@ pub use system_preferences::{ReduceMotion, SystemPreferences, update_system_pref
 pub use view::{View, ViewExt, ViewKey};
 pub use views::AnyView;
 pub use views::modifiers::{
-    AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, Background, Border,
-    Clip, Focusable, Frame, OffsetView, OnKey, OnMouseButton, OnMouseDelta, Opacity, Padding,
-    SafeArea, SetSize, TransformView, TransitionView,
+    AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, AspectRatio,
+    Background, Border, Clip, ContentMode, Focusable, Frame, OffsetView, OnKey, OnMouseButton,
+    OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransformView, TransitionView,
 };
 pub use views::{
     Alert, AlertButton, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation,
@@ -268,8 +268,8 @@ pub mod prelude {
     pub use crate::views::modifiers::AccessibilityChildren;
     pub use crate::views::modifiers::SafeArea;
     pub use crate::views::modifiers::{
-        Background, Border, Clip, Focusable, Frame, OnKey, OnMouseButton, OnMouseDelta,
-        OnMouseMove, Padding,
+        Background, Border, Clip, ContentMode, Focusable, Frame, OnKey, OnMouseButton,
+        OnMouseDelta, OnMouseMove, Padding,
     };
     pub use crate::views::{
         Alert, AlertButton, ImagePhase, Markdown, MarkdownView, RichText, TextAlignment, TextSpan,

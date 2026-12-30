@@ -5,6 +5,7 @@
 mod accessibility;
 mod alignment;
 mod animation_scope;
+mod aspect_ratio;
 mod background;
 mod border;
 mod chain;
@@ -24,6 +25,7 @@ pub(crate) use accessibility::{AccessibilityAttributes, AccessibilityRenderObjec
 pub use accessibility::{AccessibilityChildren, AccessibilityView};
 pub use alignment::{AlignmentFrame, AlignmentRenderObject};
 pub use animation_scope::AnimationScope;
+pub use aspect_ratio::{AspectRatio, AspectRatioRenderObject, ContentMode};
 pub use background::{Background, BackgroundRenderObject};
 pub use border::{Border, BorderRenderObject};
 pub(crate) use chain::ChainRenderObject;

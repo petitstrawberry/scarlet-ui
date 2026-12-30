@@ -570,6 +570,48 @@ pub trait ViewExt: View {
         crate::views::Frame::height(self, height)
     }
 
+    /// Give this view a ratio of width to height
+    ///
+    /// It gets the largest size of that ratio that fits in the offered space,
+    /// or with [`ContentMode::Fill`] the smallest that covers it. In a space of
+    /// other proportions that has to be taken whole, such as a `frame` with both
+    /// sides, it is centered. If only one side of the space is limited, as in a
+    /// `ScrollView`, the other follows from it.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// // 320 by 180.
+    /// let screen = Rectangle::new()
+    ///     .aspect_ratio(16.0 / 9.0, ContentMode::Fit)
+    ///     .frame_width(320.0);
+    /// // Covers 120 by 120, without what extends past it.
+    /// let tile = Text::new("Tile")
+    ///     .aspect_ratio(16.0 / 9.0, ContentMode::Fill)
+    ///     .frame(120.0, 120.0)
+    ///     .clip();
+    /// // The proportions of the text, as large as the space allows.
+    /// let own = Text::new("Text").aspect_ratio(None, ContentMode::Fit);
+    /// ```
+    ///
+    /// # Arguments
+    /// * `ratio` - Width divided by height, or `None` for the ratio of the size
+    ///   that the view chooses by itself. Without a finite ratio above zero,
+    ///   the view is laid out as without this modifier
+    /// * `mode` - Whether to fit in the space or to cover it
+    ///
+    /// [`ContentMode::Fill`]: crate::views::ContentMode::Fill
+    fn aspect_ratio(
+        self,
+        ratio: impl Into<Option<f32>>,
+        mode: crate::views::ContentMode,
+    ) -> crate::views::AspectRatio<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::AspectRatio::new(self, ratio.into(), mode)
+    }
+
     /// Set size constraints for this view
     ///
     /// # Arguments

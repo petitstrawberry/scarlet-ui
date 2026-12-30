@@ -131,11 +131,12 @@ pub use window::{
 
 // Re-export modifiers for convenience
 pub use modifiers::{
-    AlignmentFrame, AlignmentRenderObject, Background, BackgroundRenderObject, Border,
-    BorderRenderObject, ContextMenu, Focusable, FocusableRenderObject, Frame, FrameRenderObject,
-    OnGeometryChange, OnGeometryChangeRenderObject, OnKey, OnKeyRenderObject, Padding,
-    PaddingRenderObject, RepaintBoundary, RepaintBoundaryRenderObject, SafeArea,
-    SafeAreaRenderObject, SetSize, SizeRenderObject,
+    AlignmentFrame, AlignmentRenderObject, AspectRatio, AspectRatioRenderObject, Background,
+    BackgroundRenderObject, Border, BorderRenderObject, ContentMode, ContextMenu, Focusable,
+    FocusableRenderObject, Frame, FrameRenderObject, OnGeometryChange,
+    OnGeometryChangeRenderObject, OnKey, OnKeyRenderObject, Padding, PaddingRenderObject,
+    RepaintBoundary, RepaintBoundaryRenderObject, SafeArea, SafeAreaRenderObject, SetSize,
+    SizeRenderObject,
 };
 
 // Re-export containers for convenience
