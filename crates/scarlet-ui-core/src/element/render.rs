@@ -809,6 +809,20 @@ pub trait RenderObject: Any {
         None
     }
 
+    /// Whether the last layout took more of what is below than sizes, so that it
+    /// has to run again after any layout there.
+    #[doc(hidden)]
+    fn watches_layout_below(&self) -> bool {
+        false
+    }
+
+    /// Whether layout values below are for this, also if it has one child, and
+    /// not for a layout around it.
+    #[doc(hidden)]
+    fn takes_layout_values(&self) -> bool {
+        self.keeps_leaving_children() || self.owns_child_viewport()
+    }
+
     /// Opt-in caret reveal. Rectangles are local to this render object.
     /// `None` removes temporary platform occlusion allowances.
     fn reveal_text_input(&mut self, _request: Option<(Rect, Rect)>) -> bool {

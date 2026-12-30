@@ -15,6 +15,7 @@ mod frame;
 mod geometry;
 mod gesture;
 mod keyboard_shortcut;
+mod layout_value;
 mod lifecycle;
 mod padding;
 mod presentation;
@@ -45,6 +46,8 @@ pub use geometry::{OnGeometryChange, OnGeometryChangeRenderObject};
 pub use gesture::GestureView;
 pub use keyboard_shortcut::KeyboardShortcut;
 pub(crate) use keyboard_shortcut::for_each_shortcut;
+pub use layout_value::LayoutValue;
+pub(crate) use layout_value::LayoutValueRenderObject;
 pub use lifecycle::{OnAppear, OnChangeOf, OnDisappear};
 pub use padding::{Padding, PaddingRenderObject};
 pub use presentation::{

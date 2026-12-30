@@ -1012,6 +1012,10 @@ impl TabViewRenderObject {
 }
 
 impl ElementRenderObject for TabViewRenderObject {
+    fn takes_layout_values(&self) -> bool {
+        true
+    }
+
     fn accessibility(&self) -> Option<AccessibilityInfo> {
         let selected = self.selected();
         let mut bar = AccessibilityPart::new(

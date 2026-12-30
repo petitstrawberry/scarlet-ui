@@ -6,7 +6,7 @@ The repository files below are the documentation sources; the website imports th
 ## Application and platform guides
 
 - [Application guide](APPLICATION_GUIDE.md): scenes, windows, layout, input, and common views.
-- [Layout](LAYOUT.md): how views get their size, and keeping proportions.
+- [Layout](LAYOUT.md): how views get their size, keeping proportions, and layouts of your own.
 - [Colors](COLORS.md): light and dark, own palettes, and colors that adapt.
 - [Bindings and the environment](STATE_AND_ENVIRONMENT.md): editing a part of a state, values for a whole subtree, what to do when a view comes or goes, and disabling a part of a window.
 - [Rich text](RICH_TEXT.md): pieces with their own look, Markdown documents, links, selecting and copying, and fonts.

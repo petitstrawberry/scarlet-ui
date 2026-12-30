@@ -142,6 +142,17 @@ class PackageValidation(unittest.TestCase):
         builder.normalize_api_docs(self.api)
         builder.validate(self.root)
 
+    def test_empty_implementors_of_a_trait_from_a_private_module_are_packaged(self):
+        source = '../../../trait.impl/scarlet_ui_core/views/containers/custom/trait.Layout.js'
+        page = self.api / 'scarlet_ui_core/views/containers/trait.Layout.html'
+        moved = page.parent / 'custom/trait.Layout.html'
+        moved.parent.mkdir(parents=True)
+        page.write_text(f'<div id="implementors-list"></div><script src="{source}" async></script>')
+        moved.write_text('<meta http-equiv="refresh" content="0;URL=../trait.Layout.html">')
+        builder.normalize_api_docs(self.api)
+        self.assertTrue((page.parent / source).is_file())
+        builder.validate(self.root)
+
     def test_known_trait_with_missing_or_nonempty_canonical_page_is_not_filled(self):
         source = '../trait.impl/scarlet_ui_core/clipboard/trait.ClipboardProvider.js'
         page = self.api / 'scarlet_ui/index.html'

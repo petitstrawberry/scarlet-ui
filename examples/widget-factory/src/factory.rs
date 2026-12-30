@@ -565,77 +565,32 @@ impl Application for Specimen {
 // ScrollView supplies a finite viewport to its child. Factory pages instead
 // measure their rows at that width and their natural height, so stacked examples
 // remain reachable without hand-maintained content-height constants.
-#[derive(Clone)]
-struct FactoryPageContent<V: View + Clone>(V);
+#[derive(Clone, PartialEq)]
+struct FactoryPageLayout;
 
-impl<V: View + Clone> View for FactoryPageContent<V> {
-    fn create_element(&self) -> Box<dyn Element> {
-        Box::new(
-            scarlet_ui::element::RenderElement::with_view_children_and_updater(
-                self.clone(),
-                |_| FactoryPageLayout(Size::ZERO),
-                // The wrapper has no view properties of its own. Its child
-                // still reconciles normally and requests layout when needed.
-                |_, _| scarlet_ui::element::UpdateResult::NoChange,
-                |view| vec![view.0.clone_view()],
-            ),
-        )
-    }
-    fn listenables(&self) -> Vec<&dyn Listenable> {
-        self.0.listenables()
-    }
-    fn as_any(&self) -> &dyn core::any::Any {
-        self
-    }
-}
+impl Layout for FactoryPageLayout {
+    type Cache = ();
 
-struct FactoryPageLayout(Size);
-impl scarlet_ui::element::ElementRenderObject for FactoryPageLayout {
-    fn layout(&mut self, constraints: scarlet_ui::element::LayoutConstraints) -> Size {
-        self.0 = Size::new(constraints.max_width, 0.0);
-        self.0
-    }
-    fn layout_with_children(
-        &mut self,
-        constraints: scarlet_ui::element::LayoutConstraints,
-        children: &mut [Box<dyn Element>],
+    fn size(
+        &self,
+        proposal: LayoutConstraints,
+        children: &mut LayoutChildren<'_>,
+        _: &mut (),
     ) -> Size {
-        self.0 = children
-            .first_mut()
-            .map(|child| {
-                child.set_position(Point::ZERO);
-                child.layout(scarlet_ui::element::LayoutConstraints::new(
-                    constraints.max_width,
-                    constraints.max_width,
-                    0.0,
-                    f32::INFINITY,
-                ))
-            })
-            .unwrap_or(Size::ZERO);
-        self.0
-    }
-    fn update_needs_layout(&self) -> bool {
-        true
-    }
-    fn size(&self) -> Size {
-        self.0
-    }
-    fn render(&mut self) {}
-    fn paint(&self, ctx: &mut scarlet_ui::renderer::PaintContext<'_>, origin: Point) -> bool {
-        // The page owns the same opaque surface as its Window, so its static
-        // glass and backdrop can be retained together as one scroll layer.
-        ctx.fill_rect(
-            Rect::new(origin, self.0),
-            ColorPalette::current().window_background(),
-        );
-        true
+        let width = proposal.max_width;
+        let natural = LayoutConstraints::new(width, width, 0.0, f32::INFINITY);
+        let page = children.get(0).map(|mut page| page.measure(natural));
+        page.unwrap_or(Size::ZERO)
     }
 
-    fn as_any(&self) -> &dyn core::any::Any {
-        self
+    fn place(&self, _: Rect, children: &mut LayoutChildren<'_>, _: &mut ()) {
+        if let Some(mut page) = children.get(0) {
+            page.place(Point::ZERO);
+        }
     }
-    fn as_any_mut(&mut self) -> &mut dyn core::any::Any {
-        self
+
+    fn is_same_as(&self, other: &Self) -> bool {
+        self == other
     }
 }
 
@@ -1534,15 +1489,18 @@ impl WidgetFactory {
 
     fn scroll_page<V: View + Clone>(&self, content: V) -> impl View + Clone + use<V> {
         let width = self.page_width.clone();
-        ScrollView::new(FactoryPageContent(content))
-            .vertical()
-            .on_geometry_change(
-                |g| {
-                    let i = g.safe_area_insets();
-                    (g.size().width - i.left - i.right).max(0.)
-                },
-                move |w| width.set(w),
-            )
+        // The page owns the same opaque surface as its Window, so its static
+        // glass and backdrop can be retained together as one scroll layer.
+        let page = FactoryPageLayout
+            .children((content,))
+            .background(SystemColor::WindowBackground);
+        ScrollView::new(page).vertical().on_geometry_change(
+            |g| {
+                let i = g.safe_area_insets();
+                (g.size().width - i.left - i.right).max(0.)
+            },
+            move |w| width.set(w),
+        )
     }
 
     fn row<V: View + Clone>(&self, name: &str, control: V) -> impl View + Clone + use<V> {
@@ -2770,6 +2728,12 @@ mod tests {
     use scarlet_ui::event::Phase;
     use scarlet_ui::views::SplitViewRenderObject;
 
+    /// Whether this arranges a page, and not only has one inside.
+    fn is_page(element: &dyn Element) -> bool {
+        let layout = core::any::type_name::<FactoryPageLayout>();
+        (element.type_name_debug()).ends_with(&format!("LayoutRenderObject<{layout}>>"))
+    }
+
     #[test]
     fn text_decorations_follow_edits_and_utf8_byte_ranges() {
         let text = "前置き\n# 見出し\r\nTODO: fix\n# Another\nTODO";
@@ -3105,6 +3069,14 @@ mod tests {
                 .iter()
                 .find_map(|child| bounds::<T>(child.as_ref(), origin))
         }
+        fn page_bounds(element: &dyn Element, parent: Point) -> Option<Rect> {
+            let place = element.position();
+            let origin = Point::new(parent.x + place.x, parent.y + place.y);
+            if is_page(element) {
+                return Some(Rect::new(origin, element.bounds().size));
+            }
+            (element.children().iter()).find_map(|child| page_bounds(child.as_ref(), origin))
+        }
         let app = WidgetFactory::new();
         for width in [375., 390., 549., 550., 562., 860., 1200.] {
             for safe in [EdgeInsets::ZERO, EdgeInsets::new(12., 32., 18., 34.)] {
@@ -3132,7 +3104,7 @@ mod tests {
                         };
                     assert_eq!(header.left(), expected_left);
                     assert_eq!(header.right(), width - safe.right - 8.);
-                    let page = bounds::<FactoryPageLayout>(root.as_ref(), Point::ZERO).unwrap();
+                    let page = page_bounds(root.as_ref(), Point::ZERO).unwrap();
                     assert_eq!(
                         page.top(),
                         safe.top + 64.,
@@ -3164,7 +3136,7 @@ mod tests {
                             .any(|c| scroll(c.as_mut()))
                     }
                     scroll(root.as_mut());
-                    let after = bounds::<FactoryPageLayout>(root.as_ref(), Point::ZERO).unwrap();
+                    let after = page_bounds(root.as_ref(), Point::ZERO).unwrap();
                     assert!(after.top() <= page.top());
                     assert!(
                         after.bottom() <= 640. - safe.bottom + 0.5,
@@ -3353,7 +3325,7 @@ mod tests {
                     width,
                     bounds
                 );
-                if render.as_any().is::<FactoryPageLayout>() {
+                if is_page(element) {
                     *extent = bounds.size.height;
                 }
                 if *extent > 0.0 {
