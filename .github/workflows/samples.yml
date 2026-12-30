@@ -31,6 +31,11 @@ jobs:
         run: npm ci --ignore-scripts --prefix site
       - name: Install Rust and WebAssembly target
         run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      # Dependencies only. Saved on main, so that pull requests start from them.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install native API documentation dependencies
         run: |
           sudo apt-get update
