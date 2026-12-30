@@ -625,7 +625,7 @@ impl<T: StepValue> ValueBehaviour<T> {
         self.dragging = Some(Dragging {
             before,
             sent: before,
-            changed: resets,
+            changed: false,
             restore: config.save.as_ref().map(|save| save()),
             base: config.fraction_of(before),
             base_at: config.mapping.along(drag.location),
@@ -635,7 +635,13 @@ impl<T: StepValue> ValueBehaviour<T> {
         config.edit(EditPhase::Started);
         match &config.reset {
             Some(Reset::To(value)) if resets => self.send(config.allowed(*value)),
-            Some(Reset::With(action)) if resets => action(),
+            Some(Reset::With(action)) if resets => {
+                // What it does cannot be seen from here.
+                if let Some(dragging) = &mut self.dragging {
+                    dragging.changed = true;
+                }
+                action();
+            }
             _ if config.mapping.is_track() => self.go_to(drag),
             _ => {}
         }

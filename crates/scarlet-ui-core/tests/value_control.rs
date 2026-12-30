@@ -302,6 +302,12 @@ fn a_double_click_resets_and_the_rest_of_the_press_does_nothing() {
     assert!(host.key(KeyCode::Escape));
     host.release(10.0, 10.0);
     log.expect(&["Started", "0.5", "0.4", "Cancelled"]);
+    value.set(0.5);
+    host.press(10.0, 10.0, 2);
+    host.key(KeyCode::Escape);
+    host.release(10.0, 10.0);
+    log.expect(&["Started", "Cancelled"]);
+    value.set(0.4);
 
     // Without anything to reset to, the second press drags like the first.
     let mut host = Host::new(control.clone());
