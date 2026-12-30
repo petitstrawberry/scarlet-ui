@@ -20,7 +20,6 @@ use alloc::collections::BTreeSet;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::any::Any;
-use core::cell::Cell;
 
 type CellBuilder<T> = Rc<dyn Fn(usize, T, Option<usize>) -> Box<dyn View>>;
 
@@ -974,7 +973,7 @@ fn build_grid_scroll<T: Clone + 'static>(
 fn build_grid_viewport<T: Clone + 'static>(
     view: &GridView<T>,
     content: impl View + Clone,
-    scrolled: Option<Rc<Cell<f32>>>,
+    scrolled: Option<super::refresh::Scrolled>,
 ) -> Box<dyn View> {
     let keyboard_selection = view.keyboard_selection || view.several.is_some();
     let scroll = ScrollView::new(content)

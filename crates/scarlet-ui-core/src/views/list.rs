@@ -18,7 +18,6 @@ use alloc::collections::BTreeSet;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::any::Any;
-use core::cell::Cell;
 
 type RowBuilder<T> = Rc<dyn Fn(usize, T, Option<usize>) -> Box<dyn View>>;
 
@@ -505,7 +504,7 @@ fn build_list_viewport<T: Clone + 'static>(
     view: &ListView<T>,
     content: impl View + Clone,
     headers: Option<HeadersOfList>,
-    scrolled: Option<Rc<Cell<f32>>>,
+    scrolled: Option<super::refresh::Scrolled>,
 ) -> Box<dyn View> {
     let row_height = view.row_height;
     let reorder = view.reorder(&headers);

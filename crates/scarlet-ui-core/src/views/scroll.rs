@@ -20,6 +20,7 @@ use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State, StateId};
 use crate::view::View;
 use crate::views::modifiers::RepaintBoundary;
+use crate::views::refresh::Scrolled;
 use crate::views::section_headers::{HeaderLayer, HeaderPlace, HeadersOfList, SectionHeaders};
 use crate::views::style;
 use alloc::boxed::Box;
@@ -151,7 +152,7 @@ pub struct ScrollView<V: View> {
     scrollbar_visibility: ScrollbarVisibility,
     scrollbar_color: Option<AdaptiveColor>,
     /// Told how far the content is scrolled down.
-    scrolled: Option<Rc<Cell<f32>>>,
+    scrolled: Option<Scrolled>,
     selection_index_state: Option<State<Option<usize>>>,
     /// A list with movable items, whose selection goes along with them.
     movable_items: Option<StateId>,
@@ -564,7 +565,7 @@ impl<V: View> ScrollView<V> {
     where
         V: Clone + 'static,
     {
-        let scrolled = Rc::new(Cell::new(0.0));
+        let scrolled = Scrolled::default();
         let content = self.report_scrolled(Some(scrolled.clone()));
         super::refresh::Refresh::new(refreshing, action).around(content, scrolled)
     }
@@ -588,7 +589,7 @@ impl<V: View> ScrollView<V> {
     }
 
     /// Keep how far the content is scrolled down where others can read it.
-    pub(super) fn report_scrolled(mut self, scrolled: Option<Rc<Cell<f32>>>) -> Self {
+    pub(super) fn report_scrolled(mut self, scrolled: Option<Scrolled>) -> Self {
         self.scrolled = scrolled;
         self
     }
@@ -839,7 +840,7 @@ pub struct ScrollViewRenderObject<V: View> {
     /// What stays in place when something above it changes, and what holds it.
     anchor: Option<(crate::element::ElementId, crate::element::ScrollAnchor)>,
     movable_items: Option<StateId>,
-    scrolled: Option<Rc<Cell<f32>>>,
+    scrolled: Option<(Scrolled, Rc<Cell<f32>>)>,
     /// How often people had moved the items when the anchor was taken.
     anchor_moves: usize,
     header_place: Option<Rc<HeaderPlace>>,
@@ -948,7 +949,7 @@ impl<V: View> ScrollViewRenderObject<V> {
         render_object.selection_target = view.current_selection_target(Size::ZERO);
         render_object.selection_scroll_pending = render_object.selection_target.is_some();
         render_object.movable_items = view.movable_items;
-        render_object.scrolled = view.scrolled.clone();
+        render_object.report_to(view.scrolled.as_ref());
         if let Some(place) = view.header_place.borrow_mut().as_mut() {
             // A copy of the view can be mounted somewhere else.
             *place = Rc::default();
@@ -956,6 +957,14 @@ impl<V: View> ScrollViewRenderObject<V> {
         }
         render_object.headers_of_list = view.headers_of_list.clone();
         render_object
+    }
+
+    fn report_to(&mut self, scrolled: Option<&Scrolled>) {
+        let known = self.scrolled.take();
+        self.scrolled = scrolled.map(|scrolled| match known {
+            Some(known) if known.0.is_same_as(scrolled) => known,
+            _ => (scrolled.clone(), scrolled.record()),
+        });
     }
 
     /// The section headers above the items that are scrolled to by index.
@@ -1020,7 +1029,7 @@ impl<V: View> ScrollViewRenderObject<V> {
     fn clamp_offsets(&mut self) {
         self.offset_x = clamp_f32(self.offset_x, 0.0, self.max_offset_x());
         self.offset_y = clamp_f32(self.offset_y, 0.0, self.max_offset_y());
-        if let Some(scrolled) = &self.scrolled {
+        if let Some((_, scrolled)) = &self.scrolled {
             scrolled.set(self.offset_y);
         }
     }
@@ -1668,7 +1677,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         self.selection_range_resolver = scroll_view.selection_range_resolver.clone();
         self.selection_target = scroll_view.current_selection_target(self.viewport_size);
         self.movable_items = scroll_view.movable_items;
-        self.scrolled = scroll_view.scrolled.clone();
+        self.report_to(scroll_view.scrolled.as_ref());
         self.headers_of_list = scroll_view.headers_of_list.clone();
         let mut place = scroll_view.header_place.borrow_mut();
         if let (Some(own), Some(new)) = (&self.header_place, place.as_mut()) {

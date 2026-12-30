@@ -4,6 +4,7 @@ use crate::view::ViewExt;
 use crate::views::list_host::{Host, PLAIN, state};
 use crate::views::{
     GridView, LazyVStack, ListView, Rectangle, ScrollView, Table, TableColumn, Text, TreeView,
+    VStack,
 };
 use alloc::collections::BTreeSet;
 
@@ -252,4 +253,64 @@ fn a_view_that_is_disabled_while_it_is_pulled_lets_go() {
     page.host.frame();
     page.rest();
     assert_eq!(page.top(), 0.0);
+}
+
+#[test]
+fn the_same_view_shown_twice_is_pulled_by_itself() {
+    let (refreshing, begun) = (state(false), state(0));
+    let rows = LazyVStack::new(100, 40.0, |_| Rectangle::new());
+    let page = ScrollView::new(rows).refreshable(refreshing.clone(), action(&begun));
+    let two = VStack::new((page.clone().frame(300.0, 150.0), page.frame(300.0, 150.0)));
+    let mut host = Host::new(two);
+    let drag = |host: &mut Host, from: i32, to: i32| {
+        host.touch(TouchPhase::Down, (100, from));
+        for step in 1..=5 {
+            host.touch(TouchPhase::Move, (100, from + (to - from) * step / 5));
+        }
+        host.touch(TouchPhase::Up, (100, to));
+    };
+    // The lower one is not at its top any more. The upper one still is.
+    drag(&mut host, 290, 160);
+    drag(&mut host, 160, 175);
+    assert_eq!(begun.get(), 0, "it scrolls back");
+    drag(&mut host, 10, 140);
+    assert_eq!(begun.get(), 1);
+    refreshing.set(false);
+    host.frame();
+    drag(&mut host, 200, 230);
+    assert_eq!(begun.get(), 1);
+    let trackpad = |host: &mut Host, y: i32, delta_y: i32| {
+        for phase in [WheelPhase::Started, WheelPhase::Moved, WheelPhase::Ended] {
+            let ended = phase == WheelPhase::Ended;
+            host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
+                delta_x: 0,
+                delta_y: if ended { 0 } else { delta_y },
+                x: 100,
+                y,
+                phase,
+                source: ScrollSource::Trackpad,
+            }));
+            host.frame();
+        }
+    };
+    trackpad(&mut host, 200, -40);
+    trackpad(&mut host, 50, 80);
+    assert_eq!(begun.get(), 2, "the upper one");
+    refreshing.set(false);
+    host.frame();
+    trackpad(&mut host, 200, 80);
+    assert_eq!(begun.get(), 2, "the lower one scrolls first");
+}
+
+#[test]
+fn it_never_takes_more_height_than_there_is() {
+    for height in [0.0, 20.0, 47.0, 60.0] {
+        let rows = LazyVStack::new(100, 40.0, |_| Rectangle::new());
+        let page = ScrollView::new(rows).refreshable(state(true), || {});
+        let mut element = page.create_element();
+        let size = element.layout(LayoutConstraints::loose(300.0, height));
+        assert_eq!(size.height, height);
+        let size = element.layout(LayoutConstraints::tight(300.0, height));
+        assert_eq!(size.height, height);
+    }
 }

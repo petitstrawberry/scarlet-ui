@@ -25,7 +25,7 @@ use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::time::Duration;
 
 /// Room for the spinner while the work lasts.
@@ -52,7 +52,7 @@ impl Refresh {
     }
 
     /// Put something around a scrolling view that tells `scrolled` its position.
-    pub fn around<V: View>(&self, content: V, scrolled: Rc<Cell<f32>>) -> Refreshable<V> {
+    pub fn around<V: View>(&self, content: V, scrolled: Scrolled) -> Refreshable<V> {
         Refreshable {
             content,
             refresh: self.clone(),
@@ -61,15 +61,32 @@ impl Refresh {
     }
 }
 
+/// Where a scrolling view tells the one around it how far it is scrolled. Copies
+/// of the two can be mounted in several places, so this only hands the record of
+/// each place on, while its views are described.
+#[derive(Clone, Default)]
+pub(super) struct Scrolled(Rc<RefCell<Rc<Cell<f32>>>>);
+
+impl Scrolled {
+    /// The record for the views that are being described.
+    pub fn record(&self) -> Rc<Cell<f32>> {
+        self.0.borrow().clone()
+    }
+
+    pub fn is_same_as(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// Build a scrolling view that can be pulled if there is something to refresh.
 pub(super) fn around(
     refresh: Option<&Refresh>,
-    build: impl FnOnce(Option<Rc<Cell<f32>>>) -> Box<dyn View>,
+    build: impl FnOnce(Option<Scrolled>) -> Box<dyn View>,
 ) -> Box<dyn View> {
     let Some(refresh) = refresh else {
         return build(None);
     };
-    let scrolled = Rc::new(Cell::new(0.0));
+    let scrolled = Scrolled::default();
     let content = AnyView::new(build(Some(scrolled.clone())));
     Box::new(refresh.around(content, scrolled))
 }
@@ -80,8 +97,7 @@ pub(super) fn around(
 pub struct Refreshable<V: View> {
     content: V,
     refresh: Refresh,
-    /// How far the content is scrolled.
-    scrolled: Rc<Cell<f32>>,
+    scrolled: Scrolled,
 }
 
 impl<V: View + Clone> View for Refreshable<V> {
@@ -90,9 +106,11 @@ impl<V: View + Clone> View for Refreshable<V> {
             self.clone(),
             |view| {
                 let refreshing = view.refresh.refreshing.get();
+                let scrolled = Rc::default();
+                view.scrolled.0.replace(Rc::clone(&scrolled));
                 RefreshRenderObject {
                     refresh: view.refresh.clone(),
-                    scrolled: view.scrolled.clone(),
+                    scrolled,
                     enabled: IsEnabled::current(),
                     refreshing,
                     shift: AnimatedValue::new(if refreshing { ROOM } else { 0.0 }),
@@ -104,8 +122,7 @@ impl<V: View + Clone> View for Refreshable<V> {
                 }
             },
             |object, view| {
-                view.scrolled.set(object.scrolled.get());
-                object.scrolled = view.scrolled.clone();
+                view.scrolled.0.replace(object.scrolled.clone());
                 object.refresh = view.refresh.clone();
                 object.enabled = IsEnabled::current();
                 if !object.enabled {
@@ -147,6 +164,7 @@ struct Pull {
 
 struct RefreshRenderObject {
     refresh: Refresh,
+    /// How far the content is scrolled.
     scrolled: Rc<Cell<f32>>,
     enabled: bool,
     refreshing: bool,
@@ -298,7 +316,7 @@ impl ElementRenderObject for RefreshRenderObject {
     ) -> Size {
         self.needs_layout = false;
         // Everything can be reached while there is less room.
-        let room = self.rest();
+        let room = self.rest().min(constraints.max_height);
         self.size = (children.first_mut()).map_or(Size::ZERO, |child| {
             let size = child.layout(LayoutConstraints {
                 min_height: (constraints.min_height - room).max(0.0),
