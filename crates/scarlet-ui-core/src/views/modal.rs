@@ -137,11 +137,7 @@ impl Presentation {
         let fade = Transition::opacity().animation(APPEAR);
         match self.kind {
             LayerKind::Popover => {
-                return vec![keyed(
-                    self.kind,
-                    panel,
-                    nearby.combined(Transition::offset(0.0, -4.0)),
-                )];
+                return vec![keyed(self.kind, panel, nearby)];
             }
             LayerKind::Tooltip => return vec![keyed(self.kind, panel, nearby)],
             LayerKind::Toasts => return vec![keyed(self.kind, panel, fade)],

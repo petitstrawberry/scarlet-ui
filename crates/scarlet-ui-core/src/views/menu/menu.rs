@@ -663,21 +663,11 @@ impl crate::element::ElementRenderObject for MenuRenderObject {
 }
 
 impl MenuRenderObject {
-    /// The menu while it grows out of an `anchor`, uncovering its items, or
-    /// fades away.
-    pub(crate) fn paint_revealed(
-        &self,
-        ctx: &mut PaintContext,
-        origin: Point,
-        anchor: Rect,
-        reveal: &Reveal,
-    ) {
-        let panel = reveal.panel(Rect::new(origin, self.size), anchor);
+    /// The menu while it appears or fades away.
+    pub(crate) fn paint_revealed(&self, ctx: &mut PaintContext, origin: Point, reveal: &Reveal) {
         let opacity = ctx.push_subtree_opacity(reveal.opacity());
-        self.paint_surface(ctx, panel);
-        ctx.push_rounded_clip(panel, style::surface_radius(style::SurfaceRole::Floating));
+        self.paint_surface(ctx, Rect::new(origin, self.size));
         self.paint_items(ctx, origin);
-        ctx.pop_clip();
         ctx.restore_subtree_opacity(opacity);
     }
 

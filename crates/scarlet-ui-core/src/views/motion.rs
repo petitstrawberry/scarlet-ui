@@ -4,7 +4,6 @@
 //! picture follows, and only while it does is there anything to animate.
 
 use crate::animation::{Animated, Animation, current_transaction};
-use crate::geometry::{EdgeInsets, Rect};
 use core::time::Duration;
 
 /// One frame. Motion begins this far in, so that the frame that answers the
@@ -36,84 +35,40 @@ pub(crate) fn advance(value: &mut Animated<f32>, elapsed: Option<Duration>) -> b
     }
 }
 
-/// A popup that grows out of what opened it and fades away when it closes.
+/// A popup that fades in and out where it is. It is about to be read and used,
+/// so it does not move.
 pub(crate) struct Reveal {
-    grown: Animated<f32>,
     shown: Animated<f32>,
 }
 
 impl Reveal {
     pub fn new(open: bool) -> Self {
-        let amount = if open { 1.0 } else { 0.0 };
         Self {
-            grown: Animated::new(amount),
-            shown: Animated::new(amount),
+            shown: Animated::new(if open { 1.0 } else { 0.0 }),
         }
     }
 
     pub fn set_open(&mut self, open: bool, animates: bool) {
-        let motion = |animation| animates.then_some(animation);
-        if open {
-            if !self.is_visible() {
-                self.grown = Animated::new(0.0);
-            }
-            let grow = Animation::spring(Duration::from_millis(320), 0.75);
-            let fade = Animation::ease_out(Duration::from_millis(120));
-            move_to(&mut self.grown, 1.0, motion(grow));
-            move_to(&mut self.shown, 1.0, motion(fade));
-        } else {
-            // Nobody waits for it, so it goes sooner than it came.
-            let fade = Animation::ease_out(Duration::from_millis(100));
-            move_to(&mut self.shown, 0.0, motion(fade));
-        }
+        let fade = Animation::ease_out(Duration::from_millis(if open { 80 } else { 100 }));
+        let end = if open { 1.0 } else { 0.0 };
+        move_to(&mut self.shown, end, animates.then_some(fade));
     }
 
     /// Whether there is still anything to draw.
     pub fn is_visible(&self) -> bool {
-        self.shown.is_active() || self.shown.value() > 0.0
+        self.is_moving() || self.shown.value() > 0.0
     }
 
     pub fn is_moving(&self) -> bool {
-        self.grown.is_active() || self.shown.is_active()
+        self.shown.is_active()
     }
 
     pub fn advance(&mut self, elapsed: Option<Duration>) -> bool {
-        let grown = advance(&mut self.grown, elapsed);
-        let shown = advance(&mut self.shown, elapsed);
-        if !self.is_visible() {
-            // It does not have to finish growing.
-            self.grown.finish();
-        }
-        grown || shown
+        advance(&mut self.shown, elapsed)
     }
 
     pub fn opacity(&self) -> f32 {
         self.shown.value()
-    }
-
-    /// The panel as far as it has grown from an `anchor` to its `full` size.
-    /// What it shows stays in place and is uncovered.
-    pub fn panel(&self, full: Rect, anchor: Rect) -> Rect {
-        // Half of the size is there from the start.
-        let missing = (1.0 - self.grown.value()) * 0.5;
-        if missing == 0.0 {
-            return full;
-        }
-        let edge = |full: f32, anchor: f32| full + (anchor - full) * missing;
-        let left = edge(full.left(), anchor.left());
-        let top = edge(full.top(), anchor.top());
-        let right = edge(full.right(), anchor.right());
-        let bottom = edge(full.bottom(), anchor.bottom());
-        Rect::from_xywh(left, top, right - left, bottom - top)
-    }
-
-    /// How far a moving panel may swing out of its full size.
-    pub fn overshoot(&self, full: Rect) -> EdgeInsets {
-        if !self.is_moving() {
-            return EdgeInsets::ZERO;
-        }
-        let (x, y) = (full.size.width * 0.02, full.size.height * 0.02);
-        EdgeInsets::new(x, y, x, y)
     }
 }
 
@@ -123,30 +78,15 @@ mod tests {
     use crate::animation::without_animation;
 
     #[test]
-    fn a_popup_shows_at_once_grows_within_its_bounds_and_leaves_sooner() {
-        let full = Rect::from_xywh(10.0, 20.0, 200.0, 300.0);
-        let anchor = Rect::from_xywh(10.0, 20.0, 200.0, 0.0);
+    fn a_popup_shows_at_once_and_is_soon_there() {
         let mut reveal = Reveal::new(false);
         assert!(!reveal.is_visible() && !reveal.is_moving());
         reveal.set_open(true, true);
         assert!(reveal.opacity() > 0.0, "in the first frame");
-        assert!(reveal.panel(full, anchor).size.height < full.size.height);
-        let mut largest = 0.0_f32;
-        while reveal.is_moving() {
-            let bounds = reveal.overshoot(full);
-            let panel = reveal.panel(full, anchor);
-            assert_eq!(panel.top(), full.top());
-            assert!(panel.bottom() <= full.bottom() + bounds.bottom);
-            largest = largest.max(panel.bottom());
-            reveal.advance(Some(Duration::from_millis(5)));
-        }
-        assert!(largest > full.bottom(), "it swings a little");
-        assert_eq!(reveal.panel(full, anchor), full);
+        reveal.advance(Some(Duration::from_millis(80)));
         assert_eq!(reveal.opacity(), 1.0);
-        assert_eq!(reveal.overshoot(full), EdgeInsets::ZERO);
         reveal.set_open(false, true);
         assert!(reveal.opacity() < 1.0);
-        assert_eq!(reveal.panel(full, anchor), full);
         reveal.advance(Some(Duration::from_millis(100)));
         assert!(!reveal.is_visible() && !reveal.is_moving());
     }

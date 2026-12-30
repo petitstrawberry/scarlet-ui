@@ -228,7 +228,7 @@ fn a_list_of_options_opens_and_closes_without_getting_in_the_way() {
         assert!(host.pipeline.has_visual_animation());
         let node = host.find(AccessibilityRole::ComboBox, "Size");
         assert_eq!(node.properties.expanded, Some(true));
-        // An option can be chosen while the popup is still growing.
+        // An option can be chosen while the popup still appears.
         let large = host.find(AccessibilityRole::ListBoxOption, "Large");
         host.press_at(large.bounds.center());
         host.mouse(release(large.bounds.center()));

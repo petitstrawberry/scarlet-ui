@@ -15,8 +15,6 @@ pub(super) struct ContextMenuPopup {
     menu: Menu,
     renderer: MenuRenderObject,
     origin: Point,
-    /// Where it was asked for, and what it grows out of.
-    point: Point,
     reveal: Reveal,
     viewport: Size,
     environment: Values,
@@ -41,7 +39,6 @@ impl ContextMenuPopup {
             menu,
             renderer,
             origin,
-            point,
             reveal,
             viewport,
             environment,
@@ -51,9 +48,7 @@ impl ContextMenuPopup {
     pub fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>) {
         let _scope = self.environment.enter();
         if self.reveal.is_moving() {
-            let anchor = Rect::new(self.point, Size::ZERO);
-            self.renderer
-                .paint_revealed(ctx, self.origin, anchor, &self.reveal);
+            self.renderer.paint_revealed(ctx, self.origin, &self.reveal);
         } else {
             self.renderer.paint(ctx, self.origin);
         }
@@ -71,17 +66,15 @@ impl ContextMenuPopup {
     /// Return what has to be painted again, if anything.
     pub fn advance(&mut self, elapsed: Option<Duration>) -> Option<Rect> {
         let full = Rect::new(self.origin, self.renderer.size());
-        let swing = self.reveal.overshoot(full);
         if !self.reveal.advance(elapsed) {
             return None;
         }
         let shadow = self.renderer.paint_outsets();
-        let (left, top) = (shadow.left + swing.left, shadow.top + swing.top);
         Some(Rect::from_xywh(
-            full.left() - left,
-            full.top() - top,
-            full.size.width + left + shadow.right + swing.right,
-            full.size.height + top + shadow.bottom + swing.bottom,
+            full.left() - shadow.left,
+            full.top() - shadow.top,
+            full.size.width + shadow.left + shadow.right,
+            full.size.height + shadow.top + shadow.bottom,
         ))
     }
     #[allow(deprecated)]
