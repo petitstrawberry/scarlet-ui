@@ -1768,9 +1768,17 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
     }
 
     fn captures_wheel_event(&self, event: &MouseEvent) -> bool {
-        let (scaled_x, scaled_y) = self.normalized_wheel_event(event);
-        (scaled_x.abs() > 0.01 && self.max_offset_x() > 0.0)
-            || (scaled_y.abs() > 0.01 && self.max_offset_y() > 0.0)
+        // Whatever cannot go further that way leaves the gesture to the views
+        // around it.
+        let can_move = |by: f32, offset: f32, end: f32| {
+            by > 0.01 && offset > 0.01 || by < -0.01 && offset < end - 0.01
+        };
+        let (x, y) = self.normalized_wheel_event(event);
+        // A pull at the top gets to what refreshes this by way of this view.
+        let is_pull = y > 0.01 && self.scrolled.is_some() && self.max_offset_y() > 0.0;
+        is_pull
+            || can_move(x, self.offset_x, self.max_offset_x())
+            || can_move(y, self.offset_y, self.max_offset_y())
     }
 
     fn reveal_text_input(&mut self, request: Option<(Rect, Rect)>) -> bool {
@@ -1936,8 +1944,6 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         };
         let scrollable = (self.axes.allows_x() && self.max_offset_x() > 0.0)
             || (self.axes.allows_y() && self.max_offset_y() > 0.0);
-        self.scrollbar_active = gesture_active && scrollable;
-
         let mut next_x = self.offset_x;
         let mut next_y = self.offset_y;
 
@@ -1952,6 +1958,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         if offset_changed {
             self.selection_scroll_pending = false;
         }
+        // A wheel gesture that this view leaves to another one does not end here.
+        self.scrollbar_active = gesture_active
+            && scrollable
+            && (direct_touch || offset_changed || old_scrollbar_active);
         if let Event::Mouse(MouseEvent::Wheel {
             phase,
             source: ScrollSource::Trackpad | ScrollSource::Unknown,

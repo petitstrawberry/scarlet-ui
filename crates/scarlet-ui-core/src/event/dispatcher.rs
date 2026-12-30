@@ -1491,7 +1491,13 @@ impl EventDispatcher {
                     crate::logln!("[Wheel] lock target={:?}", id);
                 }
             }
-            if uses_wheel_capture && wheel_target_reused && !handled {
+            // At its end a view keeps the gesture, unless the pointer has left it.
+            if uses_wheel_capture
+                && wheel_target_reused
+                && !handled
+                && !(self.hit_test_with_path_ids(element_tree, point))
+                    .is_some_and(|hit_path| hit_path.contains(&target_id))
+            {
                 if crate::debug::wheel_log_enabled() {
                     crate::logln!("[Wheel] release stale-unhandled target={:?}", target_id);
                 }

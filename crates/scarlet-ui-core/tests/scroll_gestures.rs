@@ -167,3 +167,31 @@ fn a_new_gesture_goes_to_what_is_below_the_pointer() {
         assert_eq!(offset(&pipeline, &list).1, 10.0, "{pause} {y}");
     }
 }
+
+/// Send a touchpad gesture with these steps.
+fn swipe(pipeline: &mut RenderingPipeline, y: f32, steps: &[f32]) {
+    let source = ScrollSource::Trackpad;
+    pipeline.handle_event(&wheel((0.0, 0.0), y, WheelPhase::Started, source));
+    for step in steps {
+        pipeline.handle_event(&wheel((0.0, *step), y, WheelPhase::Moved, source));
+    }
+    pipeline.handle_event(&wheel((0.0, 0.0), y, WheelPhase::Ended, source));
+}
+
+#[test]
+fn a_gesture_over_a_list_at_its_end_scrolls_the_page() {
+    let (list, content) = list_in_a_page();
+    let page = ScrollView::new(content);
+    let mut pipeline = pipeline(page.clone());
+    swipe(&mut pipeline, 80.0, &[-10.0; 20]);
+    // The list keeps the gesture that brought it to its end.
+    assert_eq!(offset(&pipeline, &list).1, 140.0);
+    assert_eq!(offset(&pipeline, &page).1, 0.0);
+    swipe(&mut pipeline, 80.0, &[-10.0; 2]);
+    assert_eq!(offset(&pipeline, &list).1, 140.0);
+    assert_eq!(offset(&pipeline, &page).1, 20.0);
+    // The other way it can move again.
+    swipe(&mut pipeline, 80.0, &[10.0; 3]);
+    assert_eq!(offset(&pipeline, &list).1, 110.0);
+    assert_eq!(offset(&pipeline, &page).1, 20.0);
+}
