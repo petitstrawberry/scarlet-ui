@@ -395,8 +395,10 @@ impl EventDispatcher {
         };
         let (files, at, dropped) = match drag {
             FileDrag::Moved { files, at } => (files, at, false),
-            FileDrag::Dropped { files, at } => (files, at, true),
-            FileDrag::Left => {
+            // A browser may announce files for a picture of a page and then
+            // have none. Views are promised something to take.
+            FileDrag::Dropped { files, at } if !files.files().is_empty() => (files, at, true),
+            FileDrag::Dropped { .. } | FileDrag::Left => {
                 if foreign(&self.drags) {
                     self.cancel_drag(element_tree);
                 }

@@ -692,6 +692,18 @@ mod files {
     }
 
     #[test]
+    fn a_drop_without_files_only_ends_the_drag() {
+        let (log, write) = log();
+        let mut host = Host::new(destination(write));
+        let (files, place) = (DroppedFiles::default(), at(10.0, 50.0));
+        drag(&mut host, FileDrag::Moved { files, at: place });
+        assert_eq!(taken(&log), ["targeted true", "enter"]);
+        let files = DroppedFiles::default();
+        assert!(!drag(&mut host, FileDrag::Dropped { files, at: place }));
+        assert_eq!(taken(&log), ["targeted false"]);
+    }
+
+    #[test]
     fn files_replace_a_drag_of_the_window() {
         let (log, write) = log();
         let mut host = Host::new(source_and_target(write));
