@@ -14,6 +14,7 @@ mod tests {
     struct CountedLeaf {
         calls: Rc<core::cell::Cell<usize>>,
         size: Size,
+        fills_height: bool,
     }
 
     impl crate::element::ElementRenderObject for CountedLeaf {
@@ -21,11 +22,21 @@ mod tests {
             let calls = self.calls.get() + 1;
             assert!(calls <= 512, "deep intrinsic layout repeated its subtrees");
             self.calls.set(calls);
-            self.size = constraints.constrain(Size::new(16.0, 16.0));
+            self.size = constraints.constrain(Size::new(
+                16.0,
+                if self.fills_height {
+                    constraints.max_height
+                } else {
+                    16.0
+                },
+            ));
             self.size
         }
         fn size(&self) -> Size {
             self.size
+        }
+        fn fill_height(&self) -> bool {
+            self.fills_height
         }
         fn render(&mut self) {}
         fn as_any(&self) -> &dyn core::any::Any {
@@ -50,6 +61,7 @@ mod tests {
                     CountedLeaf {
                         calls: calls.clone(),
                         size: Size::ZERO,
+                        fills_height: false,
                     },
                 )) as Box<dyn Element>
             };
@@ -110,7 +122,11 @@ mod tests {
             let right = |i: usize| children[i].position().x + children[i].bounds().size.width;
             // Everything stays inside the row, in order.
             for i in 0..children.len() {
-                assert!(right(i) <= width + 0.5, "width {width}: child {i} ends at {}", right(i));
+                assert!(
+                    right(i) <= width + 0.5,
+                    "width {width}: child {i} ends at {}",
+                    right(i)
+                );
             }
             // The fixed icon and button keep their size; the mark stays whole.
             assert_eq!(children[0].bounds().size.width, 16.0);
@@ -190,6 +206,163 @@ mod tests {
         assert_eq!(allocated.min_height, 140.0);
         assert_eq!(allocated.max_height, 140.0);
         assert_eq!(spacer.children()[2].position().y, 170.0);
+    }
+
+    fn fixed(size: f32) -> impl View + Clone {
+        Text::new("").frame(size, size)
+    }
+
+    fn scroller() -> crate::views::ScrollView<impl View + Clone> {
+        crate::views::ScrollView::new(fixed(900.0)).both_axes()
+    }
+
+    /// Lays out a column and the same row, turned, and returns the extents of
+    /// the children along the stack with that of the stack across.
+    fn along_both_axes(
+        children: fn(bool) -> alloc::vec::Vec<alloc::boxed::Box<dyn View>>,
+        constraints: LayoutConstraints,
+    ) -> [(alloc::vec::Vec<(f32, f32)>, f32); 2] {
+        [true, false].map(|vertical| {
+            let children = children(vertical);
+            let turned = LayoutConstraints {
+                min_width: constraints.min_height,
+                max_width: constraints.max_height,
+                min_height: constraints.min_width,
+                max_height: constraints.max_width,
+            };
+            let (mut element, constraints) = if vertical {
+                (
+                    VStack::new(children).spacing(5.0).create_element(),
+                    constraints,
+                )
+            } else {
+                (HStack::new(children).spacing(5.0).create_element(), turned)
+            };
+            let size = element.layout(constraints);
+            let extents = element.children().iter().map(|child| {
+                let (origin, size) = (child.position(), child.bounds().size);
+                if vertical {
+                    (origin.y, size.height)
+                } else {
+                    (origin.x, size.width)
+                }
+            });
+            (
+                extents.collect(),
+                if vertical { size.width } else { size.height },
+            )
+        })
+    }
+
+    #[test]
+    fn a_filling_view_takes_what_fixed_views_leave_before_a_spacer() {
+        use crate::views::Spacer;
+        use alloc::{boxed::Box, vec};
+        for constraints in [
+            LayoutConstraints::tight(300.0, 200.0),
+            LayoutConstraints::loose(300.0, 200.0),
+            // As in a page that scrolls.
+            LayoutConstraints::new(0.0, 300.0, 200.0, f32::INFINITY),
+        ] {
+            for (extents, across) in along_both_axes(
+                |_| {
+                    vec![
+                        Box::new(scroller()),
+                        Box::new(Spacer::new()),
+                        Box::new(fixed(20.0)),
+                    ]
+                },
+                constraints,
+            ) {
+                assert_eq!(extents, [(0.0, 170.0), (175.0, 0.0), (180.0, 20.0)]);
+                // The filling view counts across the stack, too.
+                assert_eq!(across, 300.0);
+            }
+            for (extents, _) in along_both_axes(
+                |_| {
+                    vec![
+                        Box::new(fixed(20.0)),
+                        Box::new(Spacer::new()),
+                        Box::new(scroller()),
+                        Box::new(scroller()),
+                    ]
+                },
+                constraints,
+            ) {
+                assert_eq!(
+                    extents,
+                    [(0.0, 20.0), (25.0, 0.0), (30.0, 82.5), (117.5, 82.5)]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_limited_filling_view_leaves_the_rest_to_others_and_then_to_spacers() {
+        use crate::views::Spacer;
+        use alloc::{boxed::Box, vec};
+        fn limited(vertical: bool) -> Box<dyn View> {
+            if vertical {
+                Box::new(scroller().frame_width(40.0).max_height(60.0))
+            } else {
+                Box::new(scroller().frame_height(40.0).max_width(60.0))
+            }
+        }
+        for constraints in [
+            LayoutConstraints::tight(300.0, 200.0),
+            LayoutConstraints::new(0.0, 300.0, 200.0, f32::INFINITY),
+        ] {
+            for (extents, _) in along_both_axes(
+                |vertical| {
+                    vec![
+                        limited(vertical),
+                        Box::new(Spacer::new()),
+                        Box::new(fixed(20.0)),
+                    ]
+                },
+                constraints,
+            ) {
+                // A spacer reports no size, but what follows it is at the end.
+                assert_eq!(extents, [(0.0, 60.0), (65.0, 0.0), (180.0, 20.0)]);
+            }
+            for (extents, _) in along_both_axes(
+                |vertical| {
+                    vec![
+                        Box::new(scroller()),
+                        Box::new(Spacer::new()),
+                        limited(vertical),
+                    ]
+                },
+                constraints,
+            ) {
+                assert_eq!(extents, [(0.0, 130.0), (135.0, 0.0), (140.0, 60.0)]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_filling_view_next_to_a_spacer_is_laid_out_for_its_place_only() {
+        use crate::element::{Element, RenderElement};
+        use crate::geometry::Alignment;
+        use crate::views::Spacer;
+        use alloc::{boxed::Box, vec};
+        let calls = Rc::new(core::cell::Cell::new(0));
+        let filler = Box::new(RenderElement::new(
+            Text::new("filler"),
+            CountedLeaf {
+                calls: calls.clone(),
+                size: Size::ZERO,
+                fills_height: true,
+            },
+        ));
+        let mut stack = RenderElement::with_children(
+            Text::new("stack"),
+            super::super::vstack::VStackRenderObject::new(0.0, Alignment::Leading),
+            vec![filler, Spacer::new().create_element()],
+        );
+        stack.layout(LayoutConstraints::tight(100.0, 200.0));
+        assert_eq!(stack.children()[0].bounds().size.height, 200.0);
+        assert_eq!(calls.get(), 1);
     }
 
     #[test]
