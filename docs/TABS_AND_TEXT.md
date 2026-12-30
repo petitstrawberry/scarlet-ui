@@ -7,9 +7,10 @@ solid treatment; `.chrome_style(ChromeStyle::BubbleGlass)` restores the default.
 
 Default density remains a 36-logical-pixel tab bar with 14-pixel labels.
 `.material(GlassMaterial::regular().opacity(0.55).blur_radius(12.0))` customizes
-its glass. Apply `.style(TabStyle { ... })` after the chrome preset to override
-colors or enable an indicator. Preset changes reset appearance colors but
-preserve dimensions, placement and selected state.
+its glass. Apply
+`.style(TabStyle::default().selected(color).indicator(color, 2.0))` after the
+chrome preset to override colors or enable an indicator. Preset changes reset
+appearance colors but preserve dimensions, placement and selected state.
 
 Top and bottom placement, caller-owned selection, touch cancellation and active
 content remain intact. The selected face follows the same clamped index as the

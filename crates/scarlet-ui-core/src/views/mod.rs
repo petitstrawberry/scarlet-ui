@@ -3,6 +3,7 @@
 //! This module provides common View implementations like Window, Text, Button, etc.
 
 mod adaptive;
+mod any_view;
 mod button;
 mod canvas;
 pub mod containers;
@@ -62,6 +63,7 @@ mod toggle;
 mod window;
 
 pub use adaptive::{HorizontalSizeClass, VerticalSizeClass, WindowSizeClass};
+pub use any_view::AnyView;
 pub use button::{Button, ButtonCallback, ButtonRenderObject};
 pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, CanvasView};
 pub use content_shell::ContentShell;

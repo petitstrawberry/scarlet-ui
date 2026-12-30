@@ -251,6 +251,19 @@ impl<T> State<T> {
         }
     }
 
+    /// Create a state with an id of your choice, for tests and tools that look
+    /// for it. No two states may have the same id.
+    ///
+    /// ```
+    /// use scarlet_ui_core::{State, StateId};
+    ///
+    /// let state = State::with_id(StateId::new(1), 42);
+    /// assert_eq!(state.id(), StateId::new(1));
+    /// ```
+    pub fn with_id(id: StateId, value: T) -> Self {
+        Self::new(id, value)
+    }
+
     /// Get the State's unique ID
     pub fn id(&self) -> StateId {
         self.id
@@ -369,6 +382,21 @@ impl<T: Default> State<T> {
             id,
             inner: Storage::Own(Arc::new(StateInner::new(T::default()))),
         }
+    }
+}
+
+/// A state with the default value and an id of its own.
+///
+/// ```
+/// use scarlet_ui_core::State;
+///
+/// let (first, second) = (State::<i32>::default(), State::<i32>::default());
+/// assert_eq!(first.get(), 0);
+/// assert_ne!(first.id(), second.id());
+/// ```
+impl<T: Default> Default for State<T> {
+    fn default() -> Self {
+        Self::with_id(generate_state_id(), T::default())
     }
 }
 

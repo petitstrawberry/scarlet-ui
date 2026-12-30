@@ -103,26 +103,10 @@ fn main() {
     );
     let info = pipeline.layout_initial();
     let mut backend = WinitBackend::new();
-    let mut window = backend
-        .create_window(WindowCreateRequest {
-                output_id: None,
-            app_id: "org.scarlet-ui.scroll-benchmark".into(),
-            title: info.title,
-            size: info.size,
-            size_limits: scarlet_ui::element::WindowSizeLimits {
-                resizable: true,
-                ..Default::default()
-            },
-            window_type: info.window_type,
-            menu_titles: String::new(),
-            focus_on_create: true,
-            active_on_focus: true,
-            opaque: true,
-            decoration: scarlet_ui::platform::WindowDecoration::SYSTEM,
-            placement: Default::default(),
-            window_geometry_insets: scarlet_ui::geometry::EdgeInsets::ZERO,
-        })
-        .unwrap();
+    let mut request = WindowCreateRequest::from_window(&info);
+    request.app_id = "org.scarlet-ui.scroll-benchmark".into();
+    request.decoration = scarlet_ui::platform::WindowDecoration::SYSTEM;
+    let mut window = backend.create_window(request).unwrap();
     assert_eq!(
         window.renderer_backend(),
         RendererBackendKind::Sgfx,

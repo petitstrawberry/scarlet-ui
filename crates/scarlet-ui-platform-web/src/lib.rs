@@ -28,8 +28,9 @@ use scarlet_ui_core::{
     renderer::{PaintBackend, RendererBackendKind},
 };
 pub use scarlet_ui_renderer_sgfx::{
-    SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject,
-    SgfxCanvasVertex, SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
+    ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SgfxCanvas, SgfxCanvasDraw,
+    SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxFrameLease,
+    SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
 };
 use std::{
     any::Any,
@@ -49,6 +50,18 @@ type Tick = Box<dyn FnMut() -> Result<Option<std::time::Duration>>>;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WebOptions {
     pub safe_area: SafeAreaMode,
+}
+impl WebOptions {
+    /// The standard options.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Set who keeps content away from the reserved edges of the screen.
+    pub const fn safe_area(mut self, mode: SafeAreaMode) -> Self {
+        self.safe_area = mode;
+        self
+    }
 }
 
 struct FrameLoop {
