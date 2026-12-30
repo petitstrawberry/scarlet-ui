@@ -1,0 +1,406 @@
+use super::*;
+use crate::accessibility::AccessibilityRole;
+use crate::color::Color;
+use crate::event::{
+    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, TouchChange, TouchFrame,
+    TouchPhase,
+};
+use crate::pipeline::RenderingPipeline;
+use crate::renderer::PresentedFrame;
+use crate::state::{State, generate_state_id};
+use crate::testing::layout_probe::LayoutProbe;
+use crate::view::{View, ViewExt};
+use crate::views::navigation::{NavigationLink, NavigationPresentation, NavigationView};
+use crate::views::{Button, Rectangle, Spacer, TabItem, TabView, VStack, Window};
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::Cell;
+
+const WIDTH: usize = 400;
+const HEIGHT: usize = 300;
+
+struct Host {
+    pipeline: RenderingPipeline,
+    screen: Vec<u32>,
+}
+
+impl Host {
+    fn new(content: impl View + Clone) -> Self {
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_root(
+            Window::new("Test", content)
+                .decorated(false)
+                .size(Size::new(WIDTH as f32, HEIGHT as f32))
+                .create_element(),
+        );
+        pipeline.layout_initial();
+        let mut host = Self {
+            pipeline,
+            screen: Vec::new(),
+        };
+        host.frame();
+        host
+    }
+
+    fn snapshot(&mut self) -> Option<Vec<u32>> {
+        let PresentedFrame::Cpu { buffer, .. } = self.pipeline.render_for_present().unwrap() else {
+            return None;
+        };
+        Some(buffer.as_slice().to_vec())
+    }
+
+    /// Present, and check that partial repainting left nothing stale.
+    fn frame(&mut self) {
+        if let Some(screen) = self.snapshot() {
+            self.screen = screen;
+        }
+        self.pipeline.request_redraw();
+        let full = self.snapshot().expect("a requested redraw presents");
+        let stale = (0..full.len())
+            .filter(|index| full[*index] != self.screen[*index])
+            .count();
+        assert_eq!(stale, 0, "stale pixels");
+    }
+
+    fn run(&mut self, frames: usize) {
+        for _ in 0..frames {
+            self.pipeline.advance_visual_animations(ms(16));
+            self.frame();
+        }
+    }
+
+    fn settle(&mut self) {
+        self.frame();
+        for _ in 0..12 {
+            for _ in 0..6 {
+                self.pipeline.advance_visual_animations(ms(16));
+            }
+            self.frame();
+        }
+        assert!(!self.pipeline.has_visual_animation(), "still moving");
+    }
+
+    fn is_moving(&self) -> bool {
+        self.pipeline.has_visual_animation()
+    }
+
+    fn mouse(&mut self, event: MouseEvent) {
+        self.pipeline.handle_event(&Event::Mouse(event));
+    }
+
+    fn move_to(&mut self, x: i32, y: i32) {
+        self.mouse(MouseEvent::Moved { x, y });
+    }
+
+    fn down(&mut self, x: i32, y: i32) {
+        self.move_to(x, y);
+        self.mouse(MouseEvent::ButtonPressed {
+            button: MouseButton::Left,
+            x,
+            y,
+            click_count: 1,
+        });
+    }
+
+    fn up(&mut self, x: i32, y: i32) {
+        self.mouse(MouseEvent::ButtonReleased {
+            button: MouseButton::Left,
+            x,
+            y,
+            click_count: 1,
+        });
+    }
+
+    fn touch(&mut self, phase: TouchPhase, x: i32, y: i32) {
+        static SERIAL: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+        let serial = SERIAL.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        self.pipeline.handle_event(&Event::TouchFrame(TouchFrame {
+            seat_id: 1,
+            serial: serial as _,
+            time_ns: serial * 16_000_000,
+            changes: alloc::vec![TouchChange {
+                seat_id: 1,
+                serial: serial as _,
+                time_ns: serial * 16_000_000,
+                id: 5,
+                phase,
+                x,
+                y,
+                pressure: None,
+                touch_major: None,
+            }],
+        }));
+    }
+
+    /// The middle of what has this name.
+    fn center(&self, role: AccessibilityRole, label: &str) -> (i32, i32) {
+        let tree = self.pipeline.accessibility_tree();
+        let node = tree
+            .nodes
+            .iter()
+            .find(|node| node.properties.role == role && node.properties.label == label)
+            .unwrap_or_else(|| panic!("no {label:?}"));
+        let center = node.bounds.center();
+        (center.x as i32, center.y as i32)
+    }
+
+    fn tab(&self, label: &str) -> (i32, i32) {
+        self.center(AccessibilityRole::Tab, label)
+    }
+
+    /// The box around all pixels that differ from an earlier screen.
+    fn changed_since(&self, earlier: &[u32]) -> Option<(usize, usize, usize, usize)> {
+        let mut found: Option<(usize, usize, usize, usize)> = None;
+        for (index, _) in (self.screen.iter().zip(earlier).enumerate()).filter(|(_, (a, b))| a != b)
+        {
+            let (x, y) = (index % WIDTH, index / WIDTH);
+            let (left, top, right, bottom) = found.unwrap_or((x, y, x, y));
+            found = Some((left.min(x), top.min(y), right.max(x), bottom.max(y)));
+        }
+        found
+    }
+}
+
+fn buttons(
+    clicks: &Rc<Cell<usize>>,
+    layouts: &Rc<Cell<usize>>,
+    enabled: bool,
+) -> impl View + Clone {
+    let clicks = clicks.clone();
+    VStack::new((
+        Spacer::new().frame(10.0, 100.0),
+        Button::new("Press")
+            .background_color(Color::rgb(40, 90, 220))
+            .enabled(enabled)
+            .on_click(move || clicks.set(clicks.get() + 1))
+            .frame(100.0, 40.0),
+        LayoutProbe(layouts.clone()),
+        Spacer::new(),
+    ))
+    .padding(20.0)
+}
+
+#[test]
+fn a_held_button_grows_within_its_damage_and_returns_to_rest() {
+    let (clicks, layouts) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let mut host = Host::new(buttons(&clicks, &layouts, true));
+    let (x, y) = host.center(AccessibilityRole::Button, "Press");
+    host.move_to(x, y);
+    host.settle();
+    let rest = host.screen.clone();
+    let before = layouts.get();
+    host.down(x, y);
+    assert!(host.is_moving());
+    host.run(40);
+    assert!(!host.is_moving(), "a held button needs no frames");
+    let (left, top, right, bottom) = host.changed_since(&rest).expect("it looks pressed");
+    let bounds = host.pipeline.accessibility_tree();
+    let bounds = bounds
+        .nodes
+        .iter()
+        .find(|node| node.properties.label == "Press")
+        .unwrap()
+        .bounds;
+    assert_eq!(bounds.size, Size::new(100.0, 40.0), "its place stays");
+    let grown = (left, top, right, bottom);
+    assert!(
+        (left as f32) < bounds.left() - 1.0 && (right as f32) > bounds.right(),
+        "{grown:?} {bounds:?}"
+    );
+    assert!(
+        (top as f32) < bounds.top() - 1.0 && (bottom as f32) > bounds.bottom(),
+        "{grown:?} {bounds:?}"
+    );
+    assert!((left as f32) > bounds.left() - 10.0, "only a little");
+
+    host.up(x, y);
+    assert_eq!(clicks.get(), 1, "the click does not wait");
+    host.settle();
+    assert_eq!(host.screen, rest);
+    assert_eq!(layouts.get(), before, "nothing was laid out again");
+}
+
+#[test]
+fn leaving_a_button_relaxes_it_without_a_click() {
+    let (clicks, layouts) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let mut host = Host::new(buttons(&clicks, &layouts, true));
+    let rest = host.screen.clone();
+    let (x, y) = host.center(AccessibilityRole::Button, "Press");
+    host.down(x, y);
+    host.run(10);
+    host.move_to(5, 5);
+    host.settle();
+    assert_eq!(host.screen, rest);
+    host.up(5, 5);
+    assert_eq!(clicks.get(), 0);
+}
+
+#[test]
+fn a_disabled_button_does_not_react() {
+    let (clicks, layouts) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let mut host = Host::new(buttons(&clicks, &layouts, false));
+    let rest = host.screen.clone();
+    let (x, y) = host.center(AccessibilityRole::Button, "Press");
+    host.down(x, y);
+    assert!(!host.is_moving());
+    host.frame();
+    assert_eq!(host.screen, rest);
+}
+
+#[test]
+fn the_keyboard_shows_the_reaction_as_well() {
+    let (clicks, layouts) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let mut host = Host::new(buttons(&clicks, &layouts, true));
+    let modifiers = KeyModifiers::empty();
+    let key = |host: &mut Host, event| host.pipeline.handle_event(&Event::Keyboard(event));
+    let tab = KeyCode::Tab;
+    key(
+        &mut host,
+        KeyEvent::Pressed {
+            keycode: tab,
+            modifiers,
+        },
+    );
+    host.settle();
+    let keycode = KeyCode::Space;
+    key(&mut host, KeyEvent::Pressed { keycode, modifiers });
+    assert!(host.is_moving());
+    host.run(5);
+    key(&mut host, KeyEvent::Released { keycode, modifiers });
+    assert_eq!(clicks.get(), 1);
+    host.settle();
+}
+
+fn striped() -> impl View + Clone {
+    VStack::new((
+        Rectangle::new()
+            .fill(Color::rgb(230, 120, 60))
+            .frame(300.0, 100.0),
+        Rectangle::new()
+            .fill(Color::rgb(60, 160, 200))
+            .frame(300.0, 100.0),
+    ))
+}
+
+/// A navigation with a bar at the bottom or at the side, or a tab view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Bar {
+    Bottom,
+    Side,
+    Tabs,
+}
+
+fn bar(kind: Bar, start: usize) -> (Host, State<usize>) {
+    if kind == Bar::Tabs {
+        let tab = |name: &str| TabItem::new(String::from(name), striped);
+        let tabs = alloc::vec![tab("One"), tab("Second"), tab("Three")];
+        let selected = State::new(generate_state_id(), start);
+        let view = TabView::with_selected_index(tabs, selected.clone());
+        return (Host::new(view), selected);
+    }
+    let presentation = if kind == Bar::Bottom {
+        NavigationPresentation::BottomBar
+    } else {
+        NavigationPresentation::Sidebar
+    };
+    let link = |name: &'static str| NavigationLink::new(name, striped);
+    let view = NavigationView::new([link("One"), link("Second"), link("Three")])
+        .presentation(presentation);
+    let selected = view.selected_index_state().clone();
+    selected.set(start);
+    (Host::new(view), selected)
+}
+
+#[test]
+fn dragging_along_a_bar_selects_on_release() {
+    for kind in [Bar::Bottom, Bar::Tabs] {
+        let (mut host, selected) = bar(kind, 0);
+        let (one, third) = (host.tab("One"), host.tab("Three"));
+        host.down(one.0, one.1);
+        host.run(8);
+        for step in 1..=10 {
+            host.move_to(one.0 + (third.0 - one.0) * step / 10, one.1);
+            host.run(1);
+        }
+        assert_eq!(selected.get(), 0, "{kind:?}: nothing is chosen yet");
+        host.run(60);
+        assert!(!host.is_moving(), "{kind:?}: a held lens needs no frames");
+        host.up(third.0, third.1);
+        assert_eq!(selected.get(), 2, "{kind:?}");
+        host.settle();
+
+        // It ends as if the last tab had been selected from the start.
+        let (mut fresh, _) = bar(kind, 2);
+        fresh.move_to(third.0, third.1);
+        fresh.settle();
+        assert!(host.screen == fresh.screen, "{kind:?}: a trace is left");
+    }
+}
+
+#[test]
+fn leaving_a_bar_selects_nothing() {
+    for kind in [Bar::Bottom, Bar::Side, Bar::Tabs] {
+        let (mut host, selected) = bar(kind, 0);
+        host.settle();
+        let rest = host.screen.clone();
+        let (one, second) = (host.tab("One"), host.tab("Second"));
+        host.down(one.0, one.1);
+        host.run(5);
+        host.move_to(second.0, second.1);
+        host.run(5);
+        host.move_to(390, 150);
+        host.settle();
+        assert_eq!(host.changed_since(&rest), None, "{kind:?}");
+        host.up(390, 150);
+        host.settle();
+        assert_eq!(selected.get(), 0, "{kind:?}");
+    }
+}
+
+#[test]
+fn a_finger_drags_the_lens_and_a_cancelled_touch_drops_it() {
+    for kind in [Bar::Bottom, Bar::Tabs] {
+        for end in [TouchPhase::Up, TouchPhase::Cancel] {
+            let (mut host, selected) = bar(kind, 0);
+            let (one, second) = (host.tab("One"), host.tab("Second"));
+            host.touch(TouchPhase::Down, one.0, one.1);
+            assert!(host.is_moving(), "{kind:?}");
+            host.run(3);
+            for step in 1..=5 {
+                let x = one.0 + (second.0 - one.0) * step / 5;
+                host.touch(TouchPhase::Move, x, one.1);
+                host.run(1);
+            }
+            host.touch(end, second.0, second.1);
+            let expected = usize::from(end == TouchPhase::Up);
+            assert_eq!(selected.get(), expected, "{kind:?} {end:?}");
+            host.settle();
+        }
+    }
+}
+
+#[test]
+fn a_tap_and_a_change_from_elsewhere_slide_the_selection() {
+    for kind in [Bar::Bottom, Bar::Side, Bar::Tabs] {
+        let (mut host, selected) = bar(kind, 0);
+        host.settle();
+        let second = host.tab("Second");
+        host.down(second.0, second.1);
+        host.up(second.0, second.1);
+        assert_eq!(selected.get(), 1, "{kind:?}");
+        host.frame();
+        assert!(host.is_moving(), "{kind:?}");
+        host.settle();
+
+        host.move_to(390, 150);
+        host.settle();
+        selected.set(2);
+        host.frame();
+        assert!(host.is_moving(), "{kind:?}");
+        host.settle();
+        crate::animation::without_animation(|| selected.set(0));
+        host.frame();
+        assert!(!host.is_moving(), "{kind:?}");
+    }
+}

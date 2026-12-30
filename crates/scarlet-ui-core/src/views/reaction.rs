@@ -638,3 +638,7 @@ mod tests {
         assert!(slide.mark().is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "reaction_tests.rs"]
+mod in_a_window;
