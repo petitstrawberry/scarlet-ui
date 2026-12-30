@@ -912,6 +912,7 @@ impl MovableSquare {
             Text::new("Drag it. Double-click to send it back. Hold it to change its color.")
                 .text_style(TextStyle::Caption)
                 .tone(TextTone::Secondary)
+                .line_limit(None)
                 .frame_width(self.width),
         ]
         .spacing(6.0)
