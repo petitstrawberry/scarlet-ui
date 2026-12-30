@@ -336,3 +336,33 @@ fn rows_grow_when_people_begin_to_use_their_fingers() {
     host.tap((150, bounds.center().y as i32));
     assert_eq!(selected.get(), Some(4));
 }
+
+#[test]
+fn a_selected_row_stands_out_from_what_it_is_on() {
+    use crate::color::{AdaptiveColor, ColorScheme, SystemColor};
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let _scope = crate::environment::Values::default()
+            .with_color_scheme(scheme)
+            .enter();
+        let palette = ColorPalette::current();
+        for ground in [palette.background(), Color::rgb(40, 40, 40), Color::WHITE] {
+            let items = tree(&state(keys([]))).selection(state(Some(2)));
+            let mut host = Host::new(items.background(AdaptiveColor::from(ground)));
+            host.pipeline.request_redraw();
+            let (buffer, _) = host.pipeline.render_with_damage().unwrap();
+            let shown = buffer.get_pixel(250, 28 + 14).unwrap();
+            // As a row of a list that an application marks with the same color.
+            let marked = AdaptiveColor::from(SystemColor::Primary.with_opacity(0.16))
+                .resolve(&palette)
+                .blend_over(ground)
+                .to_bgra();
+            for shift in [0, 8, 16] {
+                let part = |color: u32| (color >> shift & 0xff) as i32;
+                assert!(
+                    (part(shown) - part(marked)).abs() <= 7,
+                    "{shown:x} {marked:x}"
+                );
+            }
+        }
+    }
+}

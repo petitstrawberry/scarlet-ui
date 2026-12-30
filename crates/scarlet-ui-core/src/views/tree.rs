@@ -1052,7 +1052,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for RowRen
                 (self.size.width - 6.0).max(0.0),
                 (self.size.height - 2.0).max(0.0),
             );
-            let color = style::selected_item_surface(palette.primary(), palette.background());
+            let color = style::selected_item_tint(palette.primary());
             style::item_highlight(ctx, rect, color);
         }
         if self.expandable {

@@ -634,11 +634,17 @@ pub(crate) fn text_selection_highlight(accent: Color, surface: Color) -> Color {
         .blend_over(surface)
 }
 
-pub(crate) fn selected_item_surface(accent: Color, surface: Color) -> Color {
+/// The highlight of a selected item. It is translucent, since the items do not
+/// know what they are on: a window is not as dark as the background color.
+pub(crate) fn selected_item_tint(accent: Color) -> Color {
     accent
         .lighten(SELECTED_ITEM_TINT_LIFT)
         .with_opacity(SELECTED_ITEM_MIX)
-        .blend_over(surface)
+}
+
+#[cfg(test)]
+fn selected_item_surface(accent: Color, surface: Color) -> Color {
+    selected_item_tint(accent).blend_over(surface)
 }
 
 pub(crate) const fn elevation_outsets(elevation: ElevationRole) -> EdgeInsets {
