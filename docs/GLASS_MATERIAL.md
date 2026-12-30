@@ -128,7 +128,8 @@ while it is held. `set_glass_lens` chooses which one for the whole application:
 
 - `GlassLens::Drop` (default): a drop of gel. It has the color of the resting
   mark and only gets denser, so that the mark swells and melts back instead of
-  being replaced by something else.
+  being replaced by something else. When it is let go the shape is back first,
+  and the color follows without a step.
 - `GlassLens::SoapBubble`: clear, with the colors of a soap film around it.
 
 A lens bends far more than a panel, most of all at its two ends, and parts the
