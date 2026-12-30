@@ -225,3 +225,58 @@ fn a_grid_selects_cells_and_nothing_between_them() {
     host.click((10, 45), PLAIN);
     assert_eq!(selected.get(), keys([]));
 }
+
+#[test]
+fn a_range_begins_at_what_is_selected_now() {
+    let items = state((0..100).collect::<Vec<u32>>());
+    let (last, selected, built) = (state(None), state(keys([3])), Built::default());
+    let mut host = Host::new(list(&items, &last, &selected, &built));
+    host.click(row(5), SHIFT);
+    assert_eq!(selected.get(), keys([3, 4, 5]), "the application chose 3");
+    host.click(row(9), PLAIN);
+    selected.set(keys([2]));
+    host.frame();
+    host.key(KeyCode::Down, SHIFT);
+    host.key(KeyCode::Down, SHIFT);
+    assert_eq!(selected.get(), keys([2, 3, 4]), "and then 2 instead of 9");
+    host.key(KeyCode::Escape, PLAIN);
+    host.key(KeyCode::Down, SHIFT);
+    assert_eq!(selected.get(), keys([0]), "nothing remains of the range");
+    // An item that was clicked to remove it still is the end of one.
+    host.click(row(6), CONTROL);
+    host.click(row(6), CONTROL);
+    host.click(row(8), SHIFT);
+    assert_eq!(selected.get(), keys([6, 7, 8]));
+}
+
+#[test]
+fn quick_clicks_do_not_open_an_item_while_selecting() {
+    let items = state((0..100).collect::<Vec<u32>>());
+    let (last, selected, built) = (state(None), state(keys([])), Built::default());
+    let list = list(&items, &last, &selected, &built)
+        .selecting(state(true))
+        .on_activate(|_| panic!("it was opened"));
+    let mut host = Host::new(list);
+    host.click(row(2), PLAIN);
+    host.mouse(MouseButton::Left, true, row(2), 2);
+    host.mouse(MouseButton::Left, false, row(2), 2);
+    assert_eq!(selected.get(), keys([]));
+}
+
+#[test]
+fn a_click_builds_only_the_cells_it_changes() {
+    let (built, items) = (Built::default(), state((0..100).collect::<Vec<u32>>()));
+    let log = built.clone();
+    let grid = GridView::new(items.clone(), state(None), 3, 40.0, move |_, id, at| {
+        log.borrow_mut().push((id, at.is_some()));
+        Rectangle::new()
+    })
+    .multiple_selection(state(keys([])), |id| *id);
+    let mut host = Host::new(grid);
+    built.borrow_mut().clear();
+    host.click((10, 10), PLAIN);
+    assert_eq!(*built.borrow(), [(0, true)]);
+    items.update(|items| items.insert(0, 500));
+    host.frame();
+    assert_eq!(host.marked(), [1]);
+}

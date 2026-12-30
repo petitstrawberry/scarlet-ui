@@ -103,6 +103,9 @@ pub(super) struct Selector<K> {
     /// Where the arrow keys go on from, and the other end of a range.
     cursor: RefCell<Option<K>>,
     anchor: RefCell<Option<K>>,
+    /// Whether people took the anchor itself out of the selection, from where a
+    /// range can still go on.
+    anchor_is_out: Cell<bool>,
     /// The selected row that was pressed. It could be dragged with the others,
     /// so they stay selected until the release.
     pressed: Cell<Option<usize>>,
@@ -115,6 +118,7 @@ impl<K: Ord + Clone + Send + 'static> Selector<K> {
             selecting,
             cursor: RefCell::default(),
             anchor: RefCell::default(),
+            anchor_is_out: Cell::default(),
             pressed: Cell::default(),
         }
     }
@@ -123,6 +127,7 @@ impl<K: Ord + Clone + Send + 'static> Selector<K> {
     pub fn adopt(&self, old: &Self) {
         self.cursor.replace(old.cursor.take());
         self.anchor.replace(old.anchor.take());
+        self.anchor_is_out.set(old.anchor_is_out.get());
         self.pressed.set(old.pressed.take());
     }
 
@@ -144,7 +149,7 @@ impl<K: Ord + Clone + Send + 'static> Selector<K> {
     fn choose_as(&self, rows: &dyn Rows<K>, row: usize, extend: bool, toggle: bool) {
         let key = rows.key(row);
         let anchor = (self.selection.is_many() && extend)
-            .then(|| (self.anchor.borrow().as_ref()).and_then(|key| rows.row_of(key)))
+            .then(|| self.range_start(rows))
             .flatten();
         if let Some(anchor) = anchor {
             let range = anchor.min(row)..=anchor.max(row);
@@ -156,8 +161,30 @@ impl<K: Ord + Clone + Send + 'static> Selector<K> {
             } else {
                 self.selection.set(Some(key.clone()));
             }
+            self.anchor_is_out.set(!self.selection.contains(&key));
         }
         self.cursor.replace(Some(key));
+    }
+
+    /// The other end of a range. The application can have changed the selection,
+    /// and then it is one of the items that are selected now.
+    fn range_start(&self, rows: &dyn Rows<K>) -> Option<usize> {
+        let anchor = (self.anchor.borrow().clone())
+            .filter(|key| self.anchor_is_out.get() || self.selection.contains(key));
+        let row = anchor.and_then(|key| rows.row_of(&key));
+        row.or_else(|| {
+            let row = self.current(rows)?;
+            self.anchor.replace(Some(rows.key(row)));
+            self.anchor_is_out.set(false);
+            Some(row)
+        })
+    }
+
+    /// Select nothing, and begin anew.
+    fn clear(&self) {
+        self.anchor.take();
+        self.anchor_is_out.set(false);
+        self.selection.set(None);
     }
 
     /// Take a press of the mouse on a row, or below the last one.
@@ -166,7 +193,7 @@ impl<K: Ord + Clone + Send + 'static> Selector<K> {
         let plain = !modifiers.shift && !is_command(modifiers) && !self.is_selecting();
         let Some(row) = row else {
             if plain {
-                self.selection.set(None);
+                self.clear();
             }
             return;
         };
@@ -213,6 +240,7 @@ impl<K: Ord + Clone + Send + 'static> Selector<K> {
                     selected.insert(key.clone());
                 });
                 self.anchor.replace(Some(key.clone()));
+                self.anchor_is_out.set(false);
                 self.cursor.replace(Some(key));
             }
             selection if hidden.any(|key| selection.contains(&key)) => {
@@ -256,7 +284,7 @@ impl<K: Ord + Clone + Send + 'static> Selector<K> {
             }
             // With nothing selected, it means something to what is around.
             KeyCode::Escape if modifiers == KeyModifiers::empty() && self.selection.len() > 0 => {
-                self.selection.set(None);
+                self.clear();
                 true
             }
             _ => false,
