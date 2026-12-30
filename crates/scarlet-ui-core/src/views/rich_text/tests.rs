@@ -15,7 +15,7 @@ const HEIGHT: usize = 200;
 
 /// Pieces as `text`, with `b`, `i`, `s`, `c` for their looks and the address.
 fn pieces(source: &str) -> Vec<(String, String)> {
-    markdown::parse(source)
+    markdown::parse(source, &Default::default())
         .into_iter()
         .map(|span| {
             let mut look = String::new();
@@ -138,11 +138,12 @@ fn markdown_takes_time_proportional_to_hostile_text() {
         "[a](b",
     ] {
         let text = pattern.repeat(8_000);
-        let spans = markdown::parse(&text);
+        let spans = markdown::parse(&text, &Default::default());
         assert!(spans.iter().map(|span| span.text.len()).sum::<usize>() <= text.len());
     }
     // Openers of one marker, then what could close another one.
-    markdown::parse(&("_a ".repeat(20_000) + &"a* ".repeat(20_000)));
+    let hard = "_a ".repeat(20_000) + &"a* ".repeat(20_000);
+    markdown::parse(&hard, &Default::default());
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
 

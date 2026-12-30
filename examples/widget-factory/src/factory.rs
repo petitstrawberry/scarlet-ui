@@ -1869,6 +1869,7 @@ impl WidgetFactory {
                 .alignment(Alignment::Leading),
             ),
             self.row_top("RichText", Self::rich_text()),
+            self.row_top("MarkdownView", MarkdownView::new(NOTES).frame_width(self.demo_width(420.0))),
             vstack![
                 self.row("Images", Self::pictures()),
                 self.row("Rectangle", self.rectangle()),
@@ -1889,6 +1890,25 @@ impl WidgetFactory {
         self.scroll_page(content)
     }
 }
+
+const NOTES: &str = "\
+### Release notes
+
+- **Faster** scrolling, also in *long* lists
+- [x] A `Calendar` and a date picker
+
+> [!TIP]
+> Select a row and press the arrow keys.
+
+| Control | Since |
+|:--|--:|
+| `Table` | 1.0 |
+| `MarkdownView` | 1.1 |
+
+```rust
+let view = MarkdownView::new(\"# Hello\"); // Any length
+```
+";
 
 impl View for WidgetFactory {
     fn create_element(&self) -> Box<dyn Element> {

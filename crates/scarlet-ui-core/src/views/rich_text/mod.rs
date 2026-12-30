@@ -2,7 +2,7 @@
 
 mod layout;
 mod link;
-mod markdown;
+pub(crate) mod markdown;
 #[cfg(test)]
 mod tests;
 
@@ -235,7 +235,7 @@ impl RichText {
     /// Markers that make no sense stay in the text. Headings, lists and other
     /// blocks are not recognized, and line breaks are kept.
     pub fn markdown(source: impl AsRef<str>) -> Self {
-        Self::from_spans(markdown::parse(source.as_ref()))
+        Self::from_spans(markdown::parse(source.as_ref(), &Default::default()))
     }
 
     /// Append text that looks like the whole.
@@ -254,6 +254,12 @@ impl RichText {
     pub fn text_style(mut self, style: TextStyle) -> Self {
         self.font_size = style.font_size();
         self.heading_level = style.heading_level();
+        self
+    }
+
+    /// Have assistive technology announce the text as a heading.
+    pub(crate) fn heading(mut self, level: u8) -> Self {
+        self.heading_level = Some(level);
         self
     }
 

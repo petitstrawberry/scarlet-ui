@@ -214,7 +214,7 @@ pub use views::{
     NavigationView, PresentationView,
 };
 pub use views::{ImageError, ImagePhase, ImagePhases};
-pub use views::{RichText, TextAlignment, TextSelectionEnabled, TextSpan};
+pub use views::{Markdown, MarkdownView, RichText, TextAlignment, TextSelectionEnabled, TextSpan};
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
 
 pub use scarlet_ui_macros::preview;
@@ -273,7 +273,8 @@ pub mod prelude {
         OnMouseMove, Padding,
     };
     pub use crate::views::{
-        Alert, AlertButton, ImagePhase, RichText, TextAlignment, TextSpan, Toast, ToastTone,
+        Alert, AlertButton, ImagePhase, Markdown, MarkdownView, RichText, TextAlignment, TextSpan,
+        Toast, ToastTone,
     };
     pub use crate::views::{
         BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, GridView, HeaderBar,
