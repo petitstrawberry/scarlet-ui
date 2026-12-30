@@ -338,6 +338,39 @@ fn rows_grow_when_people_begin_to_use_their_fingers() {
 }
 
 #[test]
+fn an_item_inside_of_itself_is_not_expanded_there() {
+    // 1 contains 2, which contains 3 and 1 again.
+    let inside = |item: &u32| match item {
+        1 => vec![2],
+        2 => vec![3, 1],
+        _ => vec![],
+    };
+    let expanded = state(keys([1, 2]));
+    let tree = TreeView::new(
+        state(vec![1, 4]),
+        |item| *item,
+        expanded.clone(),
+        inside,
+        |item| Rectangle::new().accessibility_label(item.to_string()),
+    );
+    let mut host = Host::new(tree);
+    let all = [(1, 1), (2, 2), (3, 3), (3, 1), (1, 4)];
+    assert_eq!(names(&host), all);
+    // Asking for it does nothing, and the rest goes on as usual.
+    host.click(arrow(2, 3), PLAIN);
+    assert_eq!(names(&host), all);
+    expanded.set(keys([2]));
+    host.frame();
+    assert_eq!(names(&host), [(1, 1), (1, 4)]);
+    host.click(arrow(0, 0), PLAIN);
+    assert_eq!(names(&host), all, "when it is expanded later, too");
+    host.click(arrow(1, 1), PLAIN);
+    assert_eq!(names(&host), [(1, 1), (2, 2), (1, 4)]);
+    host.click(arrow(1, 1), PLAIN);
+    assert_eq!(names(&host), all);
+}
+
+#[test]
 fn a_selected_row_stands_out_from_what_it_is_on() {
     use crate::color::{AdaptiveColor, ColorScheme, SystemColor};
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {

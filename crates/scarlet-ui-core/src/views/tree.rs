@@ -104,8 +104,10 @@ impl<T, K> Clone for Source<T, K> {
 }
 
 impl<T, K: Ord + Clone> Source<T, K> {
-    /// Append items and what is in those that are expanded.
-    fn append(&self, items: Vec<T>, depth: usize, nodes: &mut Nodes<T, K>) {
+    /// Append items and what is in those that are expanded. `around` are the
+    /// rows of the items that these are in, from the outermost on.
+    fn append(&self, items: Vec<T>, around: &mut Vec<usize>, nodes: &mut Nodes<T, K>) {
+        let depth = around.len();
         let mut levels = vec![items.into_iter()];
         while let Some(items) = levels.last_mut() {
             let Some(item) = items.next() else {
@@ -113,9 +115,13 @@ impl<T, K: Ord + Clone> Source<T, K> {
                 continue;
             };
             let depth = depth + levels.len() - 1;
+            around.truncate(depth);
             let key = (self.key)(&item);
-            let expanded = nodes.expanded.contains(&key);
+            // An item that is inside of itself would have no end.
+            let expanded = nodes.expanded.contains(&key)
+                && (around.iter()).all(|row| nodes.list[*row].entry.key != key);
             if expanded {
+                around.push(nodes.list.len());
                 levels.push((self.children)(&item).into_iter());
             }
             let entry = Rc::new(Entry {
@@ -253,7 +259,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> Shared<T, K> {
     /// Start over with other items.
     fn arrange(&self, items: Vec<T>) {
         let mut nodes = Nodes::new(self.options.expanded.get());
-        self.source.append(items, 0, &mut nodes);
+        self.source.append(items, &mut Vec::new(), &mut nodes);
         self.nodes.replace(Rc::new(nodes));
         self.arranged.set(self.arranged.get() + 1);
     }
@@ -273,12 +279,18 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> Shared<T, K> {
         let mut nodes = Nodes::new(expanded);
         nodes.list.reserve(old.list.len());
         let mut hidden_below = None;
+        // The rows of the items around the current one.
+        let mut around = Vec::new();
         for node in &old.list {
             let entry = &node.entry;
             if hidden_below.is_some_and(|depth| entry.depth > depth) {
                 continue;
             }
             hidden_below = None;
+            around.truncate(entry.depth);
+            if node.expanded || changed.contains(&entry.key) {
+                around.push(nodes.list.len());
+            }
             if !changed.contains(&entry.key) {
                 nodes.push(node.clone());
                 continue;
@@ -291,7 +303,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> Shared<T, K> {
                 hidden_below = Some(entry.depth);
             } else {
                 let inside = (self.source.children)(&entry.item);
-                self.source.append(inside, entry.depth + 1, &mut nodes);
+                self.source.append(inside, &mut around, &mut nodes);
             }
         }
         let nodes = Rc::new(nodes);
