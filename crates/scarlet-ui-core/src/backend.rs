@@ -86,21 +86,25 @@ pub trait RecordedPaint<'a>: sealed::Sealed {
     fn buffer(&self, handle: BufferHandle) -> Option<&Buffer>;
 
     /// Visit the commands, also those in display lists, without cloning them.
-    /// The point is where their display list is drawn.
+    /// The point is where their display list is drawn. A list that is drawn
+    /// [transformed](Self::draw_transformed) is visited as one command.
     fn visit_commands(&self, visit: &mut impl FnMut(&PaintCommand, Point));
 
     /// One command with its buffer, or nothing if there is none at `index`.
     fn command_context(&self, index: usize) -> PaintContext<'_>;
 
     /// Some of the commands on their own, with the clips and the opacity that
-    /// are in effect where they start.
+    /// are in effect where they start. Clips and opacity that an earlier display
+    /// list leaves behind are not known here, see
+    /// [`DisplayList::is_self_contained`].
     ///
     /// # Panics
     ///
     /// If the range is not within the commands.
     fn part(&self, range: Range<usize>) -> PaintContext<'_>;
 
-    /// The same paint without display lists that have to be replayed.
+    /// The same paint with its display lists expanded, except for those drawn
+    /// [transformed](Self::draw_transformed).
     fn flattened(&self) -> PaintContext<'_>;
 
     #[doc(hidden)]
@@ -136,6 +140,9 @@ pub trait RecordedPaint<'a>: sealed::Sealed {
     /// As [`into_display_list`](Self::into_display_list), for a list whose
     /// pixels a renderer may keep. `bounds` must include all painting, also
     /// shadows and what children paint outside of their bounds.
+    ///
+    /// A recording that shows pixels from behind itself, as glass does, becomes
+    /// an ordinary list.
     fn into_cached_layer(self, bounds: Rect) -> Arc<DisplayList>
     where
         Self: Sized;
@@ -146,14 +153,17 @@ pub trait RecordedPaint<'a>: sealed::Sealed {
     where
         Self: Sized;
 
-    /// Whether this has the same commands and buffers as `previous`.
+    /// Whether this has the same commands and buffers as `previous`. Never true
+    /// if one of its own commands is an extension, whose content can change by
+    /// itself.
     fn same_recording(&self, previous: &DisplayList) -> bool;
 
     /// Replay a list at `origin`.
     fn draw_display_list(&mut self, origin: Point, list: Arc<DisplayList>);
 
     /// Replay a list scaled, rotated or mapped in another way. A map without an
-    /// inverse paints nothing.
+    /// inverse paints nothing. Filters of the backdrop are recorded apart from
+    /// the list, so this can add several commands.
     fn draw_transformed(&mut self, transform: Affine, list: Arc<DisplayList>);
 
     /// Paint something that only one renderer knows. Others leave it out.
@@ -178,7 +188,8 @@ pub trait RecordedPaint<'a>: sealed::Sealed {
     /// The region to clear and replay for the pixels of `damage` to come out
     /// right. The other pixels of the region may not.
     ///
-    /// `None` if something in `damage` may read pixels from anywhere.
+    /// `None` if something in `damage` may read pixels from anywhere, or if
+    /// `damage` is outside of the viewport.
     fn local_reconstruction_region(&self, damage: Rect, viewport: Rect, scale: u32)
     -> Option<Rect>;
 

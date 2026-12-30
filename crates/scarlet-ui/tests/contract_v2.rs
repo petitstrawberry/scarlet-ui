@@ -2,13 +2,14 @@
 //! application or a host uses it.
 
 use scarlet_ui::backend::{
-    self, BackendFrame, DisplayList, PaintBackend, PaintCommand, RecordedPaint,
+    self, BackendFrame, DisplayList, PaintBackend, PaintCommand, PaintDependencies, PaintRegion,
+    RecordedPaint,
 };
 use scarlet_ui::drawing::{self, PaintContext};
 use scarlet_ui::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
 use scarlet_ui::pipeline::{PresentedFrame, RenderingPipeline};
 use scarlet_ui::platform::{self, DamageRect};
-use scarlet_ui::{Buffer, Color, Point, Rect, Size, View};
+use scarlet_ui::{Affine, Buffer, Color, Point, Rect, Size, View};
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -230,6 +231,44 @@ fn recordings_are_joined_through_the_trait() {
     });
     let at = |x, y| Point::new(AREA.origin.x + x, AREA.origin.y + y);
     assert_eq!(red, [at(0.0, 0.0), at(7.0, 0.0), at(0.0, 9.0)]);
+}
+
+#[test]
+fn transformed_lists_and_extensions_are_recorded_through_the_trait() {
+    fn record<'a>(paint: &mut impl RecordedPaint<'a>, picture: &Buffer) {
+        let map = |scale, degrees| Affine::scale_rotate(scale, scale, degrees, Point::ZERO);
+        paint.draw_transformed(map(1.0, 30.0), list(sample(picture)));
+        paint.draw_transformed(map(0.0, 0.0), list(sample(picture)));
+        let covers = PaintDependencies::new(PaintRegion::Rect(AREA), PaintRegion::Empty);
+        paint.draw_extension_with_dependencies(AREA, Arc::new(1u32), covers);
+        assert_eq!(paint.paint_dependencies(1000)[1..], [covers]);
+        paint.draw_extension(AREA, Arc::new(2u32));
+        let unknown = PaintDependencies::UNKNOWN;
+        assert_eq!(paint.paint_dependencies(1000)[1..], [covers, unknown]);
+    }
+    let picture = Buffer::new(Size::new(2.0, 1.0));
+    let mut paint = PaintContext::new();
+    record(&mut paint, &picture);
+    let flat = RecordedPaint::flattened(&paint);
+    let origin = Point::ZERO;
+    let tile = RecordedPaint::raster_tile_composite_context(&paint, origin, origin, 1000);
+    // A list without an inverse is left out, a transformed one is never expanded.
+    for paint in [&paint, &flat, &tile] {
+        let mut visited = 0;
+        RecordedPaint::visit_commands(paint, &mut |_, _| visited += 1);
+        assert_eq!(visited, 3);
+        assert!(matches!(
+            RecordedPaint::commands(paint),
+            [
+                PaintCommand::DrawTransformed { .. },
+                PaintCommand::Extension { .. },
+                PaintCommand::Extension { .. },
+            ]
+        ));
+    }
+    // The content of an extension can change by itself.
+    let again = || RecordedPaint::flattened(&paint);
+    assert!(!RecordedPaint::same_recording(&again(), &list(again())));
 }
 
 /// A view with a render object of its own.
