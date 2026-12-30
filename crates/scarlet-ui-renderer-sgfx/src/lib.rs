@@ -19,9 +19,9 @@ mod error;
 mod external_surface;
 mod geometry;
 mod lowering;
+mod scaled_buffer;
 mod submission;
 mod upload;
-mod scaled_buffer;
 
 pub use canvas::{
     SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject,
@@ -32,6 +32,6 @@ pub use external_surface::{ExternalGpuSurface, ExternalGpuSurfaceRenderObject, S
 pub use lowering::SgfxExternalTextureBinding;
 pub use lowering::SgfxPaintEncoder;
 pub use lowering::external_frame_leases;
+pub use scaled_buffer::paint_scaled_buffer;
 pub use submission::{FrameExecutor, FrameSubmissionError};
 pub use upload::upload_texture;
-pub use scaled_buffer::paint_scaled_buffer;

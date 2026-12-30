@@ -996,24 +996,29 @@ impl PlatformBackend for SwsBackend {
         request.decoration = request.decoration.resolve_with(WindowDecoration::CUSTOM);
         validate_window_decoration(request.decoration)?;
         let conn = self.connection()?;
-        let context = conn.output_context(request.output_id.unwrap_or(u32::MAX)).ok();
+        let context = conn
+            .output_context(request.output_id.unwrap_or(u32::MAX))
+            .ok();
         if let (Some(context), WindowPlacement::At { x, y }) = (context, request.placement) {
-            request.placement = WindowPlacement::At { x: x.saturating_add(context.rect.x), y: y.saturating_add(context.rect.y) };
+            request.placement = WindowPlacement::At {
+                x: x.saturating_add(context.rect.x),
+                y: y.saturating_add(context.rect.y),
+            };
         }
         let mut window = SWSPlatformWindow::create_with_connection_and_policies(
-                conn,
-                &request.app_id,
-                &request.title,
-                request.size,
-                request.size_limits,
-                request.window_type,
-                &request.menu_titles,
-                request.focus_on_create,
-                request.active_on_focus,
-                request.opaque,
-                request.placement,
-                request.window_geometry_insets,
-            )?;
+            conn,
+            &request.app_id,
+            &request.title,
+            request.size,
+            request.size_limits,
+            request.window_type,
+            &request.menu_titles,
+            request.focus_on_create,
+            request.active_on_focus,
+            request.opaque,
+            request.placement,
+            request.window_geometry_insets,
+        )?;
         window.output_id = context.map(|context| context.id);
         window.output_origin = context.map_or((0, 0), |context| (context.rect.x, context.rect.y));
         Ok(Box::new(window))
@@ -1413,8 +1418,16 @@ impl SWSPlatformWindow {
                 .map_err(|_| scarlet_ui_core::error::Error::IoError)?;
         }
         let current_size = Size::new(
-            if actual_width == physical_width { size.width } else { Self::physical_to_logical_len_with_scale(actual_width, scale_milli) as f32 },
-            if actual_height == physical_height { size.height } else { Self::physical_to_logical_len_with_scale(actual_height, scale_milli) as f32 },
+            if actual_width == physical_width {
+                size.width
+            } else {
+                Self::physical_to_logical_len_with_scale(actual_width, scale_milli) as f32
+            },
+            if actual_height == physical_height {
+                size.height
+            } else {
+                Self::physical_to_logical_len_with_scale(actual_height, scale_milli) as f32
+            },
         );
 
         Ok(Self {
@@ -2481,10 +2494,14 @@ impl PlatformWindow for SWSPlatformWindow {
 
     fn create_popup(&mut self, position: Point, size: Size) -> Result<u32> {
         if let Some(output) = self.output_id {
-            self.conn.output_context(output).map_err(|_| Error::IoError)?;
+            self.conn
+                .output_context(output)
+                .map_err(|_| Error::IoError)?;
         }
-        let x = self.logical_to_physical_pos((position.x as i32).saturating_add(self.output_origin.0));
-        let y = self.logical_to_physical_pos((position.y as i32).saturating_add(self.output_origin.1));
+        let x =
+            self.logical_to_physical_pos((position.x as i32).saturating_add(self.output_origin.0));
+        let y =
+            self.logical_to_physical_pos((position.y as i32).saturating_add(self.output_origin.1));
 
         // Create and place the popup in one request.  This avoids exposing the
         // compositor's fallback position for one frame before move_window is
@@ -2526,7 +2543,15 @@ impl PlatformWindow for SWSPlatformWindow {
 
     fn set_workarea(&mut self, x: i32, y: i32, width: u32, height: u32) -> Result<()> {
         if let Some(output) = self.output_id {
-            return self.conn.set_output_workarea(output, self.logical_to_physical_pos(x), self.logical_to_physical_pos(y), self.logical_to_physical_len(width), self.logical_to_physical_len(height))
+            return self
+                .conn
+                .set_output_workarea(
+                    output,
+                    self.logical_to_physical_pos(x),
+                    self.logical_to_physical_pos(y),
+                    self.logical_to_physical_len(width),
+                    self.logical_to_physical_len(height),
+                )
                 .map_err(|_| scarlet_ui_core::error::Error::IoError);
         }
         self.conn
@@ -2550,7 +2575,9 @@ impl PlatformWindow for SWSPlatformWindow {
         Self: Sized,
     {
         if let Some(output) = self.output_id {
-            self.conn.output_context(output).map_err(|_| Error::IoError)?;
+            self.conn
+                .output_context(output)
+                .map_err(|_| Error::IoError)?;
         }
         let mut window = Self::create_with_connection_and_policies(
             self.conn.clone(),
@@ -2592,7 +2619,10 @@ impl PlatformWindow for SWSPlatformWindow {
 
     fn get_screen_size(&mut self) -> Result<(u32, u32)> {
         if let Some(output) = self.output_id {
-            let context = self.conn.output_context(output).map_err(|_| Error::IoError)?;
+            let context = self
+                .conn
+                .output_context(output)
+                .map_err(|_| Error::IoError)?;
             return Ok((context.rect.width, context.rect.height));
         }
         let (width, height) = self
@@ -3094,7 +3124,16 @@ impl SWSPlatformWindow {
                     height: self.physical_to_logical_len(height),
                 });
             }
-            SwsEvent::Output(sws_protocol::outputs::OutputEvent::Window { window, output, scale_milli, logical_width, logical_height, output_x, output_y, .. }) if window == self.surface_id => {
+            SwsEvent::Output(sws_protocol::outputs::OutputEvent::Window {
+                window,
+                output,
+                scale_milli,
+                logical_width,
+                logical_height,
+                output_x,
+                output_y,
+                ..
+            }) if window == self.surface_id => {
                 self.output_id = Some(output);
                 self.output_origin = (output_x, output_y);
                 self.text_input_sync.invalidate();
@@ -3103,11 +3142,21 @@ impl SWSPlatformWindow {
                 self.configure_batch.resize(logical_width, logical_height);
             }
             SwsEvent::Output(sws_protocol::outputs::OutputEvent::Snapshot(snapshot)) => {
-                if let Some(output) = self.output_id.and_then(|id| snapshot.outputs.iter().find(|output| output.id == id)) {
-                    if let Some(configuration) = snapshot.configuration.iter().find(|configuration| configuration.id == output.id) {
+                if let Some(output) = self
+                    .output_id
+                    .and_then(|id| snapshot.outputs.iter().find(|output| output.id == id))
+                {
+                    if let Some(configuration) = snapshot
+                        .configuration
+                        .iter()
+                        .find(|configuration| configuration.id == output.id)
+                    {
                         self.output_origin = (configuration.x, configuration.y);
                     }
-                    self.push_event(Event::ScreenSizeChanged { width: self.physical_to_logical_len(output.mode.pixel_width), height: self.physical_to_logical_len(output.mode.pixel_height) });
+                    self.push_event(Event::ScreenSizeChanged {
+                        width: self.physical_to_logical_len(output.mode.pixel_width),
+                        height: self.physical_to_logical_len(output.mode.pixel_height),
+                    });
                 }
             }
             SwsEvent::OutputScaleChanged { .. } if self.output_id.is_some() => {}

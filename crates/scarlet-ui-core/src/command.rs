@@ -105,9 +105,7 @@ fn can_open(address: &str) -> bool {
     ["https", "http", "mailto"]
         .iter()
         .any(|known| scheme.eq_ignore_ascii_case(known))
-        && !address
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace())
+        && !address.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
 #[cfg(all(
