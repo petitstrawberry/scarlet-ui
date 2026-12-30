@@ -25,6 +25,7 @@ The repository files below are the documentation sources; the website imports th
 - [Live preview](LIVE_PREVIEW.md): preview declarations, host commands, state ownership, and reload.
 - [Preview server protocol](PREVIEW_PROTOCOL.md): editor integration and the complete Protocol v1 wire format.
 - [Browser samples](../samples/README.md): WebGPU builds, browser requirements, and limitations.
+- [Migrating to 2.0](MIGRATING_TO_2.md): what is gone, and what to write instead.
 - [Development](DEVELOPMENT.md): test, check, and smoke-test commands.
 
 ## Runtime contracts

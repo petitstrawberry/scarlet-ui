@@ -588,10 +588,6 @@ fn sanitize_source_file(source_path: &Path) -> Result<String, String> {
             stripping_inner_attrs = false;
         }
 
-        if trimmed == "extern crate scarlet_std as std;" {
-            continue;
-        }
-
         output.push_str(line);
         output.push('\n');
     }

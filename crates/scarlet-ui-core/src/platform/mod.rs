@@ -708,12 +708,10 @@ pub trait PlatformWindow: Any {
     /// Synchronize focused text-input state with the backend.
     fn sync_text_input(&mut self, _state: Option<&TextInputElementState>) {}
 
-    #[cfg(feature = "std")]
     fn raw_window_handle(&self) -> Option<raw_window_handle::RawWindowHandle> {
         None
     }
 
-    #[cfg(feature = "std")]
     fn raw_display_handle(&self) -> Option<raw_window_handle::RawDisplayHandle> {
         None
     }

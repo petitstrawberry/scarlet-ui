@@ -26,12 +26,7 @@
 //! scarlet-ui-platform-winit ---'
 //! ```
 
-#![cfg_attr(not(feature = "std"), no_std)]
-
 extern crate alloc;
-
-#[cfg(all(feature = "std", feature = "legacy-scarlet-std"))]
-compile_error!("scarlet-ui features `std` and `legacy-scarlet-std` are mutually exclusive");
 
 #[cfg(all(feature = "platform-sws", feature = "platform-winit"))]
 compile_error!(
@@ -43,9 +38,6 @@ compile_error!("scarlet-ui feature `platform-sws` requires target_os = \"scarlet
 
 #[cfg(all(feature = "platform-winit", target_os = "scarlet"))]
 compile_error!("scarlet-ui feature `platform-winit` is unavailable on target_os = \"scarlet\"");
-
-#[cfg(not(any(feature = "std", feature = "legacy-scarlet-std")))]
-compile_error!("scarlet-ui requires either the `std` or `legacy-scarlet-std` feature");
 
 #[cfg(all(feature = "platform-web", not(target_arch = "wasm32")))]
 compile_error!("scarlet-ui feature `platform-web` requires target_arch = \"wasm32\"");

@@ -8,7 +8,6 @@ use crate::geometry::Point;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-// Use libm for sqrt in no_std environment
 use libm;
 
 /// Gesture recognizer trait
