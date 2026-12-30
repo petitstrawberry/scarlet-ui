@@ -1034,10 +1034,47 @@ fn a_disabled_focusable_gets_the_focus_it_was_asked_for_when_enabled() {
     }
 }
 
+#[test]
+fn a_disabled_focusable_leaves_the_focus_to_the_one_around_it() {
+    let around = state(false);
+    let area = KeyArea::new(false, false);
+    let mut pipeline = pipeline(area.clone().focusable(around.clone()));
+    tab(&mut pipeline, false);
+    tab(&mut pipeline, false);
+    pipeline.render_for_present().unwrap();
+    assert_eq!((around.get(), area.focused.get()), (false, true));
+    area.disabled.set(true);
+    for _ in 0..3 {
+        pipeline.render_for_present().unwrap();
+    }
+    assert!(!pipeline.has_dirty());
+    assert_eq!((around.get(), area.focused.get()), (true, false));
+    assert_eq!(focused_count(pipeline.element_tree().root().unwrap()), 1);
+}
+
+#[test]
+fn disabling_and_moving_the_focus_at_once() {
+    let first = KeyArea::new(true, false);
+    let second = KeyArea::new(false, true);
+    let mut pipeline = pipeline(VStack::new((first.clone(), second.clone())));
+    pipeline.render_for_present().unwrap();
+    assert!(first.focused.get());
+    second.focused.set(true);
+    second.disabled.set(false);
+    first.disabled.set(true);
+    for _ in 0..3 {
+        pipeline.render_for_present().unwrap();
+    }
+    assert_eq!((first.focused.get(), second.focused.get()), (false, true));
+    assert_eq!(focused_count(pipeline.element_tree().root().unwrap()), 1);
+    assert!(!pipeline.has_dirty());
+}
+
 /// A render object that takes the focus with the hooks alone.
 mod custom_objects {
     use super::*;
     use crate::element::{ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult};
+    use crate::environment::{EnvironmentKey, IsEnabled};
     use core::cell::RefCell;
 
     type Log = Rc<RefCell<Vec<String>>>;
@@ -1294,6 +1331,107 @@ mod custom_objects {
         pad.expect(&["focus true false"]);
         // Nor does one get it that no longer wants it.
         pad.enabled.set(false);
+        pipeline.render_for_present().unwrap();
+        assert_eq!(focused(&pipeline), None);
+        pad.expect(&[]);
+    }
+
+    /// Follows a disabled view around it, as the documentation says.
+    #[derive(Clone)]
+    struct Following(Pad);
+
+    impl View for Following {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(RenderElement::new_with_builder(self.clone(), |view| {
+                FollowingObject {
+                    pad: PadObject {
+                        pad: view.0.clone(),
+                        focused: false,
+                        size: Size::ZERO,
+                    },
+                    enabled: IsEnabled::current(),
+                }
+            }))
+        }
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+    }
+
+    struct FollowingObject {
+        pad: PadObject,
+        enabled: bool,
+    }
+
+    impl ElementRenderObject for FollowingObject {
+        fn accepts_focus(&self) -> bool {
+            self.enabled
+        }
+        fn has_focus(&self) -> bool {
+            self.pad.has_focus()
+        }
+        fn focus_changed(&mut self, focused: bool, visible: bool) -> bool {
+            self.pad.focus_changed(focused, visible)
+        }
+        fn update(&mut self, _view: &dyn View) -> UpdateResult {
+            self.enabled = IsEnabled::current();
+            self.pad.focused &= self.enabled;
+            UpdateResult::Updated
+        }
+        fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+            self.pad.layout(constraints)
+        }
+        fn size(&self) -> Size {
+            self.pad.size()
+        }
+        fn render(&mut self) {}
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn core::any::Any {
+            self
+        }
+    }
+
+    #[derive(Clone)]
+    struct Around(Following, State<bool>);
+
+    impl View for Around {
+        fn create_element(&self) -> Box<dyn Element> {
+            let build =
+                |view: &Self| -> Box<dyn View> { Box::new(view.0.clone().disabled(view.1.get())) };
+            Box::new(crate::element::ComponentElement::new_with_builder(
+                self.clone(),
+                build,
+            ))
+        }
+        fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+            vec![&self.1]
+        }
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn an_object_can_follow_a_disabled_view_around_it() {
+        let pad = Pad::new(true);
+        let disabled = state(true);
+        let mut pipeline = pipeline(Around(Following(pad.clone()), disabled.clone()));
+        pipeline.render_for_present().unwrap();
+        assert!(!tab(&mut pipeline, false));
+        pad.expect(&[]);
+
+        disabled.set(false);
+        pipeline.render_for_present().unwrap();
+        assert!(tab(&mut pipeline, false));
+        pad.expect(&["focus true false", "focus true true"]);
+
+        disabled.set(true);
+        pipeline.render_for_present().unwrap();
+        assert_eq!(focused(&pipeline), None);
+        char(&mut pipeline, 'x');
+        disabled.set(false);
         pipeline.render_for_present().unwrap();
         assert_eq!(focused(&pipeline), None);
         pad.expect(&[]);
