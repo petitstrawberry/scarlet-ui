@@ -62,6 +62,7 @@ mod text_selection;
 pub mod text_view;
 mod toast;
 mod toggle;
+mod tree;
 mod window;
 
 pub use adaptive::{HorizontalSizeClass, VerticalSizeClass, WindowSizeClass};
@@ -125,6 +126,7 @@ pub use text_view::{
 };
 pub use toast::{Toast, ToastTone};
 pub use toggle::{Toggle, ToggleRenderObject};
+pub use tree::TreeView;
 pub(crate) use window::WindowBackdrop;
 pub use window::window_type;
 pub use window::{

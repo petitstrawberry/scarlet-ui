@@ -652,6 +652,17 @@ const PLANETS: [Planet; 8] = [
     planet("Neptune", "Ice giant", 24_622, 16),
 ];
 
+/// What is in a place of the tree.
+fn places_in(place: &str) -> Vec<&'static str> {
+    match place {
+        "Earth" => vec!["Asia", "Europe"],
+        "Asia" => vec!["Kyoto", "Tashkent"],
+        "Europe" => vec!["Lisbon", "Prague"],
+        "Moon" => vec!["Sea of Rains", "Tycho"],
+        _ => Vec::new(),
+    }
+}
+
 /// How strongly the rows of a group of settings are written.
 struct RowTone;
 
@@ -971,6 +982,11 @@ pub(crate) struct WidgetFactory {
     query: State<String>,
     songs: State<Vec<&'static str>>,
     song: State<Option<usize>>,
+    chosen_songs: State<BTreeSet<&'static str>>,
+    choosing_songs: State<bool>,
+    places: State<Vec<&'static str>>,
+    open_places: State<BTreeSet<&'static str>>,
+    place: State<Option<&'static str>>,
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
@@ -1034,6 +1050,11 @@ impl WidgetFactory {
                 vec!["Overture", "Nocturne", "Waltz", "Scherzo", "Finale"],
             ),
             song: State::new(StateId::new(48), Some(0)),
+            chosen_songs: State::new(StateId::new(49), BTreeSet::from(["Overture"])),
+            choosing_songs: State::new(StateId::new(50), false),
+            places: State::new(StateId::new(53), vec!["Earth", "Moon"]),
+            open_places: State::new(StateId::new(51), BTreeSet::from(["Earth", "Europe"])),
+            place: State::new(StateId::new(52), Some("Lisbon")),
             text_value: State::new(StateId::new(22), String::from("Factory text field")),
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
@@ -1259,14 +1280,12 @@ impl WidgetFactory {
 
     fn song_list(&self) -> impl View + Clone + use<> {
         let width = self.demo_width(240.0);
-        let choose = self.song.clone();
-        ListView::new(
+        let songs = ListView::new(
             self.songs.clone(),
             self.song.clone(),
             30.0,
-            move |index, song, selected| {
-                let choose = choose.clone();
-                let color = if selected == Some(index) {
+            move |_, song, selected| {
+                let color = if selected.is_some() {
                     ColorPalette::current().primary().with_opacity(0.14)
                 } else {
                     Color::TRANSPARENT
@@ -1277,12 +1296,30 @@ impl WidgetFactory {
                     .content_alignment(Alignment::Leading)
                     .background(color)
                     .clip_radius(6.0)
-                    .on_click(move || choose.set(Some(index)))
             },
         )
-        .keyboard_selection(true)
-        .reorderable(true)
-        .frame(width, 150.0)
+        .multiple_selection(self.chosen_songs.clone(), |song| *song)
+        .selecting(self.choosing_songs.clone())
+        .reorderable(true);
+        vstack![
+            songs.frame(width, 150.0),
+            Checkbox::new("Select by tapping", self.choosing_songs.clone()),
+        ]
+        .spacing(8.0)
+        .alignment(Alignment::Leading)
+    }
+
+    fn tree(&self) -> impl View + Clone + use<> {
+        TreeView::new(
+            self.places.clone(),
+            |place: &&'static str| *place,
+            self.open_places.clone(),
+            |place| places_in(place),
+            |place| Text::new(*place),
+        )
+        .selection(self.place.clone())
+        .accessibility_label("Places")
+        .frame(self.demo_width(240.0), 170.0)
     }
 
     fn text_field(&self) -> impl View + Clone + use<> {
@@ -1759,7 +1796,8 @@ impl WidgetFactory {
                     width: self.demo_width(320.0),
                 },
             ),
-            self.row_top("Order of a list", self.song_list()),
+            self.row_top("List", self.song_list()),
+            self.row_top("Tree", self.tree()),
             self.row("Sheet, alert, popover", self.modals()),
             self.row_top(
                 "Drag and drop",

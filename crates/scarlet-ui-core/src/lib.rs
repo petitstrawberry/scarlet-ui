@@ -192,8 +192,8 @@ pub use views::{
     GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
     ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select,
     SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView,
-    Table, TableColumn, TableSort, Toast, ToastTone, Toggle, VectorImageData, VectorTriangle,
-    VerticalSizeClass, WindowSizeClass,
+    Table, TableColumn, TableSort, Toast, ToastTone, Toggle, TreeView, VectorImageData,
+    VectorTriangle, VerticalSizeClass, WindowSizeClass,
 };
 pub use views::{
     Button, ChromeStyle, ElevationRole, FlowStack, GeometryReader, GlassMaterial, HStack,
@@ -285,8 +285,8 @@ pub mod prelude {
         HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView, ProgressView,
         ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select, SelectStyle,
         Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView, Table,
-        TableColumn, TableSort, Toggle, VectorImageData, VectorTriangle, VerticalSizeClass,
-        WindowSizeClass,
+        TableColumn, TableSort, Toggle, TreeView, VectorImageData, VectorTriangle,
+        VerticalSizeClass, WindowSizeClass,
     };
     pub use crate::views::{
         Button, ChromeStyle, Either, Either3, Either4, Either5, Either6, ElevationRole, FlowStack,
