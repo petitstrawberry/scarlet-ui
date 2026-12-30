@@ -10,11 +10,13 @@ use alloc::vec::Vec;
 use core::sync::atomic::AtomicU32;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+mod provided;
 #[path = "graphics/shaping.rs"]
 mod shaping;
 #[path = "graphics/variants.rs"]
 mod variants;
 mod words;
+pub use provided::{GlyphCoverage, GlyphSource, has_glyph_source, set_glyph_source};
 pub(crate) use variants::font_variant_stack;
 pub use variants::{FontVariant, FontWeight, set_default_font_variant};
 
@@ -410,6 +412,33 @@ fn ceil_i32(v: f32) -> i32 {
     if (i as f32) < v { i + 1 } else { i }
 }
 
+/// A glyph that the platform draws instead of a font.
+fn provided_glyph(id: u16, phase: u8, font_stack_id: usize, em: f32) -> Option<GlyphMask> {
+    let key = GlyphRasterKey {
+        glyph_id: id,
+        subpixel_x: phase,
+        scale_bits: em.to_bits(),
+        font_stack_id,
+        font_slot: provided::SLOT,
+    };
+    let mut cache = GLYPH_CACHE.lock();
+    let cache = cache.get_or_insert_default();
+    if let Some(found) = cache.entries.get(&key) {
+        return Some(found.clone());
+    }
+    let found = provided::coverage(id, em, phase as f32 / 4.0)?;
+    let entry = GlyphMask {
+        key,
+        width: found.width,
+        height: found.height,
+        origin_x: found.left,
+        origin_y: found.top,
+        mask: Arc::from(found.mask.into_boxed_slice()),
+    };
+    cache.insert(entry.clone());
+    Some(entry)
+}
+
 fn glyph_cache_get_or_rasterize(
     scaled: &PxScaleFont<&FontArc>,
     glyph_id: ab_glyph::GlyphId,
@@ -552,6 +581,8 @@ impl FontFace {
 pub struct FontStack {
     primary: FontFace,
     fallbacks: Vec<FontFace>,
+    /// What the glyphs that none of the fonts has have to look like.
+    variant: FontVariant,
     cache_id: usize,
 }
 
@@ -579,6 +610,7 @@ impl FontStack {
         Ok(Self {
             primary,
             fallbacks: Vec::new(),
+            variant: FontVariant::default(),
             cache_id: next_font_stack_id(),
         })
     }
@@ -588,6 +620,7 @@ impl FontStack {
         Ok(Self {
             primary: FontFace::from_vec(font_bytes)?,
             fallbacks: Vec::new(),
+            variant: FontVariant::default(),
             cache_id: next_font_stack_id(),
         })
     }
@@ -610,6 +643,7 @@ impl FontStack {
                 Ok(Self {
                     primary: discovered_font_ref(font)?,
                     fallbacks: Vec::new(),
+                    variant: FontVariant::default(),
                     cache_id: next_font_stack_id(),
                 })
             })
@@ -726,6 +760,7 @@ pub fn set_default_font_stack(font_stack: FontStack) {
         primary,
         fallbacks,
         cache_id,
+        ..
     } = font_stack;
     let mut state = DEFAULT_FONT.lock();
     state.font = Some(primary);
@@ -911,7 +946,7 @@ fn ensure_default_font_coverage(text: &str) {
     {
         let covered = state.font.as_ref().is_some_and(|font| font.has(ch))
             || state.fallback_fonts.iter().any(|font| font.has(ch));
-        if covered || state.fallback_fonts.len() >= u8::MAX as usize {
+        if covered || state.fallback_fonts.len() + 1 >= provided::SLOT as usize {
             continue;
         }
         let Some(candidate) = state
@@ -939,6 +974,7 @@ fn clone_default_font_stack() -> Option<FontStack> {
     state.font.clone().map(|primary| FontStack {
         primary,
         fallbacks: state.fallback_fonts.clone(),
+        variant: FontVariant::default(),
         cache_id: state.cache_id,
     })
 }
@@ -979,6 +1015,10 @@ fn select_font_for_char(ch: char, font_stack: &FontStack) -> (&FontFace, u8, cha
         if font.has(ch) {
             return (font, index.saturating_add(1) as u8, ch);
         }
+    }
+
+    if provided::advance(ch, font_stack.variant).is_some() {
+        return (&font_stack.primary, provided::SLOT, ch);
     }
 
     if let Some(fallback_ch) = fullwidth_ascii_fallback(ch) {
@@ -1099,7 +1139,8 @@ pub fn rasterize_text_with_font_stack(
     let layout = shaping::shape_text(text, physical_em, font_stack);
     let mut glyphs = Vec::with_capacity(layout.glyphs.len());
     for positioned in &layout.glyphs {
-        let face = if positioned.font_slot == 0 {
+        let is_provided = positioned.font_slot == provided::SLOT;
+        let face = if is_provided || positioned.font_slot == 0 {
             &font_stack.primary
         } else {
             &font_stack.fallbacks[positioned.font_slot as usize - 1]
@@ -1110,15 +1151,20 @@ pub fn rasterize_text_with_font_stack(
         let quarters = libm::floorf(positioned.x * 4.0 + 0.5) as i32;
         let x = quarters.div_euclid(4);
         let phase = quarters.rem_euclid(4) as u8;
-        if let Some(glyph) = glyph_cache_get_or_rasterize(
-            &scaled,
-            ab_glyph::GlyphId(positioned.id),
-            phase,
-            font_stack.cache_id(),
-            positioned.font_slot,
-            face.synthesis,
-            physical_em,
-        ) {
+        let glyph = if is_provided {
+            provided_glyph(positioned.id, phase, font_stack.cache_id(), physical_em)
+        } else {
+            glyph_cache_get_or_rasterize(
+                &scaled,
+                ab_glyph::GlyphId(positioned.id),
+                phase,
+                font_stack.cache_id(),
+                positioned.font_slot,
+                face.synthesis,
+                physical_em,
+            )
+        };
+        if let Some(glyph) = glyph {
             glyphs.push(RasterizedGlyph {
                 key: glyph.key,
                 x: x + glyph.origin_x,
@@ -1232,7 +1278,11 @@ impl TextMeasure {
             return 0.0;
         }
         if let Some(stack) = self.stack() {
-            let (font, _, render_ch) = select_font_for_char(ch, stack);
+            let (font, slot, render_ch) = select_font_for_char(ch, stack);
+            if slot == provided::SLOT {
+                let advance = provided::advance(ch, stack.variant);
+                return advance.unwrap_or(0.0) * self.font_size;
+            }
             em_advance(&font, render_ch, self.font_size)
         } else {
             ceil_i32(self.font_size.max(1.0) * 0.60).max(1) as f32

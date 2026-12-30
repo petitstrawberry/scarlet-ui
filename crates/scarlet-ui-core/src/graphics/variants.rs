@@ -206,11 +206,12 @@ pub(crate) fn font_variant_stack(text: &str, variant: FontVariant) -> Option<Arc
         fonts.extend(variants.faces_for(Some(face), variant));
     }
     // Font slots are bytes.
-    fonts.truncate(u8::MAX as usize);
+    fonts.truncate(provided::SLOT as usize);
     let mut fonts = fonts.into_iter();
     let stack = Arc::new(FontStack {
         primary: fonts.next()?,
         fallbacks: fonts.collect(),
+        variant,
         cache_id: next_font_stack_id(),
     });
     variants.made.retain(|made| made.base == base.cache_id);
@@ -304,6 +305,7 @@ mod tests {
         FontStack {
             primary: font().primary.synthesized(variant),
             fallbacks: Vec::new(),
+            variant,
             cache_id: next_font_stack_id(),
         }
     }
