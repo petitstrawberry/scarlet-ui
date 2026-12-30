@@ -1617,7 +1617,9 @@ mod tests {
         let (mut retained, pixels, lists) = pipeline(items.clone(), true);
         let (mut direct, expected, _) = pipeline(items, false);
         let original = lists.borrow().clone();
-        for delta in [-4.0, -4.0, -160.0, -160.0, -160.0, 80.0] {
+        for delta in [
+            -4.0, -4.0, -0.5, -3.3, -0.25, -160.0, -160.0, -159.7, 80.0, 0.4,
+        ] {
             wheel(&mut retained, delta);
             wheel(&mut direct, delta);
             retained.render_for_present().unwrap();
@@ -1732,7 +1734,7 @@ mod tests {
             pipeline.render_for_present().unwrap();
             pipelines.push((pipeline, pixels));
         }
-        for delta in [-4.0, -4.0, -80.0, 20.0] {
+        for delta in [-4.0, -4.0, -0.5, -3.3, -80.0, 19.7] {
             for (pipeline, _) in &mut pipelines {
                 wheel(pipeline, delta);
                 pipeline.render_for_present().unwrap();
