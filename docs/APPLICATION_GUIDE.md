@@ -170,7 +170,8 @@ A `VStack` or an `HStack` divides its height or width in this order:
    `ListView`, a `Table`, a `TextView`, a `GeometryReader`, and a view with a
    `frame` of `f32::INFINITY`. If there is a `Spacer` as well, a frame with
    `max_height` or `max_width` around such a view limits its share, and the
-   others get what it leaves.
+   others get what it leaves. A frame that is `f32::INFINITY` along the stack
+   ignores a limit of its own.
 3. Each `Spacer` gets an equal part of what is left then. That can be nothing.
 
 ```rust
