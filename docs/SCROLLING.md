@@ -27,6 +27,9 @@ the scrolled stack takes the rest of the viewport. Once the content is larger, t
 no space left to share: spacers collapse, and a list gets no height. Give a list
 or an editor within scrolled content a height with `.frame_height(…)`.
 
+A `Spacer` takes only what the others leave, so next to a list or an editor it
+has no length. See [Sharing space in stacks](APPLICATION_GUIDE.md#sharing-space-in-stacks).
+
 A shape such as `Rectangle` or a `Canvas` in a stack also needs a `.frame(…)`,
 because it has no size of its own. As the background of the content, in a
 `ZStack` or with `.background(…)`, it covers all of it.

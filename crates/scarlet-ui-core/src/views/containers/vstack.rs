@@ -197,7 +197,7 @@ impl ElementRenderObject for VStackRenderObject {
                 // Explicit fillers need only the final allocation. Measuring
                 // them at the whole stack extent first can clamp a nested
                 // scroller and destroy its position before the final layout.
-                if flex_total == 0 && child.fill_height() && room > 0.0 {
+                if room > 0.0 && child.fill_height() {
                     self.greedy_indices.push(index);
                     continue;
                 }
@@ -215,16 +215,53 @@ impl ElementRenderObject for VStackRenderObject {
                 // flexible. Re-measuring such nested stacks doubles work at
                 // every overflowing ancestor. Only fill-height children opt
                 // into sharing the remaining main-axis space.
-                if child.fill_height() && room > 0.0 && child_size.height + 0.5 >= room {
-                    self.greedy_indices.push(index);
-                } else {
-                    fixed_total_height += child_size.height;
-                    max_width = max_width.max(child_size.width);
-                }
+                fixed_total_height += child_size.height;
+                max_width = max_width.max(child_size.width);
             }
         }
 
-        if flex_total == 0 && !self.greedy_indices.is_empty() && room > 0.0 {
+        // Fillers come before spacers, which get what is left. A spacer allows
+        // a filler to stay smaller than its share, for example in a frame with
+        // a limit. The others then share what it leaves.
+        while flex_total > 0 && !self.greedy_indices.is_empty() {
+            let count = self.greedy_indices.len();
+            let share = (room - fixed_total_height - spacing_total).max(0.0) / count as f32;
+            for &index in self.greedy_indices.iter() {
+                let child_constraints = LayoutConstraints {
+                    min_width: 0.0,
+                    max_width: constraints.max_width,
+                    min_height: 0.0,
+                    max_height: share,
+                };
+                self.child_sizes[index] =
+                    self.measured
+                        .layout(index, children[index].as_mut(), child_constraints);
+            }
+            let child_sizes = &self.child_sizes;
+            self.greedy_indices.retain(|&index| {
+                let child_size = child_sizes[index];
+                let wants_more = child_size.height + 0.5 >= share;
+                if !wants_more {
+                    fixed_total_height += child_size.height;
+                    max_width = max_width.max(child_size.width);
+                }
+                wants_more
+            });
+            if self.greedy_indices.len() < count {
+                continue;
+            }
+            if !constraints.grows_height() {
+                for &index in self.greedy_indices.iter() {
+                    let child_size = self.child_sizes[index];
+                    fixed_total_height += child_size.height;
+                    max_width = max_width.max(child_size.width);
+                }
+                self.greedy_indices.clear();
+            }
+            break;
+        }
+
+        if !self.greedy_indices.is_empty() {
             let share = (room - fixed_total_height - spacing_total).max(0.0)
                 / self.greedy_indices.len() as f32;
             for &index in self.greedy_indices.iter() {
