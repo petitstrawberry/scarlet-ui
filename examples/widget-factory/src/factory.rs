@@ -1346,6 +1346,20 @@ impl WidgetFactory {
             .frame(self.demo_width(220.0), 28.0)
     }
 
+    fn drawings(&self) -> impl View + Clone + use<> {
+        FlowStack::new((
+            ring(&self.slider_value),
+            chart([0.3, 0.45, 0.4, 0.7, 0.55, 0.62, 0.9, 0.78]),
+            Slider::new(self.slider_value.clone())
+                .min(0.0)
+                .max(1.0)
+                .accessibility_label("Part of the ring")
+                .frame_width(120.0),
+        ))
+        .spacing(16.0)
+        .alignment(Alignment::Center)
+    }
+
     fn divider(&self) -> impl View + Clone + use<> {
         Divider::new().frame(self.demo_width(220.0), 1.0)
     }
@@ -1891,6 +1905,7 @@ impl WidgetFactory {
             vstack![
                 self.row("Images", Self::pictures()),
                 self.row("Rectangle", self.rectangle()),
+                self.row("Drawing", self.drawings()),
             ]
             .spacing(16.0)
             .alignment(Alignment::Leading),
@@ -1907,6 +1922,44 @@ impl WidgetFactory {
         .padding(self.page_padding());
         self.scroll_page(content)
     }
+}
+
+/// A part of a whole, which is drawn again while its state changes.
+fn ring(part: &State<f32>) -> impl View + Clone + use<> {
+    let shown = part.clone();
+    Drawing::new(move |ctx, size| {
+        let palette = ColorPalette::current();
+        let center = Point::new(size.width / 2.0, size.height / 2.0);
+        let radius = size.width.min(size.height) / 2.0 - 4.0;
+        // Open at the bottom. Angles run clockwise from the right.
+        let (start, sweep) = (135.0_f32.to_radians(), 270.0_f32.to_radians());
+        ctx.stroke_arc(center, radius, start, sweep, 8.0, palette.border());
+        let sweep = sweep * shown.get();
+        ctx.stroke_arc(center, radius, start, sweep, 8.0, palette.primary());
+    })
+    .redraw_on(part)
+    .frame(64.0, 64.0)
+    .accessibility_label("Ring")
+}
+
+/// Values from 0 to 1 as a line, which is drawn again only for other values.
+fn chart<const N: usize>(values: [f32; N]) -> impl View + Clone + use<N> {
+    Drawing::of(values, |ctx, size, values| {
+        let palette = ColorPalette::current();
+        for quarter in 0..=4 {
+            let y = size.height * quarter as f32 / 4.0;
+            let end = Point::new(size.width, y);
+            ctx.draw_line(Point::new(0.0, y), end, 1.0, palette.divider());
+        }
+        let step = size.width / (N.max(2) - 1) as f32;
+        let place = |(index, value): (usize, &f32)| {
+            Point::new(step * index as f32, size.height * (1.0 - value))
+        };
+        let line: Vec<_> = values.iter().enumerate().map(place).collect();
+        ctx.stroke_line(line, 2.0, palette.primary());
+    })
+    .frame(140.0, 64.0)
+    .accessibility_label("Chart")
 }
 
 const NOTES: &str = "\
