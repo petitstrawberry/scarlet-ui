@@ -90,6 +90,8 @@ What to look for besides the types:
 - `ScrollView::exclusive_wheel_axis_lock_values` returns a least distance of 0
   instead of 1 unless it is set. A distance of 1 that is set in the application
   now also ignores a slow touchpad.
+- `ScrollSource` has `Notches` as well: a wheel in a browser that turned by whole
+  notches. A `match` needs an arm for it, and it can be that of `Unknown`.
 - `TouchChange` and `TouchFrame` are still `PartialEq`, but no longer `Eq`.
 - `ScrollVelocityTracker` of `scarlet-scroll-motion` takes places in `f32`.
 

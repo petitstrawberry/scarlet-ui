@@ -371,6 +371,7 @@ without doing anything:
 | Selections and glass that slide, controls that grow under a press | At once; a press only lights up |
 | Colors, opacity and `Transition::opacity()` | As before |
 | `ProgressView` and scrolling | As before |
+| The notches of a mouse wheel | Jump instead of gliding |
 
 It also ends movement that is under way when the setting changes. State, events and
 accessibility do not depend on it.
