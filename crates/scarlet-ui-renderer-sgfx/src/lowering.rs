@@ -371,6 +371,8 @@ struct CanvasTarget {
     used_in_frame: bool,
     revision: u64,
     initialized: bool,
+    /// Draws are missing because their external texture was not bound.
+    incomplete: bool,
 }
 
 struct CanvasMesh {
@@ -876,6 +878,10 @@ impl SgfxPaintEncoder {
             return Err(Error::InvalidFrame);
         }
         cached.external_bound = true;
+        // The same revision of a canvas can now show more than it did.
+        for target in &mut self.canvas_targets {
+            target.initialized &= !target.incomplete;
+        }
         Ok(())
     }
 
@@ -2075,11 +2081,12 @@ impl SgfxPaintEncoder {
                         if surface.texture.external_source().is_none() {
                             return Err(Error::InvalidFrame);
                         }
+                        // The view has painted its placeholder below.
+                        if !self.can_sample(&surface.texture) {
+                            continue;
+                        }
                         let texture_index = self.canvas_texture(&surface.texture)?;
                         let texture = &self.canvas_textures[texture_index];
-                        if !texture.external_bound {
-                            return Err(Error::ExternalTextureUnbound);
-                        }
                         let destination = FloatRect::new(
                             truncated_scaled(rect.origin.x, scale),
                             truncated_scaled(rect.origin.y, scale),
@@ -2353,6 +2360,7 @@ impl SgfxPaintEncoder {
             used_in_frame: false,
             revision: 0,
             initialized: false,
+            incomplete: false,
         };
         if let Some(index) = existing {
             self.canvas_targets[index] = target;
@@ -2485,6 +2493,20 @@ impl SgfxPaintEncoder {
         Ok(self.canvas_meshes.len() - 1)
     }
 
+    /// Whether a texture has pixels to draw. Those of an external one are there
+    /// once the platform has bound its image, which not every platform can do.
+    ///
+    /// An external texture that is not bound must not get a cache entry from
+    /// drawing. A platform without imports retires none, so a video would fill
+    /// the cache.
+    fn can_sample(&self, texture: &SgfxTexture) -> bool {
+        texture.external_source().is_none()
+            || self
+                .canvas_textures
+                .iter()
+                .any(|cached| cached.handle_id == texture.handle.id() && cached.external_bound)
+    }
+
     fn canvas_texture(&mut self, texture: &Arc<SgfxTexture>) -> Result<usize> {
         if texture.width == 0 || texture.height == 0 {
             return Err(Error::InvalidFrame);
@@ -2585,8 +2607,12 @@ impl SgfxPaintEncoder {
         if frame.depth_test {
             self.ensure_canvas_depth_pipelines()?;
         }
+        let mut draws = Vec::new();
         let mut mesh_indices = Vec::new();
         let mut texture_indices = Vec::new();
+        draws
+            .try_reserve_exact(frame.draws.len())
+            .map_err(|_| Error::FrameTooComplex)?;
         mesh_indices
             .try_reserve_exact(frame.draws.len())
             .map_err(|_| Error::FrameTooComplex)?;
@@ -2594,6 +2620,12 @@ impl SgfxPaintEncoder {
             .try_reserve_exact(frame.draws.len())
             .map_err(|_| Error::FrameTooComplex)?;
         for draw in &frame.draws {
+            if let Some(texture) = &draw.texture
+                && !self.can_sample(texture)
+            {
+                continue;
+            }
+            draws.push(draw);
             mesh_indices.push(self.canvas_mesh(&draw.mesh)?);
             texture_indices.push(
                 draw.texture
@@ -2602,6 +2634,11 @@ impl SgfxPaintEncoder {
                     .transpose()?,
             );
         }
+        // From here on only `draws` counts, also for where the last pass ends.
+        self.canvas_targets
+            .get_mut(target_index)
+            .ok_or(Error::InvalidFrame)?
+            .incomplete = draws.len() < frame.draws.len();
 
         let table = Rc::clone(&self.table);
         let target_state = self
@@ -2657,7 +2694,7 @@ impl SgfxPaintEncoder {
             .sampler_ref(self.sampler)
             .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
         let mut uploads: Vec<(usize, Vec<u8>)> = Vec::new();
-        for (draw, mesh_index) in frame.draws.iter().zip(mesh_indices.iter().copied()) {
+        for (draw, mesh_index) in draws.iter().zip(mesh_indices.iter().copied()) {
             let cached = &self.canvas_meshes[mesh_index];
             if cached.uploaded || uploads.iter().any(|(index, _)| *index == mesh_index) {
                 continue;
@@ -2669,9 +2706,6 @@ impl SgfxPaintEncoder {
         for texture_index in texture_indices.iter().flatten().copied() {
             let cached = &self.canvas_textures[texture_index];
             if cached.source.external_source().is_some() {
-                if !cached.external_bound {
-                    return Err(Error::ExternalTextureUnbound.into());
-                }
                 continue;
             }
             if cached.uploaded || texture_uploads.contains(&texture_index) {
@@ -2680,7 +2714,7 @@ impl SgfxPaintEncoder {
             texture_uploads.push(texture_index);
         }
         let clear = ir_color(ui_color(frame.clear_color, 1.0)?)?;
-        if frame.draws.is_empty() {
+        if draws.is_empty() {
             let mut encoder = CommandEncoder::new(&table);
             let dummy_vertices = canvas_dummy_vertices();
             let dummy_bytes = encode_canvas_vertex_slice(&dummy_vertices)?;
@@ -2731,7 +2765,7 @@ impl SgfxPaintEncoder {
         } else {
             let mut draw_index = 0usize;
             let mut first_submission = true;
-            while draw_index < frame.draws.len() {
+            while draw_index < draws.len() {
                 let mut encoder = CommandEncoder::new(&table);
                 let prefix_commands = if first_submission {
                     uploads.len().saturating_add(texture_uploads.len())
@@ -2806,8 +2840,8 @@ impl SgfxPaintEncoder {
                     .map_err(|_| Error::sgfx(Stage::EncodeCommands))?;
                 let mut command_count = prefix_commands.saturating_add(CANVAS_PASS_COMMANDS);
 
-                while draw_index < frame.draws.len() {
-                    let draw = &frame.draws[draw_index];
+                while draw_index < draws.len() {
+                    let draw = draws[draw_index];
                     let mesh_index = mesh_indices[draw_index];
                     let texture_index = texture_indices[draw_index];
                     let cached = &self.canvas_meshes[mesh_index];
@@ -5276,6 +5310,104 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn unbound_images_leave_no_trace_in_the_cache() {
+        #[derive(Debug)]
+        struct Image;
+        let mut encoder = SgfxPaintEncoder::new(16, 16, false).unwrap();
+        let mut executor = RecordingExecutor::default();
+        // A video that hands over a new image for every frame.
+        for _ in 0..MAX_CANVAS_TEXTURES * 2 {
+            let texture = SgfxTexture::external_nv12(16, 16, Arc::new(Image));
+            let mut paint = PaintContext::new();
+            texture.paint(&mut paint, Rect::from_xywh(0.0, 0.0, 16.0, 16.0));
+            encoder
+                .encode_frame(
+                    &mut executor,
+                    0,
+                    None,
+                    &paint,
+                    UiColor::BLACK,
+                    1_000,
+                    &[(0, 0, 16, 16)],
+                )
+                .unwrap();
+        }
+        assert!(encoder.canvas_textures.is_empty());
+        let mut commands = executor.command_kinds.iter().flatten();
+        assert!(!commands.any(|kind| *kind == "set-texture"));
+    }
+
+    #[test]
+    fn canvas_passes_do_not_count_draws_with_an_unbound_texture() {
+        #[derive(Debug)]
+        struct Image;
+        let external = SgfxTexture::external_bgra8(16, 16, Arc::new(Image));
+        let mesh = SgfxMesh::new(triangle(0.0));
+        let kept = SgfxCanvasDraw::new(Arc::clone(&mesh), Transform::identity().columns());
+        let left_out = kept.clone().texture(external);
+        let render = |frame: &SgfxCanvasFrame| {
+            let mut encoder = SgfxPaintEncoder::new(32, 32, true).unwrap();
+            let target = encoder.canvas_target(1, 32, 32, true).unwrap();
+            let mut executor = RecordingExecutor::default();
+            encoder.render_canvas(&mut executor, target, frame).unwrap();
+            (executor.command_kinds, executor.draw_vertices)
+        };
+        for count in [0, 1, MAX_CANVAS_DRAWS / 2] {
+            let mut alone = SgfxCanvasFrame::new(1, UiColor::BLACK).depth_tested();
+            let mut mixed = alone.clone().draw(left_out.clone());
+            for _ in 0..count {
+                alone = alone.draw(kept.clone());
+                mixed = mixed.draw(kept.clone());
+                if mixed.draw_count() < MAX_CANVAS_DRAWS {
+                    mixed = mixed.draw(left_out.clone());
+                }
+            }
+            assert!(render(&mixed) == render(&alone), "{count} draws");
+        }
+    }
+
+    #[test]
+    fn a_canvas_is_drawn_again_when_its_missing_texture_is_bound() {
+        #[derive(Debug)]
+        struct Image;
+        let draw = |mesh| SgfxCanvasDraw::new(mesh, Transform::identity().columns());
+        let frame = Arc::new(
+            SgfxCanvasFrame::new(1, UiColor::BLACK)
+                .draw(draw(SgfxMesh::new(triangle(0.0))))
+                .draw(
+                    draw(SgfxMesh::new(triangle(0.0).repeat(2)))
+                        .texture(SgfxTexture::external_bgra8(16, 16, Arc::new(Image))),
+                ),
+        );
+        let mut paint = PaintContext::new();
+        paint.draw_extension(
+            Rect::from_xywh(0.0, 0.0, 16.0, 16.0),
+            Arc::new(SgfxCanvasPaint {
+                handle: crate::canvas::SgfxCanvasHandle::new(),
+                frame,
+            }),
+        );
+        let mut encoder = SgfxPaintEncoder::new(16, 16, false).unwrap();
+        let mut executor = RecordingExecutor::default();
+        for _ in 0..2 {
+            encoder
+                .prepare_canvases(&mut executor, &paint, 1_000)
+                .unwrap();
+            assert_eq!(executor.draw_vertices, [3], "drawn once");
+        }
+        let pending = encoder.prepare_external_textures(&paint).unwrap();
+        encoder
+            .mark_external_texture_bound(pending[0].texture())
+            .unwrap();
+        for _ in 0..2 {
+            encoder
+                .prepare_canvases(&mut executor, &paint, 1_000)
+                .unwrap();
+            assert_eq!(executor.draw_vertices, [3, 3, 6], "drawn once more");
+        }
     }
 
     #[test]
