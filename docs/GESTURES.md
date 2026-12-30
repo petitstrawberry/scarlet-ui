@@ -1,0 +1,130 @@
+# Gestures
+
+Three modifiers tell a view what the user does with it, for the mouse and for a
+finger alike:
+
+| | Runs |
+| --- | --- |
+| `on_drag_gesture(gesture, action)` | From the first movement of a drag until its end |
+| `on_tap_gesture(count, action)` | For every `count` clicks or taps in a row |
+| `on_long_press_gesture(gesture, action)` | Once, while the view is held down without moving |
+
+For what a single click does, use a `Button` or `on_click`. For moving a value
+into another view, use [drag and drop](DRAG_AND_DROP.md).
+
+## Dragging
+
+```rust
+use scarlet_ui_core::prelude::*;
+
+/// A strip whose width follows the pointer.
+fn strip(width: &State<f32>) -> impl View + Clone + use<> {
+    let (shown, width) = (width.get(), width.clone());
+    Rectangle::new()
+        .fill(SystemColor::Primary)
+        .frame(shown, 40.0)
+        .on_drag_gesture(DragGesture::new(), move |drag| match drag.phase {
+            GesturePhase::Cancelled => width.set(drag.size.width),
+            _ => width.set((drag.size.width + drag.translation.dx).max(40.0)),
+        })
+}
+```
+
+Every drag is `Started` once, `Moved` any number of times, and then either `Ended`
+or `Cancelled`, once. Before it is `Ended`, the last place has been told with
+`Moved`.
+
+- `start` and `location` are in the coordinates that the view had when the drag
+  began, and `translation` is the way between them. So the view can move, grow or
+  scroll with its own drag. `size` is the size it had then.
+- `modifiers` are the keys that are down. Pressing or releasing one during a drag
+  is told as `Moved`.
+- `click_count` is 2 for a drag that began with a double click.
+
+A drag begins after 5 logical pixels, and is told the whole way from the press.
+`minimum_distance` changes that. With 0 it begins with the press itself, which
+suits an area where a click also means something, like the ruler of a timeline:
+
+```rust
+use scarlet_ui_core::prelude::*;
+
+let place = State::new(StateId::new(1), 0.0_f32);
+let ruler = Rectangle::new().on_drag_gesture(
+    DragGesture::new().minimum_distance(0.0),
+    move |drag| place.set((drag.location.x / drag.size.width).clamp(0.0, 1.0)),
+);
+```
+
+If a button inside the view is pressed, even such a drag waits for a movement, so
+that the button can still be clicked.
+
+A drag is `Cancelled` by Escape, another mouse button, a second finger, when the
+window loses the focus, and when the view is removed, disabled or covered by a
+sheet. Put back what the drag has changed. The rest of that press does nothing.
+
+### With a finger
+
+A finger needs 8 pixels to drag. In a scroll view it must either drag or scroll,
+and `axis` says which:
+
+| | A finger that moves sideways | up or down |
+| --- | --- | --- |
+| `TouchDragAxis::Both` | drags | drags |
+| `TouchDragAxis::Horizontal` | drags | scrolls |
+| `TouchDragAxis::Vertical` | scrolls | drags |
+
+`Both` is the default. If the scroll view is inside the view with the gesture,
+`Both` leaves the finger to it. The mouse drags in every direction, whatever the
+axis is.
+
+## Several clicks or taps
+
+```rust
+use scarlet_ui_core::prelude::*;
+
+let zoom = State::new(StateId::new(1), 2.0_f32);
+let map = Text::new("Map").on_tap_gesture(2, move |_| zoom.set(1.0));
+```
+
+Nothing waits to see whether more clicks follow. If a view has an action for one
+click and one for two, a double click runs the first, the first again, and then
+the second. Four clicks are two double clicks.
+
+A row of a [list](LISTS.md) can have one: the click still selects the row.
+
+## Holding
+
+```rust
+use scarlet_ui_core::prelude::*;
+
+let editing = State::new(StateId::new(1), false);
+let title = Text::new("Title")
+    .on_long_press_gesture(LongPressGesture::new(), move |_| editing.set(true));
+```
+
+It runs after half a second, without waiting for the release, and nothing else
+follows from that press: no click, no tap and no drag. `minimum_duration` and
+`maximum_distance` change when it counts.
+
+On a `draggable` view a finger lifts the item after 0.4 seconds, so a long press
+there needs a shorter time.
+
+## Which view gets the pointer
+
+- Of two gestures of one kind, the view closest to the pointer has it. Taps of
+  different counts do not exclude each other.
+- Different kinds go together on one view, in any order. Whatever happens first
+  wins: a movement begins the drag, time the long press, and a release the tap. A
+  drag with a distance of 0 is always first.
+- A button, a toggle, a link or an `on_click` inside the view keeps its click.
+  Dragging or holding it is for the gesture around it, and then it is not clicked.
+- A slider, a text field, a scroll bar and selectable text use the press for
+  themselves. Gestures around them do not hear of it.
+- An `on_click` around a tap gesture runs as well.
+- Between a gesture and a `draggable`, the inner one has the mouse. A finger that
+  moves at once makes the gesture, and one that rests first lifts the item.
+
+## Keyboard and screen readers
+
+Gestures are for the pointer only. Offer what they do in another way as well, such
+as a button, a [shortcut](KEYBOARD.md) or a menu command.

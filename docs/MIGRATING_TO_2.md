@@ -97,6 +97,14 @@ A platform of your own passes on the fractions it has, and leaves out what is
 not finite; a debug build panics on such an event. The C interface of
 `scarlet-ui-window-c` still takes whole pixels.
 
+## Gesture recognisers
+
+`TapGestureRecognizer`, `DragGestureRecognizer`, `LongPressGestureRecognizer`,
+`GestureManager`, `GestureRecognizer` and `Gesture` of the module `event` are gone.
+Nothing in ScarletUI used them, and an application had to give them every event
+itself. Use the modifiers `on_tap_gesture`, `on_drag_gesture` and
+`on_long_press_gesture` instead. [Gestures](GESTURES.md) describes them.
+
 ## New paths for drawing and renderers
 
 The modules `drawing` and `backend` are new. For now these are second paths to the

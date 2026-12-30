@@ -19,6 +19,9 @@ The value can be any type that is `Clone + 'static`. A destination only sees
 values of its own type, so a type of your own keeps unrelated things apart. The
 place given to the closure is in the coordinates of the destination.
 
+To move a view about, or to change a value by dragging, use a
+[gesture](GESTURES.md) instead.
+
 ## How a drag starts and ends
 
 - With the mouse, a drag starts once the pointer has moved a few pixels with the
