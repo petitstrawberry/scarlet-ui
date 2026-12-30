@@ -42,6 +42,10 @@ pub(super) struct Samples {
     document: State<usize>,
     scheme_toggle: State<bool>,
     scheme_slider: State<f32>,
+    code: State<TextDocument>,
+    code_selection: State<TextSelection>,
+    code_wraps: State<bool>,
+    row_in_view: State<Option<usize>>,
 }
 
 impl Samples {
@@ -79,6 +83,10 @@ impl Samples {
             document: State::new(StateId::new(226), 0),
             scheme_toggle: State::new(StateId::new(227), true),
             scheme_slider: State::new(StateId::new(228), 0.6),
+            code: State::new(StateId::new(229), TextDocument::from_str(CODE)),
+            code_selection: State::new(StateId::new(230), TextSelection::collapsed(0)),
+            code_wraps: State::new(StateId::new(231), false),
+            row_in_view: State::new(StateId::new(232), Some(0)),
         }
     }
 
@@ -225,6 +233,15 @@ impl Samples {
         }
     }
 
+    pub fn code(&self, width: f32) -> impl View + Clone + use<> {
+        CodeSample {
+            code: self.code.clone(),
+            selection: self.code_selection.clone(),
+            wraps: self.code_wraps.clone(),
+            width,
+        }
+    }
+
     pub fn board(&self) -> impl View + Clone + use<> {
         KeyBoard {
             marker: self.marker.clone(),
@@ -309,10 +326,15 @@ impl Samples {
             .tone(TextTone::Secondary)
             .line_limit(Some(2))
             .frame_width(width),
-            RichText::new("Lines can be centered\nor end on the right.")
+            RichText::new("These lines\nare centered")
                 .text_style(TextStyle::Callout)
                 .alignment(TextAlignment::Center)
                 .frame_width(width),
+            RichText::new("These lines\nend on the right")
+                .text_style(TextStyle::Callout)
+                .alignment(TextAlignment::Trailing)
+                .frame_width(width)
+                .content_alignment(Alignment::Trailing),
         ]
         .spacing(8.0)
         .alignment(Alignment::Leading)
@@ -454,6 +476,13 @@ impl Samples {
         ScrollView::new(messages)
             .vertical()
             .frame(width - 12.0, 130.0)
+    }
+
+    pub fn scroll_to(&self, width: f32) -> impl View + Clone + use<> {
+        ChosenRow {
+            row: self.row_in_view.clone(),
+            width,
+        }
     }
 
     pub fn shell(width: f32) -> impl View + Clone + use<> {
@@ -634,6 +663,7 @@ impl Samples {
                 }
             }),
         )
+        .frame(160.0, 64.0)
         .clip_radius(8.0)
     }
 }
@@ -887,13 +917,15 @@ struct ThingGrid {
 impl ThingGrid {
     fn content(&self) -> impl View + Clone + use<> {
         let (things, opened) = (self.things.clone(), self.opened.clone());
+        let thing = self.thing.clone();
         vstack![
             GridView::new(
                 self.things.clone(),
                 self.thing.clone(),
                 6,
                 64.0,
-                |index, (icon, name), selected| {
+                move |index, (icon, name), selected| {
+                    let thing = thing.clone();
                     let is_selected = selected == Some(index);
                     let color = if is_selected {
                         SystemColor::Primary.with_opacity(0.14)
@@ -908,6 +940,7 @@ impl ThingGrid {
                     .frame(f32::INFINITY, 64.0)
                     .background(color)
                     .clip_radius(10.0)
+                    .on_click(move || thing.set(Some(index)))
                 },
             )
             .minimum_cell_width(68.0)
@@ -994,7 +1027,7 @@ struct CityList {
 impl CityList {
     fn content(&self) -> impl View + Clone + use<> {
         let width = self.width;
-        let starring = self.cities.clone();
+        let (starring, chosen) = (self.cities.clone(), self.city.clone());
         let (cities, loading) = (self.cities.clone(), self.loading.clone());
         let more = self.loading.get().then(|| {
             hstack![
@@ -1011,7 +1044,7 @@ impl CityList {
             self.city.clone(),
             30.0,
             move |index, city: City, selected| {
-                let cities = starring.clone();
+                let (cities, chosen) = (starring.clone(), chosen.clone());
                 let star = move || {
                     cities.update(|cities| {
                         if let Some(city) = cities.get_mut(index) {
@@ -1040,6 +1073,7 @@ impl CityList {
                 .frame(width, 30.0)
                 .content_alignment(Alignment::Leading)
                 .background(color)
+                .on_click(move || chosen.set(Some(index)))
                 .swipe_actions(
                     SwipeActions::new().leading([SwipeAction::new(
                         if city.starred { "Remove star" } else { "Star" },
@@ -1086,6 +1120,82 @@ impl CityList {
         .frame(width, 190.0)
         .clip_radius(10.0)
         .border_rounded(SystemColor::Border, 1.0, 10.0)
+    }
+}
+
+const CODE: &str = "// Counts the boats in the harbour.
+fn boats(names: &[&str]) -> usize {
+    let there = names.iter().filter(|name| !name.is_empty());
+    there.count()
+}
+";
+
+/// An editor for code: line numbers, the current line, a hint that is no part
+/// of the text, and long lines that wrap or not.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct CodeSample {
+    code: State<TextDocument>,
+    #[view(untracked)]
+    selection: State<TextSelection>,
+    wraps: State<bool>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl CodeSample {
+    fn content(&self) -> impl View + Clone + use<> {
+        let code = self.code.get();
+        let code = code.as_str();
+        let color = |light, dark| AdaptiveColor::new(light, dark).current();
+        let comment = color(Color::rgb(92, 112, 92), Color::rgb(140, 170, 140));
+        let word = color(Color::rgb(130, 60, 170), Color::rgb(205, 150, 240));
+        let mut spans = Vec::new();
+        let mut start = 0;
+        for line in code.split_inclusive('\n') {
+            let text = line.trim_start();
+            let first = start + line.len() - text.len();
+            let (length, color) = if text.starts_with("//") {
+                (text.trim_end().len(), comment)
+            } else if text.starts_with("fn ") {
+                (2, word)
+            } else if text.starts_with("let ") {
+                (3, word)
+            } else {
+                (0, word)
+            };
+            if length > 0 {
+                spans.push(TextStyleSpan {
+                    range: first..first + length,
+                    color,
+                });
+            }
+            start += line.len();
+        }
+        let gray = color(Color::rgb(110, 114, 124), Color::rgb(150, 154, 166));
+        let hints = (code.find("let there"))
+            .map(|start| TextInlayHint::new(start + "let there".len(), ": Filter", gray));
+        vstack![
+            TextView::with_document(self.code.clone(), self.selection.clone())
+                .text_spans(spans)
+                .inlay_hints(hints.into_iter().collect())
+                .line_numbers(true)
+                .current_line_highlight(true)
+                .current_line_color(SystemColor::Primary.with_opacity(0.08))
+                .tab_mode(TabMode::Spaces(4))
+                .wrap_mode(if self.wraps.get() {
+                    WrapMode::Code
+                } else {
+                    WrapMode::None
+                })
+                .font_size(13.0)
+                .padding(8.0)
+                .accessibility_label("Code")
+                .frame(self.width, 150.0),
+            Checkbox::new("Wrap long lines", self.wraps.clone()),
+        ]
+        .spacing(8.0)
+        .alignment(Alignment::Leading)
     }
 }
 
@@ -1339,6 +1449,59 @@ impl Curves {
             row("Spring", Animation::spring(time, 0.5)),
             Button::new(if moved { "Back" } else { "Move" })
                 .on_click(move || change.set(!change.get())),
+        ]
+        .spacing(8.0)
+        .alignment(Alignment::Leading)
+    }
+}
+
+/// Scrolls so that the chosen row can be seen.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct ChosenRow {
+    row: State<Option<usize>>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl ChosenRow {
+    const ROWS: usize = 1000;
+    const HEIGHT: f32 = 28.0;
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let width = self.width;
+        let chosen = self.row.get();
+        let go = |label: &'static str, further: usize| {
+            let row = self.row.clone();
+            // After the last row comes the first one.
+            Button::new(label).on_click(move || {
+                row.set(row.get().map(|row| (row + further) % Self::ROWS));
+            })
+        };
+        let rows = LazyVStack::new(Self::ROWS, Self::HEIGHT, move |index| {
+            hstack![Text::new(format!("Row {}", index + 1)).text_style(TextStyle::Callout)]
+                .padding_insets(EdgeInsets::new(12.0, 0.0, 12.0, 0.0))
+                .frame(width, Self::HEIGHT)
+                .content_alignment(Alignment::Leading)
+                .background(if chosen == Some(index) {
+                    SystemColor::Primary.with_opacity(0.18)
+                } else {
+                    Color::TRANSPARENT.into()
+                })
+        });
+        vstack![
+            ScrollView::new(rows)
+                .vertical()
+                .scroll_to_index_state(self.row.clone(), Self::HEIGHT)
+                .frame(width, 4.0 * Self::HEIGHT)
+                .clip_radius(10.0)
+                .border_rounded(SystemColor::Border, 1.0, 10.0),
+            hstack![
+                go("Previous", Self::ROWS - 1),
+                go("Next", 1),
+                go("100 further", 100),
+            ]
+            .spacing(8.0),
         ]
         .spacing(8.0)
         .alignment(Alignment::Leading)
