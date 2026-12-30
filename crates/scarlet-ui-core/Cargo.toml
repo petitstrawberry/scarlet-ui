@@ -35,10 +35,10 @@ once_cell = { version = "1.21", default-features = false, features = ["alloc"] }
 unicode-script = { version = "0.5.8", default-features = false }
 
 [target.'cfg(target_os = "scarlet")'.dependencies]
-fontique = { git = "https://github.com/linebender/parley", rev = "dbcdc7d214f28fb7ec16bb17b34bf0aeb85d0fc7", default-features = false, features = ["std"] }
+fontique = { version = "0.12.0", default-features = false, features = ["std"] }
 
 [target.'cfg(all(not(target_os = "scarlet"), not(target_arch = "wasm32")))'.dependencies]
-fontique = { git = "https://github.com/linebender/parley", rev = "dbcdc7d214f28fb7ec16bb17b34bf0aeb85d0fc7", default-features = false, features = ["system"] }
+fontique = { version = "0.12.0", default-features = false, features = ["system"] }
 
 [dev-dependencies]
 proc-macro2 = { version = "1.0", default-features = false }
