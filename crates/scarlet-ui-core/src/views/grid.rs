@@ -518,7 +518,15 @@ struct GridContentView<T: Clone + 'static> {
 
 impl<T: Clone + 'static> View for GridContentView<T> {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(GridContentElement::new(self.grid.clone()))
+        if self.grid.several.is_none() {
+            return Box::new(GridContentElement::new(self.grid.clone()));
+        }
+        // It is left alone when only another item was used.
+        Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
+            Box::new(GridCells {
+                grid: view.grid.clone(),
+            })
+        }))
     }
 
     fn listenables(&self) -> Vec<&dyn Listenable> {
@@ -533,6 +541,22 @@ impl<T: Clone + 'static> View for GridContentView<T> {
     fn is_unchanged_from(&self, previous: &dyn View) -> bool {
         (previous.as_any().downcast_ref::<Self>())
             .is_some_and(|previous| self.grid.has_same_cells(&previous.grid))
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// The cells of a grid that is told of other items by what is around it.
+#[derive(Clone)]
+struct GridCells<T: Clone + 'static> {
+    grid: GridView<T>,
+}
+
+impl<T: Clone + 'static> View for GridCells<T> {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(GridContentElement::new(self.grid.clone()))
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -822,10 +846,13 @@ impl<T: Clone + 'static> Element for GridContentElement<T> {
     }
 
     fn update(&mut self, new_view: &dyn View) -> UpdateResult {
-        let Some(new_view) = new_view.as_any().downcast_ref::<GridContentView<T>>() else {
+        let new_view = new_view.as_any();
+        let content = (new_view.downcast_ref::<GridContentView<T>>()).map(|view| &view.grid);
+        let cells = || (new_view.downcast_ref::<GridCells<T>>()).map(|view| &view.grid);
+        let Some(grid) = content.or_else(cells) else {
             return UpdateResult::Replaced;
         };
-        self.view = new_view.grid.clone();
+        self.view = grid.clone();
         self.items = self.view.items.get();
         self.children_need_update = true;
         self.environment = crate::environment::current();
