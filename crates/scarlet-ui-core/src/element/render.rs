@@ -781,6 +781,13 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// How much at the top of this viewport is below something that stays there
+    /// while the first child is scrolled.
+    #[doc(hidden)]
+    fn covered_top(&self) -> f32 {
+        0.0
+    }
+
     /// Accept the bottom portion of this viewport covered by container chrome.
     /// Scroll containers add travel so their last item can clear the overlay.
     /// `None` means unsupported; `Some` reports whether layout changed.

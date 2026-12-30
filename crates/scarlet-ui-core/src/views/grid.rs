@@ -13,7 +13,7 @@ use crate::pipeline::MountContext;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::selection_keys::{Layout, SelectionKeys};
-use crate::views::several::{SelectableItem, SelectionArea, Several};
+use crate::views::several::{At, SelectableItem, SelectionArea, Several};
 use crate::views::{ScrollView, ScrollbarVisibility, Spacer};
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
@@ -954,7 +954,9 @@ fn build_grid_child<T: Clone + 'static>(view: &GridView<T>) -> Box<dyn View> {
         content,
         several: several.clone(),
         last: view.selected.clone(),
-        item_at: Rc::new(move |point, size| grid.item_at(point, size.width)),
+        item_at: Rc::new(move |point, size| {
+            (grid.item_at(point, size.width)).map_or(At::Nothing, At::Item)
+        }),
         activate: view.activate.clone(),
     };
     build_grid_scroll(view, area)

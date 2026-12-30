@@ -42,6 +42,7 @@ mod reorder;
 mod rich_text;
 mod scroll;
 mod search_field;
+pub(crate) mod section_headers;
 mod select;
 mod selection;
 mod selection_keys;

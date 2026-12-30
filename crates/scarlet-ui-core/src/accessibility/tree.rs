@@ -10,6 +10,7 @@ use crate::views::modifiers::{
     AccessibilityChildren, AccessibilityRenderObject, ContextMenuRenderObject,
     FocusableRenderObject, OnClickRenderObject,
 };
+use crate::views::section_headers::{HeaderLayerElement, WithHeaderRenderObject};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -208,6 +209,9 @@ fn description(nodes: &[Collected]) -> String {
 #[derive(Default)]
 pub(crate) struct Collector {
     focus: Option<AccessibilityId>,
+    /// The section headers above scrolled content, each with the item that it
+    /// is read before.
+    headers: Vec<(ElementId, Vec<Collected>)>,
 }
 
 impl Collector {
@@ -239,6 +243,10 @@ impl Collector {
     /// directly unless the element is a node itself.
     fn collect(&mut self, element: &dyn Element, around: Space, out: &mut Vec<Collected>) {
         if element.is_leaving() || !element.occupies_layout() {
+            return;
+        }
+        if HeaderLayerElement::of(element).is_some() {
+            // Its headers are read with the items below them.
             return;
         }
         let object = element.render_object();
@@ -285,6 +293,17 @@ impl Collector {
         if !modifier.is_some_and(|attributes| attributes.children == AccessibilityChildren::Ignore)
         {
             let inside = space.children_of(element);
+            let around_headers = self.headers.len();
+            let layer = element.children().get(1);
+            let layer = layer.and_then(|layer| HeaderLayerElement::of(layer.as_ref()));
+            if let Some(layer) = layer {
+                let inside = inside.enter(layer).children_of(layer);
+                for (header, item) in layer.headers() {
+                    let mut nodes = Vec::new();
+                    self.collect_header(header, inside, &mut nodes);
+                    self.headers.push((item, nodes));
+                }
+            }
             let children = &element.children()[element.modal_start()..];
             for index in 0..children.len() {
                 let child = &children[if front_first {
@@ -293,10 +312,26 @@ impl Collector {
                     index
                 }];
                 let first = out.len();
-                self.collect(child.as_ref(), inside, out);
                 let Some(items) = &items else {
+                    self.collect(child.as_ref(), inside, out);
                     continue;
                 };
+                while let Some(header) = (self.headers.iter()).position(|it| it.0 == child.id()) {
+                    out.extend(self.headers.remove(header).1);
+                }
+                let mut child = child;
+                let mut inside = inside;
+                if let [header, item] = child.children()
+                    && let Some(object) = child.render_object()
+                    && object.as_any().is::<WithHeaderRenderObject>()
+                {
+                    // The header is no part of the item.
+                    inside = inside.enter(child.as_ref()).children_of(child.as_ref());
+                    self.collect_header(header.as_ref(), inside, out);
+                    child = item;
+                }
+                let first = first.max(out.len());
+                self.collect(child.as_ref(), inside, out);
                 // A row is one item however many nodes it draws.
                 let row = items.first + index;
                 let mut properties = AccessibilityProperties::new(items.role);
@@ -318,6 +353,13 @@ impl Collector {
                 let mut item = Collected::new(child.id(), ROW, row_bounds, properties);
                 item.children = out.split_off(first);
                 out.push(item);
+            }
+            if layer.is_some() {
+                // Those of items that are not there.
+                let left = self
+                    .headers
+                    .split_off(around_headers.min(self.headers.len()));
+                out.extend(left.into_iter().flat_map(|(_, nodes)| nodes));
             }
         }
 
@@ -370,6 +412,16 @@ impl Collector {
                 (None, Some(node)) => Some(node.id),
                 (None, None) => None,
             };
+        }
+    }
+
+    fn collect_header(&mut self, header: &dyn Element, around: Space, out: &mut Vec<Collected>) {
+        let start = out.len();
+        self.collect(header, around, out);
+        if let [node] = &mut out[start..]
+            && node.properties.role == AccessibilityRole::Text
+        {
+            node.properties.role = AccessibilityRole::Heading;
         }
     }
 

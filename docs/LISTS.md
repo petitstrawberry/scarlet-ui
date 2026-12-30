@@ -80,6 +80,49 @@ those that have not been there yet. If it is far off, the scroll bar moves a lit
 while people scroll, but what they look at stays in place. With `item_key` it also
 does when items are added or removed above.
 
+## Sections
+
+`section_headers` puts a header above each run of items that have something in
+common, such as the first letter of their names:
+
+```rust
+let list = ListView::new(songs.clone(), selected, 44.0, song_row)
+    .section_headers(
+        28.0,
+        |song| song.artist.clone(),
+        |artist| {
+            Text::new(artist.clone())
+                .bold()
+                .padding(4.0)
+                .frame(f32::INFINITY, 28.0)
+                .content_alignment(Alignment::Leading)
+                .background(SystemColor::Background)
+        },
+    )
+    .sticky_headers(true);
+```
+
+All headers have the same height, 28 here. The list does not sort: put the items
+of a section next to each other. Headers are no items, so they cannot be selected
+and do not count in the index of a row. [Screen readers](ACCESSIBILITY.md) read
+each before its items, as a heading if it is only text.
+
+With `sticky_headers(true)`, the header of a section stays at the top of the list
+while its items are scrolled, until the next one pushes it out. The items pass below
+it, so give it a background or `glass`. Moving the selection with the keyboard,
+Tab and screen readers never leave a row hidden below it.
+
+If people [change the order](#changing-the-order), items stay in their section.
+
+`LazyVStack` has headers too, for items of different heights. It takes the index
+of the first item of each section. Here the `ScrollView` keeps them in view:
+
+```rust
+let chat = LazyVStack::fitting(messages.len(), 60.0, message)
+    .section_headers(first_of_each_day, 28.0, move |day| day_header(&days[day]));
+let chat = ScrollView::new(chat).sticky_headers(true);
+```
+
 ## Loading more
 
 `on_reach_end` calls a function when the end comes near, before people see it:

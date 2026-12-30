@@ -287,8 +287,16 @@ impl ElementRenderObject for SelectableItemRenderObject {
     fn render(&mut self) {}
 }
 
-/// Finds the item at a point of content with a size.
-type ItemAt = Rc<dyn Fn(Point, Size) -> Option<usize>>;
+/// What is at a point.
+pub(super) enum At {
+    Item(usize),
+    /// Above the items of a section. Nothing is selected there.
+    Header,
+    Nothing,
+}
+
+/// Finds what is at a point of content with a size.
+type ItemAt = Rc<dyn Fn(Point, Size) -> At>;
 
 /// The content of a list or grid, whose items are selected by clicks and taps
 /// that they have no use for themselves.
@@ -347,11 +355,18 @@ struct SelectionAreaRenderObject {
 
 impl SelectionAreaRenderObject {
     fn item_at(&self, point: Point) -> Option<usize> {
-        (self.item_at)(point, self.size).filter(|index| *index < self.several.count())
+        match (self.item_at)(point, self.size) {
+            At::Item(index) if index < self.several.count() => Some(index),
+            _ => None,
+        }
     }
 
     fn press(&self, x: i32, y: i32, modifiers: KeyModifiers, clicks: u8) {
-        let item = self.item_at(Point::new(x as f32, y as f32));
+        let point = Point::new(x as f32, y as f32);
+        if matches!((self.item_at)(point, self.size), At::Header) {
+            return;
+        }
+        let item = self.item_at(point);
         if let (2, Some(activate), Some(index)) = (clicks, &self.activate, item)
             && !self.several.is_selecting()
         {

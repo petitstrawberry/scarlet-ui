@@ -168,6 +168,10 @@ impl RetainedPaint {
                 let Some(node) = self.nodes.get_mut(&child) else {
                     continue;
                 };
+                if !node.in_viewport {
+                    // It is above the content, which shows through its glass.
+                    continue;
+                }
                 // Content with a background of its own already is a picture.
                 let needed = node.ground.is_some() || node.group.is_none();
                 let changed = needed && node.ground != color && node.reads_backdrop;

@@ -12,6 +12,7 @@ use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
 };
+use crate::environment::{EnvironmentKey, EnvironmentView};
 use crate::event::{Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, WheelPhase};
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive, LayerPrimitiveKind};
@@ -19,13 +20,14 @@ use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State, StateId};
 use crate::view::View;
 use crate::views::modifiers::RepaintBoundary;
+use crate::views::section_headers::{HeaderLayer, HeaderPlace, HeadersOfList, SectionHeaders};
 use crate::views::style;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::marker::PhantomData;
 
 const DEFAULT_AXIS_LOCK_RATIO: f32 = 1.35;
@@ -157,6 +159,9 @@ pub struct ScrollView<V: View> {
     selection_item_extent: Option<f32>,
     selection_target: Option<SelectionScrollTarget>,
     selection_range_resolver: Option<SelectionRangeResolver>,
+    /// Where section headers stay in view. Each mounted view has its own.
+    header_place: RefCell<Option<Rc<HeaderPlace>>>,
+    headers_of_list: Option<HeadersOfList>,
 }
 
 impl<V: View> ScrollView<V> {
@@ -193,6 +198,8 @@ impl<V: View> ScrollView<V> {
             selection_item_extent: None,
             selection_target: None,
             selection_range_resolver: None,
+            header_place: RefCell::new(None),
+            headers_of_list: None,
         }
     }
 
@@ -562,6 +569,24 @@ impl<V: View> ScrollView<V> {
         super::refresh::Refresh::new(refreshing, action).around(content, scrolled)
     }
 
+    /// Keep the [section headers](super::LazyVStack::section_headers) of the
+    /// [`LazyVStack`](super::LazyVStack) inside in view: a header stays at the
+    /// top as long as its section is under it, until the next one pushes it out.
+    ///
+    /// The items pass below the headers, so give these a background or
+    /// [`glass`](crate::ViewExt::glass). If there are several stacks with
+    /// headers, only those of the first one stay in view.
+    pub fn sticky_headers(self, sticky: bool) -> Self {
+        self.header_place.replace(sticky.then(Rc::default));
+        self
+    }
+
+    /// Count the headers when scrolling to an index.
+    pub(super) fn headers_of_list(mut self, headers: Option<HeadersOfList>) -> Self {
+        self.headers_of_list = headers;
+        self
+    }
+
     /// Keep how far the content is scrolled down where others can read it.
     pub(super) fn report_scrolled(mut self, scrolled: Option<Rc<Cell<f32>>>) -> Self {
         self.scrolled = scrolled;
@@ -727,17 +752,34 @@ impl<V: View> ScrollView<V> {
     }
 }
 
+fn content_boundary(content: impl View + Clone) -> Box<dyn View> {
+    Box::new(
+        RepaintBoundary::new(content)
+            .max_cache_pixels(AUTO_REPAINT_BOUNDARY_MAX_PIXELS)
+            .cache_nested_boundaries(false),
+    )
+}
+
 impl<V: View + Clone + 'static> View for ScrollView<V> {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::with_view_children(
             self.clone(),
             ScrollViewRenderObject::<V>::from_view,
             |view| {
-                vec![Box::new(
-                    RepaintBoundary::new(view.inner.clone())
-                        .max_cache_pixels(AUTO_REPAINT_BOUNDARY_MAX_PIXELS)
-                        .cache_nested_boundaries(false),
-                )]
+                let place = view.header_place.borrow().clone();
+                if place.is_none() && HeaderPlace::current().is_none() {
+                    return vec![content_boundary(view.inner.clone())];
+                }
+                // Headers inside of this one do not belong to one around it.
+                let content = EnvironmentView::changing(view.inner.clone(), {
+                    let place = place.clone();
+                    move |outer| outer.with_comparable::<HeaderPlace>(place.clone())
+                });
+                let layer = place.map(|place| Box::new(HeaderLayer(place)) as Box<dyn View>);
+                [content_boundary(content)]
+                    .into_iter()
+                    .chain(layer)
+                    .collect()
             },
         ))
     }
@@ -800,6 +842,8 @@ pub struct ScrollViewRenderObject<V: View> {
     scrolled: Option<Rc<Cell<f32>>>,
     /// How often people had moved the items when the anchor was taken.
     anchor_moves: usize,
+    header_place: Option<Rc<HeaderPlace>>,
+    headers_of_list: Option<HeadersOfList>,
     _marker: PhantomData<V>,
 }
 
@@ -862,6 +906,8 @@ impl<V: View> ScrollViewRenderObject<V> {
             movable_items: None,
             scrolled: None,
             anchor_moves: 0,
+            header_place: None,
+            headers_of_list: None,
             _marker: PhantomData,
         }
     }
@@ -903,7 +949,26 @@ impl<V: View> ScrollViewRenderObject<V> {
         render_object.selection_scroll_pending = render_object.selection_target.is_some();
         render_object.movable_items = view.movable_items;
         render_object.scrolled = view.scrolled.clone();
+        if let Some(place) = view.header_place.borrow_mut().as_mut() {
+            // A copy of the view can be mounted somewhere else.
+            *place = Rc::default();
+            render_object.header_place = Some(place.clone());
+        }
+        render_object.headers_of_list = view.headers_of_list.clone();
         render_object
+    }
+
+    /// The section headers above the items that are scrolled to by index.
+    fn section_headers(&self) -> Option<Rc<SectionHeaders>> {
+        match &self.headers_of_list {
+            Some(headers) => headers.borrow().clone(),
+            None => self.header_place.as_ref()?.headers(),
+        }
+    }
+
+    /// How much of the visible region is below a header.
+    fn covered_by_header(&self) -> f32 {
+        (self.header_place.as_ref()).map_or(0.0, |place| place.covered())
     }
 
     /// Return the current viewport size.
@@ -976,8 +1041,25 @@ impl<V: View> ScrollViewRenderObject<V> {
             return None;
         }
 
-        let item_top = target.offset + target.index as f32 * target.item_extent;
-        let item_bottom = item_top + target.item_extent;
+        let mut item_top = target.offset + target.index as f32 * target.item_extent;
+        let mut item_extent = target.item_extent;
+        let covered = if horizontal {
+            0.0
+        } else {
+            self.covered_by_header()
+        };
+        if !horizontal {
+            let headers = self.section_headers();
+            let own = headers.as_ref().map_or(0.0, |headers| {
+                item_top += headers.above(target.index);
+                headers.own(target.index)
+            });
+            // Show the header of the first item, and have no other in the way.
+            let above = covered.max(own);
+            item_top += own - above;
+            item_extent += above;
+        }
+        let item_bottom = item_top + item_extent;
         let viewport_top = if horizontal {
             self.offset_x
         } else {
@@ -998,7 +1080,12 @@ impl<V: View> ScrollViewRenderObject<V> {
         let next_offset = if item_top < viewport_top {
             item_top
         } else if item_bottom > viewport_bottom {
-            item_bottom - viewport_extent
+            let next = item_bottom - viewport_extent;
+            if covered > 0.0 {
+                next.min(item_top)
+            } else {
+                next
+            }
         } else {
             viewport_top
         };
@@ -1341,6 +1428,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             })
             .map_or(0., |area| self.viewport_size.height - area.origin.y);
         self.clamp_offsets();
+        let covered = (self.header_place.as_ref()).map_or(0., |place| place.covered_for_caret());
         if occlusion.is_some() && (reveal || before.0 != self.keyboard_bottom_inset) {
             if let Some(caret) = caret {
                 // A fully covered inner viewport must reveal within itself
@@ -1355,8 +1443,9 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                         self.offset_x,
                         self.offset_y + caret.origin.y + caret.size.height - bottom,
                     );
-                } else if caret.origin.y < safe.top() {
-                    self.set_offset(self.offset_x, self.offset_y + caret.origin.y - safe.top());
+                } else if caret.origin.y < safe.top() + covered {
+                    let y = self.offset_y + caret.origin.y - safe.top() - covered;
+                    self.set_offset(self.offset_x, y);
                 }
             }
         }
@@ -1520,6 +1609,11 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             self.anchor = None;
             self.clamp_offsets();
         }
+        if let (Some(place), Some(layer)) = (&self.header_place, children.get_mut(1)) {
+            place.set_line(self.safe_area_insets.top);
+            let size = self.viewport_size;
+            layer.layout(LayoutConstraints::tight(size.width, size.height));
+        }
 
         self.viewport_size
     }
@@ -1575,6 +1669,13 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         self.selection_target = scroll_view.current_selection_target(self.viewport_size);
         self.movable_items = scroll_view.movable_items;
         self.scrolled = scroll_view.scrolled.clone();
+        self.headers_of_list = scroll_view.headers_of_list.clone();
+        let mut place = scroll_view.header_place.borrow_mut();
+        if let (Some(own), Some(new)) = (&self.header_place, place.as_mut()) {
+            *new = own.clone();
+        }
+        self.header_place = place.clone();
+        drop(place);
         let followed = scroll_view.movable_items.is_some_and(|items| {
             super::reorder::selection_followed(
                 items,
@@ -1636,7 +1737,9 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         if let Some((caret, mut visible)) = request {
             let safe = crate::geometry::safe_area_rect(self.viewport_size, self.safe_area_insets);
             let left = visible.left().max(safe.left());
-            let top = visible.top().max(safe.top());
+            let covered =
+                (self.header_place.as_ref()).map_or(0.0, |place| place.covered_for_caret());
+            let top = visible.top().max(safe.top() + covered);
             visible = Rect::from_xywh(
                 left,
                 top,
@@ -1708,7 +1811,12 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             } else {
                 (self.offset_x, self.viewport_size.width, self.max_offset_x())
             };
-            let page = (extent * 0.9).max(1.0);
+            let covered = if vertical {
+                self.covered_by_header()
+            } else {
+                0.0
+            };
+            let page = ((extent - covered) * 0.9).max(1.0);
             let next = match keycode {
                 KeyCode::PageUp => offset - page,
                 KeyCode::PageDown => offset + page,
@@ -1865,7 +1973,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 self.viewport_size.height,
             ));
             self.take_anchor(child.as_ref());
-            if materialized {
+            let other_headers = children
+                .get_mut(1)
+                .is_some_and(|layer| layer.set_viewport_hint(Rect::default()));
+            if materialized || other_headers {
                 // Newly visible virtual rows have new paint content. Moving
                 // the old retained scene alone leaves those rows blank.
                 return ScrollOffsetUpdate::ChildrenChanged;
@@ -1903,6 +2014,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             self.selection_scroll_pending = true;
         }
         Some(changed)
+    }
+
+    fn covered_top(&self) -> f32 {
+        self.covered_by_header()
     }
 
     fn owns_view_state(&self) -> bool {

@@ -9,8 +9,9 @@ use crate::element::{ComponentElement, Element};
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::reorder::Reorder;
+use crate::views::section_headers::{FindHeaders, HeadersOfList, headers_by_key};
 use crate::views::selection_keys::{Layout, SelectionKeys};
-use crate::views::several::{SelectableItem, SelectionArea, Several};
+use crate::views::several::{At, SelectableItem, SelectionArea, Several};
 use crate::views::{LazyVStack, ScrollView, ScrollbarVisibility};
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
@@ -43,6 +44,8 @@ pub struct ListView<T: Clone + 'static> {
     on_reorder: Option<Rc<dyn Fn(usize, usize)>>,
     several: Option<Rc<dyn Several>>,
     refresh: Option<super::refresh::Refresh>,
+    sections: Option<FindHeaders<T>>,
+    sticky_headers: bool,
 }
 
 impl<T: Clone + 'static> ListView<T> {
@@ -84,6 +87,8 @@ impl<T: Clone + 'static> ListView<T> {
             on_reorder: None,
             several: None,
             refresh: None,
+            sections: None,
+            sticky_headers: false,
         }
     }
 
@@ -133,6 +138,45 @@ impl<T: Clone + 'static> ListView<T> {
     /// takes no room.
     pub fn footer(mut self, footer: impl View) -> Self {
         self.footer = Some(Rc::new(Box::new(footer)));
+        self
+    }
+
+    /// Put a header above each section: above each run of items for which
+    /// `section` returns the same. `header` builds it from that value.
+    ///
+    /// All headers are `height` high. They are not items: they cannot be
+    /// selected and do not count in an index. If the list is
+    /// [`reorderable`](Self::reorderable), items stay in their section.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// # let id = scarlet_ui_core::generate_state_id;
+    /// let names = State::new(id(), vec!["Ada", "Alan", "Barbara", "Grace"]);
+    /// let list = ListView::new(names, State::new(id(), None), 44.0, |_, name, _| Text::new(name))
+    ///     .section_headers(
+    ///         28.0,
+    ///         |name| name.chars().next(),
+    ///         |letter| Text::new(letter.map_or(String::new(), String::from)),
+    ///     );
+    /// ```
+    pub fn section_headers<S: PartialEq + 'static, V: View>(
+        mut self,
+        height: f32,
+        section: impl Fn(&T) -> S + 'static,
+        header: impl Fn(&S) -> V + 'static,
+    ) -> Self {
+        self.sections = Some(headers_by_key(height, section, header));
+        self
+    }
+
+    /// Keep each of the [`Self::section_headers`] in view while items of its
+    /// section are, until the next one pushes it out.
+    ///
+    /// The items pass below the headers, so give these a background or
+    /// [`glass`](crate::ViewExt::glass).
+    pub fn sticky_headers(mut self, sticky: bool) -> Self {
+        self.sticky_headers = sticky;
         self
     }
 
@@ -218,11 +262,12 @@ impl<T: Clone + 'static> ListView<T> {
         self
     }
 
-    fn reorder(&self) -> Option<Reorder<T>> {
+    fn reorder(&self, headers: &Option<HeadersOfList>) -> Option<Reorder<T>> {
         self.reorderable.then(|| Reorder {
             items: self.items.clone(),
             selected: self.selected.clone(),
             on_reorder: self.on_reorder.clone(),
+            headers: headers.clone(),
         })
     }
 
@@ -255,12 +300,12 @@ impl<T: Clone + 'static> ListView<T> {
 
 /// Type-erased cloneable view used for dynamically built list rows.
 #[derive(Clone)]
-pub(super) struct AnyView {
+pub(crate) struct AnyView {
     view: Rc<Box<dyn View>>,
 }
 
 impl AnyView {
-    pub(super) fn new(view: Box<dyn View>) -> Self {
+    pub(crate) fn new(view: Box<dyn View>) -> Self {
         Self {
             view: Rc::new(view),
         }
@@ -298,6 +343,9 @@ struct ListContentView<T: Clone + 'static> {
     reach_end: Option<super::list_end::ReachEnd>,
     reorder: Option<Reorder<T>>,
     several: Option<Rc<dyn Several>>,
+    sections: Option<FindHeaders<T>>,
+    /// The headers for the current items, for what is around them.
+    headers: Option<HeadersOfList>,
     /// The same as long as the list is not described again.
     description: Rc<()>,
 }
@@ -313,6 +361,20 @@ fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn 
     let item_count = items.len();
     let reorder = view.reorder.clone();
     let several = view.several.clone();
+
+    let headers = view.sections.as_ref().map(|find| {
+        let headers = find(&items);
+        match &view.reorder {
+            Some(reorder) => {
+                let reorder = reorder.clone();
+                Rc::new(headers.wrapped(move |header| reorder.header(header)))
+            }
+            None => headers,
+        }
+    });
+    if let Some(found) = &view.headers {
+        found.replace(headers.clone());
+    }
 
     let key_items = items.clone();
     let mut rows = LazyVStack::new(item_count, row_height, move |index| {
@@ -340,6 +402,7 @@ fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn 
             None => row,
         }
     })
+    .headers(headers)
     .reach_end(view.reach_end.clone());
     rows = match view.several.clone() {
         Some(several) => (rows.selected_items(move |index| several.contains(index)))
@@ -381,6 +444,7 @@ impl<T: Clone + 'static> View for ListContentView<T> {
 
 fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
     let row_height = view.row_height;
+    let headers = view.sections.as_ref().map(|_| HeadersOfList::default());
     let content = ListContentView {
         items: view.items.clone(),
         selected: view.selected.clone(),
@@ -388,8 +452,10 @@ fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
         row_builder: view.row_builder.clone(),
         item_key: view.item_key.clone(),
         reach_end: view.reach_end.clone(),
-        reorder: view.reorder(),
+        reorder: view.reorder(&headers),
         several: view.several.clone(),
+        sections: view.sections.clone(),
+        headers: headers.clone(),
         description: Rc::new(()),
     };
     let content = super::list_end::WithFooter {
@@ -397,18 +463,30 @@ fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
         footer: view.footer.clone(),
     };
     match &view.several {
-        None => build_list_scroll(view, content),
+        None => build_list_scroll(view, content, headers),
         Some(several) => build_list_scroll(
             view,
             SelectionArea {
                 content,
                 several: several.clone(),
                 last: view.selected.clone(),
-                item_at: Rc::new(move |point, _| {
-                    (point.y >= 0.0).then_some((point.y / row_height) as usize)
+                item_at: Rc::new({
+                    let headers = headers.clone();
+                    move |point, _| {
+                        if point.y < 0.0 {
+                            return At::Nothing;
+                        }
+                        let headers = headers.as_ref().and_then(|it| it.borrow().clone());
+                        match headers.map(|headers| headers.item_at(point.y, row_height)) {
+                            Some((_, true)) => At::Header,
+                            Some((index, false)) => At::Item(index),
+                            None => At::Item((point.y / row_height) as usize),
+                        }
+                    }
                 }),
                 activate: view.activate.clone(),
             },
+            headers,
         ),
     }
 }
@@ -416,20 +494,25 @@ fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
 fn build_list_scroll<T: Clone + 'static>(
     view: &ListView<T>,
     content: impl View + Clone,
+    headers: Option<HeadersOfList>,
 ) -> Box<dyn View> {
     super::refresh::around(view.refresh.as_ref(), |scrolled| {
-        build_list_viewport(view, content, scrolled)
+        build_list_viewport(view, content, headers, scrolled)
     })
 }
 
 fn build_list_viewport<T: Clone + 'static>(
     view: &ListView<T>,
     content: impl View + Clone,
+    headers: Option<HeadersOfList>,
     scrolled: Option<Rc<Cell<f32>>>,
 ) -> Box<dyn View> {
     let row_height = view.row_height;
-    let reorder = view.reorder();
+    let reorder = view.reorder(&headers);
+    let sticky = view.sticky_headers && headers.is_some();
     let scroll = ScrollView::new(content)
+        .sticky_headers(sticky)
+        .headers_of_list(headers.clone())
         .report_scrolled(scrolled)
         .movable_items(reorder.as_ref().map(|_| view.items.id()))
         .content_bottom_inset(view.content_bottom_inset)
@@ -449,7 +532,11 @@ fn build_list_viewport<T: Clone + 'static>(
         move |viewport| Layout {
             count: items.len(),
             columns: 1,
-            page: (viewport.height / row_height) as usize,
+            page: {
+                let headers = headers.as_ref().filter(|_| sticky);
+                let covered = headers.and_then(|it| Some(it.borrow().as_ref()?.height()));
+                ((viewport.height - covered.unwrap_or(0.0)) / row_height) as usize
+            },
         },
     )
     .several(view.several.clone());
