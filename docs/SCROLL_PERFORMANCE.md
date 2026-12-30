@@ -296,9 +296,9 @@ logical pixels only if the scale is a whole number. At the others, a place such 
 `2 × 1.25 = 2.5` is halfway between two pixels. Text goes to the next one from there
 on, with a small tolerance, and edges that are on a pixel but for a rounding error
 count as on it. Images and icons go to the pixel before, also those that begin
-outside of the window. So a page looks the same at each position, and what is in its tiles
-can be used again. GPU tests compare pages from tiles with pages without them at 1,
-1.25, 1.5, 1.75 and 2.
+outside of the window. So a page looks the same at each position, and what is in its
+tiles can be used again. GPU tests compare pages from tiles with pages without them
+at 1, 1.25, 1.5, 1.75 and 2.
 
 Averages for each frame of the widget factory in a browser, 1280 × 900, before and
 after pages at these scales had tiles. Nothing changed at 1 and 2.
@@ -306,9 +306,9 @@ after pages at these scales had tiles. Nothing changed at 1 and 2.
 | Page, scale | Draws | Upload | Vertices |
 | --- | ---: | ---: | ---: |
 | Controls, 1.25 | 108 → 44 | 479 → 37 KB | 19,206 → 927 |
-| Inputs, 1.25 | 79 → 54 | 517 → 52 KB | 27,011 → 3,758 |
+| Inputs, 1.25 | 79 → 53 | 517 → 50 KB | 27,011 → 3,477 |
 | Controls, 1.5 | 107 → 56 | 503 → 73 KB | 20,343 → 1,804 |
-| Inputs, 1.5 | 80 → 66 | 577 → 63 KB | 29,622 → 6,269 |
+| Inputs, 1.5 | 80 → 65 | 577 → 62 KB | 29,622 → 5,994 |
 
 A page with an extension in it, such as a canvas, has a layer for each row. That
 costs no more in a scrolled frame than other pages do: the Display page of the
