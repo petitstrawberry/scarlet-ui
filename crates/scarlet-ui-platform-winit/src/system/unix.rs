@@ -3,9 +3,32 @@
 
 use scarlet_ui_core::update_system_preferences;
 
-#[cfg(feature = "portal")]
+// Not every Unix has a desktop portal, nor the dependency for it.
+#[cfg(all(
+    feature = "portal",
+    any(
+        target_os = "linux",
+        target_os = "dragonfly",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd"
+    )
+))]
 #[path = "portal.rs"]
 mod portal;
+#[cfg(not(all(
+    feature = "portal",
+    any(
+        target_os = "linux",
+        target_os = "dragonfly",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd"
+    )
+)))]
+mod portal {
+    pub(super) fn watch() {}
+}
 
 pub(super) struct Watch;
 
@@ -21,7 +44,6 @@ impl Watch {
                 preferences.uses_24_hour_clock = uses_24_hour_clock;
             }
         });
-        #[cfg(feature = "portal")]
         portal::watch();
         Self
     }
