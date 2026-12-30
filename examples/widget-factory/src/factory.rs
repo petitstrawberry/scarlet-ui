@@ -951,6 +951,65 @@ impl OrderForm {
     }
 }
 
+/// An entry of a calendar.
+#[derive(Clone)]
+struct Appointment {
+    start: DateTime,
+    reminder: Time,
+    color: Color,
+    /// The hours that suit.
+    from: f32,
+    to: f32,
+}
+
+#[derive(View, Clone)]
+#[view(body = content)]
+struct AppointmentForm {
+    #[view(untracked)]
+    appointment: State<Appointment>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl AppointmentForm {
+    fn content(&self) -> impl View + Clone + use<> {
+        let appointment = &self.appointment;
+        let presets = [
+            ("Red", Color::rgb(0xD9u8, 0x3Au8, 0x32u8)),
+            ("Orange", Color::rgb(0xF0u8, 0x8Cu8, 0x1Eu8)),
+            ("Green", Color::rgb(0x3Fu8, 0xA8u8, 0x5Bu8)),
+            ("Blue", Color::rgb(0x2Fu8, 0x6Fu8, 0xDEu8)),
+            ("Purple", Color::rgb(0x83u8, 0x4Cu8, 0xC4u8)),
+        ];
+        vstack![
+            DateTimePicker::new(appointment.bind(|appointment| &mut appointment.start))
+                .minute_step(5)
+                .labels("Day", "Start"),
+            hstack![
+                TimePicker::new(appointment.bind(|appointment| &mut appointment.reminder))
+                    .format(TimeFormat::english().twelve_hour(true))
+                    .label("Reminder"),
+                ColorPicker::new(appointment.bind(|appointment| &mut appointment.color))
+                    .opacity(true)
+                    .presets(presets)
+                    .label("Color"),
+            ]
+            .spacing(8.0),
+            RangeSlider::new(
+                appointment.bind(|appointment| &mut appointment.from),
+                appointment.bind(|appointment| &mut appointment.to),
+            )
+            .range(0.0..=24.0)
+            .step(1.0)
+            .minimum_distance(1.0)
+            .labels("From", "To")
+            .frame_width(self.width),
+        ]
+        .spacing(10.0)
+        .alignment(Alignment::Leading)
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct WidgetFactory {
     viewport: State<Size>,
@@ -967,6 +1026,7 @@ pub(crate) struct WidgetFactory {
     cards: State<Vec<Card>>,
     dragged_card: State<Option<&'static str>>,
     order: State<Order>,
+    appointment: State<Appointment>,
     toasts: State<Vec<Toast>>,
     query: State<String>,
     songs: State<Vec<&'static str>>,
@@ -1025,6 +1085,19 @@ impl WidgetFactory {
                     more: false,
                     note: String::new(),
                     password: String::new(),
+                },
+            ),
+            appointment: State::new(
+                StateId::new(49),
+                Appointment {
+                    start: DateTime::new(
+                        Date::new(2027, 3, 1).unwrap(),
+                        Time::new(9, 30, 0).unwrap(),
+                    ),
+                    reminder: Time::new(8, 0, 0).unwrap(),
+                    color: Color::rgb(0x2Fu8, 0x6Fu8, 0xDEu8),
+                    from: 9.0,
+                    to: 17.0,
                 },
             ),
             toasts: State::new(StateId::new(45), Vec::new()),
@@ -1326,6 +1399,44 @@ impl WidgetFactory {
         ProgressView::new(0.68).frame_width(self.demo_width(320.0))
     }
 
+    fn gauges(&self) -> impl View + Clone + use<> {
+        let gauge = |value: f32, label: &str| {
+            Gauge::new(value)
+                .range(0.0..=100.0)
+                .label(label)
+                .value_text(format!("{value:.0}%"))
+        };
+        let bands = |gauge: Gauge| {
+            gauge
+                .band(0.0..=60.0, SystemColor::Success)
+                .band(60.0..=85.0, SystemColor::Warning)
+                .band(85.0..=100.0, SystemColor::Error)
+        };
+        vstack![
+            bands(gauge(68.0, "Disk")).frame_width(self.demo_width(320.0)),
+            hstack![
+                gauge(42.0, "Memory").style(GaugeStyle::Circular),
+                bands(gauge(91.0, "Processor")).style(GaugeStyle::Circular),
+            ]
+            .spacing(20.0),
+        ]
+        .spacing(16.0)
+        .alignment(Alignment::Leading)
+    }
+
+    fn badges(&self) -> impl View + Clone + use<> {
+        // They stand out of their views at the top and on the right.
+        hstack![
+            Button::new("Inbox").badge(Badge::count(3).label("3 unread messages")),
+            IconView::new(Icon::Home).size(IconSize::Medium).badge(120),
+            IconView::new(Icon::Settings)
+                .size(IconSize::Medium)
+                .badge(true),
+        ]
+        .spacing(28.0)
+        .padding(6.0)
+    }
+
     fn select(&self) -> impl View + Clone + use<> {
         Select::new(
             vec![
@@ -1485,7 +1596,8 @@ impl WidgetFactory {
                 .spacing(10.0)
                 .padding(12.0)
                 .alignment(Alignment::Top)
-            }),
+            })
+            .badge(3),
         ])
         .tab_bar_placement(tab_bar_placement_for_selection(
             self.tab_bar_placement.get(),
@@ -1731,6 +1843,8 @@ impl WidgetFactory {
             self.row("Toggle", self.toggle()),
             self.row("Slider", self.slider()),
             self.row("ProgressView", self.progress()),
+            self.row_top("Gauge", self.gauges()),
+            self.row("Badge", self.badges()),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
@@ -1756,6 +1870,13 @@ impl WidgetFactory {
                 OrderForm {
                     order: self.order.clone(),
                     toasts: self.toasts.clone(),
+                    width: self.demo_width(320.0),
+                },
+            ),
+            self.row_top(
+                "Times, colors, ranges",
+                AppointmentForm {
+                    appointment: self.appointment.clone(),
                     width: self.demo_width(320.0),
                 },
             ),
