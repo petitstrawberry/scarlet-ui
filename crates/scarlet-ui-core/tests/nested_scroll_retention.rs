@@ -210,12 +210,12 @@ impl Harness {
         Self { pipeline, captured }
     }
 
-    fn scroll(&mut self, point: Point, delta_y: i32) {
+    fn scroll(&mut self, point: Point, delta_y: f32) {
         assert!(
             self.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-                x: point.x as i32,
-                y: point.y as i32,
-                delta_x: 0,
+                x: point.x,
+                y: point.y,
+                delta_x: 0.0,
                 delta_y,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
@@ -229,10 +229,10 @@ impl Harness {
 
     fn end_gesture(&mut self, point: Point) {
         self.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            x: point.x as i32,
-            y: point.y as i32,
-            delta_x: 0,
-            delta_y: 0,
+            x: point.x,
+            y: point.y,
+            delta_x: 0.0,
+            delta_y: 0.0,
             phase: WheelPhase::Ended,
             source: ScrollSource::Trackpad,
         }));
@@ -328,15 +328,15 @@ fn exercise(depth: u8, check_retention: bool) {
     assert!(previous_pixels.data() == full.captured.borrow().pixels.as_ref().unwrap().data());
     // Fractional offsets, reversals, and switching between moving the inner
     // viewport and moving an ancestor while the inner viewport is stopped.
-    let mut gestures: Vec<(u8, &[i32])> = vec![
-        (1, &[-3, -17, -44, -96, 20, 140]),
-        (depth, &[-3, -13, -28, 12]),
-        (1, &[-17, -23, 12, 28]),
+    let mut gestures: Vec<(u8, &[f32])> = vec![
+        (1, &[-3.0, -17.0, -44.0, -96.0, 20.0, 140.0]),
+        (depth, &[-3.0, -13.0, -28.0, 12.0]),
+        (1, &[-17.0, -23.0, 12.0, 28.0]),
     ];
     if depth == 3 {
-        gestures.push((2, &[-8, -24, 16, 16]));
+        gestures.push((2, &[-8.0, -24.0, 16.0, 16.0]));
     }
-    gestures.push((depth, &[32]));
+    gestures.push((depth, &[32.0]));
     for (level, deltas) in gestures {
         let hit = scroll_hit(
             retained.pipeline.element_tree().root().unwrap(),
@@ -350,7 +350,7 @@ fn exercise(depth: u8, check_retention: bool) {
             retained.scroll(hit, delta);
             full.pipeline.request_redraw();
             full.scroll(hit, delta);
-            offsets[usize::from(level)] -= delta as f32 * 0.25;
+            offsets[usize::from(level)] -= delta * 0.25;
             let current = retained.captured.borrow();
             let pixels = current.pixels.as_ref().unwrap();
             assert!(
@@ -386,7 +386,7 @@ fn exercise(depth: u8, check_retention: bool) {
                     assert_eq!(parent.raster_bounds, old.raster_bounds);
                     assert_eq!(
                         parent.origin,
-                        Point::new(old.origin.x, old.origin.y + delta as f32 * 0.25)
+                        Point::new(old.origin.x, old.origin.y + delta * 0.25)
                     );
                 }
                 for old in initial_units {

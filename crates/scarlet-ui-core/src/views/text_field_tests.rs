@@ -54,7 +54,7 @@ impl Host {
         }
     }
 
-    fn click(&mut self, x: i32, y: i32) {
+    fn click(&mut self, x: f32, y: f32) {
         let button = MouseButton::Left;
         self.send(Event::Mouse(MouseEvent::ButtonPressed {
             button,
@@ -131,7 +131,7 @@ fn a_long_text_moves_with_the_caret() {
         assert!(host.caret().right() > 180.0);
     }
     // A click goes to what is seen there.
-    host.click(30, 34);
+    host.click(30.0, 34.0);
     host.write("|");
     let written = text.get();
     assert!(written.find('|').unwrap() > 10, "{written}");
@@ -250,7 +250,7 @@ fn a_search_field_can_be_cleared() {
     let caret = host.caret().right() + field.unwrap().left();
     assert!(caret <= place.left(), "{caret} {place:?}");
     let center = place.center();
-    host.click(center.x as i32, center.y as i32);
+    host.click(center.x, center.y);
     assert_eq!(text.get(), "");
     assert_eq!(host.caret(), empty, "and the focus stays");
     host.write("again");

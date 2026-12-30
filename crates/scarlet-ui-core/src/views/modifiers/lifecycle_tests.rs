@@ -304,10 +304,10 @@ fn rows_of_a_lazy_list_come_and_go_as_it_scrolls() {
     assert!(first.contains(&String::from("+0")), "{first:?}");
     assert!(first.len() < 60, "{first:?}");
     pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-        x: 50,
-        y: 50,
-        delta_x: 0,
-        delta_y: -1000,
+        x: 50.0,
+        y: 50.0,
+        delta_x: 0.0,
+        delta_y: -1000.0,
         phase: WheelPhase::Moved,
         source: ScrollSource::Trackpad,
     }));

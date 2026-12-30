@@ -253,6 +253,8 @@ pub struct SelectRenderObject {
     max_visible_rows: usize,
     select_style: SelectStyle,
     scroll_offset: usize,
+    /// What the wheel moved since the last row.
+    wheel_rest: f32,
     popup_viewport: Option<Rect>,
     buffer_origin: Point,
     hovered_index: Option<usize>,
@@ -303,6 +305,7 @@ impl SelectRenderObject {
             max_visible_rows,
             select_style: SelectStyle::Form,
             scroll_offset: 0,
+            wheel_rest: 0.0,
             popup_viewport: None,
             buffer_origin: Point::ZERO,
             hovered_index: None,
@@ -380,6 +383,7 @@ impl SelectRenderObject {
         // What is chosen from now on must not change what only fades away.
         self.leaving = (!open).then(|| self.popup_face());
         self.expanded = open;
+        self.wheel_rest = 0.0;
         self.reveal.set_open(open, self.animates);
         self.drop_faded();
     }
@@ -473,6 +477,16 @@ impl SelectRenderObject {
         self.scroll_offset = self
             .scroll_offset
             .min(self.options.len().saturating_sub(visible));
+    }
+
+    /// Scroll an open popup by a row each time the wheel or the fingers on a
+    /// touchpad moved by at least a pixel.
+    pub(crate) fn scroll_by_wheel(&mut self, delta: f32) {
+        self.wheel_rest += delta;
+        if self.wheel_rest.abs() >= 1.0 {
+            self.scroll_rows(if self.wheel_rest > 0.0 { 1 } else { -1 });
+            self.wheel_rest %= 1.0;
+        }
     }
 
     /// Scroll an open popup by option rows without changing its selected value.
@@ -904,7 +918,7 @@ impl ElementRenderObject for SelectRenderObject {
 
     fn captures_wheel_event(&self, event: &crate::event::MouseEvent) -> bool {
         matches!(event, crate::event::MouseEvent::Wheel { x, y, .. }
-            if self.expanded && self.popup_rect().contains(Point::new(*x as f32, *y as f32)))
+            if self.expanded && self.popup_rect().contains(Point::new(*x, *y)))
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1440,6 +1454,37 @@ mod tests {
             260.0,
             "right window edge clamps otherwise overflowing menu"
         );
+    }
+
+    #[test]
+    fn a_wheel_scrolls_a_row_at_a_time_and_a_touchpad_does_not_run_ahead() {
+        let mut select = SelectRenderObject::new(
+            (0..100).map(|i| alloc::format!("Option {i}")).collect(),
+            0,
+            false,
+            260.0,
+            36.0,
+            String::new(),
+            8,
+        );
+        select.layout(LayoutConstraints::loose(260.0, 100.0));
+        select.set_expanded(true);
+        select.scroll_rows(50);
+        let start = select.scroll_offset as i32;
+        let mut after = |deltas: &[f32]| {
+            deltas
+                .iter()
+                .for_each(|delta| select.scroll_by_wheel(*delta));
+            select.scroll_offset as i32 - start
+        };
+        let row = after(&[32.0]);
+        assert_eq!(row.abs(), 1);
+        assert_eq!(after(&[-32.0]), 0);
+        assert_eq!(after(&[0.25; 3]), 0);
+        assert_eq!(after(&[0.25]), row);
+        assert_eq!(after(&[0.25; 8]), 3 * row);
+        assert_eq!(after(&[-0.25; 12]), 0);
+        assert_eq!(after(&[0.0]), 0);
     }
 
     #[test]

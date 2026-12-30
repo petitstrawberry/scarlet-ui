@@ -38,10 +38,10 @@ fn measure(view: impl View + Clone, name: &str) {
     for i in 0..600 {
         let started = Instant::now();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            x: 700,
-            y: 400,
-            delta_x: 0,
-            delta_y: if i < 300 { -160 } else { 160 },
+            x: 700.0,
+            y: 400.0,
+            delta_x: 0.0,
+            delta_y: if i < 300 { -160.0 } else { 160.0 },
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));

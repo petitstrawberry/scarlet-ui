@@ -270,7 +270,7 @@ impl RefreshRenderObject {
             // The scrolling view has to know as well.
             return false;
         }
-        let (x, y) = (*delta_x as f32, *delta_y as f32);
+        let (x, y) = (*delta_x, *delta_y);
         let is_at_top = self.scrolled.get() <= 0.0;
         if *phase == WheelPhase::Started {
             self.wheel_from_top = None;
@@ -375,7 +375,7 @@ impl ElementRenderObject for RefreshRenderObject {
 
     fn captures_wheel_event(&self, event: &MouseEvent) -> bool {
         matches!(event, MouseEvent::Wheel { delta_x, delta_y, .. }
-            if self.can_pull(*delta_x as f32, *delta_y as f32))
+            if self.can_pull(*delta_x, *delta_y))
     }
 
     fn handle_event(&mut self, event: &Event, phase: Phase) -> bool {
@@ -393,7 +393,7 @@ impl ElementRenderObject for RefreshRenderObject {
                 if matches!(step, GesturePhase::Ended | GesturePhase::Cancelled) {
                     return phase != Phase::Capture && self.release(by);
                 }
-                let (x, y) = (*delta_x as f32, *delta_y as f32);
+                let (x, y) = (*delta_x, *delta_y);
                 // While it pulls, it goes before what is in it, so that the content
                 // is back in its place before it scrolls. Otherwise after it.
                 let pulls = self.pull.is_some_and(|pull| pull.by == by);

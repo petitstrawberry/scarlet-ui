@@ -21,8 +21,8 @@ const SAMPLE_CAPACITY: usize = 8;
 #[derive(Clone, Copy, Default)]
 struct Sample {
     time_ns: u64,
-    x: i32,
-    y: i32,
+    x: f32,
+    y: f32,
 }
 
 /// Keeps a short history of the physical contact that owns a scroll gesture.
@@ -33,7 +33,7 @@ pub struct ScrollVelocityTracker {
 
 impl ScrollVelocityTracker {
     /// Start tracking one physical contact at a monotonic timestamp.
-    pub fn new(time_ns: u64, x: i32, y: i32) -> Self {
+    pub fn new(time_ns: u64, x: f32, y: f32) -> Self {
         let mut tracker = Self {
             samples: [Sample::default(); SAMPLE_CAPACITY],
             len: 0,
@@ -43,7 +43,7 @@ impl ScrollVelocityTracker {
     }
 
     /// Record a contact position in logical pixels.
-    pub fn observe(&mut self, time_ns: u64, x: i32, y: i32) {
+    pub fn observe(&mut self, time_ns: u64, x: f32, y: f32) {
         let sample = Sample { time_ns, x, y };
         if self.len > 0 {
             let last = self.samples[self.len - 1];
@@ -67,7 +67,7 @@ impl ScrollVelocityTracker {
     }
 
     /// Return contact velocity in logical pixels per second at release.
-    pub fn release_velocity(&mut self, time_ns: u64, x: i32, y: i32) -> Option<(f32, f32)> {
+    pub fn release_velocity(&mut self, time_ns: u64, x: f32, y: f32) -> Option<(f32, f32)> {
         let last = self.samples.get(self.len.checked_sub(1)?)?;
         if time_ns < last.time_ns || time_ns - last.time_ns > RELEASE_IDLE_NS {
             return None;
@@ -82,8 +82,8 @@ impl ScrollVelocityTracker {
             return None;
         }
         let seconds = elapsed_ns as f32 / 1_000_000_000.0;
-        let vx = (latest.x as f32 - oldest.x as f32) / seconds;
-        let vy = (latest.y as f32 - oldest.y as f32) / seconds;
+        let vx = (latest.x - oldest.x) / seconds;
+        let vy = (latest.y - oldest.y) / seconds;
         let speed = libm::sqrtf(vx * vx + vy * vy);
         if !speed.is_finite() || speed < MIN_FLING_SPEED {
             return None;
@@ -148,9 +148,9 @@ mod tests {
 
     #[test]
     fn a_pause_before_release_does_not_fling() {
-        let mut tracker = ScrollVelocityTracker::new(1, 0, 0);
-        tracker.observe(21_000_001, 0, -80);
-        assert!(tracker.release_velocity(121_000_001, 0, -80).is_none());
+        let mut tracker = ScrollVelocityTracker::new(1, 0.0, 0.0);
+        tracker.observe(21_000_001, 0.0, -80.0);
+        assert!(tracker.release_velocity(121_000_001, 0.0, -80.0).is_none());
     }
 
     #[test]

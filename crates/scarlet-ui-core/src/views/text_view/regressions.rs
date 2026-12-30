@@ -442,15 +442,15 @@ fn wheel_at_bounds_or_with_zero_delta_does_not_claim_a_change() {
         State::new(StateId::new(7131), TextSelection::collapsed(0)),
     );
     let mut object = render_object_with_size(&view, 200.0, 90.0);
-    for delta in [-100, 0, 100] {
+    for delta in [-100.0, 0.0, 100.0] {
         assert!(!handle_text_view_mouse(
             &view,
             &mut object,
             &MouseEvent::Wheel {
                 delta_x: delta,
                 delta_y: delta,
-                x: 30,
-                y: 30,
+                x: 30.0,
+                y: 30.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad
             }
@@ -489,10 +489,10 @@ fn mounted_pipeline_scroll_rebuild_keeps_measured_layout_and_keyboard_focus() {
     };
     let layout_storage = object(&pipeline);
     assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-        delta_x: 0,
-        delta_y: -55,
-        x: 40,
-        y: 40,
+        delta_x: 0.0,
+        delta_y: -55.0,
+        x: 40.0,
+        y: 40.0,
         phase: WheelPhase::Moved,
         source: ScrollSource::Trackpad,
     })));
@@ -563,8 +563,8 @@ fn selection_drag_keeps_scrolled_editor_geometry_without_ancestor_layout() {
     .reveal_selection_on_change(true);
     let text_x = render_object_with_size(&view, 320., 180.)
         .layout
-        .text_origin_x as i32
-        + 5;
+        .text_origin_x
+        + 5.0;
     let view = view.on_geometry_change(
         move |geometry| {
             count.fetch_add(1, Ordering::Relaxed);
@@ -590,13 +590,16 @@ fn selection_drag_keeps_scrolled_editor_geometry_without_ancestor_layout() {
         pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
             x: text_x,
-            y: 40,
+            y: 40.0,
             click_count: 1,
         }))
     );
     let anchor = selection.get().anchor;
-    for y in [45, 55, 65, 55, 45] {
-        assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: text_x + 10, y })));
+    for y in [45.0, 55.0, 65.0, 55.0, 45.0] {
+        assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Moved {
+            x: text_x + 10.0,
+            y
+        })));
         pipeline.render();
         assert_eq!(selection.get().anchor, anchor);
         assert_eq!(scroll.get(), initial_scroll);
@@ -643,8 +646,8 @@ fn hover_reports_scrolled_unicode_byte_and_leave_without_selection_or_scroll_cha
         &view,
         &mut object,
         &MouseEvent::Moved {
-            x: point.x as i32,
-            y: point.y as i32,
+            x: point.x,
+            y: point.y,
         }
     ));
     assert_eq!(
@@ -655,8 +658,8 @@ fn hover_reports_scrolled_unicode_byte_and_leave_without_selection_or_scroll_cha
         })
     );
     for event in [
-        MouseEvent::Moved { x: 0, y: 40 },
-        MouseEvent::Exited { x: 500, y: 40 },
+        MouseEvent::Moved { x: 0.0, y: 40.0 },
+        MouseEvent::Exited { x: 500.0, y: 40.0 },
     ] {
         handle_text_view_mouse(&view, &mut object, &event);
         assert_eq!(hits.lock().unwrap().last(), Some(&None));
@@ -760,10 +763,10 @@ fn parent_measurement_probes_do_not_reset_the_committed_editor_scroll() {
         &view,
         &mut object,
         &MouseEvent::Wheel {
-            delta_x: -800,
-            delta_y: -1500,
-            x: 100,
-            y: 60,
+            delta_x: -800.0,
+            delta_y: -1500.0,
+            x: 100.0,
+            y: 60.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         },
@@ -789,22 +792,22 @@ fn selection_drag_cancels_hover_and_does_not_schedule_more_hover_requests() {
     )
     .on_hover(move |hit| observed.lock().unwrap().push(hit));
     let mut object = render_object_with_size(&view, 300.0, 120.0);
-    handle_text_view_mouse(&view, &mut object, &MouseEvent::Moved { x: 25, y: 20 });
+    handle_text_view_mouse(&view, &mut object, &MouseEvent::Moved { x: 25.0, y: 20.0 });
     assert!(hits.lock().unwrap().last().unwrap().is_some());
     handle_text_view_mouse(
         &view,
         &mut object,
         &MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 25,
-            y: 20,
+            x: 25.0,
+            y: 20.0,
             click_count: 1,
         },
     );
     assert_eq!(hits.lock().unwrap().last(), Some(&None));
     let count = hits.lock().unwrap().len();
-    for x in [45, 65, 85] {
-        handle_text_view_mouse(&view, &mut object, &MouseEvent::Moved { x, y: 20 });
+    for x in [45.0, 65.0, 85.0] {
+        handle_text_view_mouse(&view, &mut object, &MouseEvent::Moved { x, y: 20.0 });
     }
     assert_eq!(hits.lock().unwrap().len(), count);
     assert_ne!(view.selection.get().anchor, view.selection.get().caret);
@@ -813,11 +816,11 @@ fn selection_drag_cancels_hover_and_does_not_schedule_more_hover_requests() {
         &mut object,
         &MouseEvent::ButtonReleased {
             button: MouseButton::Left,
-            x: 85,
-            y: 20,
+            x: 85.0,
+            y: 20.0,
             click_count: 1,
         },
     );
-    handle_text_view_mouse(&view, &mut object, &MouseEvent::Moved { x: 90, y: 20 });
+    handle_text_view_mouse(&view, &mut object, &MouseEvent::Moved { x: 90.0, y: 20.0 });
     assert_eq!(hits.lock().unwrap().len(), count + 1);
 }

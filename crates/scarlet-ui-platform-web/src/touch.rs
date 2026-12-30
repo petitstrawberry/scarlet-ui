@@ -4,14 +4,14 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(crate) struct TouchContacts {
-    contacts: BTreeMap<i32, (i32, i32)>,
+    contacts: BTreeMap<i32, (f32, f32)>,
     serial: u64,
     time_ns: u64,
 }
 impl TouchContacts {
     fn frame(
         &mut self,
-        changes: Vec<(i32, TouchPhase, i32, i32)>,
+        changes: Vec<(i32, TouchPhase, f32, f32)>,
         time_ms: f64,
     ) -> Option<TouchFrame> {
         if changes.is_empty() {
@@ -50,8 +50,8 @@ impl TouchContacts {
         &mut self,
         kind: &str,
         id: i32,
-        x: i32,
-        y: i32,
+        x: f32,
+        y: f32,
         time_ms: f64,
     ) -> Option<TouchFrame> {
         let phase = match kind {

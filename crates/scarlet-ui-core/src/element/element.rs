@@ -896,6 +896,12 @@ pub trait Element {
         false
     }
 
+    /// Move keyboard focus to another part of this element, for Tab. Return
+    /// false if there is none in this direction, so that it goes elsewhere.
+    fn move_focus_within(&mut self, _backwards: bool) -> bool {
+        false
+    }
+
     /// Whether this element can receive keyboard focus.
     fn accepts_keyboard_focus(&self) -> bool {
         false

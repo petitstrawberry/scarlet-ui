@@ -33,8 +33,8 @@ fn touch_scroll_reuses_cached_geometry_and_clamps_both_axes() {
             &TouchGesture::Scroll {
                 id: 1,
                 phase: GesturePhase::Started,
-                delta_x: -25,
-                delta_y: -45,
+                delta_x: -25.0,
+                delta_y: -45.0,
             }
         ));
         assert_eq!(object.scroll, TextViewScroll { x: 25.0, y: 45.0 });
@@ -48,15 +48,15 @@ fn touch_scroll_reuses_cached_geometry_and_clamps_both_axes() {
             &TouchGesture::ScrollMomentum {
                 id: 1,
                 phase: GesturePhase::Started,
-                delta_x: 0,
-                delta_y: 0,
+                delta_x: 0.0,
+                delta_y: 0.0,
             }
         ));
         let movement = TouchGesture::ScrollMomentum {
             id: 1,
             phase: GesturePhase::Moved,
-            delta_x: -10_000,
-            delta_y: -10_000,
+            delta_x: -10_000.0,
+            delta_y: -10_000.0,
         };
         assert!(handle_text_view_scroll_gesture(
             &view,
@@ -83,8 +83,8 @@ fn touch_scroll_reuses_cached_geometry_and_clamps_both_axes() {
                 &TouchGesture::Scroll {
                     id: 1,
                     phase,
-                    delta_x: 100,
-                    delta_y: 100,
+                    delta_x: 100.0,
+                    delta_y: 100.0,
                 }
             ));
             assert!(!handle_text_view_scroll_gesture(
@@ -93,8 +93,8 @@ fn touch_scroll_reuses_cached_geometry_and_clamps_both_axes() {
                 &TouchGesture::ScrollMomentum {
                     id: 1,
                     phase,
-                    delta_x: 100,
-                    delta_y: 100,
+                    delta_x: 100.0,
+                    delta_y: 100.0,
                 }
             ));
         }
@@ -119,13 +119,13 @@ fn touch_scroll_reuses_cached_geometry_and_clamps_both_axes() {
         &TouchGesture::ScrollMomentum {
             id: 1,
             phase: GesturePhase::Started,
-            delta_x: 0,
-            delta_y: 0,
+            delta_x: 0.0,
+            delta_y: 0.0,
         }
     ));
 }
 
-fn touch(serial: u64, phase: TouchPhase, y: i32) -> Event {
+fn touch(serial: u64, phase: TouchPhase, y: f32) -> Event {
     Event::TouchFrame(TouchFrame {
         seat_id: 0,
         serial,
@@ -136,7 +136,7 @@ fn touch(serial: u64, phase: TouchPhase, y: i32) -> Event {
             time_ns: serial * 16_000_000,
             id: 7,
             phase,
-            x: 300,
+            x: 300.0,
             y,
             pressure: None,
             touch_major: None,
@@ -208,10 +208,10 @@ fn mounted_touch_frame_pan_and_momentum_preserve_keyboard_selection_and_layout()
 
     // Physical (600,180)->(600,340) at 2x scale, in logical coordinates.
     for (serial, phase, y) in [
-        (1, TouchPhase::Down, 90),
-        (2, TouchPhase::Move, 110),
-        (3, TouchPhase::Move, 140),
-        (4, TouchPhase::Move, 170),
+        (1, TouchPhase::Down, 90.0),
+        (2, TouchPhase::Move, 110.0),
+        (3, TouchPhase::Move, 140.0),
+        (4, TouchPhase::Move, 170.0),
     ] {
         pipeline.handle_event(&touch(serial, phase, y));
         pipeline.render();
@@ -238,7 +238,7 @@ fn mounted_touch_frame_pan_and_momentum_preserve_keyboard_selection_and_layout()
             "idle keyboard avoidance must not undo a pan"
         );
     }
-    pipeline.handle_event(&touch(5, TouchPhase::Up, 170));
+    pipeline.handle_event(&touch(5, TouchPhase::Up, 170.0));
     assert!(
         pipeline.has_active_animation(),
         "zero-delta momentum start must be accepted"

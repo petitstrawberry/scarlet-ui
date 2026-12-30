@@ -160,7 +160,7 @@ impl WindowChrome {
     }
     /// Dispatch a physical-pixel mouse event to ScarletUI's standard controls.
     pub fn mouse(&mut self, event: MouseEvent) -> Vec<WindowEvent> {
-        let logical = |v: i32| (i64::from(v) * 1000 / i64::from(self.scale_milli)) as i32;
+        let logical = |v: f32| v * 1000.0 / self.scale_milli as f32;
         let event = match event {
             MouseEvent::Moved { x, y } => MouseEvent::Moved {
                 x: logical(x),
@@ -298,8 +298,8 @@ mod tests {
             let mut chrome =
                 WindowChrome::new("Controls", width, height, scale, true, true).unwrap();
             chrome.render().unwrap();
-            let x = width as i32 - (10 * scale / 1000) as i32;
-            let y = (inset.top / 2) as i32;
+            let x = (width - 10 * scale / 1000) as f32;
+            let y = (inset.top / 2) as f32;
             let press = chrome.mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
                 x,

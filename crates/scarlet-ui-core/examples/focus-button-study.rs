@@ -28,14 +28,14 @@ fn posture(element: &mut dyn Element, column: usize) {
         element.handle_event(&event, Phase::Target);
     };
     if column == 1 || column == 2 {
-        send(Event::Mouse(MouseEvent::Entered { x: 8, y: 8 }));
-        send(Event::Mouse(MouseEvent::Moved { x: 8, y: 8 }));
+        send(Event::Mouse(MouseEvent::Entered { x: 8.0, y: 8.0 }));
+        send(Event::Mouse(MouseEvent::Moved { x: 8.0, y: 8.0 }));
     }
     if column == 2 {
         send(Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 8,
-            y: 8,
+            x: 8.0,
+            y: 8.0,
             click_count: 1,
         }));
     }

@@ -471,7 +471,7 @@ impl Dock {
         ))
         .alignment(Alignment::Bottom)
         .frame(width, DOCK_HEIGHT)
-        .on_mouse_move(move |x, _| enter.set(Some(x as f32)))
+        .on_mouse_move(move |x, _| enter.set(Some(x)))
         .on_exit(move || leave.set(None))
     }
 
@@ -926,8 +926,8 @@ impl Palette {
 
 #[derive(Clone, Default)]
 struct Pointer {
-    last: Rc<Cell<Option<(i32, i32)>>>,
-    travel: Rc<Cell<i32>>,
+    last: Rc<Cell<Option<(f32, f32)>>>,
+    travel: Rc<Cell<f32>>,
     pinch: Rc<Cell<f32>>,
     /// The event on its way to the scene has been over a control.
     claimed: Rc<Cell<bool>>,
@@ -1014,20 +1014,20 @@ impl Orbit {
         }
         let begin = |x, y| {
             pointer.last.set(Some((x, y)));
-            pointer.travel.set(0);
+            pointer.travel.set(0.0);
             model.world().grab();
         };
-        let drag = |x: i32, y: i32| {
+        let drag = |x: f32, y: f32| {
             if let Some((from_x, from_y)) = pointer.last.replace(Some((x, y))) {
                 let (dx, dy) = (x - from_x, y - from_y);
                 pointer.travel.set(pointer.travel.get() + dx.abs() + dy.abs());
-                model.world().drag(dx as f32, dy as f32);
+                model.world().drag(dx, dy);
             }
         };
-        let end = |x: i32, y: i32| {
+        let end = |x: f32, y: f32| {
             model.world().release();
-            if pointer.last.take().is_some() && pointer.travel.get() < 6 {
-                let found = model.world().body_at(Point::new(x as f32, y as f32));
+            if pointer.last.take().is_some() && pointer.travel.get() < 6.0 {
+                let found = model.world().body_at(Point::new(x, y));
                 if let Some(body) = found {
                     model.run(Command::Visit(body));
                 }
@@ -1035,10 +1035,10 @@ impl Orbit {
         };
         match event {
             Event::Mouse(MouseEvent::ButtonPressed { button: MouseButton::Left, x, y, click_count }) => {
-                if *click_count == 2 && model.world().body_at(Point::new(*x as f32, *y as f32)).is_none() {
+                if *click_count == 2 && model.world().body_at(Point::new(*x, *y)).is_none() {
                     model.run(Command::Overview);
                 }
-                if cfg!(target_os = "macos") && *y < (HEADER + HEADER_HEIGHT) as i32 {
+                if cfg!(target_os = "macos") && *y < HEADER + HEADER_HEIGHT {
                     self.move_window.set(true);
                     return true;
                 }
@@ -1050,7 +1050,7 @@ impl Orbit {
                     drag(*x, *y);
                     return true;
                 }
-                model.world().hover(Some(Point::new(*x as f32, *y as f32)));
+                model.world().hover(Some(Point::new(*x, *y)));
                 false
             }
             Event::Mouse(MouseEvent::Exited { .. }) => {
@@ -1067,7 +1067,7 @@ impl Orbit {
                 true
             }
             Event::Mouse(MouseEvent::Wheel { delta_y, .. }) => {
-                model.world().zoom((*delta_y as f32 * -0.0032).clamp(-0.35, 0.35));
+                model.world().zoom((*delta_y * -0.0032).clamp(-0.35, 0.35));
                 true
             }
             Event::Touch(change) => {

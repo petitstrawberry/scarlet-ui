@@ -1305,8 +1305,8 @@ fn coalesce_trackpad_moved_for_batch(
         source: ScrollSource::Trackpad,
     })) = pending.as_mut()
     {
-        *pending_delta_x = pending_delta_x.saturating_add(delta_x);
-        *pending_delta_y = pending_delta_y.saturating_add(delta_y);
+        *pending_delta_x += delta_x;
+        *pending_delta_y += delta_y;
         *pending_x = x;
         *pending_y = y;
         if crate::debug::wheel_log_enabled() {
@@ -1345,8 +1345,8 @@ fn coalesce_relative_motion_for_batch(pending: &mut Option<Event>, event: Event)
         dy: pending_dy,
     })) = pending.as_mut()
     {
-        *pending_dx = pending_dx.saturating_add(dx);
-        *pending_dy = pending_dy.saturating_add(dy);
+        *pending_dx += dx;
+        *pending_dy += dy;
     } else if pending.is_some() {
         return Some(event);
     } else {
@@ -3480,8 +3480,8 @@ mod tests {
                     time_ns: 1,
                     id: 7,
                     phase,
-                    x: 60,
-                    y: 40,
+                    x: 60.0,
+                    y: 40.0,
                     pressure: None,
                     touch_major: None,
                 }],
@@ -3526,8 +3526,8 @@ mod tests {
                     time_ns: serial * 1_000_000,
                     id: 7,
                     phase,
-                    x: 10,
-                    y: 10,
+                    x: 10.0,
+                    y: 10.0,
                     pressure: None,
                     touch_major: None,
                 }],
@@ -3541,13 +3541,13 @@ mod tests {
             (touch(4, TouchPhase::Up), true),
             (touch(5, TouchPhase::Down), true),
             (touch(6, TouchPhase::Cancel), true),
-            (Event::Mouse(MouseEvent::Moved { x: 20, y: 10 }), false),
+            (Event::Mouse(MouseEvent::Moved { x: 20.0, y: 10.0 }), false),
             (
                 Event::Mouse(MouseEvent::ButtonReleased {
                     button: crate::event::MouseButton::Left,
                     click_count: 1,
-                    x: 20,
-                    y: 10,
+                    x: 20.0,
+                    y: 10.0,
                 }),
                 true,
             ),
@@ -4686,18 +4686,18 @@ mod tests {
         assert_eq!(&*suspended_changes.borrow(), &[true, false]);
     }
 
-    fn wheel(delta_y: i32, phase: WheelPhase, source: ScrollSource) -> Event {
+    fn wheel(delta_y: f32, phase: WheelPhase, source: ScrollSource) -> Event {
         Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
+            delta_x: 0.0,
             delta_y,
-            x: 10,
-            y: 20,
+            x: 10.0,
+            y: 20.0,
             phase,
             source,
         })
     }
 
-    fn trackpad_moved(delta_x: i32, delta_y: i32, x: i32, y: i32) -> Event {
+    fn trackpad_moved(delta_x: f32, delta_y: f32, x: f32, y: f32) -> Event {
         Event::Mouse(MouseEvent::Wheel {
             delta_x,
             delta_y,
@@ -4708,7 +4708,7 @@ mod tests {
         })
     }
 
-    fn relative_motion(dx: i32, dy: i32) -> Event {
+    fn relative_motion(dx: f32, dy: f32) -> Event {
         Event::Mouse(MouseEvent::RelativeMotion { dx, dy })
     }
 
@@ -4716,22 +4716,29 @@ mod tests {
     fn app_loop_coalesces_consecutive_relative_motion_events() {
         let mut pending = None;
 
-        assert!(coalesce_relative_motion_for_batch(&mut pending, relative_motion(3, -2)).is_none());
-        assert!(coalesce_relative_motion_for_batch(&mut pending, relative_motion(-1, 5)).is_none());
+        assert!(
+            coalesce_relative_motion_for_batch(&mut pending, relative_motion(3.0, -2.0)).is_none()
+        );
+        assert!(
+            coalesce_relative_motion_for_batch(&mut pending, relative_motion(-1.0, 5.0)).is_none()
+        );
 
         assert!(matches!(
             pending.take(),
-            Some(Event::Mouse(MouseEvent::RelativeMotion { dx: 2, dy: 3 }))
+            Some(Event::Mouse(MouseEvent::RelativeMotion {
+                dx: 2.0,
+                dy: 3.0
+            }))
         ));
     }
 
     #[test]
     fn app_loop_keeps_relative_motion_ordered_around_other_events() {
-        let mut pending = Some(relative_motion(4, 1));
+        let mut pending = Some(relative_motion(4.0, 1.0));
         let button = Event::Mouse(MouseEvent::ButtonPressed {
             button: crate::event::MouseButton::Left,
-            x: 10,
-            y: 20,
+            x: 10.0,
+            y: 20.0,
             click_count: 1,
         });
 
@@ -4741,7 +4748,10 @@ mod tests {
         ));
         assert!(matches!(
             pending,
-            Some(Event::Mouse(MouseEvent::RelativeMotion { dx: 4, dy: 1 }))
+            Some(Event::Mouse(MouseEvent::RelativeMotion {
+                dx: 4.0,
+                dy: 1.0
+            }))
         ));
     }
 
@@ -4750,21 +4760,29 @@ mod tests {
         let mut pending = None;
 
         assert!(
-            coalesce_trackpad_moved_for_batch(&mut pending, trackpad_moved(1, 4, 10, 20), true,)
-                .is_none()
+            coalesce_trackpad_moved_for_batch(
+                &mut pending,
+                trackpad_moved(1.0, 4.0, 10.0, 20.0),
+                true,
+            )
+            .is_none()
         );
         assert!(
-            coalesce_trackpad_moved_for_batch(&mut pending, trackpad_moved(2, 7, 30, 40), true,)
-                .is_none()
+            coalesce_trackpad_moved_for_batch(
+                &mut pending,
+                trackpad_moved(2.0, 7.0, 30.0, 40.0),
+                true,
+            )
+            .is_none()
         );
 
         assert!(matches!(
             pending.take(),
             Some(Event::Mouse(MouseEvent::Wheel {
-                delta_x: 3,
-                delta_y: 11,
-                x: 30,
-                y: 40,
+                delta_x: 3.0,
+                delta_y: 11.0,
+                x: 30.0,
+                y: 40.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }))
@@ -4778,7 +4796,7 @@ mod tests {
         assert!(
             coalesce_trackpad_moved_for_batch(
                 &mut pending,
-                wheel(4, WheelPhase::Started, ScrollSource::Trackpad),
+                wheel(4.0, WheelPhase::Started, ScrollSource::Trackpad),
                 true,
             )
             .is_some()
@@ -4786,13 +4804,17 @@ mod tests {
         assert!(pending.is_none());
 
         assert!(
-            coalesce_trackpad_moved_for_batch(&mut pending, trackpad_moved(0, 5, 10, 20), true,)
-                .is_none()
+            coalesce_trackpad_moved_for_batch(
+                &mut pending,
+                trackpad_moved(0.0, 5.0, 10.0, 20.0),
+                true,
+            )
+            .is_none()
         );
         assert!(
             coalesce_trackpad_moved_for_batch(
                 &mut pending,
-                wheel(0, WheelPhase::Ended, ScrollSource::Trackpad),
+                wheel(0.0, WheelPhase::Ended, ScrollSource::Trackpad),
                 true,
             )
             .is_some()
@@ -4803,7 +4825,7 @@ mod tests {
         assert!(
             coalesce_trackpad_moved_for_batch(
                 &mut pending,
-                wheel(7, WheelPhase::Moved, ScrollSource::Wheel),
+                wheel(7.0, WheelPhase::Moved, ScrollSource::Wheel),
                 true,
             )
             .is_some()
@@ -4816,12 +4838,16 @@ mod tests {
         let mut pending = None;
 
         assert!(matches!(
-            coalesce_trackpad_moved_for_batch(&mut pending, trackpad_moved(1, 4, 10, 20), false,),
+            coalesce_trackpad_moved_for_batch(
+                &mut pending,
+                trackpad_moved(1.0, 4.0, 10.0, 20.0),
+                false,
+            ),
             Some(Event::Mouse(MouseEvent::Wheel {
-                delta_x: 1,
-                delta_y: 4,
-                x: 10,
-                y: 20,
+                delta_x: 1.0,
+                delta_y: 4.0,
+                x: 10.0,
+                y: 20.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }))

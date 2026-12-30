@@ -153,8 +153,8 @@ fn dragging_the_slider_of_one_component_leaves_another_alone() {
     dragged.handle_event(
         &Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 150,
-            y: 10,
+            x: 150.0,
+            y: 10.0,
             click_count: 1,
         }),
         Phase::Target,

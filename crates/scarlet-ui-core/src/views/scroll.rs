@@ -34,7 +34,8 @@ use core::marker::PhantomData;
 const DEFAULT_AXIS_LOCK_RATIO: f32 = 1.35;
 const DEFAULT_AXIS_LOCK_MIN_DELTA: f32 = 2.0;
 const DEFAULT_EXCLUSIVE_AXIS_LOCK_RATIO: f32 = 4.0;
-const DEFAULT_EXCLUSIVE_AXIS_LOCK_MIN_DELTA: f32 = 1.0;
+/// None, as a slow gesture on a touchpad moves by parts of a pixel at a time.
+const DEFAULT_EXCLUSIVE_AXIS_LOCK_MIN_DELTA: f32 = 0.0;
 /// What a wheel that turns in notches is multiplied by. Touchpads say how far to
 /// move, as do browsers, and move by just that unless a view chose otherwise.
 const DEFAULT_WHEEL_SENSITIVITY: f32 = 0.25;
@@ -379,7 +380,8 @@ impl<V: View> ScrollView<V> {
     /// # Arguments
     ///
     /// * `ratio` - Required dominant ratio for the enabled axis.
-    /// * `min_delta` - Minimum enabled-axis delta before scrolling applies.
+    /// * `min_delta` - Minimum enabled-axis delta before scrolling applies. It is
+    ///   `0.0` unless set. One event of a touchpad can move by less than a pixel.
     ///
     /// # Returns
     ///
@@ -1114,9 +1116,9 @@ impl<V: View> ScrollViewRenderObject<V> {
         }
     }
 
-    fn normalized_wheel_delta(&self, delta_x: i32, delta_y: i32, scale: f32) -> (f32, f32) {
-        let raw_x = delta_x as f32 * self.horizontal_wheel_direction.multiplier();
-        let raw_y = delta_y as f32 * self.vertical_wheel_direction.multiplier();
+    fn normalized_wheel_delta(&self, delta_x: f32, delta_y: f32, scale: f32) -> (f32, f32) {
+        let raw_x = delta_x * self.horizontal_wheel_direction.multiplier();
+        let raw_y = delta_y * self.vertical_wheel_direction.multiplier();
 
         match self.axes {
             ScrollAxis::Both if self.axis_lock_ratio > 1.0 => {
@@ -1182,12 +1184,12 @@ impl<V: View> ScrollViewRenderObject<V> {
                 ScrollAxis::Vertical => {
                     return (
                         0.0,
-                        delta_y as f32 * self.vertical_wheel_direction.multiplier() * scale,
+                        delta_y * self.vertical_wheel_direction.multiplier() * scale,
                     );
                 }
                 ScrollAxis::Horizontal => {
                     return (
-                        delta_x as f32 * self.horizontal_wheel_direction.multiplier() * scale,
+                        delta_x * self.horizontal_wheel_direction.multiplier() * scale,
                         0.0,
                     );
                 }
@@ -1897,7 +1899,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         let old_scrollbar_active = self.scrollbar_active;
 
         let (scaled_x, scaled_y) = if direct_touch {
-            (delta_x as f32, delta_y as f32)
+            (delta_x, delta_y)
         } else {
             let Event::Mouse(mouse) = event else {
                 return false;
@@ -2155,47 +2157,47 @@ mod tests {
             Event::Mouse(MouseEvent::Wheel {
                 delta_x: x,
                 delta_y: y,
-                x: 10,
-                y: 10,
+                x: 10.0,
+                y: 10.0,
                 phase,
                 source,
             })
         };
         assert!(object.handle_event(
-            &event(0, -20, WheelPhase::Started, ScrollSource::Trackpad),
+            &event(0.0, -20.0, WheelPhase::Started, ScrollSource::Trackpad),
             Phase::Target
         ));
         for _ in 0..10 {
             assert!(object.handle_event(
-                &event(4, -8, WheelPhase::Moved, ScrollSource::Trackpad),
+                &event(4.0, -8.0, WheelPhase::Moved, ScrollSource::Trackpad),
                 Phase::Target
             ));
         }
         assert_eq!(object.offset(), (0.0, 100.0));
         // Discrete wheels still use per-event axis matching.
         assert!(!object.handle_event(
-            &event(4, -8, WheelPhase::Moved, ScrollSource::Wheel),
+            &event(4.0, -8.0, WheelPhase::Moved, ScrollSource::Wheel),
             Phase::Target
         ));
         object.handle_event(
-            &event(0, 0, WheelPhase::Ended, ScrollSource::Trackpad),
+            &event(0.0, 0.0, WheelPhase::Ended, ScrollSource::Trackpad),
             Phase::Target,
         );
         assert!(!object.handle_event(
-            &event(4, -8, WheelPhase::Started, ScrollSource::Trackpad),
+            &event(4.0, -8.0, WheelPhase::Started, ScrollSource::Trackpad),
             Phase::Target
         ));
         assert_eq!(object.offset(), (0.0, 100.0));
         assert!(object.handle_event(
-            &event(0, -20, WheelPhase::Moved, ScrollSource::Trackpad),
+            &event(0.0, -20.0, WheelPhase::Moved, ScrollSource::Trackpad),
             Phase::Target
         ));
         object.handle_event(
-            &event(0, 0, WheelPhase::Cancelled, ScrollSource::Trackpad),
+            &event(0.0, 0.0, WheelPhase::Cancelled, ScrollSource::Trackpad),
             Phase::Target,
         );
         assert!(!object.handle_event(
-            &event(4, -8, WheelPhase::Moved, ScrollSource::Trackpad),
+            &event(4.0, -8.0, WheelPhase::Moved, ScrollSource::Trackpad),
             Phase::Target
         ));
     }
@@ -2208,10 +2210,10 @@ mod tests {
             for phase in [WheelPhase::Started, WheelPhase::Moved] {
                 object.handle_event(
                     &Event::Mouse(MouseEvent::Wheel {
-                        delta_x: 0,
-                        delta_y: -32,
-                        x: 10,
-                        y: 10,
+                        delta_x: 0.0,
+                        delta_y: -32.0,
+                        x: 10.0,
+                        y: 10.0,
                         phase,
                         source,
                     }),
@@ -2247,10 +2249,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -80,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -80.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2260,10 +2262,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -10_000,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -10_000.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2273,10 +2275,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: 80,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: 80.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2296,10 +2298,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -80,
-                delta_y: -10,
-                x: 10,
-                y: 10,
+                delta_x: -80.0,
+                delta_y: -10.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2320,10 +2322,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 100,
-                delta_y: 0,
-                x: 10,
-                y: 10,
+                delta_x: 100.0,
+                delta_y: 0.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2333,10 +2335,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -50,
-                delta_y: 0,
-                x: 10,
-                y: 10,
+                delta_x: -50.0,
+                delta_y: 0.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2356,10 +2358,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -80,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -80.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2369,10 +2371,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -8,
-                delta_y: -40,
-                x: 10,
-                y: 10,
+                delta_x: -8.0,
+                delta_y: -40.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2382,10 +2384,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -28,
-                delta_y: -8,
-                x: 10,
-                y: 10,
+                delta_x: -28.0,
+                delta_y: -8.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2395,10 +2397,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -4,
-                delta_y: 0,
-                x: 10,
-                y: 10,
+                delta_x: -4.0,
+                delta_y: 0.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2408,10 +2410,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -80,
-                delta_y: -8,
-                x: 10,
-                y: 10,
+                delta_x: -80.0,
+                delta_y: -8.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2431,10 +2433,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -80,
-                delta_y: 0,
-                x: 10,
-                y: 10,
+                delta_x: -80.0,
+                delta_y: 0.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2444,10 +2446,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -40,
-                delta_y: -8,
-                x: 10,
-                y: 10,
+                delta_x: -40.0,
+                delta_y: -8.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2457,10 +2459,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -8,
-                delta_y: -28,
-                x: 10,
-                y: 10,
+                delta_x: -8.0,
+                delta_y: -28.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2470,10 +2472,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -4,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -4.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2483,10 +2485,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -8,
-                delta_y: -80,
-                x: 10,
-                y: 10,
+                delta_x: -8.0,
+                delta_y: -80.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2506,10 +2508,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: 40,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: 40.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2519,10 +2521,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -100,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -100.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2532,10 +2534,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -40,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -40.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2555,10 +2557,10 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -40,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -40.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2740,10 +2742,10 @@ mod tests {
         ));
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -200,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -200.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2800,10 +2802,10 @@ mod tests {
         outer.layout(LayoutConstraints::tight(100.0, 100.0));
 
         let wheel = Event::Mouse(MouseEvent::Wheel {
-            delta_x: -8,
-            delta_y: -40,
-            x: 10,
-            y: 10,
+            delta_x: -8.0,
+            delta_y: -40.0,
+            x: 10.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         });
@@ -2837,10 +2839,10 @@ mod tests {
         outer.layout(LayoutConstraints::tight(100.0, 100.0));
 
         let wheel = Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -32,
-            x: 10,
-            y: 10,
+            delta_x: 0.0,
+            delta_y: -32.0,
+            x: 10.0,
+            y: 10.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         });
@@ -2893,10 +2895,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -40,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -40.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }),
@@ -2906,10 +2908,10 @@ mod tests {
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: 0,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: 0.0,
+                x: 10.0,
+                y: 10.0,
                 phase: WheelPhase::Ended,
                 source: ScrollSource::Trackpad,
             }),

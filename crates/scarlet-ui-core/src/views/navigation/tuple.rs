@@ -5,6 +5,7 @@
 
 use super::NavigationHeader;
 use crate::view::View;
+use crate::views::Badge;
 use crate::views::navigation::link::NavigationLink;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -98,6 +99,11 @@ pub trait NavigationLinkTuple {
     fn get_header(&self, _index: usize) -> Option<NavigationHeader> {
         None
     }
+
+    /// The badge of a link, if there is one to show.
+    fn get_badge(&self, _index: usize) -> Option<Badge> {
+        None
+    }
 }
 
 // Import Icon type for use in trait methods
@@ -126,6 +132,10 @@ impl<const N: usize> NavigationLinkTuple for [NavigationLink; N] {
 
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
         self[index].header.clone()
+    }
+
+    fn get_badge(&self, index: usize) -> Option<Badge> {
+        self[index].badge.clone()
     }
 }
 
@@ -160,6 +170,10 @@ impl NavigationLinkTuple for (NavigationLink,) {
 
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
         [&self.0][index].header.clone()
+    }
+
+    fn get_badge(&self, index: usize) -> Option<Badge> {
+        [&self.0][index].badge.clone()
     }
 
     fn get_label(&self, index: usize) -> &str {
@@ -199,6 +213,10 @@ impl NavigationLinkTuple for (NavigationLink, NavigationLink) {
 
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
         [&self.0, &self.1][index].header.clone()
+    }
+
+    fn get_badge(&self, index: usize) -> Option<Badge> {
+        [&self.0, &self.1][index].badge.clone()
     }
 
     fn get_label(&self, index: usize) -> &str {
@@ -242,6 +260,10 @@ impl NavigationLinkTuple for (NavigationLink, NavigationLink, NavigationLink) {
 
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
         [&self.0, &self.1, &self.2][index].header.clone()
+    }
+
+    fn get_badge(&self, index: usize) -> Option<Badge> {
+        [&self.0, &self.1, &self.2][index].badge.clone()
     }
 
     fn get_label(&self, index: usize) -> &str {
@@ -296,6 +318,10 @@ impl NavigationLinkTuple
 
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
         [&self.0, &self.1, &self.2, &self.3][index].header.clone()
+    }
+
+    fn get_badge(&self, index: usize) -> Option<Badge> {
+        [&self.0, &self.1, &self.2, &self.3][index].badge.clone()
     }
 
     fn get_label(&self, index: usize) -> &str {
@@ -357,6 +383,12 @@ impl NavigationLinkTuple
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
         [&self.0, &self.1, &self.2, &self.3, &self.4, &self.5][index]
             .header
+            .clone()
+    }
+
+    fn get_badge(&self, index: usize) -> Option<Badge> {
+        [&self.0, &self.1, &self.2, &self.3, &self.4, &self.5][index]
+            .badge
             .clone()
     }
 
@@ -429,6 +461,12 @@ impl NavigationLinkTuple
             .clone()
     }
 
+    fn get_badge(&self, index: usize) -> Option<Badge> {
+        [&self.0, &self.1, &self.2, &self.3, &self.4][index]
+            .badge
+            .clone()
+    }
+
     fn get_label(&self, index: usize) -> &str {
         match index {
             0 => self.0.label(),
@@ -495,6 +533,14 @@ impl NavigationLinkTuple
             &self.0, &self.1, &self.2, &self.3, &self.4, &self.5, &self.6,
         ][index]
             .header
+            .clone()
+    }
+
+    fn get_badge(&self, index: usize) -> Option<Badge> {
+        [
+            &self.0, &self.1, &self.2, &self.3, &self.4, &self.5, &self.6,
+        ][index]
+            .badge
             .clone()
     }
     fn get_label(&self, index: usize) -> &str {

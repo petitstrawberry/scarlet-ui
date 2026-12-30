@@ -828,8 +828,8 @@ fn render_object_with_size(view: &TextView, width: f32, height: f32) -> TextView
     render_object
 }
 
-fn text_x(prefix: &str) -> i32 {
-    (8.0 + graphics::measure_text_sized(prefix, 14.0).0 as f32 + 1.0) as i32
+fn text_x(prefix: &str) -> f32 {
+    8.0 + graphics::measure_text_sized(prefix, 14.0).0 as f32 + 1.0
 }
 
 #[test]
@@ -1383,7 +1383,7 @@ fn mouse_single_click_positions_caret_and_collapses_selection() {
         &MouseEvent::ButtonPressed {
             button: MouseButton::Left,
             x: text_x("ab"),
-            y: 10,
+            y: 10.0,
             click_count: 1,
         }
     ));
@@ -1400,9 +1400,9 @@ fn a_selection_can_start_in_the_empty_space_around_the_text() {
     let selection = State::new(StateId::new(237), TextSelection::collapsed(4));
     let view = TextView::new(text, selection.clone()).line_numbers(true);
     let mut object = render_object_with_size(&view, 240.0, 120.0);
-    let left = object.layout.text_origin_x as i32;
+    let left = object.layout.text_origin_x;
     let button = MouseButton::Left;
-    let mut drag = |from: (i32, i32), to: (i32, i32)| {
+    let mut drag = |from: (f32, f32), to: (f32, f32)| {
         let (x, y) = from;
         let press = MouseEvent::ButtonPressed {
             button,
@@ -1427,12 +1427,18 @@ fn a_selection_can_start_in_the_empty_space_around_the_text() {
         (start, selection.get())
     };
     // Below the last line, up to the first.
-    let (start, end) = drag((left + 5, 110), (left, 10));
+    let (start, end) = drag((left + 5.0, 110.0), (left, 10.0));
     assert_eq!(start, TextSelection::collapsed(9));
     assert_eq!((end.anchor.byte, end.caret.byte), (9, 0));
     // Above the first line, and beside the numbers.
-    assert_eq!(drag((left, 1), (left, 1)).0, TextSelection::collapsed(0));
-    assert_eq!(drag((1, 10), (1, 10)).0, TextSelection::collapsed(0));
+    assert_eq!(
+        drag((left, 1.0), (left, 1.0)).0,
+        TextSelection::collapsed(0)
+    );
+    assert_eq!(
+        drag((1.0, 10.0), (1.0, 10.0)).0,
+        TextSelection::collapsed(0)
+    );
 }
 
 #[test]
@@ -1446,7 +1452,7 @@ fn touch_tap_positions_caret_without_starting_mouse_selection() {
         &view,
         &mut render_object,
         text_x("ab"),
-        10,
+        10.0,
         false,
     ));
     assert_eq!(selection.get(), TextSelection::collapsed(2));
@@ -1466,7 +1472,7 @@ fn mouse_double_click_selects_word_under_cursor() {
         &MouseEvent::ButtonPressed {
             button: MouseButton::Left,
             x: text_x("hello wo"),
-            y: 10,
+            y: 10.0,
             click_count: 2,
         }
     ));
@@ -1482,14 +1488,14 @@ fn mouse_triple_click_selects_full_line_without_newline() {
     let selection = State::new(StateId::new(237), TextSelection::collapsed(0));
     let view = TextView::new(text, selection.clone());
     let mut render_object = render_object_with_size(&view, 240.0, 120.0);
-    let second_line_y = (8.0 + render_object.layout.line_height + 1.0) as i32;
+    let second_line_y = 8.0 + render_object.layout.line_height + 1.0;
 
     assert!(handle_text_view_mouse(
         &view,
         &mut render_object,
         &MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 8,
+            x: 8.0,
             y: second_line_y,
             click_count: 3,
         }
@@ -1513,7 +1519,7 @@ fn mouse_drag_extends_selection_and_release_clears_dragging() {
         &MouseEvent::ButtonPressed {
             button: MouseButton::Left,
             x: text_x("a"),
-            y: 10,
+            y: 10.0,
             click_count: 1,
         }
     ));
@@ -1524,7 +1530,7 @@ fn mouse_drag_extends_selection_and_release_clears_dragging() {
         &mut render_object,
         &MouseEvent::Moved {
             x: text_x("abcd"),
-            y: 10,
+            y: 10.0,
         }
     ));
     assert_eq!(render_object.selection.anchor, anchor);
@@ -1537,7 +1543,7 @@ fn mouse_drag_extends_selection_and_release_clears_dragging() {
         &MouseEvent::ButtonReleased {
             button: MouseButton::Left,
             x: text_x("abcd"),
-            y: 10,
+            y: 10.0,
             click_count: 1,
         }
     ));
@@ -1559,10 +1565,10 @@ fn mouse_wheel_scrolls_vertically_and_clamps() {
         &view,
         &mut render_object,
         &MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -10_000,
-            x: 0,
-            y: 0,
+            delta_x: 0.0,
+            delta_y: -10_000.0,
+            x: 0.0,
+            y: 0.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }
@@ -1591,10 +1597,10 @@ fn mouse_wheel_scrolls_horizontally_without_wrapping() {
         &view,
         &mut render_object,
         &MouseEvent::Wheel {
-            delta_x: -40,
-            delta_y: 0,
-            x: 0,
-            y: 0,
+            delta_x: -40.0,
+            delta_y: 0.0,
+            x: 0.0,
+            y: 0.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }
