@@ -634,6 +634,20 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// Whether a finger that moves sideways scrolls this object, which then
+    /// goes before a row around it that can be swiped.
+    #[doc(hidden)]
+    fn scrolls_sideways(&self) -> bool {
+        false
+    }
+
+    /// Whether this is a row that a swipe pushes aside. It is told with a
+    /// cancelled press of the contact `u64::MAX` when something else is used.
+    #[doc(hidden)]
+    fn can_be_swiped(&self) -> bool {
+        false
+    }
+
     /// Direction in which this control can claim a drag from `local_point`.
     fn touch_drag_axis(&self, _local_point: Point) -> Option<crate::event::TouchDragAxis> {
         None

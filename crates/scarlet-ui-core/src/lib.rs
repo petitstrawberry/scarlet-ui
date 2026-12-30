@@ -206,6 +206,7 @@ pub use views::{
     PickerStyle, SearchField, Spinner, StepValue, Stepper,
 };
 pub use views::{DraggableView, DropDestinationView};
+pub use views::{SwipeAction, SwipeActions, SwipeActionsView};
 pub use views::{
     EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,
     TextSelection, TextStyleSpan, TextView, TextViewHit, TextViewRenderObject, TextViewScroll,
@@ -295,6 +296,7 @@ pub mod prelude {
         SplitAxisPolicy, SplitView, Surface, SurfaceRole, SurfaceStyle, Text, TextField, TextStyle,
         TextTone, VStack, Window, WindowContentLayout, WindowShadow, ZStack,
     };
+    pub use crate::views::{SwipeAction, SwipeActions};
     pub use crate::views::{
         Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, NumberField, Picker,
         PickerStyle, SearchField, Spinner, Stepper,

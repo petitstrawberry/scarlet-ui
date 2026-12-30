@@ -1617,6 +1617,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         moved || old_allowance != self.text_input_allowance
     }
 
+    fn scrolls_sideways(&self) -> bool {
+        self.axes.allows_x() && self.max_offset_x() > 0.0
+    }
+
     fn accepts_touch_scroll(&self) -> bool {
         (self.axes.allows_x() && self.max_offset_x() > 0.0)
             || (self.axes.allows_y() && self.max_offset_y() > 0.0)

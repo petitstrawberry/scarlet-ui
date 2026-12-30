@@ -99,6 +99,8 @@ pub struct EventDispatcher {
     /// so a parent scroll view does not lose capture to a nested child that
     /// slides under the cursor mid-gesture.
     wheel_target: Option<ElementId>,
+    /// The row that was pushed aside last.
+    swiped: Option<ElementId>,
     wheel_path: Vec<ElementId>,
     hit_path_scratch: Vec<ElementId>,
     path_spaces_scratch: Vec<Space>,
@@ -175,6 +177,7 @@ impl EventDispatcher {
             captured_id: None,
             captured_path: Vec::new(),
             captured_point: None,
+            swiped: None,
             wheel_target: None,
             wheel_path: Vec::new(),
             hit_path_scratch: Vec::new(),
@@ -567,14 +570,20 @@ impl EventDispatcher {
                     })
                 });
                 let spaces = Self::path_spaces(element_tree, &path);
+                let (mut scrolls_sideways, mut is_swipe) = (false, false);
                 let drag_axis = path.iter().zip(&spaces).rev().find_map(|(id, space)| {
+                    let object = element_tree.find_event_target(*id)?.render_object()?;
+                    if object.can_be_swiped() && scrolls_sideways {
+                        return None;
+                    }
+                    scrolls_sideways |= object.scrolls_sideways();
                     let flat = space.flat_point(point);
                     let local = Point::new(flat.x - space.origin.x, flat.y - space.origin.y);
-                    element_tree
-                        .find_event_target(*id)
-                        .and_then(|element| element.render_object())
-                        .and_then(|object| object.touch_drag_axis(local))
+                    let axis = object.touch_drag_axis(local)?;
+                    is_swipe = object.can_be_swiped();
+                    Some(axis)
                 });
+                self.close_swiped(element_tree, Some(&path));
                 if let Some(focus_id) = element_tree.nearest_focusable_in_path(&path)
                     && let Some(focus_path) = element_tree.find_path_ids(focus_id)
                 {
@@ -600,7 +609,8 @@ impl EventDispatcher {
                         .keeps_touch_press_within_bounds()
                         .then(|| space.to_window(Rect::new(space.origin, element.bounds().size)))
                 });
-                if drag_axis.is_none() && press_repeat.is_none() {
+                // A finger that rests on a row can still move it.
+                if (drag_axis.is_none() || is_swipe) && press_repeat.is_none() {
                     self.arm_drag(element_tree, &path, None, point, Some(change));
                 }
                 self.touch_routes.push(TouchRoute {
@@ -785,6 +795,11 @@ impl EventDispatcher {
                     &Event::TouchGesture(gesture),
                 );
                 handled |= consumed;
+                if matches!(gesture, TouchGesture::Drag { .. })
+                    && let Some(consumer) = consumer
+                {
+                    self.remember_swiped(element_tree, consumer);
+                }
                 if let TouchGesture::Scroll { phase, .. } = gesture
                     && matches!(phase, GesturePhase::Started | GesturePhase::Moved)
                     && let Some(consumer) = consumer
@@ -829,6 +844,27 @@ impl EventDispatcher {
             }
         }
         handled
+    }
+
+    fn remember_swiped(&mut self, element_tree: &mut ElementTree, id: ElementId) {
+        let object =
+            (element_tree.find_event_target(id)).and_then(|element| element.render_object());
+        if object.is_some_and(|object| object.can_be_swiped()) {
+            self.swiped = Some(id);
+        }
+    }
+
+    /// Put a row back that was pushed aside, unless the input is for it.
+    fn close_swiped(&mut self, element_tree: &mut ElementTree, path: Option<&[ElementId]>) {
+        if self
+            .swiped
+            .is_some_and(|id| !path.is_some_and(|path| path.contains(&id)))
+            && let Some(id) = self.swiped.take()
+            && let Some(row) = element_tree.find_event_target(id)
+        {
+            let gesture = TouchGesture::CancelPress { id: u64::MAX };
+            row.handle_event(&Event::TouchGesture(gesture), Phase::Target);
+        }
     }
 
     fn begin_momentum(
@@ -1101,6 +1137,10 @@ impl EventDispatcher {
                                 Self::wheel_capture_path_for_event(element_tree, &hit_path, event)
                         {
                             self.wheel_target = capture_path.last().copied();
+                            if let Some(target) = self.wheel_target {
+                                self.close_swiped(element_tree, Some(&capture_path));
+                                self.remember_swiped(element_tree, target);
+                            }
                             wheel_target_locked = true;
                             if crate::debug::wheel_log_enabled() {
                                 crate::logln!("[Wheel] acquire target={:?}", self.wheel_target);
@@ -1122,6 +1162,10 @@ impl EventDispatcher {
         } else {
             self.hit_test_with_path_ids(element_tree, point)
         };
+
+        if matches!(event, crate::event::MouseEvent::ButtonPressed { .. }) {
+            self.close_swiped(element_tree, path.as_deref());
+        }
 
         // Hover follows the pointer's real hit path, independently from the
         // path used for button capture below. A captured press still receives

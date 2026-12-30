@@ -127,6 +127,47 @@ GridView::new(photos, selected, 4, 120.0, |_, photo: Photo, _| {
 .on_reach_end(load_more)
 ```
 
+## Commands beside a row
+
+`swipe_actions` puts buttons beside a row that appear when people push it aside,
+with a finger or with two on a trackpad:
+
+```rust
+let list = ListView::new(mails.clone(), selected, 56.0, move |_, mail: Mail, _| {
+    let (id, mails) = (mail.id, mails.clone());
+    mail_row(mail)
+        .swipe_actions(
+            SwipeActions::new()
+                .leading([SwipeAction::new("Read", move || mark_as_read(id))])
+                .trailing([
+                    SwipeAction::new("Delete", move || {
+                        mails.update(|mails| mails.retain(|mail| mail.id != id));
+                    })
+                    .destructive(),
+                    SwipeAction::new("Archive", move || archive(id)),
+                ])
+                .full_swipe(true),
+        )
+        .key(id)
+});
+```
+
+The first action of a side is the one at the edge. With `full_swipe(true)`, a
+finger that pushes the row most of the way runs that one at once; use it for what
+can be undone. A trackpad only uncovers the buttons, since its movement goes on
+after the fingers have left it. A press anywhere else and scrolling put the row
+back. Give the rows a `key`, so that a row that is open does not show another item
+when the collection changes.
+
+Not everybody can swipe. The same commands are in the
+[context menu](CONTEXT_MENUS.md) of the row, which screen readers offer to open.
+That menu takes the place of one around the list, so do not use
+both. A mouse uncovers nothing.
+
+Scrolling the list works as before, and so does a view in the row that scrolls
+sideways. Rows that people [move](#changing-the-order) can have commands too. In
+browsers, trackpads cannot be told from wheels, so there it takes a finger.
+
 ## Footer
 
 `footer` shows a view below the last item, which scrolls with the items. Use it

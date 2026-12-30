@@ -652,6 +652,8 @@ const PLANETS: [Planet; 8] = [
     planet("Neptune", "Ice giant", 24_622, 16),
 ];
 
+const SONGS: [&str; 5] = ["Overture", "Nocturne", "Waltz", "Scherzo", "Finale"];
+
 /// What is in a place of the tree.
 fn places_in(place: &str) -> Vec<&'static str> {
     match place {
@@ -1045,10 +1047,7 @@ impl WidgetFactory {
             ),
             toasts: State::new(StateId::new(45), Vec::new()),
             query: State::new(StateId::new(46), String::new()),
-            songs: State::new(
-                StateId::new(47),
-                vec!["Overture", "Nocturne", "Waltz", "Scherzo", "Finale"],
-            ),
+            songs: State::new(StateId::new(47), SONGS.to_vec()),
             song: State::new(StateId::new(48), Some(0)),
             chosen_songs: State::new(StateId::new(49), BTreeSet::from(["Overture"])),
             choosing_songs: State::new(StateId::new(50), false),
@@ -1280,11 +1279,14 @@ impl WidgetFactory {
 
     fn song_list(&self) -> impl View + Clone + use<> {
         let width = self.demo_width(240.0);
+        let removed = self.songs.clone();
         let songs = ListView::new(
             self.songs.clone(),
             self.song.clone(),
             30.0,
             move |_, song, selected| {
+                let songs = removed.clone();
+                let remove = move || songs.update(|songs| songs.retain(|other| *other != song));
                 let color = if selected.is_some() {
                     ColorPalette::current().primary().with_opacity(0.14)
                 } else {
@@ -1296,6 +1298,12 @@ impl WidgetFactory {
                     .content_alignment(Alignment::Leading)
                     .background(color)
                     .clip_radius(6.0)
+                    .swipe_actions(
+                        SwipeActions::new()
+                            .trailing([SwipeAction::new("Remove", remove).destructive()])
+                            .full_swipe(true),
+                    )
+                    .key(song)
             },
         )
         .multiple_selection(self.chosen_songs.clone(), |song| *song)

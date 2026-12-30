@@ -343,7 +343,9 @@ impl Collector {
                     out.truncate(start);
                 }
                 Self::wrap(button, start, out);
-            } else if any.is::<ContextMenuRenderObject>() {
+            } else if any.is::<ContextMenuRenderObject>()
+                || (object.can_be_swiped() && object.context_menu().is_some())
+            {
                 let node = Self::single(id, bounds, start, out);
                 node.performers.menu = Some(id);
                 node.properties.actions = node
