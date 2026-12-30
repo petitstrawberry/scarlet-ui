@@ -522,6 +522,8 @@ pub struct SgfxPaintEncoder {
     text_runs: text_runs::TextRuns,
     /// Memory for the vertices of a frame, kept from one to the next.
     vertex_storage: Vec<Vertex>,
+    /// The same for the rectangles of the tiles themselves.
+    tile_vertices: Vec<Vertex>,
     optical_cache: optical_cache::OpticalCache,
     transformed_meshes: transformed::TransformedMeshes,
     backdrop: Option<backdrop::Resources>,
@@ -536,7 +538,7 @@ pub struct SgfxPaintEncoder {
     raster_tiles: Vec<tiles::Tile>,
     raster_layer_plans: Vec<tiles::LayerPlan>,
     raster_activities: Vec<tiles::Activity>,
-    tile_backdrops: Vec<Option<backdrop::Resources>>,
+    tile_backdrops: Vec<[Option<backdrop::Resources>; tiles::MAX_COLUMNS as usize]>,
     tile_depth: usize,
     // Logical translation from window coordinates into the current raster tile.
     tile_translation: scarlet_ui_core::geometry::Point,
@@ -693,6 +695,7 @@ impl SgfxPaintEncoder {
             text_runs: Default::default(),
             shape_cache: crate::geometry::ShapeCache::default(),
             vertex_storage: Vec::new(),
+            tile_vertices: Vec::new(),
             optical_cache: optical_cache::OpticalCache::default(),
             transformed_meshes: transformed::TransformedMeshes::default(),
             backdrop: None,

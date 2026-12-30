@@ -9,6 +9,10 @@ use scarlet_ui_core::{
 use sgfx::ir::{BlendComponent, BlendFactor, BlendOp};
 
 const SIDE: u32 = 512;
+/// The slots of a tile that is as wide as what it shows. Everything beside each
+/// other is then drawn at once instead of tile by tile.
+pub(super) const MAX_COLUMNS: u32 = 4;
+// In units of `SIDE` by `SIDE` pixels.
 const BASE_TILES: usize = 64;
 // Full-resolution exact-phase variants need a larger visible working set on
 // Retina displays. Allocate lazily from 64..128 MiB; reuse immutable resource
@@ -27,6 +31,8 @@ pub(super) struct LayerPlan {
     source: Weak<DisplayList>,
     scale: u32,
     extent: u32,
+    /// The most columns that its tiles may have.
+    columns: u32,
 }
 
 pub(super) struct Tile {
@@ -38,6 +44,8 @@ pub(super) struct Tile {
     scale: u32,
     padding: u32,
     extent: u32,
+    /// How many extents it is wide.
+    columns: u32,
     snap: [usize; 2],
     snap_dependencies: Vec<(Point, f32)>,
     phase: [u32; 2],
@@ -46,6 +54,8 @@ pub(super) struct Tile {
     /// The part of the texture that has been drawn so far.
     filled: PixelBounds,
     texture: TextureId,
+    /// How many sides the texture is wide.
+    room: u32,
     used: u64,
 }
 
@@ -61,13 +71,14 @@ const UNFILLED: PixelBounds = PixelBounds {
 
 /// What to fill a tile up to, given the part from `left` and `top` to `right`
 /// and `bottom` that is visible now.
-fn filled_with(filled: PixelBounds, visible: [f32; 4], extent: u32) -> PixelBounds {
+fn filled_with(filled: PixelBounds, visible: [f32; 4], size: [u32; 2]) -> PixelBounds {
     let [left, top] = [visible[0], visible[1]].map(|v| v.max(0.) as u32 / FILL_STEP * FILL_STEP);
-    let [right, bottom] = [visible[2], visible[3]].map(|v| {
+    let end = |v: f32, size| {
         (libm::ceilf(v.max(0.)) as u32)
             .next_multiple_of(FILL_STEP)
-            .min(extent)
-    });
+            .min(size)
+    };
+    let [right, bottom] = [end(visible[2], size[0]), end(visible[3], size[1])];
     let needed = PixelBounds {
         x: left.min(right),
         y: top.min(bottom),
@@ -107,7 +118,8 @@ const TILE_COST: f32 = 0.06;
 /// The tiles that a layer consists of.
 #[derive(Clone, Copy)]
 struct Grid {
-    side: u32,
+    /// Width and height of a tile without its padding.
+    side: [u32; 2],
     padding: u32,
     /// The first and the one after the last tile that are visible.
     x: [i32; 2],
@@ -117,17 +129,17 @@ struct Grid {
 impl Grid {
     /// The part of the layer that the tiles cover, with some room.
     fn covered(&self, factor: f32, phase: [f32; 2]) -> Rect {
-        let start = |tile: i32, phase| {
-            (tile as f32 * self.side as f32 - self.padding as f32) / factor - phase - 1.
+        let start = |tile: i32, side: u32, phase| {
+            (tile as f32 * side as f32 - self.padding as f32) / factor - phase - 1.
         };
-        let length = |[first, end]: [i32; 2]| {
-            ((end - first) as f32 * self.side as f32 + 2. * self.padding as f32) / factor + 2.
+        let length = |[first, end]: [i32; 2], side: u32| {
+            ((end - first) as f32 * side as f32 + 2. * self.padding as f32) / factor + 2.
         };
         Rect::from_xywh(
-            start(self.x[0], phase[0]),
-            start(self.y[0], phase[1]),
-            length(self.x),
-            length(self.y),
+            start(self.x[0], self.side[0], phase[0]),
+            start(self.y[0], self.side[1], phase[1]),
+            length(self.x, self.side[0]),
+            length(self.y, self.side[1]),
         )
     }
 
@@ -138,11 +150,11 @@ impl Grid {
     /// The pixels that all visible tiles need to draw to follow `changes`, and
     /// to show what was not `before`, if that has been drawn at all.
     fn work(&self, changes: &[FloatRect], before: Option<FloatRect>, shown: FloatRect) -> f32 {
-        let side = self.side as f32;
+        let [wide, high] = self.side.map(|side| side as f32);
         let mut work = 0.;
         for y in self.y[0]..self.y[1] {
             for x in self.x[0]..self.x[1] {
-                let tile = FloatRect::new(x as f32 * side, y as f32 * side, side, side);
+                let tile = FloatRect::new(x as f32 * wide, y as f32 * high, wide, high);
                 // Only what is visible gets drawn, in steps.
                 let part = |shown: FloatRect| {
                     let shown = shown.intersect(tile)?;
@@ -675,6 +687,7 @@ impl SgfxPaintEncoder {
                 source: Arc::downgrade(list),
                 scale,
                 extent: SIDE,
+                columns: MAX_COLUMNS,
             });
             self.raster_layer_plans.len() - 1
         };
@@ -740,21 +753,31 @@ impl SgfxPaintEncoder {
         if live.iter().any(|area| contains_rect(*area, visible)) {
             return Ok(None);
         }
-        let tile = |position: f32| libm::floorf(position / side as f32) as i32;
-        let end = |position: f32| libm::ceilf(position / side as f32) as i32;
+        // Those with padding overlap, and dense ones have to be small.
+        let columns = if padding == 0 && extent == SIDE && !list.reads_backdrop() {
+            let width = bounds.width.min(self.width as f32);
+            (libm::ceilf(width / SIDE as f32) as u32)
+                .clamp(1, self.raster_layer_plans[plan].columns)
+        } else {
+            1
+        };
+        let size = [extent * columns, extent];
+        let side = [side * columns, side];
+        let tile = |position: f32, side: u32| libm::floorf(position / side as f32) as i32;
+        let end = |position: f32, side: u32| libm::ceilf(position / side as f32) as i32;
         let mut grid = Grid {
             side,
             padding,
             x: [
-                tile(visible.x - offset[0]),
-                end(visible.right() - offset[0]),
+                tile(visible.x - offset[0], side[0]),
+                end(visible.right() - offset[0], side[0]),
             ],
             y: [
-                tile(visible.y - offset[1]),
-                end(visible.bottom() - offset[1]),
+                tile(visible.y - offset[1], side[1]),
+                end(visible.bottom() - offset[1], side[1]),
             ],
         };
-        let visible_tiles = grid.count();
+        let visible_tiles = grid.count() * i64::from(columns);
         if visible_tiles > BASE_TILES as i64 {
             return Ok(None);
         }
@@ -790,6 +813,7 @@ impl SgfxPaintEncoder {
                 && tile.scale == scale
                 && tile.padding == padding
                 && tile.extent == extent
+                && tile.columns == columns
                 && tile.snap == snap_signature(&tile.snap_dependencies, scene_origin, phase_values)
                 && tile.phase == phase
                 && tile.x >= x0
@@ -816,16 +840,17 @@ impl SgfxPaintEncoder {
         }
         // One rectangle for each tile, if they are placed side by side.
         let placed = ((x1 - x0).max(0) as usize).saturating_mul((y1 - y0).max(0) as usize);
+        tessellator.use_storage(core::mem::take(&mut self.tile_vertices));
         tessellator.reserve(placed.min(1024) * 6);
         let mut draws = Vec::with_capacity(4);
         let separate = list.reads_backdrop();
         for y in y0..y1 {
             for x in x0..x1 {
                 let tile_rect = FloatRect::new(
-                    offset[0] + x as f32 * side as f32,
-                    offset[1] + y as f32 * side as f32,
-                    side as f32,
-                    side as f32,
+                    offset[0] + x as f32 * side[0] as f32,
+                    offset[1] + y as f32 * side[1] as f32,
+                    side[0] as f32,
+                    side[1] as f32,
                 );
                 if live.iter().any(|area| {
                     tile_rect
@@ -845,8 +870,8 @@ impl SgfxPaintEncoder {
                 let whole = PixelBounds {
                     x: 0,
                     y: 0,
-                    width: extent,
-                    height: extent,
+                    width: size[0],
+                    height: size[1],
                 };
                 // Filters reach into what is around, so their tiles are whole.
                 let gradual = !separate && !own_tiles && padding == 0;
@@ -856,6 +881,7 @@ impl SgfxPaintEncoder {
                         && tile.scale == scale
                         && tile.padding == padding
                         && tile.extent == extent
+                        && tile.columns == columns
                         && tile.snap
                             == snap_signature(&tile.snap_dependencies, scene_origin, phase_values)
                         && tile.phase == phase
@@ -866,7 +892,7 @@ impl SgfxPaintEncoder {
                     let tile = &self.raster_tiles[*slot];
                     tile.list == list.identity()
                         && (tile.filled == whole
-                            || filled_with(tile.filled, shown, extent) == tile.filled)
+                            || filled_with(tile.filled, shown, size) == tile.filled)
                 }) {
                     slot
                 } else {
@@ -874,19 +900,26 @@ impl SgfxPaintEncoder {
                         .raster_tiles
                         .iter()
                         .enumerate()
-                        .filter(|(_, tile)| tile.used != self.frame_serial)
+                        .filter(|(_, tile)| tile.used != self.frame_serial && tile.room >= columns)
                         .min_by_key(|(_, tile)| tile.used)
                         .map(|(slot, _)| slot);
+                    // Another width can have taken all the room.
+                    let limit = if candidate.is_some() || columns == 1 {
+                        pool_limit
+                    } else {
+                        MAX_TILES
+                    };
+                    let room = (self.raster_tiles.iter()).map(|tile| tile.room as usize);
                     let slot = if let Some(slot) = existing {
                         slot
-                    } else if self.raster_tiles.len() < pool_limit {
+                    } else if room.sum::<usize>() + columns as usize <= limit {
                         let stage = |_| Error::sgfx(Stage::DefineResources);
                         let texture = self
                             .table
                             .define_texture(
                                 TextureDesc::new(
                                     TextureFormat::Bgra8Unorm,
-                                    Extent2D::new(SIDE, SIDE).map_err(stage)?,
+                                    Extent2D::new(SIDE * columns, SIDE).map_err(stage)?,
                                     TextureUsage::SAMPLED
                                         | TextureUsage::RENDER_ATTACHMENT
                                         | TextureUsage::COPY_SRC,
@@ -902,6 +935,7 @@ impl SgfxPaintEncoder {
                             scale,
                             padding,
                             extent,
+                            columns,
                             snap: [0; 2],
                             snap_dependencies: Vec::new(),
                             phase,
@@ -909,11 +943,15 @@ impl SgfxPaintEncoder {
                             y,
                             filled: UNFILLED,
                             texture,
+                            room: columns,
                             used: 0,
                         });
                         self.raster_tiles.len() - 1
                     } else if let Some(slot) = candidate {
                         slot
+                    } else if columns > 1 {
+                        self.raster_layer_plans[plan].columns = 1;
+                        return self.lower_cached_layer(executor, list, origin, scale, clips, full);
                     } else {
                         return Ok(None);
                     };
@@ -942,12 +980,13 @@ impl SgfxPaintEncoder {
                     // A recursive child render cannot recycle its parent's target.
                     self.raster_tiles[slot].used = self.frame_serial;
                     let texture = self.raster_tiles[slot].texture;
+                    let room = self.raster_tiles[slot].room;
                     let tile_offset = Point::new(
-                        (padding as f32 - x as f32 * side as f32) / factor,
-                        (padding as f32 - y as f32 * side as f32) / factor,
+                        (padding as f32 - x as f32 * side[0] as f32) / factor,
+                        (padding as f32 - y as f32 * side[1] as f32) / factor,
                     );
-                    let tile_bounds =
-                        Rect::from_xywh(0., 0., extent as f32 / factor, extent as f32 / factor);
+                    let [tile_width, tile_height] = size.map(|size| size as f32 / factor);
+                    let tile_bounds = Rect::from_xywh(0., 0., tile_width, tile_height);
                     let damage = changes.map(|changes| {
                         let (x, y) = (
                             tile_offset.x + phase_values[0],
@@ -964,9 +1003,9 @@ impl SgfxPaintEncoder {
                                 let left = libm::floorf(region.left() * factor).max(0.) as u32;
                                 let top = libm::floorf(region.top() * factor).max(0.) as u32;
                                 let right =
-                                    (libm::ceilf(region.right() * factor) as u32).min(extent);
+                                    (libm::ceilf(region.right() * factor) as u32).min(size[0]);
                                 let bottom =
-                                    (libm::ceilf(region.bottom() * factor) as u32).min(extent);
+                                    (libm::ceilf(region.bottom() * factor) as u32).min(size[1]);
                                 (right > left && bottom > top).then(|| PixelBounds {
                                     x: left,
                                     y: top,
@@ -991,7 +1030,7 @@ impl SgfxPaintEncoder {
                     }
                     let known = tile.snap_dependencies.len();
                     let mut filled = if gradual && known <= MAX_KEPT_DEPENDENCIES {
-                        filled_with(tile.filled, shown, extent)
+                        filled_with(tile.filled, shown, size)
                     } else {
                         whole
                     };
@@ -1004,7 +1043,7 @@ impl SgfxPaintEncoder {
                             let changed = paint.reconstruction_regions(changed, tile_bounds, scale);
                             let mut areas = areas_of(changed);
                             // Forget what changed out of sight.
-                            let visible = filled_with(UNFILLED, shown, extent);
+                            let visible = filled_with(UNFILLED, shown, size);
                             let is_visible = |area: &PixelBounds| {
                                 intersect_bounds(*area, tile.filled).is_none_or(|area| {
                                     intersect_bounds(area, visible) == Some(area)
@@ -1066,15 +1105,17 @@ impl SgfxPaintEncoder {
                         })
                     });
                     let dimensions = (self.width, self.height);
-                    // Slots stay 512px. Only the active subregion shrinks; keep
+                    // Slots stay 512px high. Only the active subregion shrinks; keep
                     // the transform/viewport tied to the physical texture size.
-                    self.width = SIDE;
+                    self.width = SIDE * room;
                     self.height = SIDE;
                     let depth = self.tile_depth;
                     if self.tile_backdrops.len() == depth {
-                        self.tile_backdrops.push(None);
+                        self.tile_backdrops.push(Default::default());
                     }
-                    core::mem::swap(&mut self.backdrop, &mut self.tile_backdrops[depth]);
+                    // What glass copies is as large as the texture.
+                    let width = room as usize - 1;
+                    core::mem::swap(&mut self.backdrop, &mut self.tile_backdrops[depth][width]);
                     let old_translation = self.tile_translation;
                     self.tile_translation = Point::new(
                         tile_offset.x - libm::floorf(scene_origin.x),
@@ -1128,7 +1169,7 @@ impl SgfxPaintEncoder {
                     ) = budget;
                     self.tile_depth = depth;
                     self.tile_translation = old_translation;
-                    core::mem::swap(&mut self.backdrop, &mut self.tile_backdrops[depth]);
+                    core::mem::swap(&mut self.backdrop, &mut self.tile_backdrops[depth][width]);
                     (self.width, self.height) = dimensions;
                     rendered?;
                     if degraded {
@@ -1155,6 +1196,7 @@ impl SgfxPaintEncoder {
                                 source: Arc::downgrade(list),
                                 scale,
                                 extent,
+                                columns: MAX_COLUMNS,
                             });
                         }
                         return self.lower_cached_layer(executor, list, origin, scale, clips, full);
@@ -1162,10 +1204,10 @@ impl SgfxPaintEncoder {
                     let mut dependencies = snap_dependencies(
                         &selected,
                         FloatRect::new(
-                            (x as f32 * side as f32 - padding as f32) / factor,
-                            (y as f32 * side as f32 - padding as f32) / factor,
-                            extent as f32 / factor,
-                            extent as f32 / factor,
+                            (x as f32 * side[0] as f32 - padding as f32) / factor,
+                            (y as f32 * side[1] as f32 - padding as f32) / factor,
+                            tile_width,
+                            tile_height,
                         ),
                         scale,
                     );
@@ -1186,6 +1228,7 @@ impl SgfxPaintEncoder {
                         scale,
                         padding,
                         extent,
+                        columns,
                         snap,
                         snap_dependencies: dependencies,
                         phase,
@@ -1193,6 +1236,7 @@ impl SgfxPaintEncoder {
                         y,
                         filled,
                         texture,
+                        room,
                         used: self.frame_serial,
                     };
                     slot
@@ -1200,16 +1244,19 @@ impl SgfxPaintEncoder {
                 let tile = &mut self.raster_tiles[slot];
                 tile.used = self.frame_serial;
                 let rect = FloatRect::new(
-                    offset[0] + x as f32 * side as f32,
-                    offset[1] + y as f32 * side as f32,
-                    side as f32,
-                    side as f32,
+                    offset[0] + x as f32 * side[0] as f32,
+                    offset[1] + y as f32 * side[1] as f32,
+                    side[0] as f32,
+                    side[1] as f32,
                 );
-                let lo = padding as f32 / SIDE as f32;
-                let hi = (padding + side) as f32 / SIDE as f32;
-                if let Some(geometry) =
-                    tessellator.textured_rect(rect, [[lo, lo], [hi, lo], [hi, hi], [lo, hi]])?
-                {
+                let lo = padding as f32;
+                let coords = |x: u32, y: u32| {
+                    let (width, height) = ((SIDE * tile.room) as f32, SIDE as f32);
+                    [(lo + x as f32) / width, (lo + y as f32) / height]
+                };
+                let coords = [(0, 0), (side[0], 0), (side[0], side[1]), (0, side[1])]
+                    .map(|(x, y)| coords(x, y));
+                if let Some(geometry) = tessellator.textured_rect(rect, coords)? {
                     tessellator.premultiply_geometry(geometry)?;
                     for scissor in subtract_regions(geometry.scissor, &live) {
                         push_draw(
@@ -1232,6 +1279,7 @@ impl SgfxPaintEncoder {
             uploads: Vec::new(),
             transformed_meshes: Vec::new(),
         };
+        self.tile_vertices = tessellator.into_storage();
         for area in live {
             // Cached output is absent throughout the dependency closure. Replay
             // the original order there, with the original viewport clips, so a
@@ -1377,7 +1425,8 @@ mod tests {
                 "short rows must not allocate independent textures inside the parent layer"
             );
             if offset == 0. {
-                assert_eq!(trace.targets.iter().filter(|id| **id != target).count(), 12);
+                // As wide as the window, and 512 pixels high each.
+                assert_eq!(trace.targets.iter().filter(|id| **id != target).count(), 3);
             } else {
                 assert_eq!(
                     trace.targets,
@@ -1547,7 +1596,8 @@ mod tests {
                 let interior = renderer
                     .raster_tiles
                     .iter()
-                    .find(|t| if vertical { t.y == 1 } else { t.x == 1 })
+                    // One tile is as wide as the window.
+                    .find(|t| if vertical { t.y == 1 } else { t.x == 0 })
                     .unwrap()
                     .texture;
                 trace.targets.clear();
@@ -2148,7 +2198,7 @@ mod tests {
         assert_eq!(renderer.tile_translation, Point::ZERO);
         assert_eq!(renderer.tile_backdrops.len(), 2);
         assert!(renderer.backdrop.is_some());
-        assert!(renderer.tile_backdrops.iter().all(Option::is_some));
+        assert!((renderer.tile_backdrops.iter()).all(|kept| kept.iter().any(Option::is_some)));
         assert_eq!(
             (
                 renderer.backdrop_pixels,
