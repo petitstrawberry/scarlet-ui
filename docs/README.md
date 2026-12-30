@@ -32,6 +32,7 @@ The repository files below are the documentation sources; the website imports th
 
 - [Architecture](ARCHITECTURE.md): normative retained-runtime and reconciliation model.
 - [Application and extension contract](1.0-contract.md): public API and Scene/Window lifetime boundaries.
+- [Draft of the 2.0 contract](2.0-contract.md): what will stay compatible in 2.x, what may change, and what is still missing.
 - [Frame failure and recovery](FRAME_FAILURES.md): classified failures, safe discard, and recovery.
 
 ## Focused guides and implementation studies
