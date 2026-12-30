@@ -46,6 +46,7 @@ pub(super) struct Samples {
     code_selection: State<TextSelection>,
     code_wraps: State<bool>,
     row_in_view: State<Option<usize>>,
+    turned: State<usize>,
 }
 
 impl Samples {
@@ -87,6 +88,7 @@ impl Samples {
             code_selection: State::new(StateId::new(230), TextSelection::collapsed(0)),
             code_wraps: State::new(StateId::new(231), false),
             row_in_view: State::new(StateId::new(232), Some(0)),
+            turned: State::new(StateId::new(233), 0),
         }
     }
 
@@ -443,6 +445,12 @@ impl Samples {
             .line_spacing(6.0)
             .frame_width(width)
             .content_alignment(Alignment::Leading)
+    }
+
+    pub fn own_layout(&self) -> impl View + Clone + use<> {
+        IconRing {
+            turned: self.turned.clone(),
+        }
     }
 
     pub fn geometry_reader(width: f32) -> impl View + Clone + use<> {
@@ -1452,6 +1460,82 @@ impl Curves {
         ]
         .spacing(8.0)
         .alignment(Alignment::Leading)
+    }
+}
+
+/// Children on a circle, each as large as it likes to be.
+#[derive(Clone, PartialEq)]
+struct Ring {
+    radius: f32,
+}
+
+impl Layout for Ring {
+    /// The size of the largest child.
+    type Cache = Size;
+
+    fn size(
+        &self,
+        proposal: LayoutConstraints,
+        children: &mut LayoutChildren<'_>,
+        largest: &mut Size,
+    ) -> Size {
+        let offer = LayoutConstraints::loose(proposal.max_width, proposal.max_height);
+        for mut child in children.iter_mut() {
+            let size = child.measure(offer);
+            largest.width = largest.width.max(size.width);
+            largest.height = largest.height.max(size.height);
+        }
+        let across = 2.0 * self.radius;
+        Size::new(across + largest.width, across + largest.height)
+    }
+
+    fn place(&self, bounds: Rect, children: &mut LayoutChildren<'_>, _: &mut Size) {
+        let count = children.len() as f32;
+        for (index, mut child) in children.iter_mut().enumerate() {
+            // Clockwise from the top.
+            let turn = index as f32 / count - 0.25;
+            let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+            let size = child.size();
+            child.place(Point::new(
+                (bounds.size.width - size.width) / 2.0 + cos * self.radius,
+                (bounds.size.height - size.height) / 2.0 + sin * self.radius,
+            ));
+        }
+    }
+
+    fn is_same_as(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+/// The icons keep their identity, so they glide to their new places.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct IconRing {
+    turned: State<usize>,
+}
+
+impl IconRing {
+    fn content(&self) -> impl View + Clone + use<> {
+        const COUNT: usize = 8;
+        let first = self.turned.get();
+        let icons = (0..COUNT)
+            .map(|place| {
+                let (icon, name) = THINGS[(first + place) % COUNT];
+                IconView::new(icon).size(IconSize::Pixels(24)).key(name)
+            })
+            .collect::<Vec<_>>();
+        let turned = self.turned.clone();
+        vstack![
+            Ring { radius: 44.0 }.children(icons),
+            Button::new("Turn").on_click(move || {
+                with_animation(Animation::ease_in_out(Duration::from_millis(400)), || {
+                    turned.update(|turned| *turned = (*turned + COUNT - 1) % COUNT);
+                });
+            }),
+        ]
+        .spacing(12.0)
+        .alignment(Alignment::Center)
     }
 }
 
