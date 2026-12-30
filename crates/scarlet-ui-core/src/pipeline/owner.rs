@@ -186,6 +186,53 @@ pub(crate) fn mark_presentations_changed(owner: PipelineId) {
     queue_dirty(owner, |queue| queue.presentations = Some(transaction));
 }
 
+/// Take over the layouts that were asked for in a part of the tree, which the
+/// caller is about to lay out. Returns whether there were any.
+pub(crate) fn take_layout_requests(
+    owner: PipelineId,
+    root: &mut dyn crate::element::Element,
+) -> bool {
+    let Some(ids) = (GLOBAL_DIRTY.lock().get_mut(&owner))
+        .map(|queue| core::mem::take(&mut queue.layout))
+        .filter(|ids| !ids.is_empty())
+    else {
+        return false;
+    };
+    let mut rest = ids.clone();
+    crate::element::invalidate_layouts_below(root, &ids, &mut |path| {
+        if let Some(id) = path.last() {
+            rest.remove(id);
+        }
+    });
+    let found = rest.len() < ids.len();
+    if !rest.is_empty() {
+        let mut queues = GLOBAL_DIRTY.lock();
+        queues.entry(owner).or_default().layout.append(&mut rest);
+    }
+    found
+}
+
+/// How many views read preferences in each window that has any.
+static PREFERENCE_READERS: Mutex<BTreeMap<PipelineId, usize>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn add_preference_reader(owner: PipelineId) {
+    *PREFERENCE_READERS.lock().entry(owner).or_default() += 1;
+}
+
+pub(crate) fn remove_preference_reader(owner: PipelineId) {
+    let mut readers = PREFERENCE_READERS.lock();
+    if let Some(count) = readers.get_mut(&owner) {
+        *count -= 1;
+        if *count == 0 {
+            readers.remove(&owner);
+        }
+    }
+}
+
+pub(crate) fn has_preference_readers(owner: PipelineId) -> bool {
+    PREFERENCE_READERS.lock().contains_key(&owner)
+}
+
 pub(crate) fn clear_global_dirty(owner: PipelineId) {
     GLOBAL_DIRTY.lock().remove(&owner);
 }
@@ -392,6 +439,8 @@ impl PipelineOwner {
     ) -> Option<PrepaintTimings> {
         let started = crate::debug::frame_log_enabled().then(crate::clock::Instant::now);
         let elapsed = || started.map_or(0, |start| start.elapsed().as_micros());
+        // Whatever moves something leaves a mark.
+        let nothing_moved = has_preference_readers(element_tree.pipeline_id()) && !self.has_dirty();
         self.collect_global_dirty();
         let collected = elapsed();
         let build_ids = self.dirty_build.len();
@@ -417,11 +466,18 @@ impl PipelineOwner {
             element_tree.apply_safe_area_insets();
         }
         // 2. Layout Phase: Recalculate layout
-        let geometry =
+        let mut geometry =
             self.flush_layout(element_tree, window_size) || !self.dirty_children.is_empty();
+        crate::animation::clear_layout_animation(self.pipeline_id);
+        if !nothing_moved && has_preference_readers(element_tree.pipeline_id()) {
+            if !self.dirty_children.is_empty() {
+                // Rows came without a layout, and they can give values.
+                crate::element::invalidate_scroll_structure();
+            }
+            geometry |= self.resolve_preferences(element_tree);
+        }
         drop(describing);
         self.place_anchored(element_tree);
-        crate::animation::clear_layout_animation(self.pipeline_id);
         crate::after_update::run_after_update();
         if !self.dirty_children.is_empty() {
             crate::element::invalidate_scroll_structure();
@@ -702,6 +758,19 @@ impl PipelineOwner {
                 mark_element_needs_composite(self.pipeline_id, moved);
             }
         }
+    }
+
+    /// Show the present preferences in this frame. Returns whether that can have
+    /// moved more than the branches to paint.
+    fn resolve_preferences(&mut self, element_tree: &mut ElementTree) -> bool {
+        let mut geometry = false;
+        for (id, is_same) in element_tree.resolve_preferences() {
+            geometry |= !is_same
+                || !(element_tree.find_element(id)).is_some_and(super::local_layout::is_contained);
+            self.dirty_paint.insert(id);
+        }
+        self.collect_global_dirty();
+        geometry
     }
 
     /// Keep popovers and tooltips next to the views presenting them, which any

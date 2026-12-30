@@ -166,6 +166,12 @@ fn is_plain(element: &dyn Element) -> bool {
     })
 }
 
+/// Whether nothing around this element depends on what is in it, apart from its
+/// size.
+pub(super) fn is_contained(element: &dyn Element) -> bool {
+    plain_branch(element, usize::MAX).is_some()
+}
+
 /// What is left of the budget after counting this branch, if it is plain.
 fn plain_branch(element: &dyn Element, budget: usize) -> Option<usize> {
     let budget = budget.checked_sub(1).filter(|_| is_plain(element))?;

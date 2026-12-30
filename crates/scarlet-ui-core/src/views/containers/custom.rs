@@ -9,6 +9,7 @@ use crate::element::{
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::view::View;
 use crate::views::modifiers::LayoutValueRenderObject;
+use crate::views::preference::content_of;
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -393,6 +394,10 @@ impl LayoutChild<'_> {
 /// The outermost value for a key that belongs to a child of a layout.
 fn find_value<K: LayoutValueKey>(mut element: &dyn Element) -> Option<&K::Value> {
     loop {
+        if let Some(content) = content_of(element) {
+            element = content;
+            continue;
+        }
         if let Some(object) = element.render_object() {
             let any = object.as_any();
             if let Some(value) = any.downcast_ref::<LayoutValueRenderObject>()

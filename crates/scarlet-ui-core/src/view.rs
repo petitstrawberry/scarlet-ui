@@ -710,6 +710,139 @@ pub trait ViewExt: View {
         crate::views::modifiers::LayoutValue::new(self, value)
     }
 
+    /// Give a value to the views around this one that read `K`. It takes the
+    /// place of what views inside this one give.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// /// What the window is called while a page is shown.
+    /// struct PageTitle;
+    ///
+    /// impl PreferenceKey for PageTitle {
+    ///     type Value = String;
+    ///
+    ///     fn default_value() -> String {
+    ///         String::from("Untitled")
+    ///     }
+    ///
+    ///     fn reduce(title: &mut String, next: String) {
+    ///         *title = next;
+    ///     }
+    /// }
+    ///
+    /// let title = State::new(StateId::new(1), String::new());
+    /// let page = Text::new("Hello").preference::<PageTitle>(String::from("Letter"));
+    /// let window = page.on_preference_change::<PageTitle>(move |new| {
+    ///     title.set(new.clone());
+    /// });
+    /// ```
+    fn preference<K: crate::views::PreferenceKey>(
+        self,
+        value: K::Value,
+    ) -> crate::views::Preference<Self, K>
+    where
+        Self: Sized,
+    {
+        crate::views::Preference::new(self, value)
+    }
+
+    /// Tell the views around this one that read `K` where it is.
+    ///
+    /// `value` gets the rectangle in the coordinates of the view that reads, as
+    /// it is drawn: scrolled, and within animations. For a turned view that is
+    /// the rectangle around it. The value is added to what views inside this one
+    /// give, and comes before it. See
+    /// [`overlay_preference`](Self::overlay_preference) for an example.
+    fn anchor_preference<K: crate::views::PreferenceKey>(
+        self,
+        anchor: crate::views::Anchor,
+        value: impl Fn(crate::geometry::Rect) -> K::Value + 'static,
+    ) -> crate::views::AnchorPreference<Self, K>
+    where
+        Self: Sized,
+    {
+        crate::views::AnchorPreference::new(self, anchor, value)
+    }
+
+    /// Show a view over this one that is made from what the views inside it
+    /// give.
+    ///
+    /// It is offered the size of this view and starts at its top left. It does
+    /// not change the size of this view, and takes input only where its own views
+    /// do. The view follows in the same frame when what it is made from moves.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// /// Where the view that matters is.
+    /// struct Spot;
+    ///
+    /// impl PreferenceKey for Spot {
+    ///     type Value = Option<Rect>;
+    ///
+    ///     fn default_value() -> Option<Rect> {
+    ///         None
+    ///     }
+    ///
+    ///     fn reduce(spot: &mut Option<Rect>, next: Option<Rect>) {
+    ///         *spot = next.or(*spot);
+    ///     }
+    /// }
+    ///
+    /// let form = VStack::new((
+    ///     Text::new("Name"),
+    ///     Text::new("Address").anchor_preference::<Spot>(Anchor::bounds(), Some),
+    /// ))
+    /// .overlay_preference::<Spot, _>(|spot, _| {
+    ///     spot.map(|spot| {
+    ///         Text::new("Missing").offset(spot.right() + 8.0, spot.top())
+    ///     })
+    /// });
+    /// ```
+    ///
+    /// `content` runs again for another value, another size of this view, and
+    /// whenever this view is described again. It does not run when a `State` that
+    /// it reads changes.
+    fn overlay_preference<K: crate::views::PreferenceKey, W: View>(
+        self,
+        content: impl Fn(&K::Value, crate::geometry::GeometryProxy) -> W + 'static,
+    ) -> crate::views::PreferenceReader<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::PreferenceReader::showing::<K, W>(self, content, false)
+    }
+
+    /// Like [`overlay_preference`](Self::overlay_preference), but below this
+    /// view.
+    fn background_preference<K: crate::views::PreferenceKey, W: View>(
+        self,
+        content: impl Fn(&K::Value, crate::geometry::GeometryProxy) -> W + 'static,
+    ) -> crate::views::PreferenceReader<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::PreferenceReader::showing::<K, W>(self, content, true)
+    }
+
+    /// Run `action` with what the views inside this one give, at first and
+    /// whenever it is different.
+    ///
+    /// It runs after the layout, so a `State` that it sets is shown in the next
+    /// frame. To draw something from the value, use
+    /// [`overlay_preference`](Self::overlay_preference), which needs no `State`
+    /// and is in time.
+    fn on_preference_change<K: crate::views::PreferenceKey>(
+        self,
+        action: impl Fn(&K::Value) + 'static,
+    ) -> crate::views::PreferenceReader<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::PreferenceReader::telling::<K>(self, action)
+    }
+
     /// Set size constraints for this view
     ///
     /// # Arguments

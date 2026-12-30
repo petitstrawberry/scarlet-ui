@@ -188,6 +188,7 @@ pub use views::{
     TabPane, TabStyle, TabView, Table, TableColumn, TableSort, Toast, ToastTone, Toggle, TreeView,
     VectorImageData, VectorTriangle, VerticalSizeClass, WindowSizeClass,
 };
+pub use views::{Anchor, PreferenceKey};
 pub use views::{
     Button, ChromeStyle, ElevationRole, FlowStack, GeometryReader, GlassMaterial, HStack,
     LazyVStack, Rectangle, Spacer, SplitAxis, SplitAxisPolicy, SplitView, Surface, SurfaceRole,
@@ -282,6 +283,7 @@ pub mod prelude {
         Alert, AlertButton, ImagePhase, Markdown, MarkdownView, RichText, TextAlignment, TextSpan,
         Toast, ToastTone,
     };
+    pub use crate::views::{Anchor, PreferenceKey};
     pub use crate::views::{
         Badge, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, Drawing,
         GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
