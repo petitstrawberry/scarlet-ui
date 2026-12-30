@@ -14,8 +14,8 @@ use crate::element::{
 };
 use crate::environment::{EnvironmentKey, EnvironmentView};
 use crate::event::{
-    Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, WHEEL_DIRECTION_DISTANCE,
-    WHEEL_LINE, WheelPhase,
+    Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, TouchChange, TouchPhase,
+    WHEEL_DIRECTION_DISTANCE, WHEEL_LINE, WheelPhase,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive, LayerPrimitiveKind};
@@ -1149,6 +1149,15 @@ impl<V: View> ScrollViewRenderObject<V> {
         moved
     }
 
+    /// Stay where the content is shown, so that what is pressed does not move away.
+    fn hold(&mut self) {
+        if self.glide.is_active() {
+            let (x, y) = self.shown_offset();
+            self.glide.stop();
+            self.set_offset(x, y);
+        }
+    }
+
     fn selection_offset(&self) -> Option<(f32, f32)> {
         let target = self.selection_target?;
         let horizontal = target.axis == ScrollAxis::Horizontal;
@@ -1929,6 +1938,16 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
     }
 
     fn handle_event(&mut self, event: &Event, phase: Phase) -> bool {
+        if matches!(
+            event,
+            Event::Mouse(MouseEvent::ButtonPressed { .. })
+                | Event::Touch(TouchChange {
+                    phase: TouchPhase::Down,
+                    ..
+                })
+        ) {
+            self.hold();
+        }
         if !matches!(phase, Phase::Target | Phase::Bubble) {
             return false;
         }

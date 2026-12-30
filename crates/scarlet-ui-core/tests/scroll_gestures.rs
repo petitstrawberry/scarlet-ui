@@ -441,3 +441,53 @@ fn notches_reach_the_page_after_the_end_of_a_list_in_it() {
     }
     assert_eq!(offset(&pipeline, &list).1, 140.0);
 }
+
+#[test]
+fn a_press_holds_the_page_that_glides() {
+    use scarlet_ui_core::state::StateId;
+    fn button(element: &dyn Element, y: f32) -> Option<f32> {
+        let y = y + element.position().y;
+        if element.bounds().size == Size::new(100.0, 40.0) {
+            return Some(y);
+        }
+        (element.children().iter()).find_map(|child| button(child.as_ref(), y))
+    }
+    let place = |pipeline: &RenderingPipeline| {
+        button(pipeline.element_tree().root().unwrap(), 0.0).unwrap()
+    };
+    let clicks = State::new(StateId::new(9010), 0);
+    let clicked = clicks.clone();
+    let press_me = Button::new("Press").on_click(move || clicked.set(clicked.get() + 1));
+    let page = ScrollView::new(
+        vstack![
+            Rectangle::new().frame(100.0, 100.0),
+            press_me.frame(100.0, 40.0),
+            Rectangle::new().frame(100.0, 800.0)
+        ]
+        .spacing(0.0),
+    );
+    let mut pipeline = pipeline(page.clone());
+    turn(&mut pipeline, 1.0);
+    pipeline.advance_animations(Duration::from_millis(16));
+    let before = place(&pipeline);
+    let (button, click_count, x, y) = (MouseButton::Left, 1, 50.0, before + 20.0);
+    pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
+        button,
+        click_count,
+        x,
+        y,
+    }));
+    for _ in 0..20 {
+        pipeline.advance_animations(Duration::from_millis(16));
+    }
+    assert_eq!(place(&pipeline), before, "it is held");
+    assert_eq!(offset(&pipeline, &page).1, 100.0 - before);
+    assert!(!pipeline.has_active_animation());
+    pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
+        button,
+        click_count,
+        x,
+        y,
+    }));
+    assert_eq!(clicks.get(), 1, "the press reaches what it was on");
+}

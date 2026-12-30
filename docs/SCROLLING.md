@@ -63,7 +63,8 @@ and after 200 ms it stands. `ScrollView::offset` is where it goes from the first
 moment on, so quick notches add up to the same distance as without gliding, and a
 nested view passes the wheel on at the same point. A notch the other way turns the
 content around at once. Page keys and scrolling by the program go to their place at
-once, as before.
+once, as before. A press of a button or a finger stops the content where it is, so
+that what was pressed stays below the pointer.
 
 What gives fine distances itself is never eased:
 
