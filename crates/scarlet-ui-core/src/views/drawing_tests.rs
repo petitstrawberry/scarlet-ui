@@ -503,7 +503,11 @@ fn state_that_is_left_open_ends_with_the_drawing() {
         for origin in [Point::ZERO, Point::new(5.0, 5.0)] {
             let mut ctx = PaintContext::new();
             element.render_object().unwrap().paint(&mut ctx, origin);
-            let flat = ctx.flattened();
+            // An opacity is kept in a recording of its own.
+            let [PaintCommand::DrawTransformed { list, .. }] = ctx.commands() else {
+                panic!("{:?}", ctx.commands());
+            };
+            let flat = list.context();
             let count = |kind: fn(&PaintCommand) -> bool| {
                 flat.commands().iter().filter(|c| kind(c)).count()
             };
@@ -536,4 +540,55 @@ fn an_idle_window_draws_nothing() {
     host.frame();
     host.frame();
     assert_eq!(calls.get(), 0);
+}
+
+#[test]
+fn an_opacity_is_part_of_the_one_around_it() {
+    let show = |opacity: Option<f32>| {
+        let drawing = Drawing::new(move |ctx, size| {
+            if let Some(opacity) = opacity {
+                ctx.set_opacity(opacity);
+            }
+            fill(ctx, size, RED);
+        });
+        let next = Rectangle::new().fill(BLUE).frame(40.0, 40.0);
+        let both = HStack::new((drawing.frame(40.0, 40.0), next)).spacing(0.0);
+        Host::new(both.opacity(0.5).frame(SIZE.width, SIZE.height))
+    };
+    let pixels = |host: Host| (host.at(80, 60), host.at(120, 60));
+    let (drawn, next) = pixels(show(None));
+    assert_eq!(pixels(show(Some(1.0))), (drawn, next));
+    let (faint, unchanged) = pixels(show(Some(0.5)));
+    assert_eq!(unchanged, next);
+    // A quarter of red over white.
+    assert!(((faint >> 8) & 0xff).abs_diff(191) <= 1, "{faint:x}");
+}
+
+#[test]
+fn numbers_that_make_no_sense_do_no_harm() {
+    let shown = |view: Drawing| {
+        let mut host = Host::new(ScrollView::new(VStack::new((view.frame_width(50.0),))));
+        host.check();
+    };
+    for odd in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -50.0, 1e30] {
+        shown(plain().ideal_size(odd, odd));
+        let around = EdgeInsets::new(odd, odd, odd, odd);
+        let mut around = Host::new(plain().paint_outsets(around));
+        around.check();
+        assert_eq!(around.at(50, 50), pixel(RED), "{odd}");
+        shown(Drawing::new(move |ctx, _| {
+            ctx.push_clip(Rect::from_xywh(odd, 0.0, odd, 10.0));
+            ctx.pop_clip();
+            ctx.set_opacity(odd);
+            ctx.fill_circle(Point::new(odd, 3.0), odd, RED);
+            ctx.fill_rounded_rect(Rect::from_xywh(0.0, 0.0, odd, 4.0), odd, RED);
+            ctx.stroke_line(
+                alloc::vec![Point::new(0.0, odd), Point::new(3.0, 3.0)],
+                odd,
+                RED,
+            );
+            ctx.stroke_arc(Point::new(5.0, 5.0), odd, 0.0, 1.0, 3.0, RED);
+            ctx.stroke_line(alloc::vec![], 2.0, RED);
+        }));
+    }
 }

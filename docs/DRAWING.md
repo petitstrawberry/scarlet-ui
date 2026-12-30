@@ -112,8 +112,12 @@ ctx.stroke_arc(center, 40.0, start_angle, sweep, 8.0, color);
 - Strokes are at least one logical pixel wide on the GPU.
 - `push_clip` limits what follows to a rectangle until `pop_clip`. Clips and an
   opacity that a `Drawing` leaves behind end with it.
+- `set_opacity` applies to what follows, on top of the opacity around the view.
+  A `Drawing` that uses it is drawn as if inside a transform. For single shapes,
+  a color `with_opacity` costs less.
 - A `Drawing` cannot blur what is behind it. Use a `Surface` with
-  [glass](GLASS_MATERIAL.md).
+  [glass](GLASS_MATERIAL.md). Renderer extensions (`draw_extension`) need a render
+  object of your own as well, which declares them.
 
 For pixels that you compute yourself, use `CanvasView`.
 

@@ -6,7 +6,7 @@
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
-use crate::geometry::{EdgeInsets, Point, Size};
+use crate::geometry::{Affine, EdgeInsets, Point, Size};
 use crate::renderer::PaintContext;
 use crate::state::{InvalidationKind, Listenable, SubscriptionId};
 use crate::view::View;
@@ -59,7 +59,8 @@ impl Drawing {
     /// enough to follow that state.
     ///
     /// It must have no effect besides drawing: it may run more than once, or
-    /// not at all. Clips and an opacity that it leaves behind end with it.
+    /// not at all. Clips and an opacity that it leaves behind end with it, and
+    /// an opacity is a part of the one around the view.
     pub fn new(draw: impl Fn(&mut PaintContext<'_>, Size) + 'static) -> Self {
         Self {
             draw: Rc::new(draw),
@@ -273,12 +274,16 @@ impl ElementRenderObject for DrawingRenderObject {
         // The retained renderer records each element on its own, at the origin.
         if origin == Point::ZERO && ctx.is_empty() {
             (self.view.draw)(ctx, self.size);
-            ctx.end_open_state();
+            if ctx.end_open_clips() {
+                let recording = core::mem::take(ctx);
+                draw_with_opacity(ctx, origin, recording);
+            }
         } else {
             let mut recording = PaintContext::new();
             (self.view.draw)(&mut recording, self.size);
-            recording.end_open_state();
-            if !recording.is_empty() {
+            if recording.end_open_clips() {
+                draw_with_opacity(ctx, origin, recording);
+            } else if !recording.is_empty() {
                 ctx.draw_display_list(origin, recording.into_display_list());
             }
         }
@@ -304,6 +309,14 @@ impl ElementRenderObject for DrawingRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
+}
+
+/// Paint a recording that sets an opacity. In a plain list that would replace
+/// the opacity around it, also for what is painted next. Behind a map it is a
+/// part of the surrounding one and ends with the recording.
+fn draw_with_opacity(ctx: &mut PaintContext<'_>, origin: Point, recording: PaintContext<'_>) {
+    let place = Affine::IDENTITY.placed_at(origin);
+    ctx.draw_transformed(place, recording.into_display_list());
 }
 
 #[cfg(test)]

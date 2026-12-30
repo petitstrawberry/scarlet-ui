@@ -87,7 +87,8 @@ fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Op
     };
     // About a sixteenth of a pixel from the circle at twice the resolution.
     let steps = |radius: f32, angle: f32| {
-        libm::ceilf(angle.abs() * (libm::sqrtf(radius) * 2.0).max(4.0) / 2.0).max(1.0) as usize
+        libm::ceilf(angle.abs() * (libm::sqrtf(radius) * 2.0).max(4.0) / 2.0).clamp(1.0, 4096.0)
+            as usize
     };
     let mut path = Path::new();
     let arc = |path: &mut Path, origin: Point, distance: f32, from: f32, turn: f32| {
@@ -1513,16 +1514,16 @@ impl<'a> PaintContext<'a> {
     }
 
     /// Close clips that are still open, remove ends of clips that never began,
-    /// and restore the opacity, so that nothing painted next is affected.
-    pub(crate) fn end_open_state(&mut self) {
-        let (mut open, mut unopened) = (0usize, false);
-        let mut opacity = self.subtree_opacity;
+    /// so that nothing painted next is affected. Return whether there is an
+    /// opacity, which would replace the one around this recording.
+    pub(crate) fn end_open_clips(&mut self) -> bool {
+        let (mut open, mut unopened, mut opacity) = (0usize, false, false);
         for command in &self.commands {
             match command {
                 PaintCommand::PushClip { .. } => open += 1,
                 PaintCommand::PopClip if open > 0 => open -= 1,
                 PaintCommand::PopClip => unopened = true,
-                PaintCommand::SetOpacity { opacity: value } => opacity = *value,
+                PaintCommand::SetOpacity { .. } => opacity = true,
                 _ => {}
             }
         }
@@ -1541,9 +1542,7 @@ impl<'a> PaintContext<'a> {
         for _ in 0..open {
             self.pop_clip();
         }
-        if opacity != self.subtree_opacity {
-            self.set_opacity(self.subtree_opacity);
-        }
+        opacity
     }
 
     pub(crate) fn subtree_opacity(&self) -> f32 {
