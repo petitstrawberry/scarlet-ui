@@ -264,3 +264,20 @@ fn an_open_row_is_not_open_for_the_item_that_takes_its_place() {
     host.frame();
     assert_eq!(places(&host), [0.0; 3]);
 }
+
+#[test]
+fn a_wheel_closes_an_open_row() {
+    let mut host = Host::new(rows(&state(Vec::new()), false));
+    swipe(&mut host, 60, 250, 150);
+    assert!(places(&host)[1] < 0.0);
+    host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
+        delta_x: 0,
+        delta_y: -10,
+        x: 100,
+        y: 100,
+        phase: WheelPhase::Moved,
+        source: ScrollSource::Wheel,
+    }));
+    rest(&mut host);
+    assert_eq!(places(&host), [0.0; 3]);
+}

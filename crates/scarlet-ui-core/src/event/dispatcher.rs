@@ -1056,6 +1056,7 @@ impl EventDispatcher {
             // fresh target. Trackpad gestures are bound to finger contact, not
             // cursor position, so they skip this.
             let discrete_hit_path = if !uses_wheel_capture {
+                self.close_swiped(element_tree, None);
                 let mut hit_path = core::mem::take(&mut self.hit_path_scratch);
                 if self.hit_test_with_path_ids_into(element_tree, point, &mut hit_path) {
                     Some(hit_path)
