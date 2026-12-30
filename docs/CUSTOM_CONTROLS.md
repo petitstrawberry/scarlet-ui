@@ -1,5 +1,8 @@
 # Controls of your own
 
+Buttons and toggles can [look different](#buttons-and-toggles) and still act as
+buttons and toggles.
+
 `ValueControl` is a control for a number of which you only write the look: a knob,
 a fader, a wheel to turn. It handles the mouse and a finger, the keys, the focus,
 being disabled, and what screen readers read and change.
@@ -184,3 +187,114 @@ They find one slider with its value and its range, and can change it. Its name c
 from `accessibility_label` around the control, and `value_text` says the value in words
 or with its unit. More and less do what the keys Up and Down do, with what `map_key`
 makes of them.
+
+## Buttons and toggles
+
+A `ButtonStyle` is a function from the state of a button to a view. The button keeps
+everything else: the mouse and a finger, Return and Space, the focus, shortcuts,
+repeating while it is held, and what screen readers say.
+
+```rust
+use scarlet_ui_core::prelude::*;
+use std::time::Duration;
+
+#[derive(Clone, PartialEq)]
+struct Tinted {
+    color: Color,
+}
+
+impl ButtonStyle for Tinted {
+    fn body(&self, button: ButtonStyleConfig) -> Box<dyn View> {
+        let fill = match (button.pressed, button.hovered) {
+            (true, _) => 0.30,
+            (_, true) => 0.20,
+            _ => 0.12,
+        };
+        let ring = if button.focus_ring { 2.0 } else { 0.0 };
+        Box::new(
+            button
+                .label
+                .color(self.color)
+                .padding_insets(EdgeInsets::new(16.0, 8.0, 16.0, 8.0))
+                .background(self.color.with_opacity(fill))
+                .clip_radius(12.0)
+                .border_rounded(self.color, ring, 12.0)
+                .scale_effect(if button.pressed { 0.96 } else { 1.0 })
+                .opacity(if button.enabled { 1.0 } else { 0.4 })
+                .animation(
+                    Animation::spring(Duration::from_millis(250), 0.7),
+                    (button.pressed, button.hovered),
+                ),
+        )
+    }
+}
+
+fn transport() -> impl View + Clone + use<> {
+    HStack::new((
+        Button::new("Play"),
+        Button::new("Stop").enabled(false),
+        // This one looks like all other buttons.
+        Button::new("Help").button_style(AutomaticButtonStyle),
+    ))
+    .button_style(Tinted { color: Color::rgb(98, 84, 222) })
+}
+```
+
+`button_style` around one button or around a whole window sets the style for every
+button inside, also in sheets and popovers that open from there. The closest one
+counts. Buttons with `header_style` and the buttons of alerts keep their look.
+
+| | |
+| --- | --- |
+| `label` | The icon and the title, a view to be placed. `color` and `font_size` change it, unless the button has its own; `title()` and `icon()` tell what is in it |
+| `pressed`, `hovered` | What the pointer, a finger or a key does |
+| `focused`, `focus_ring` | Whether the keys go here, and whether that has to be seen. The style draws the ring |
+| `enabled` | Whether it can be used. The style has to show it if not |
+| `automatic()` | The standard look in this state, to add something to it |
+
+The body is asked again when one of these changes, and when the style or the colors
+around it change. Then:
+
+- Return the same views with other values in each state. An
+  [`animation`](ANIMATIONS.md) in it moves from one state to the next, and turns around
+  where it is if the state changes back. The color of a background or of the label, the
+  opacity, `offset`, `scale_effect` and `frame` can move.
+- Put no button or other control in it. The button takes all input.
+- Do not read a `State` in it. Put the value into the style: it is compared with
+  `PartialEq`, and equal styles draw nothing again.
+
+A `ToggleStyle` is the same for a toggle. Instead of a label it knows `is_on`:
+
+```rust
+use scarlet_ui_core::prelude::*;
+use std::time::Duration;
+
+#[derive(Clone, PartialEq)]
+struct Lamp;
+
+impl ToggleStyle for Lamp {
+    fn body(&self, toggle: ToggleStyleConfig) -> Box<dyn View> {
+        let color = if toggle.is_on { SystemColor::Warning } else { SystemColor::Border };
+        let ring = if toggle.focus_ring { 2.0 } else { 0.0 };
+        Box::new(
+            Spacer::new()
+                .frame(22.0, 22.0)
+                .background(color)
+                .clip_radius(11.0)
+                .scale_effect(if toggle.pressed { 0.85 } else { 1.0 })
+                .padding(3.0)
+                .border_rounded(SystemColor::Primary, ring, 14.0)
+                .opacity(if toggle.enabled { 1.0 } else { 0.4 })
+                .animation(
+                    Animation::ease_out(Duration::from_millis(150)),
+                    (toggle.is_on, toggle.pressed),
+                ),
+        )
+    }
+}
+
+let power = State::new(StateId::new(1), true);
+let view = Toggle::new(power)
+    .accessibility_label("Power")
+    .toggle_style(Lamp);
+```

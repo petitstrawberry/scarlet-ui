@@ -338,3 +338,8 @@ pub mod prelude {
     // Declarative macros (vstack!, hstack!, zstack!, scenes!) can be imported as:
     // use scarlet_ui::{vstack, hstack, zstack, scenes};
 }
+
+/// The examples of this page are tested like those in the code.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/CUSTOM_CONTROLS.md")]
+struct CustomControls;
