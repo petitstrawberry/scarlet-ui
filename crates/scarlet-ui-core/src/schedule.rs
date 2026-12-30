@@ -16,6 +16,33 @@ use crate::os::Mutex;
 /// Shortest period of a repeating timer, so that none can occupy the runner.
 const MIN_INTERVAL: Duration = Duration::from_millis(1);
 
+#[cfg(not(test))]
+fn now() -> Instant {
+    Instant::now()
+}
+
+/// The time on this test thread, which stands still once a test has set it.
+#[cfg(test)]
+fn now() -> Instant {
+    test_clock::NOW.get().unwrap_or_else(Instant::now)
+}
+
+/// Lets tests decide how much time passes, whatever the machine is busy with.
+#[cfg(test)]
+pub(crate) mod test_clock {
+    use super::{Duration, Instant};
+
+    std::thread_local! {
+        pub(super) static NOW: core::cell::Cell<Option<Instant>> =
+            const { core::cell::Cell::new(None) };
+    }
+
+    /// Stop the time of the timers on this thread, or move it on.
+    pub(crate) fn advance(by: Duration) {
+        NOW.set(Some(super::now() + by));
+    }
+}
+
 type Work = Box<dyn FnOnce() + Send>;
 
 enum Callback {
@@ -62,7 +89,7 @@ impl Schedule {
         let cancelled = Arc::new(AtomicBool::new(false));
         self.timers.lock().push(Entry {
             id,
-            started: Instant::now(),
+            started: now(),
             delay,
             cancelled: Arc::clone(&cancelled),
             callback,
@@ -99,7 +126,7 @@ impl Schedule {
             work();
         }
 
-        let now = Instant::now();
+        let now = now();
         let mut due = {
             let mut timers = self.timers.lock();
             let (due, waiting) = core::mem::take(&mut *timers)
@@ -150,7 +177,7 @@ impl Schedule {
         if timers.is_empty() {
             return None;
         }
-        let now = Instant::now();
+        let now = now();
         timers.iter().map(|entry| entry.remaining(now)).min()
     }
 }
