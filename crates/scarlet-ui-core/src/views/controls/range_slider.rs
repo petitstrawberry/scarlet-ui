@@ -102,17 +102,31 @@ impl RangeSlider {
 
     /// Set one end as near to a value as the other end allows.
     fn set(&self, end: usize, value: f32) {
-        let mut value = value;
-        if self.step > 0.0 {
-            value = self.min + libm::roundf((value - self.min) / self.step) * self.step;
+        if !value.is_finite() {
+            return;
         }
-        let other = self.ends[1 - end].get();
-        let (first, last) = if end == 0 {
-            (self.min, other - self.distance)
-        } else {
-            (other + self.distance, self.max)
+        let snap = |value: f32, round: fn(f32) -> f32| {
+            if self.step > 0.0 {
+                self.min + round((value - self.min) / self.step) * self.step
+            } else {
+                value
+            }
         };
-        let value = value.min(last).max(first).max(self.min).min(self.max);
+        let other = self.ends[1 - end].get();
+        // The distance can end between two steps. A little less than a step is
+        // one that was rounded.
+        let (first, last) = if end == 0 {
+            let last = snap(other - self.distance, |steps| libm::floorf(steps + 0.001));
+            (self.min, last)
+        } else {
+            let first = snap(other + self.distance, |steps| libm::ceilf(steps - 0.001));
+            (first, self.max)
+        };
+        let value = snap(value, libm::roundf)
+            .min(last)
+            .max(first)
+            .max(self.min)
+            .min(self.max);
         if value.is_finite() && self.ends[end].get() != value {
             self.ends[end].set(value);
             if let Some(callback) = &self.on_change {
@@ -324,7 +338,8 @@ impl Control for RangeSliderControl {
     }
 
     fn key(&mut self, key: KeyCode) -> bool {
-        let value = self.values[self.active];
+        // Not what is shown, since more keys can come before the next frame.
+        let value = self.view.values()[self.active];
         let step = self.view.keyboard_step();
         let value = match key {
             KeyCode::Left | KeyCode::Down => value - step,
@@ -371,9 +386,10 @@ impl Control for RangeSliderControl {
             return false;
         };
         let step = self.view.keyboard_step();
+        let now = self.view.values()[end];
         let value = match action {
-            AccessibilityAction::Increment => self.values[end] + step,
-            AccessibilityAction::Decrement => self.values[end] - step,
+            AccessibilityAction::Increment => now + step,
+            AccessibilityAction::Decrement => now - step,
             AccessibilityAction::SetValue(value) => *value,
             _ => return false,
         };

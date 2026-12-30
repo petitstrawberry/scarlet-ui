@@ -545,6 +545,56 @@ fn a_gauge_with_an_empty_range_is_empty() {
     }
 }
 
+fn press_twice_in_one_frame(host: &mut Host, keycode: KeyCode) {
+    let modifiers = KeyModifiers::empty();
+    for _ in 0..2 {
+        let pressed = Event::Keyboard(KeyEvent::Pressed { keycode, modifiers });
+        host.pipeline.handle_event(&pressed);
+    }
+    host.frame();
+    host.tick(1000);
+}
+
+#[test]
+fn keys_that_come_before_the_next_frame_all_count() {
+    let (lower, upper) = (state(0.0), state(100.0));
+    let mut host = Host::new(
+        RangeSlider::new(lower.clone(), upper.clone())
+            .range(0.0..=100.0)
+            .step(5.0),
+    );
+    host.key(KeyCode::Tab);
+    press_twice_in_one_frame(&mut host, KeyCode::Right);
+    assert_eq!(lower.get(), 10.0);
+
+    let mut host = open_colors(ColorPicker::new(state(Color::RED)));
+    let hue = host.find(Slider, "Hue");
+    assert!(host.act(&hue, AccessibilityAction::SetValue(0.5)));
+    press_twice_in_one_frame(&mut host, KeyCode::PageUp);
+    let hue = value(&host.find(Slider, "Hue"));
+    assert!((hue - 0.7).abs() < 0.001, "{hue}");
+}
+
+#[test]
+fn a_value_that_is_no_number_changes_nothing() {
+    let (lower, upper) = (state(0.2), state(0.8));
+    let mut host = Host::new(RangeSlider::new(lower.clone(), upper.clone()));
+    let color = state(Color::RED);
+    let mut colors = open_colors(ColorPicker::new(color.clone()).opacity(true));
+    for wrong in [f32::NAN, f32::INFINITY] {
+        for name in ["Minimum", "Maximum"] {
+            let node = host.find(Slider, name);
+            host.act(&node, AccessibilityAction::SetValue(wrong));
+        }
+        assert_eq!((lower.get(), upper.get()), (0.2, 0.8));
+        for name in ["Hue", "Saturation", "Brightness", "Opacity"] {
+            let node = colors.find(Slider, name);
+            colors.act(&node, AccessibilityAction::SetValue(wrong));
+            assert_eq!(color.get(), Color::RED, "{name}");
+        }
+    }
+}
+
 #[test]
 fn tab_enters_a_control_at_the_part_it_comes_to_first() {
     let (lower, upper) = (state(0.0), state(100.0));
@@ -612,6 +662,23 @@ fn a_touchpad_moves_a_column_the_way_a_drag_does() {
 }
 
 #[test]
+fn a_distance_between_two_steps_keeps_both_values_on_steps() {
+    let (lower, upper) = (state(20.0), state(80.0));
+    let mut host = Host::new(
+        RangeSlider::new(lower.clone(), upper.clone())
+            .range(0.0..=100.0)
+            .step(5.0)
+            .minimum_distance(12.0),
+    );
+    let node = host.find(Slider, "Minimum");
+    host.act(&node, AccessibilityAction::SetValue(100.0));
+    assert_eq!((lower.get(), upper.get()), (65.0, 80.0));
+    let node = host.find(Slider, "Maximum");
+    host.act(&node, AccessibilityAction::SetValue(0.0));
+    assert_eq!((lower.get(), upper.get()), (65.0, 80.0));
+}
+
+#[test]
 fn a_date_time_with_a_range_is_dragged_through() {
     let day = |day| Date::new(2028, 2, day).unwrap();
     let at = state(DateTime::new(day(10), time(12, 30)));
@@ -629,6 +696,30 @@ fn a_date_time_with_a_range_is_dragged_through() {
     move_to(&mut host, beside(hours, 0.0, -60.0));
     host.release_at(beside(hours, 0.0, -60.0));
     assert_eq!(at.get().time, time(14, 30));
+}
+
+#[test]
+fn an_open_picker_can_be_disabled() {
+    let enabled = state(true);
+    let color = state(Color::RED);
+    let shown = color.clone();
+    let mut host = Host::new(Rebuilt::new(enabled.clone(), move |enabled| {
+        let picker = ColorPicker::new(shown.clone()).enabled(enabled);
+        at_top(picker.label("Ink").preset("Blue", Color::BLUE))
+    }));
+    host.click(Button, "Ink");
+    enabled.set(false);
+    host.frame();
+    for (role, name) in [
+        (Slider, "Hue"),
+        (Slider, "Saturation"),
+        (RadioButton, "Blue"),
+    ] {
+        let node = host.find(role, name);
+        assert!(node.properties.disabled, "{name}");
+        host.click_at(node.bounds.center());
+    }
+    assert_eq!(color.get(), Color::RED);
 }
 
 #[test]

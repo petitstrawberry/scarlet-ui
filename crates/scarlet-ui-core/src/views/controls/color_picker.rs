@@ -569,11 +569,16 @@ impl BarControl {
         }
     }
 
-    fn value(&self) -> f32 {
+    fn value_of(&self, hsv: Hsv) -> f32 {
         match self.view.channel {
-            Channel::Hue => self.hsv.hue,
-            Channel::Opacity => self.hsv.alpha,
+            Channel::Hue => hsv.hue,
+            Channel::Opacity => hsv.alpha,
         }
+    }
+
+    /// The value now, which can be ahead of what is shown.
+    fn value(&self) -> f32 {
+        self.value_of(self.view.options.hsv())
     }
 
     fn choose(&self, value: f32) {
@@ -629,7 +634,10 @@ impl Control for BarControl {
         fade_disabled(ctx, bar, state, &palette);
         ctx.pop_clip();
         paint_edge(ctx, bar, BAR / 2.0, &palette);
-        let center = Point::new(middle.left() + self.value() * room, bar.center().y);
+        let center = Point::new(
+            middle.left() + self.value_of(self.hsv) * room,
+            bar.center().y,
+        );
         paint_thumb(ctx, center, thumb, state);
     }
 
@@ -890,7 +898,7 @@ fn adjusted(value: f32, action: &AccessibilityAction) -> Option<f32> {
     match action {
         AccessibilityAction::Increment => Some(value + STEP),
         AccessibilityAction::Decrement => Some(value - STEP),
-        AccessibilityAction::SetValue(value) => Some(*value),
+        AccessibilityAction::SetValue(value) if value.is_finite() => Some(*value),
         _ => None,
     }
 }
