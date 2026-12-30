@@ -303,6 +303,9 @@ impl Collector {
                 properties.actions = items.actions;
                 properties.position = Some((row, items.count));
                 properties.selected = items.selected.as_ref().map(|selected| selected(row));
+                if let Some(describe) = &items.describe {
+                    describe(row, &mut properties);
+                }
                 let position = child.bounds();
                 let row_bounds = inside.to_window(Rect::new(
                     Point::new(

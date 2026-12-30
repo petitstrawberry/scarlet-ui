@@ -325,6 +325,11 @@ pub trait RenderObject: Any {
         None
     }
 
+    /// A context menu is about to open at a point of this object, for something
+    /// in it, around it or itself. Called before the menu is built, so that a
+    /// list can select what the menu is about.
+    fn context_menu_opens(&self, _local_point: Point) {}
+
     /// Describe this object to assistive technology. Built-in controls do so
     /// already. Called only while such technology is active.
     fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {

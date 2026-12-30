@@ -4,13 +4,16 @@
 //! caller supplies the item state and a row builder, so the same component can
 //! power a file manager, settings list, contact list, or search results.
 
+use crate::accessibility::AccessibilityActions;
 use crate::element::{ComponentElement, Element};
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::reorder::Reorder;
 use crate::views::selection_keys::{Layout, SelectionKeys};
+use crate::views::several::{SelectableItem, SelectionArea, Several};
 use crate::views::{LazyVStack, ScrollView, ScrollbarVisibility};
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::any::Any;
@@ -37,6 +40,7 @@ pub struct ListView<T: Clone + 'static> {
     activate: Option<Rc<dyn Fn(usize)>>,
     reorderable: bool,
     on_reorder: Option<Rc<dyn Fn(usize, usize)>>,
+    several: Option<Rc<dyn Several>>,
 }
 
 impl<T: Clone + 'static> ListView<T> {
@@ -76,6 +80,7 @@ impl<T: Clone + 'static> ListView<T> {
             activate: None,
             reorderable: false,
             on_reorder: None,
+            several: None,
         }
     }
 
@@ -139,8 +144,43 @@ impl<T: Clone + 'static> ListView<T> {
         self
     }
 
+    /// Let people select any number of items, whose keys the state holds. `key`
+    /// tells the items apart and must be different for each.
+    ///
+    /// A click selects an item, one with Ctrl or Command adds it or removes it,
+    /// and one with Shift selects everything from the last one on. The keys of
+    /// [`Self::keyboard_selection`] work as well, with Shift to select more,
+    /// Ctrl or Command and A for everything and Escape for nothing. For fingers
+    /// there is [`Self::selecting`].
+    ///
+    /// The row builder is given the index of its item while that is
+    /// selected. The items must not handle clicks themselves. The state that
+    /// [`Self::new`] takes then holds the item that was used last, which is kept
+    /// in view.
+    pub fn multiple_selection<K: Ord + Clone + Send + 'static>(
+        mut self,
+        selected: impl Into<Binding<BTreeSet<K>>>,
+        key: impl Fn(&T) -> K + 'static,
+    ) -> Self {
+        let selected = selected.into().into_state();
+        let items = self.items.clone();
+        let several = crate::views::several::several(items, selected, None, Rc::new(key));
+        self.several = Some(several);
+        self
+    }
+
+    /// While the state is true, a click or a tap adds an item to those selected
+    /// with [`Self::multiple_selection`], which comes first, or removes it. A
+    /// finger has no other way to select several.
+    pub fn selecting(mut self, selecting: impl Into<Binding<bool>>) -> Self {
+        let selecting = selecting.into().into_state();
+        self.several = (self.several).map(|several| several.selecting(selecting));
+        self
+    }
+
     /// Call `activate` with the index of the selected item on Enter. This needs
-    /// [`Self::keyboard_selection`].
+    /// [`Self::keyboard_selection`] or [`Self::multiple_selection`]. With the
+    /// latter, a double click does the same.
     pub fn on_activate(mut self, activate: impl Fn(usize) + 'static) -> Self {
         self.activate = Some(Rc::new(activate));
         self
@@ -243,6 +283,9 @@ struct ListContentView<T: Clone + 'static> {
     item_key: Option<Rc<dyn Fn(&T) -> crate::view::ViewKey>>,
     reach_end: Option<super::list_end::ReachEnd>,
     reorder: Option<Reorder<T>>,
+    several: Option<Rc<dyn Several>>,
+    /// The same as long as the list is not described again.
+    description: Rc<()>,
 }
 
 fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn View> {
@@ -255,6 +298,7 @@ fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn 
     let row_height = view.row_height;
     let item_count = items.len();
     let reorder = view.reorder.clone();
+    let several = view.several.clone();
 
     let key_items = items.clone();
     let mut rows = LazyVStack::new(item_count, row_height, move |index| {
@@ -262,14 +306,32 @@ fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn 
             .get(index)
             .cloned()
             .expect("ListView row index must be within item count");
+        if let Some(several) = &several {
+            let (row_builder, reorder) = (row_builder.clone(), reorder.clone());
+            return AnyView::new(Box::new(SelectableItem::new(
+                several,
+                index,
+                move |selected| {
+                    let row = (row_builder)(index, item.clone(), selected.then_some(index));
+                    match &reorder {
+                        Some(reorder) => reorder.row(index, AnyView::new(row)),
+                        None => row,
+                    }
+                },
+            )));
+        }
         let row = AnyView::new((row_builder)(index, item, selected.get()));
         match &reorder {
             Some(reorder) => AnyView::new(reorder.row(index, row)),
             None => row,
         }
     })
-    .selection(view.selected.clone())
     .reach_end(view.reach_end.clone());
+    rows = match view.several.clone() {
+        Some(several) => (rows.selected_items(move |index| several.contains(index)))
+            .item_actions(AccessibilityActions::ACTIVATE),
+        None => rows.selection(view.selected.clone()),
+    };
     if let Some(key) = view.item_key.clone() {
         rows = rows.item_key(move |index| key(&key_items[index]));
     }
@@ -285,7 +347,17 @@ impl<T: Clone + 'static> View for ListContentView<T> {
     }
 
     fn listenables(&self) -> Vec<&dyn Listenable> {
+        if self.several.is_some() {
+            // Each row hears by itself whether it is selected.
+            return alloc::vec![&self.items];
+        }
         alloc::vec![&self.items, &self.selected]
+    }
+
+    /// Scrolling to an item or having the focus does not concern the rows.
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        (previous.as_any().downcast_ref::<Self>())
+            .is_some_and(|previous| Rc::ptr_eq(&self.description, &previous.description))
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -303,18 +375,42 @@ fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
         item_key: view.item_key.clone(),
         reach_end: view.reach_end.clone(),
         reorder: view.reorder(),
+        several: view.several.clone(),
+        description: Rc::new(()),
     };
     let content = super::list_end::WithFooter {
         items: content,
         footer: view.footer.clone(),
     };
+    match &view.several {
+        None => build_list_scroll(view, content),
+        Some(several) => build_list_scroll(
+            view,
+            SelectionArea {
+                content,
+                several: several.clone(),
+                last: view.selected.clone(),
+                item_at: Rc::new(move |point, _| {
+                    (point.y >= 0.0).then_some((point.y / row_height) as usize)
+                }),
+                activate: view.activate.clone(),
+            },
+        ),
+    }
+}
+
+fn build_list_scroll<T: Clone + 'static>(
+    view: &ListView<T>,
+    content: impl View + Clone,
+) -> Box<dyn View> {
+    let row_height = view.row_height;
     let reorder = view.reorder();
     let scroll = ScrollView::new(content)
         .movable_items(reorder.as_ref().map(|_| view.items.id()))
         .content_bottom_inset(view.content_bottom_inset)
         .scroll_to_index_state(view.selected.clone(), row_height)
         .scrollbar_visibility(ScrollbarVisibility::Automatic);
-    if !view.keyboard_selection {
+    if !view.keyboard_selection && view.several.is_none() {
         return match &reorder {
             Some(reorder) => Box::new(reorder.around(scroll)),
             None => Box::new(scroll),
@@ -330,7 +426,8 @@ fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
             columns: 1,
             page: (viewport.height / row_height) as usize,
         },
-    );
+    )
+    .several(view.several.clone());
     match reorder {
         Some(reorder) => {
             let step = reorder.clone();

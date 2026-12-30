@@ -13,8 +13,10 @@ use crate::pipeline::MountContext;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::selection_keys::{Layout, SelectionKeys};
+use crate::views::several::{SelectableItem, SelectionArea, Several};
 use crate::views::{ScrollView, ScrollbarVisibility, Spacer};
 use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::any::Any;
@@ -45,6 +47,7 @@ pub struct GridView<T: Clone + 'static> {
     footer: Option<super::list_end::Footer>,
     keyboard_selection: bool,
     activate: Option<Rc<dyn Fn(usize)>>,
+    several: Option<Rc<dyn Several>>,
 }
 
 impl<T: Clone + 'static> GridView<T> {
@@ -89,6 +92,7 @@ impl<T: Clone + 'static> GridView<T> {
             footer: None,
             keyboard_selection: false,
             activate: None,
+            several: None,
         }
     }
 
@@ -112,6 +116,36 @@ impl<T: Clone + 'static> GridView<T> {
             return 1;
         }
         (libm::floorf((width + self.spacing) / stride) as usize).clamp(1, maximum)
+    }
+
+    /// Whether the cells are described the same and hear by themselves of a
+    /// selection.
+    fn has_same_cells(&self, other: &Self) -> bool {
+        (self.several.as_ref().zip(other.several.as_ref())).is_some_and(|(a, b)| Rc::ptr_eq(a, b))
+            && Rc::ptr_eq(&self.cell_builder, &other.cell_builder)
+            && self.items.id() == other.items.id()
+            && self.columns == other.columns
+            && self.minimum_cell_width == other.minimum_cell_width
+            && self.row_height == other.row_height
+            && self.spacing == other.spacing
+            && self.row_spacing == other.row_spacing
+    }
+
+    /// The item at a point of the content, unless it is between items.
+    fn item_at(&self, point: Point, width: f32) -> Option<usize> {
+        let columns = self.columns_for_width(width);
+        let spacing = self.spacing * (columns - 1) as f32;
+        let cell = ((width - spacing).max(0.0) / columns as f32)
+            .max(self.minimum_cell_width.unwrap_or(0.0));
+        let (across, down) = (cell + self.spacing, self.row_height + self.row_spacing);
+        if point.x < 0.0 || point.y < 0.0 || across <= 0.0 {
+            return None;
+        }
+        let (column, row) = ((point.x / across) as usize, (point.y / down) as usize);
+        let is_inside = column < columns
+            && point.x - column as f32 * across < cell
+            && point.y - row as f32 * down < self.row_height;
+        is_inside.then_some(row * columns + column)
     }
 
     /// Stable model identities for scroll anchoring through collection changes.
@@ -174,8 +208,43 @@ impl<T: Clone + 'static> GridView<T> {
         self
     }
 
+    /// Let people select any number of items, whose keys the state holds. `key`
+    /// tells the items apart and must be different for each.
+    ///
+    /// A click selects an item, one with Ctrl or Command adds it or removes it,
+    /// and one with Shift selects everything from the last one on. The keys of
+    /// [`Self::keyboard_selection`] work as well, with Shift to select more,
+    /// Ctrl or Command and A for everything and Escape for nothing. For fingers
+    /// there is [`Self::selecting`].
+    ///
+    /// The cell builder is given the index of its item while that is
+    /// selected. The items must not handle clicks themselves. The state that
+    /// [`Self::new`] takes then holds the item that was used last, which is kept
+    /// in view.
+    pub fn multiple_selection<K: Ord + Clone + Send + 'static>(
+        mut self,
+        selected: impl Into<Binding<BTreeSet<K>>>,
+        key: impl Fn(&T) -> K + 'static,
+    ) -> Self {
+        let selected = selected.into().into_state();
+        let items = self.items.clone();
+        let several = crate::views::several::several(items, selected, None, Rc::new(key));
+        self.several = Some(several);
+        self
+    }
+
+    /// While the state is true, a click or a tap adds an item to those selected
+    /// with [`Self::multiple_selection`], which comes first, or removes it. A
+    /// finger has no other way to select several.
+    pub fn selecting(mut self, selecting: impl Into<Binding<bool>>) -> Self {
+        let selecting = selecting.into().into_state();
+        self.several = (self.several).map(|several| several.selecting(selecting));
+        self
+    }
+
     /// Call `activate` with the index of the selected item on Enter. This needs
-    /// [`Self::keyboard_selection`].
+    /// [`Self::keyboard_selection`] or [`Self::multiple_selection`]. With the
+    /// latter, a double click does the same.
     pub fn on_activate(mut self, activate: impl Fn(usize) + 'static) -> Self {
         self.activate = Some(Rc::new(activate));
         self
@@ -439,7 +508,17 @@ impl<T: Clone + 'static> View for GridContentView<T> {
     }
 
     fn listenables(&self) -> Vec<&dyn Listenable> {
+        if self.grid.several.is_some() {
+            // Each cell hears by itself whether it is selected.
+            return alloc::vec![&self.grid.items];
+        }
         self.grid.listenables()
+    }
+
+    /// Which items are selected does not concern the others.
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        (previous.as_any().downcast_ref::<Self>())
+            .is_some_and(|previous| self.grid.has_same_cells(&previous.grid))
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -526,6 +605,15 @@ impl<T: Clone + 'static> GridContentElement<T> {
         for column in 0..columns {
             let index = row_index * columns + column;
             if let Some(item) = items.get(index).cloned() {
+                if let Some(several) = &self.view.several {
+                    let builder = self.view.cell_builder.clone();
+                    let build = move |selected: bool| {
+                        builder(index, item.clone(), selected.then_some(index))
+                    };
+                    let cell = SelectableItem::new(several, index, build).describes();
+                    cells.push(AnyView::new(Box::new(cell)));
+                    continue;
+                }
                 cells.push(AnyView::new((self.view.cell_builder)(
                     index, item, selected,
                 )));
@@ -817,10 +905,29 @@ fn build_grid_child<T: Clone + 'static>(view: &GridView<T>) -> Box<dyn View> {
         items: GridContentView { grid: view.clone() },
         footer: view.footer.clone(),
     };
+    let Some(several) = &view.several else {
+        return build_grid_scroll(view, content);
+    };
+    let grid = view.clone();
+    let area = SelectionArea {
+        content,
+        several: several.clone(),
+        last: view.selected.clone(),
+        item_at: Rc::new(move |point, size| grid.item_at(point, size.width)),
+        activate: view.activate.clone(),
+    };
+    build_grid_scroll(view, area)
+}
+
+fn build_grid_scroll<T: Clone + 'static>(
+    view: &GridView<T>,
+    content: impl View + Clone,
+) -> Box<dyn View> {
+    let keyboard_selection = view.keyboard_selection || view.several.is_some();
     let scroll = ScrollView::new(content)
         .content_bottom_inset(view.content_bottom_inset)
         .scrollbar_visibility(ScrollbarVisibility::Automatic);
-    if view.reveal_selection || view.keyboard_selection {
+    if view.reveal_selection || keyboard_selection {
         let grid = view.clone();
         let item_count = grid.items.len();
         let scroll = scroll.scroll_to_layout_range(move |viewport| {
@@ -832,11 +939,11 @@ fn build_grid_child<T: Clone + 'static>(view: &GridView<T>) -> Box<dyn View> {
             let top = row as f32 * (grid.row_height + grid.row_spacing);
             Some((selected, top, top + grid.row_height))
         });
-        if !view.keyboard_selection {
+        if !keyboard_selection {
             return Box::new(scroll);
         }
         let grid = view.clone();
-        Box::new(SelectionKeys::new(
+        let keys = SelectionKeys::new(
             scroll,
             view.selected.clone(),
             view.activate.clone(),
@@ -845,7 +952,8 @@ fn build_grid_child<T: Clone + 'static>(view: &GridView<T>) -> Box<dyn View> {
                 columns: grid.columns_for_width(viewport.width),
                 page: (viewport.height / (grid.row_height + grid.row_spacing)) as usize,
             },
-        ))
+        );
+        Box::new(keys.several(view.several.clone()))
     } else {
         Box::new(scroll)
     }

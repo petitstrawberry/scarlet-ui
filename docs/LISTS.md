@@ -3,7 +3,8 @@
 `ListView` shows the items of a collection below each other, `GridView` in
 columns. Both scroll, and build only the rows that are near the visible region,
 so a collection can have many thousands of items. For columns with titles that
-people can sort by, see [Tables](TABLES.md).
+people can sort by, see [Tables](TABLES.md), and for items that contain others
+[Trees](TREES.md).
 
 ```rust
 let list = ListView::new(songs.clone(), selected.clone(), 44.0, |_, song: Song, _| {
@@ -17,6 +18,50 @@ others are added or removed above them.
 
 The [arrow keys](KEYBOARD.md#lists-and-grids) move the selection with
 `keyboard_selection(true)`.
+
+## Selecting several items
+
+`multiple_selection` keeps the keys of the selected items in a `State<BTreeSet<K>>`:
+
+```rust
+let chosen = State::new(StateId::new(3), BTreeSet::new());
+let list = ListView::new(songs, last_used, 44.0, |index, song: Song, selected| {
+    song_row(song, selected == Some(index))
+})
+.multiple_selection(chosen.clone(), |song| song.id);
+```
+
+The row builder gets the index of its item while that is selected. Only the rows
+whose selection changes are built again. Keys stay selected when the collection
+changes, also those of items that are no longer there. The state given to `new`
+holds the item that was used last, which is kept in view. The rows must leave
+clicks to the list: something in a row that takes them, such as a button, does not
+select it.
+
+| Input | Effect |
+| --- | --- |
+| Click | Selects the item; between and below the items, clears the selection |
+| Ctrl or Command and click | Adds the item, or removes it |
+| Shift and click | Selects from the last clicked item to this one |
+| Arrow keys, Page Up, Page Down, Home, End | Select another item. Shift extends |
+| Ctrl or Command and A | Selects everything |
+| Escape | Clears the selection |
+| Double click, Enter | Calls `on_activate` with the index |
+
+A press on one of several selected items leaves them selected until the button is
+released, so that they can be dragged together. A
+[context menu](CONTEXT_MENUS.md#lists) opens for all of them.
+
+A finger has no modifier keys. Offer a button that turns on `selecting`, during
+which each tap or click adds an item or removes it:
+
+```rust
+let selecting = State::new(StateId::new(4), false);
+let list = list.selecting(selecting.clone());
+let button = Toggle::new(selecting);
+```
+
+`GridView`, `Table` and `TreeView` work the same way.
 
 ## Items of different heights
 

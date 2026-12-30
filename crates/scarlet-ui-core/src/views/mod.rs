@@ -21,6 +21,8 @@ mod keyed;
 mod lazy_vstack;
 mod list;
 mod list_end;
+#[cfg(test)]
+mod list_host;
 mod markdown;
 pub mod menu;
 pub(crate) mod modal;
@@ -40,7 +42,9 @@ mod rich_text;
 mod scroll;
 mod search_field;
 mod select;
+mod selection;
 mod selection_keys;
+mod several;
 mod slider;
 mod spacer;
 mod split;

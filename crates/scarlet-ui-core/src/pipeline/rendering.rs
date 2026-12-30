@@ -3987,10 +3987,27 @@ impl RenderingPipeline {
                 .event_dispatcher
                 .hit_test_with_path(&self.element_tree, point)
                 .and_then(|hit| {
-                    hit.path.iter().rev().find_map(|element| {
-                        let menu = element.render_object()?.context_menu()?;
-                        Some((menu, element.environment().cloned()))
-                    })
+                    // The path begins at what was hit, and the closest one wins.
+                    let has_menu = |element: &&&dyn crate::element::Element| {
+                        let object = element.render_object();
+                        object.is_some_and(|object| object.context_menu().is_some())
+                    };
+                    let provider = hit.path.iter().find(has_menu)?;
+                    let mut around = crate::element::Space::WINDOW;
+                    for element in hit.path.iter().rev() {
+                        let space = around.enter(*element);
+                        if let Some(object) = element.render_object() {
+                            let flat = space.flat_point(point);
+                            let origin = space.origin;
+                            object.context_menu_opens(Point::new(
+                                flat.x - origin.x,
+                                flat.y - origin.y,
+                            ));
+                        }
+                        around = space.children_of(*element);
+                    }
+                    let menu = provider.render_object()?.context_menu()?;
+                    Some((menu, provider.environment().cloned()))
                 })
                 .or_else(|| Some((self.text_edit_context_menu(point)?, None)));
             if let Some((menu, environment)) = menu {

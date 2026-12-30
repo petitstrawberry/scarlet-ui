@@ -6,7 +6,7 @@
 
 use crate::accessibility::{
     AccessibilityActions, AccessibilityInfo, AccessibilityProperties, AccessibilityRole,
-    IsSelected, ListItems,
+    DescribeItem, IsSelected, ListItems,
 };
 use crate::element::{Element, ElementId, LayoutConstraints, UpdateResult};
 use crate::geometry::{Point, Rect, Size};
@@ -50,6 +50,9 @@ pub struct LazyVStack {
     /// The selection of the list that draws these items.
     selected: Option<IsSelected>,
     item_role: AccessibilityRole,
+    /// What assistive technology can do with an item, whatever it draws.
+    item_actions: AccessibilityActions,
+    describe_item: Option<DescribeItem>,
     reach_end: Option<super::list_end::ReachEnd>,
 }
 
@@ -75,6 +78,8 @@ impl LazyVStack {
             item_key: None,
             selected: None,
             item_role: AccessibilityRole::ListItem,
+            item_actions: AccessibilityActions::NONE,
+            describe_item: None,
             reach_end: None,
         }
     }
@@ -154,6 +159,21 @@ impl LazyVStack {
     /// What the items are. The rows of a table can be selected.
     pub(crate) fn item_role(mut self, role: AccessibilityRole) -> Self {
         self.item_role = role;
+        self
+    }
+
+    /// Offer actions, which the items carry out.
+    pub(crate) fn item_actions(mut self, actions: AccessibilityActions) -> Self {
+        self.item_actions = actions;
+        self
+    }
+
+    /// Tell assistive technology more about the items.
+    pub(crate) fn describe_items(
+        mut self,
+        describe: impl Fn(usize, &mut AccessibilityProperties) + 'static,
+    ) -> Self {
+        self.describe_item = Some(Rc::new(describe));
         self
     }
 
@@ -548,23 +568,20 @@ impl Element for LazyVStackElement {
     }
 
     fn accessibility(&self) -> Option<AccessibilityInfo> {
-        let rows = self.view.item_role == AccessibilityRole::Row;
-        // The table around its rows describes itself.
-        let mut info = AccessibilityInfo::from(AccessibilityProperties::new(if rows {
-            AccessibilityRole::Group
-        } else {
-            AccessibilityRole::List
-        }));
+        let mut info =
+            AccessibilityInfo::from(AccessibilityProperties::new(match self.view.item_role {
+                // The table around its rows describes itself.
+                AccessibilityRole::Row => AccessibilityRole::Group,
+                AccessibilityRole::TreeItem => AccessibilityRole::Tree,
+                _ => AccessibilityRole::List,
+            }));
         info.items = Some(ListItems {
             first: self.child_indices.first().copied().unwrap_or(0),
             count: self.view.item_count,
             role: self.view.item_role,
-            actions: if rows && self.view.selected.is_some() {
-                AccessibilityActions::ACTIVATE
-            } else {
-                AccessibilityActions::NONE
-            },
+            actions: self.view.item_actions,
             selected: self.view.selected.clone(),
+            describe: self.view.describe_item.clone(),
         });
         Some(info)
     }

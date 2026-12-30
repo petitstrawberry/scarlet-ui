@@ -93,5 +93,11 @@ fit at the moment.
 This is for rows that are not controls themselves. A button in a row is a stop of
 its own, and has the focus after a click on it.
 
-`Table` does this by itself. Views that take keys in another way can use
+With `multiple_selection`, Shift extends the selection, Ctrl or Command and A
+selects everything and Escape nothing. In a `TreeView` the right and left arrow keys
+show and hide what an item contains, and go to the first item in it or the one
+around it. See [Lists and grids](LISTS.md#selecting-several-items) and
+[Trees](TREES.md).
+
+`Table` and `TreeView` do this by themselves. Views that take keys in another way can use
 `focusable` with `on_key`.
