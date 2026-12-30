@@ -121,12 +121,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "allocator-api2"
-version = "0.2.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
-
-[[package]]
 name = "android-activity"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1231,7 +1225,6 @@ source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a
 dependencies = [
  "scarlet-abi",
  "scarlet-os",
- "scarlet-std",
 ]
 
 [[package]]
@@ -1240,8 +1233,6 @@ version = "0.15.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
 dependencies = [
- "allocator-api2",
- "equivalent",
  "foldhash 0.1.5",
 ]
 
@@ -2522,7 +2513,6 @@ source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a
 dependencies = [
  "sbus",
  "scarlet-os",
- "scarlet-std",
 ]
 
 [[package]]
@@ -2534,9 +2524,6 @@ source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a
 name = "scarlet-desktop-config"
 version = "1.0.0"
 source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
-dependencies = [
- "scarlet-std",
-]
 
 [[package]]
 name = "scarlet-os"
@@ -2544,19 +2531,7 @@ version = "1.0.0"
 source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 dependencies = [
  "scarlet-abi",
- "scarlet-rt",
  "scarlet-sys",
-]
-
-[[package]]
-name = "scarlet-rt"
-version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
-dependencies = [
- "lock_api",
- "scarlet-sys",
- "spin",
- "talc",
 ]
 
 [[package]]
@@ -2564,19 +2539,6 @@ name = "scarlet-scroll-motion"
 version = "0.1.0"
 dependencies = [
  "libm",
-]
-
-[[package]]
-name = "scarlet-std"
-version = "1.0.0"
-source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
-dependencies = [
- "hashbrown 0.15.5",
- "scarlet-abi",
- "scarlet-os",
- "scarlet-rt",
- "scarlet-sys",
- "spin",
 ]
 
 [[package]]
@@ -2631,7 +2593,6 @@ dependencies = [
  "resvg",
  "rustybuzz",
  "scarlet-scroll-motion",
- "scarlet-std",
  "scarlet-ui-icons-tabler",
  "scarlet-ui-macros",
  "self_cell",
@@ -2690,7 +2651,6 @@ version = "1.0.0"
 dependencies = [
  "sbus-client",
  "scarlet-desktop-config",
- "scarlet-std",
  "scarlet-ui-core",
  "scarlet-ui-renderer-sgfx",
  "sgfx",
@@ -2915,7 +2875,6 @@ dependencies = [
  "pollster",
  "raw-window-handle",
  "scarlet-os",
- "scarlet-std",
  "sgfx-backend-abi 1.0.0 (git+https://github.com/petitstrawberry/sgfx?rev=570855384f6a75ebd8f23d84dca29c6de65bdbb3)",
  "sgfx-backend-loader",
  "sgfx-backend-wgpu",
@@ -2938,7 +2897,6 @@ name = "sgfx-backend-loader"
 version = "1.0.0"
 source = "git+https://github.com/petitstrawberry/sgfx?rev=570855384f6a75ebd8f23d84dca29c6de65bdbb3#570855384f6a75ebd8f23d84dca29c6de65bdbb3"
 dependencies = [
- "scarlet-std",
  "sgfx-backend-abi 1.0.0 (git+https://github.com/petitstrawberry/sgfx?rev=570855384f6a75ebd8f23d84dca29c6de65bdbb3)",
 ]
 
@@ -3106,15 +3064,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "spin"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "023a211cb3138dbc438680b32560ad89f699977624c9f8dbb95a47d5b4c07dd3"
-dependencies = [
- "lock_api",
-]
-
-[[package]]
 name = "spirv"
 version = "0.3.0+sdk-1.3.268.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3192,7 +3141,6 @@ version = "1.0.0"
 source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
 dependencies = [
  "scarlet-os",
- "scarlet-std",
  "sws-protocol",
 ]
 
@@ -3200,9 +3148,6 @@ dependencies = [
 name = "sws-protocol"
 version = "1.0.0"
 source = "git+https://github.com/petitstrawberry/Scarlet?rev=b0527aaccc1a08e2e9a7899a5f9302628de9c29a#b0527aaccc1a08e2e9a7899a5f9302628de9c29a"
-dependencies = [
- "scarlet-std",
-]
 
 [[package]]
 name = "syn"
@@ -3224,15 +3169,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
-]
-
-[[package]]
-name = "talc"
-version = "4.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3ae828aa394de34c7de08f522d1b86bd1c182c668d27da69caadda00590f26d"
-dependencies = [
- "lock_api",
 ]
 
 [[package]]

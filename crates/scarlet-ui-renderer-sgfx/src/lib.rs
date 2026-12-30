@@ -4,14 +4,6 @@
 //! into SGFX IR. SGFX backend sessions retain ownership of physical images,
 //! resource caches, queues, and presentation.
 
-#![cfg_attr(not(feature = "std"), no_std)]
-
-#[cfg(all(feature = "std", feature = "legacy-scarlet-std"))]
-compile_error!("`std` and `legacy-scarlet-std` are mutually exclusive");
-
-#[cfg(not(any(feature = "std", feature = "legacy-scarlet-std")))]
-compile_error!("either `std` or `legacy-scarlet-std` must be enabled");
-
 extern crate alloc;
 
 mod canvas;
@@ -19,9 +11,9 @@ mod error;
 mod external_surface;
 mod geometry;
 mod lowering;
+mod scaled_buffer;
 mod submission;
 mod upload;
-mod scaled_buffer;
 
 pub use canvas::{
     SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject,
@@ -32,6 +24,6 @@ pub use external_surface::{ExternalGpuSurface, ExternalGpuSurfaceRenderObject, S
 pub use lowering::SgfxExternalTextureBinding;
 pub use lowering::SgfxPaintEncoder;
 pub use lowering::external_frame_leases;
+pub use scaled_buffer::paint_scaled_buffer;
 pub use submission::{FrameExecutor, FrameSubmissionError};
 pub use upload::upload_texture;
-pub use scaled_buffer::paint_scaled_buffer;

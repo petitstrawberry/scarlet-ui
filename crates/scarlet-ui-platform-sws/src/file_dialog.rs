@@ -13,10 +13,7 @@ struct Session {
 impl FileDialogSession for Session {
     fn poll(&mut self) -> Option<FileDialogResult> {
         {
-            #[cfg(feature = "std")]
             let mut result = self.result.lock().unwrap();
-            #[cfg(not(feature = "std"))]
-            let mut result = self.result.lock();
             result.take()
         }
     }
@@ -41,10 +38,7 @@ pub(crate) fn begin(options: &FileDialog) -> Result<Box<dyn FileDialogSession>, 
         .name("files-picker".into())
         .spawn(move || {
             let value = request(options, &stopped);
-            #[cfg(feature = "std")]
             let mut result = output.lock().unwrap();
-            #[cfg(not(feature = "std"))]
-            let mut result = output.lock();
             *result = Some(value);
         })
         .map_err(|e| FileDialogError::Platform(format!("Files worker: {e:?}")))?;
@@ -230,21 +224,12 @@ fn call_files(
 }
 
 fn monotonic_ns() -> u64 {
-    #[cfg(feature = "std")]
-    {
-        use std::sync::OnceLock;
-        use std::time::Instant;
-        static EPOCH: OnceLock<Instant> = OnceLock::new();
-        EPOCH
-            .get_or_init(Instant::now)
-            .elapsed()
-            .as_nanos()
-            .min(u64::MAX as u128) as u64
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        use std::syscall::{Syscall, syscall0};
-        // SAFETY: this clock query has no arguments or userspace memory effects.
-        unsafe { syscall0(Syscall::MonotonicTime) as u64 }
-    }
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    EPOCH
+        .get_or_init(Instant::now)
+        .elapsed()
+        .as_nanos()
+        .min(u64::MAX as u128) as u64
 }

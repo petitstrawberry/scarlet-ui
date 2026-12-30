@@ -12,7 +12,7 @@ in the matching backend crate; `scarlet-ui-core` itself never depends on
 | Feature | Target | Notes |
 |---------|--------|-------|
 | `platform-sws` | Scarlet OS / SWS | Pulls in `scarlet-ui-platform-sws`, which uses `sws-client` and `sws-protocol`. |
-| `platform-winit` | native desktop | Pulls in `scarlet-ui-platform-winit`, which uses `winit` and `softbuffer`; requires `std`. |
+| `platform-winit` | native desktop | Pulls in `scarlet-ui-platform-winit`, which uses `winit` and `softbuffer`. |
 
 The default feature set enables the portable API without selecting a platform:
 
@@ -27,21 +27,15 @@ For native desktop builds, depend on ScarletUI with `platform-winit`:
 scarlet-ui = { path = "crates/scarlet-ui", default-features = false, features = ["std", "platform-winit"] }
 ```
 
-For Scarlet OS `std`-compatible builds, use `platform-sws`:
+For Scarlet OS builds, use `platform-sws`:
 
 ```toml
 [target.'cfg(target_os = "scarlet")'.dependencies]
 scarlet-ui = { path = "crates/scarlet-ui", default-features = false, features = ["std", "platform-sws"] }
 ```
 
-For no-std user binaries using Scarlet's legacy std shim, use:
-
-```toml
-scarlet-ui = { path = "crates/scarlet-ui", default-features = false, features = ["legacy-scarlet-std", "platform-sws"] }
-```
-
-`platform-sws` and `platform-winit` are mutually exclusive. `std` and
-`legacy-scarlet-std` are also mutually exclusive.
+`platform-sws` and `platform-winit` are mutually exclusive. ScarletUI always uses
+`std`; the `std` feature turns on nothing and is only kept so that it can be named.
 
 ### SGFX dependency
 

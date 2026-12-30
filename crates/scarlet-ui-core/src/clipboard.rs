@@ -126,7 +126,6 @@ impl TextClipboard {
                 }
             }
             let release = Release(shared);
-            #[cfg(feature = "std")]
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 operation(release.0.provider.as_ref())
             }))
@@ -135,20 +134,12 @@ impl TextClipboard {
                     "clipboard provider failed".into(),
                 ))
             });
-            #[cfg(not(feature = "std"))]
-            let result = operation(release.0.provider.as_ref());
             // Publish readiness only after the service can accept the next op.
             drop(release);
             complete(&completion, result);
         };
-        #[cfg(feature = "std")]
         let started = std::thread::Builder::new()
             .name("text-clipboard".into())
-            .spawn(task)
-            .map(|thread| drop(thread))
-            .map_err(|_| ());
-        #[cfg(not(feature = "std"))]
-        let started = scarlet_std::thread::Builder::new()
             .spawn(task)
             .map(|thread| drop(thread))
             .map_err(|_| ());
@@ -244,7 +235,7 @@ impl<T: Send + 'static> ClipboardHandle<T> {
     }
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::{Barrier, atomic::AtomicUsize};

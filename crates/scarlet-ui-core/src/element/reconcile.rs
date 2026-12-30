@@ -14,33 +14,16 @@ fn keys_match(element: &dyn Element, view: &dyn View) -> bool {
     element.view_key() == view.key()
 }
 
-#[cfg(feature = "std")]
 std::thread_local! {
     static DESCRIBES_ALL: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
-#[cfg(not(feature = "std"))]
-static DESCRIBES_ALL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 fn describe_all(all: bool) -> bool {
-    #[cfg(feature = "std")]
-    {
-        DESCRIBES_ALL.replace(all)
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        DESCRIBES_ALL.swap(all, core::sync::atomic::Ordering::Relaxed)
-    }
+    DESCRIBES_ALL.replace(all)
 }
 
 fn describes_all() -> bool {
-    #[cfg(feature = "std")]
-    {
-        DESCRIBES_ALL.get()
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        DESCRIBES_ALL.load(core::sync::atomic::Ordering::Relaxed)
-    }
+    DESCRIBES_ALL.get()
 }
 
 /// While this exists and `all` is set, views are described again even if they
