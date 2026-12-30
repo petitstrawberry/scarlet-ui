@@ -1166,7 +1166,7 @@ impl SgfxPaintEncoder {
             pixels(region) + if area == region { 0 } else { pixels(area) / 2 }
         };
         if let Some(local) = local
-            && local.iter().map(cost).sum::<u64>() < closures.iter().map(pixels).sum()
+            && local.iter().map(cost).sum::<u64>() < closures.iter().map(pixels).sum::<u64>()
         {
             return local;
         }

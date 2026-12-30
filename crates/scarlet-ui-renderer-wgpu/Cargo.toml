@@ -2,6 +2,13 @@
 name = "scarlet-ui-renderer-wgpu"
 version = "1.0.0"
 edition = "2024"
+description = "Presents pictures of ScarletUI through wgpu"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+keywords = ["gui", "gpu", "wgpu", "renderer"]
+categories = ["gui", "rendering"]
 
 [dependencies]
 scarlet-ui-core = { path = "../scarlet-ui-core", default-features = false }

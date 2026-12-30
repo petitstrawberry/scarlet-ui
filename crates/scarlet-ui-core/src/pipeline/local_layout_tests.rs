@@ -1,14 +1,14 @@
 //! A layout of only what changed has to end like one of everything.
 use super::*;
 use crate::color::Color;
-use crate::element::ComponentElement;
-use crate::geometry::{Alignment, Size};
+use crate::element::{ComponentElement, LayoutConstraints};
+use crate::geometry::{Alignment, Point, Size};
 use crate::renderer::{BackendFrame, PaintBackend};
 use crate::state::{State, generate_state_id};
 use crate::view::{View, ViewExt};
 use crate::views::{
-    ContentMode, HStack, LazyVStack, Rectangle, ScrollView, Select, Spacer, Surface, SurfaceRole,
-    Text, VStack, Window, ZStack,
+    ContentMode, HStack, Layout, LayoutChildren, LayoutValueKey, LazyVStack, Rectangle, ScrollView,
+    Select, Spacer, Surface, SurfaceRole, Text, VStack, Window, ZStack,
 };
 use alloc::rc::Rc;
 use core::cell::RefCell;
@@ -339,6 +339,283 @@ fn changes_in_views_with_a_ratio_end_like_a_fresh_layout() {
         .spacing(2.0);
         Box::new(view)
     });
+}
+
+/// Lines of two columns, the first as wide as it needs to be. It can also
+/// look at values and at stacks inside of the first.
+#[derive(Clone, PartialEq)]
+struct Columns {
+    looks_inside: bool,
+}
+
+struct Indent;
+
+impl LayoutValueKey for Indent {
+    type Value = f32;
+
+    fn default_value() -> f32 {
+        0.0
+    }
+}
+
+impl Layout for Columns {
+    type Cache = f32;
+
+    fn size(
+        &self,
+        proposal: LayoutConstraints,
+        children: &mut LayoutChildren<'_>,
+        first: &mut f32,
+    ) -> Size {
+        let offer = LayoutConstraints::loose(proposal.max_width.min(150.0), 60.0);
+        for mut child in children.iter_mut().step_by(2) {
+            *first = first.max(child.measure(offer).width);
+        }
+        let offer = LayoutConstraints::loose(150.0 - *first, 60.0);
+        let (mut height, mut second) = (0.0, 0.0f32);
+        for index in (0..children.len()).step_by(2) {
+            let left = children.get(index).unwrap().size();
+            let right = (children.get(index + 1)).map_or(Size::ZERO, |mut child| {
+                child.measure(LayoutConstraints::loose(500.0, 60.0));
+                child.measure(offer)
+            });
+            height += left.height.max(right.height);
+            second = second.max(right.width);
+        }
+        Size::new(*first + second, height)
+    }
+
+    fn place(&self, _: Rect, children: &mut LayoutChildren<'_>, first: &mut f32) {
+        let mut y = 0.0;
+        for index in (0..children.len()).step_by(2) {
+            let mut left = children.get(index).unwrap();
+            let mut x = 0.0;
+            if self.looks_inside {
+                x = left.value::<Indent>();
+                if let Some(stack) =
+                    left.render_object::<crate::views::containers::HStackRenderObject>()
+                {
+                    x += crate::element::ElementRenderObject::size(stack).height;
+                }
+            }
+            left.place(Point::new(x, y));
+            let mut height = left.size().height;
+            if let Some(mut right) = children.get(index + 1) {
+                right.place(Point::new(*first, y));
+                height = height.max(right.size().height);
+            }
+            y += height;
+        }
+    }
+
+    fn is_same_as(&self, other: &Self) -> bool {
+        self == other
+    }
+}
+
+#[test]
+fn changes_in_custom_layouts_end_like_a_fresh_layout() {
+    for looks_inside in [false, true] {
+        check("custom", move |cells| {
+            let columns = Columns { looks_inside };
+            let fixed =
+                |index: usize| (row(&cells[index..]).frame(60.0, 20.0)).layout_value::<Indent>(3.0);
+            let inner = columns.clone().children((
+                VStack::new((cell(&cells[3]), cell(&cells[4]))).frame(30.0, 30.0),
+                cell(&cells[5]).opacity(0.9),
+                cell(&cells[6]),
+            ));
+            let content = (fixed(0), cell(&cells[7]), inner, cell(&cells[8]), fixed(9));
+            Box::new(VStack::new((
+                columns.children(content).frame(200.0, 150.0),
+                cell(&cells[11]),
+            )))
+        });
+    }
+}
+
+/// Which children there are, and what is given to their layout.
+#[derive(Clone)]
+struct Shape {
+    order: Vec<u32>,
+    shows: bool,
+    indents: [f32; 5],
+    looks_inside: bool,
+    size: Size,
+}
+
+/// Children of custom layouts that come, go and change places.
+#[derive(Clone)]
+struct Shaped {
+    shape: State<Shape>,
+    cells: Vec<Cell>,
+}
+
+impl View for Shaped {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), Self::body))
+    }
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        alloc::vec![&self.shape]
+    }
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+}
+
+impl Shaped {
+    fn body(&self) -> Box<dyn View> {
+        let shape = self.shape.get();
+        let columns = Columns {
+            looks_inside: shape.looks_inside,
+        };
+        let mut views: Vec<Box<dyn View>> = Vec::new();
+        for item in &shape.order {
+            let index = *item as usize;
+            let inner = HStack::new((cell(&self.cells[index]), cell(&self.cells[index + 5])));
+            let indent = shape.indents[index];
+            // This one has the size of its frame, whatever the stack in it has.
+            let fixed = {
+                let ground = Rectangle::new().fill(Color::rgb(210, 220, 230));
+                ZStack::new((ground, inner.clone())).frame(40.0, 18.0)
+            };
+            views.push(match index {
+                // Sometimes without a value.
+                0 if indent == 0.0 => Box::new(fixed.key(*item)),
+                0 | 1 => Box::new(fixed.layout_value::<Indent>(indent).padding(1.0).key(*item)),
+                2 => Box::new(
+                    (columns.clone())
+                        .children((inner.layout_value::<Indent>(indent), cell(&self.cells[10])))
+                        .layout_value::<Indent>(indent)
+                        .key(*item),
+                ),
+                _ => Box::new(inner.layout_value::<Indent>(indent).key(*item)),
+            });
+        }
+        let last = cell(&self.cells[11]).transition(crate::animation::Transition::opacity());
+        views.insert(views.len() / 2, Box::new(shape.shows.then_some(last)));
+        let content = columns.children(views);
+        let Size { width, height } = shape.size;
+        Box::new(VStack::new((
+            content.frame(width, height),
+            Text::new("below").font_size(9.0),
+        )))
+    }
+}
+
+/// Like `places`, without empty optional views, which keep their last place.
+fn shown(pipeline: &RenderingPipeline) -> Vec<Rect> {
+    fn walk(element: &dyn Element, places: &mut Vec<Rect>) {
+        if element.occupies_layout() {
+            places.push(element.bounds());
+            (element.children().iter()).for_each(|child| walk(child.as_ref(), places));
+        }
+    }
+    let mut places = Vec::new();
+    walk(pipeline.element_tree().root().unwrap(), &mut places);
+    places
+}
+
+/// The places of what is hit at some points, from the outside in.
+fn hits(pipeline: &RenderingPipeline) -> Vec<Vec<Rect>> {
+    let tree = pipeline.element_tree();
+    let mut hits = Vec::new();
+    for index in 0..60 {
+        let point = Point::new((index % 10) as f32 * 26.0, (index / 10) as f32 * 30.0 + 3.0);
+        let path = crate::event::EventDispatcher::new().hit_test_with_path_ids(tree, point);
+        let path = path.unwrap_or_default().into_iter();
+        hits.push(
+            path.map(|id| tree.find_element(id).unwrap().bounds())
+                .collect(),
+        );
+    }
+    hits
+}
+
+#[test]
+fn children_that_come_go_and_move_in_custom_layouts_end_like_a_fresh_layout() {
+    use crate::animation::{Animation, with_animation};
+    use core::time::Duration;
+
+    let seeds = std::env::var("LAYOUT_SEEDS").map_or(3, |seeds| seeds.parse().unwrap());
+    for first in 0..seeds {
+        QUIET.set(first % 3 != 0);
+        let mut seed: u32 = first + 77;
+        let mut next = move |limit: u32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 16) % limit
+        };
+        let cells = (0..12).map(|_| State::new(generate_state_id(), next(36)));
+        let view = Shaped {
+            cells: cells.collect(),
+            shape: State::new(
+                generate_state_id(),
+                Shape {
+                    order: vec![0, 1, 2, 3, 4],
+                    shows: true,
+                    indents: [2.0; 5],
+                    looks_inside: true,
+                    size: Size::new(200.0, 150.0),
+                },
+            ),
+        };
+        let (mut pipeline, pixels) = mount(view.clone());
+        for step in 0..60 {
+            for _ in 0..next(3) {
+                view.cells[next(12) as usize].set(next(36));
+            }
+            let mut shape = view.shape.get();
+            match next(9) {
+                0 => {
+                    let from = next(shape.order.len() as u32) as usize;
+                    let item = shape.order.remove(from);
+                    let to = next(shape.order.len() as u32 + 1) as usize;
+                    shape.order.insert(to, item);
+                }
+                1 if shape.order.len() > 1 => {
+                    shape.order.pop();
+                }
+                2 => {
+                    let missing = (0..5).find(|item| !shape.order.contains(item));
+                    shape.order.extend(missing);
+                }
+                3 => shape.shows = !shape.shows,
+                4 => shape.indents[next(5) as usize] = next(4) as f32 * 5.0,
+                5 => shape.looks_inside = !shape.looks_inside,
+                6 => shape.size.width = 100.0 + next(5) as f32 * 30.0,
+                _ => {}
+            }
+            let animation = Animation::linear(Duration::from_millis(60));
+            match next(3) {
+                0 => with_animation(animation, || view.shape.set(shape)),
+                1 => view.shape.set(shape),
+                _ => {}
+            }
+            pipeline.render_for_present().unwrap();
+            if next(2) == 0 {
+                // Go on changing while something may still move.
+                pipeline.advance_visual_animations(Duration::from_millis(20));
+                pipeline.render_for_present().unwrap();
+                continue;
+            }
+            for _ in 0..8 {
+                pipeline.advance_visual_animations(Duration::from_millis(20));
+                pipeline.render_for_present().unwrap();
+            }
+            assert!(!pipeline.has_visual_animation());
+            let (fresh, expected) = mount(view.clone());
+            let name = alloc::format!("seed {first}, step {step}");
+            assert_eq!(shown(&pipeline), shown(&fresh), "{name}");
+            assert_eq!(answers(&pipeline), answers(&fresh), "{name}");
+            assert_eq!(hits(&pipeline), hits(&fresh), "{name}");
+            let counts = pipeline.scene_metadata.counts();
+            assert_eq!(counts, fresh.scene_metadata.counts(), "{name}");
+            assert!(
+                pixels.borrow().buffer().data() == expected.borrow().buffer().data(),
+                "{name}"
+            );
+        }
+    }
 }
 
 #[test]
