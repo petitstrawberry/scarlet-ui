@@ -1241,19 +1241,34 @@ impl SgfxPaintEncoder {
                 };
                 let tile = &mut self.raster_tiles[slot];
                 tile.used = self.frame_serial;
+                // The rest of the texture can hold what it was used for before. A
+                // layer that is shorter than its tile leaves it like that.
+                let inner = PixelBounds {
+                    x: padding,
+                    y: padding,
+                    width: side[0],
+                    height: side[1],
+                };
+                let Some(part) = intersect_bounds(tile.filled, inner) else {
+                    continue;
+                };
                 let rect = FloatRect::new(
-                    offset[0] + x as f32 * side[0] as f32,
-                    offset[1] + y as f32 * side[1] as f32,
-                    side[0] as f32,
-                    side[1] as f32,
+                    offset[0] + x as f32 * side[0] as f32 + (part.x - padding) as f32,
+                    offset[1] + y as f32 * side[1] as f32 + (part.y - padding) as f32,
+                    part.width as f32,
+                    part.height as f32,
                 );
-                let lo = padding as f32;
                 let coords = |x: u32, y: u32| {
                     let (width, height) = ((SIDE * tile.room) as f32, SIDE as f32);
-                    [(lo + x as f32) / width, (lo + y as f32) / height]
+                    [x as f32 / width, y as f32 / height]
                 };
-                let coords = [(0, 0), (side[0], 0), (side[0], side[1]), (0, side[1])]
-                    .map(|(x, y)| coords(x, y));
+                let (right, bottom) = (part.x + part.width, part.y + part.height);
+                let coords = [
+                    coords(part.x, part.y),
+                    coords(right, part.y),
+                    coords(right, bottom),
+                    coords(part.x, bottom),
+                ];
                 if let Some(geometry) = tessellator.textured_rect(rect, coords)? {
                     tessellator.premultiply_geometry(geometry)?;
                     for scissor in subtract_regions(geometry.scissor, &live) {

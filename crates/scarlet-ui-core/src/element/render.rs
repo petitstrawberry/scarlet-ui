@@ -2183,7 +2183,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .render_object
                 .as_any()
                 .downcast_ref::<crate::views::modifiers::FocusableRenderObject>()
-                .is_some()
+                .is_some_and(|focusable| focusable.is_enabled())
     }
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {

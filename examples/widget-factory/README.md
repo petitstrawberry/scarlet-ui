@@ -1,7 +1,7 @@
 # Widget Factory on WebGPU (experimental)
 
 The native and browser entry points share `src/factory.rs`: the original
-Overview, Controls, Inputs, Display and SGFX pages, layouts, widget states,
+Overview, Controls, Inputs and Display pages, layouts, widget states,
 icons, text editors, split/tab controls and animated 3D cube. This is not a DOM
 reimplementation or a reduced showcase. The same ScarletUI/SGFX encoder draws
 into WebGPU; browser event translation lives in `scarlet-ui-platform-web`.
@@ -30,7 +30,7 @@ Factory pages share a leading label column on wide content areas. Narrow pages
 stack each label above its control; TextView follows the same row structure.
 Demo viewports are bounded by the available content width, while the deliberately
 oversized content inside ScrollView demos remains scrollable. Page height is
-measured from its rows instead of fixed height constants, including the SGFX page.
+measured from its rows instead of fixed height constants.
 Navigation uses the existing automatic sidebar/bottom-bar policy with a useful
 content-width threshold. The browser canvas follows its CSS viewport: the native
 window's initial size is not a minimum browser width.
@@ -81,7 +81,7 @@ not introduce a viewport-repositioning popup system.
 Visit every page. Toggle and drag Slider; edit TextField with ordinary text,
 select-all/backspace and arrows; edit multiline TextView; change Select values;
 scroll outer and nested areas; drag SplitView divider and change tab placement;
-confirm the SGFX cube rotates; resize/zoom and repeat hit-testing. Check startup
+confirm the cube on the Display page rotates; resize/zoom and repeat hit-testing. Check startup
 and `runtime_error()` reporting, stop/start and repeated startup. A successful
 build is not evidence that these browser checks passed.
 
