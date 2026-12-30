@@ -522,27 +522,9 @@ impl ApplicationRunner {
             .root()
             .and_then(find_window_size_limits)
             .unwrap_or_default();
-        let menu_json = window_info
-            .menu_bar
-            .as_ref()
-            .map(|menu_bar| menu_bar.to_json())
-            .unwrap_or_default();
-
-        let request = WindowCreateRequest {
-            output_id: window_info.output_id,
-            app_id: window_info.app_id.clone(),
-            title: window_info.title.clone(),
-            size: window_info.size,
-            size_limits: limits,
-            window_type: window_info.window_type,
-            menu_titles: menu_json.clone(),
-            focus_on_create: window_info.focus_on_create,
-            active_on_focus: window_info.active_on_focus,
-            opaque: window_info.platform_surface_is_opaque(),
-            decoration: window_info.decoration,
-            placement: window_info.placement,
-            window_geometry_insets: window_info.window_geometry_insets,
-        };
+        let mut request = WindowCreateRequest::from_window(&window_info);
+        request.size_limits = limits;
+        let has_menu = !request.menu_titles.is_empty();
 
         let mut window = backend.create_window(request)?;
         sync_output_scale(&mut pipeline, window.as_ref());
@@ -556,7 +538,7 @@ impl ApplicationRunner {
         }
 
         let mut menu_sync = WindowMenuSync {
-            published_json: menu_json.is_empty().then(String::new),
+            published_json: (!has_menu).then(String::new),
             ..WindowMenuSync::default()
         };
         menu_sync.refresh(window.as_mut(), window_info.menu_bar.as_ref());
