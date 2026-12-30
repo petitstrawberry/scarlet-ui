@@ -27,12 +27,52 @@ pub struct TouchChange {
     pub touch_major: Option<i32>,
 }
 
+impl TouchChange {
+    /// What happened to one contact. The arguments are the fields in order.
+    #[allow(clippy::too_many_arguments)]
+    pub const fn new(
+        seat_id: u32,
+        serial: u64,
+        time_ns: u64,
+        id: u64,
+        phase: TouchPhase,
+        x: i32,
+        y: i32,
+        pressure: Option<i32>,
+        touch_major: Option<i32>,
+    ) -> Self {
+        Self {
+            seat_id,
+            serial,
+            time_ns,
+            id,
+            phase,
+            x,
+            y,
+            pressure,
+            touch_major,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TouchFrame {
     pub seat_id: u32,
     pub serial: u64,
     pub time_ns: u64,
     pub changes: Vec<TouchChange>,
+}
+
+impl TouchFrame {
+    /// The contacts that changed at one moment.
+    pub const fn new(seat_id: u32, serial: u64, time_ns: u64, changes: Vec<TouchChange>) -> Self {
+        Self {
+            seat_id,
+            serial,
+            time_ns,
+            changes,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

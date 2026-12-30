@@ -26,6 +26,27 @@ pub struct Transaction {
 }
 
 impl Transaction {
+    /// Set the animation, or none.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    /// use std::time::Duration;
+    ///
+    /// let slow = Transaction::default().with_animation(Animation::linear(Duration::from_secs(1)));
+    /// assert!(slow.effective_animation().is_some());
+    /// assert!(slow.disables_animations(true).effective_animation().is_none());
+    /// ```
+    pub fn with_animation(mut self, animation: impl Into<Option<Animation>>) -> Self {
+        self.animation = animation.into();
+        self
+    }
+
+    /// Set whether `.animation(...)` inside may not add an animation either.
+    pub const fn disables_animations(mut self, disables: bool) -> Self {
+        self.disables_animations = disables;
+        self
+    }
+
     /// Read the animation policy of the current synchronous scope or rebuild.
     ///
     /// Custom render-object updaters can pass
