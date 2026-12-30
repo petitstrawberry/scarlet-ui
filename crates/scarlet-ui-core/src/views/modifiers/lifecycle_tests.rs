@@ -437,3 +437,90 @@ fn a_window_that_closes_in_a_panic_does_not_call_the_application() {
     log.expect(&[]);
     assert!(!crate::after_update::run_after_update());
 }
+
+#[test]
+fn each_page_of_tabs_comes_and_goes_as_it_is_chosen() {
+    let log = Log::default();
+    let selected = state(0_usize);
+    let page = |name: &'static str| {
+        let log = log.clone();
+        // Two pages of one type are the same view without a key.
+        TabItem::new(name, move || log.watch(Text::new("Page"), name).key(name))
+    };
+    let tabs = TabView::with_selected_index(vec![page("one"), page("two")], selected.clone());
+    let mut pipeline = start(tabs);
+    log.expect(&["+one"]);
+    selected.set(1);
+    frame(&mut pipeline);
+    frame(&mut pipeline);
+    let mut told = log.0.take();
+    told.sort();
+    assert_eq!(told, ["+two", "-one"]);
+}
+
+#[test]
+fn the_content_of_a_sheet_comes_and_goes_with_it() {
+    let log = Log::default();
+    let shown = state(false);
+    let sheet = log.clone();
+    let view = Text::new("Text").sheet(shown.clone(), move || {
+        sheet.watch(Text::new("Sheet"), "sheet")
+    });
+    let mut pipeline = start(view);
+    log.expect(&[]);
+    shown.set(true);
+    frame(&mut pipeline);
+    log.expect(&["+sheet"]);
+    shown.set(false);
+    for _ in 0..40 {
+        tick(&mut pipeline);
+    }
+    log.expect(&["-sheet"]);
+}
+
+#[test]
+fn changed_values_are_told_before_what_appears_with_them() {
+    let log = Log::default();
+    let step = state(0);
+    let body = {
+        let log = log.clone();
+        move |step: i32| {
+            let [inner, outer] = ["inner", "outer"].map(|name| log.note(name));
+            let new = (step > 0).then(|| log.watch(Text::new("New"), "new"));
+            VStack::new((
+                new,
+                Text::new("Text").on_change_of(step, move |_, _| inner()),
+            ))
+            .on_change_of(step, move |_, _| outer())
+        }
+    };
+    let mut pipeline = start(host(&step, body));
+    step.set(1);
+    frame(&mut pipeline);
+    let mut told = log.0.take();
+    assert_eq!(told.pop().as_deref(), Some("+new"));
+    told.sort();
+    assert_eq!(told, ["inner", "outer"]);
+}
+
+#[test]
+fn a_state_set_as_a_view_appears_asks_for_the_next_frame() {
+    let text = state(String::from("before"));
+    let come = text.clone();
+    let view = Text::from_state(text).on_appear(move || come.set("a longer text".into()));
+    let mut pipeline = start(view);
+    assert!(pipeline.has_dirty());
+    frame(&mut pipeline);
+    assert!(!pipeline.has_dirty());
+    let tree = pipeline.accessibility_tree();
+    assert!((tree.nodes.iter()).any(|node| node.properties.label == "a longer text"));
+}
+
+#[test]
+fn what_the_content_depends_on_can_be_seen_from_outside() {
+    let text = state(String::from("Text"));
+    let view = Text::from_state(text);
+    assert_eq!(view.listenables().len(), 1);
+    let watched = (view.on_appear(|| {}).on_disappear(|| {})).on_change_of(1, |_, _| {});
+    assert_eq!(watched.listenables().len(), 1);
+}

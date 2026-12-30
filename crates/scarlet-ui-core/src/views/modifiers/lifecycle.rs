@@ -2,6 +2,7 @@
 
 use alloc::boxed::Box;
 use alloc::rc::Rc;
+use alloc::vec::Vec;
 use core::any::Any;
 use core::cell::{Cell, RefCell};
 
@@ -10,6 +11,7 @@ use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Size};
+use crate::state::Listenable;
 use crate::view::View;
 
 type Action = Rc<dyn Fn()>;
@@ -50,6 +52,10 @@ impl<V: View + Clone> View for OnAppear<V> {
             },
             |view| &view.inner,
         ))
+    }
+
+    fn listenables(&self) -> Vec<&dyn Listenable> {
+        self.inner.listenables()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -93,6 +99,10 @@ impl<V: View + Clone> View for OnDisappear<V> {
         ))
     }
 
+    fn listenables(&self) -> Vec<&dyn Listenable> {
+        self.inner.listenables()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -134,6 +144,10 @@ impl<V: View + Clone, T: PartialEq + Clone + 'static> View for OnChangeOf<V, T> 
             },
             |view| &view.inner,
         ))
+    }
+
+    fn listenables(&self) -> Vec<&dyn Listenable> {
+        self.inner.listenables()
     }
 
     fn as_any(&self) -> &dyn Any {
