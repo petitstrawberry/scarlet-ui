@@ -110,6 +110,7 @@ impl OffsetRenderObject {
         if self
             .offset
             .retarget(finite_offset(offset.x, offset.y), animation)
+            | crate::views::motion::arrive(&mut self.offset)
         {
             UpdateResult::Updated
         } else {
@@ -419,7 +420,9 @@ impl<V: View + Clone> View for TransformView<V> {
             |render, view| {
                 let animation =
                     crate::views::motion::movement(current_transaction().effective_animation());
-                if render.transform.retarget(view.transform, animation) {
+                if render.transform.retarget(view.transform, animation)
+                    | crate::views::motion::arrive(&mut render.transform)
+                {
                     UpdateResult::Updated
                 } else {
                     UpdateResult::NoChange

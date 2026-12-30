@@ -3,7 +3,7 @@
 //! Their state changes at once, and so do input and accessibility. Only the
 //! picture follows, and only while it does is there anything to animate.
 
-use crate::animation::{Animated, Animation, current_transaction};
+use crate::animation::{Animatable, Animated, Animation, current_transaction};
 use crate::environment::EnvironmentKey;
 use crate::system_preferences::ReduceMotion;
 use core::time::Duration;
@@ -25,6 +25,12 @@ pub(crate) fn press_animation(pressed: bool) -> Animation {
 /// once where motion is reduced.
 pub(crate) fn movement(animation: Option<Animation>) -> Option<Animation> {
     animation.filter(|_| !ReduceMotion::current())
+}
+
+/// End movement that began before motion was reduced. Return whether anything
+/// looks different.
+pub(crate) fn arrive<T: Animatable>(value: &mut Animated<T>) -> bool {
+    value.is_active() && ReduceMotion::current() && value.finish()
 }
 
 /// Move a value to a target, unless the change asks for no animation or motion

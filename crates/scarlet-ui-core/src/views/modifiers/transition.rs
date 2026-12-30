@@ -43,7 +43,12 @@ impl<V: View + Clone> View for TransitionView<V> {
             |render, view| {
                 // Only the next insertion or removal reads the description.
                 render.transition = view.transition;
-                UpdateResult::NoChange
+                let moves = render.presentation.value()[1..] != IDENTITY[1..];
+                if moves && crate::views::motion::arrive(&mut render.presentation) {
+                    UpdateResult::Updated
+                } else {
+                    UpdateResult::NoChange
+                }
             },
             |view| &view.inner,
         ))

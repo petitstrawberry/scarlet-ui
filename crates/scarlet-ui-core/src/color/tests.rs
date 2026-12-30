@@ -772,3 +772,101 @@ fn following_the_system_combines_with_palettes_and_the_last_choice_wins() {
         assert_eq!(light, ColorPalette::light().surface());
     }
 }
+
+/// Notes the first day of the week whenever it is described, and is otherwise
+/// always the same.
+#[derive(Clone)]
+struct Weekday(Rc<Cell<Option<u8>>>);
+
+impl View for Weekday {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
+            view.0
+                .set(crate::SystemPreferences::current().first_weekday);
+            Box::new(Text::new("Day"))
+        }))
+    }
+
+    fn is_unchanged_from(&self, _: &dyn View) -> bool {
+        true
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+#[test]
+fn what_reads_the_system_is_described_again_wherever_it_is() {
+    use crate::views::{GeometryReader, GridView, LazyVStack, ListView, Table, TableColumn};
+    let none = || state(None::<usize>);
+    let items = || state(alloc::vec![1]);
+    let places: Vec<(&str, Box<dyn Fn(Weekday) -> Any1>)> = alloc::vec![
+        ("plain", Box::new(|day| any(day.padding(4.0)))),
+        ("same colors", Box::new(|day| any(day.tint(Color::RED)))),
+        (
+            "lazy",
+            Box::new(|day| any(ScrollView::new(
+                LazyVStack::new(3, 20.0, move |_| day.clone())
+            ))),
+        ),
+        (
+            "list",
+            Box::new(move |day| any(
+                ListView::new(items(), none(), 20.0, move |_, _, _| day.clone())
+            )),
+        ),
+        (
+            "grid",
+            Box::new(move |day| any(
+                GridView::new(items(), none(), 2, 20.0, move |_, _, _| day.clone())
+            )),
+        ),
+        (
+            "table",
+            Box::new(move |day| any(Table::new(
+                items(),
+                |item| *item,
+                alloc::vec![TableColumn::new("Day", move |_: &i32| day.clone())],
+            ))),
+        ),
+        (
+            "geometry",
+            Box::new(|day| any(GeometryReader::new(move |_| day.clone()))),
+        ),
+        (
+            "tab",
+            Box::new(|day| any(TabView::new(alloc::vec![
+                TabItem::new("One", move || day.clone())
+            ]))),
+        ),
+        (
+            "navigation",
+            Box::new(|day| {
+                any(NavigationView::new((
+                    NavigationLink::new("One", move || day.clone()),
+                    NavigationLink::new("Two", || Text::new("Two")),
+                )))
+            }),
+        ),
+        (
+            "sheet",
+            Box::new(|day| any(Text::new("Behind").sheet(state(true), move || day.clone()))),
+        ),
+    ];
+    for (name, place) in places {
+        crate::update_system_preferences(|preferences| preferences.first_weekday = None);
+        let seen = Rc::new(Cell::new(Some(9)));
+        let content = place(Weekday(seen.clone()));
+        let mut host = Host::new(Following(state(()), move |()| window(content.clone())));
+        assert_eq!(seen.get(), None, "{name}");
+        crate::update_system_preferences(|preferences| preferences.first_weekday = Some(1));
+        host.pipeline.invalidate_descriptions();
+        host.settle();
+        assert_eq!(seen.get(), Some(1), "{name}");
+        seen.set(None);
+        host.pipeline.request_redraw();
+        host.settle();
+        assert_eq!(seen.get(), None, "{name}: once is enough");
+    }
+}

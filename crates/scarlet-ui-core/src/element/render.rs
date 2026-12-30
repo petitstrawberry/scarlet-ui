@@ -1496,7 +1496,9 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
     fn update_render_object_from_view(&mut self) -> (UpdateResult, bool) {
         let needs_layout = self.render_object.update_needs_layout();
         let disabled = crate::animation::current_transaction().disables_animations;
-        if disabled {
+        if disabled
+            || (!self.moves.is_empty() && <crate::ReduceMotion as crate::EnvironmentKey>::current())
+        {
             self.advance_moves(None);
         }
         let forced_finish = disabled && self.render_object.finish_visual_animation();

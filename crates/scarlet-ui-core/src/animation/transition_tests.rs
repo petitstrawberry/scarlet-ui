@@ -547,27 +547,79 @@ fn modifiers_that_move_arrive_at_once_and_colors_still_fade() {
     assert!(pipeline.has_visual_animation());
 }
 
+/// The scene of an application above its window.
+fn start_scene(body: fn(bool) -> Box<dyn View>) -> (State<bool>, RenderingPipeline) {
+    #[derive(Clone)]
+    struct Scene(Host<bool>);
+    impl View for Scene {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(ComponentElement::new_with_builder(self.clone(), |scene| {
+                Box::new(
+                    Window::new("Scene", scene.0.clone())
+                        .decorated(false)
+                        .background_color(Color::BLACK)
+                        .size(SIZE),
+                )
+            }))
+        }
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+    let state = State::new(generate_state_id(), false);
+    let mut pipeline = RenderingPipeline::new();
+    let host = Host {
+        state: state.clone(),
+        body,
+    };
+    pipeline.set_root(Scene(host).create_element());
+    pipeline.layout_initial();
+    frame(&mut pipeline);
+    (state, pipeline)
+}
+
+fn moved_with_motion(on: bool) -> Box<dyn View> {
+    Box::new(VStack::new(vec![moved(on)]).reduce_motion(false))
+}
+
 #[test]
 fn motion_that_never_ends_stops_when_the_system_asks_for_less() {
-    let (on, mut pipeline) = start(false, false, moved);
-    with_animation(linear(500).repeat_forever(true), || on.set(true));
-    frame(&mut pipeline);
-    tick(&mut pipeline, 700);
-    assert!(pipeline.has_visual_animation());
-    crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
-    // The scene of an application is described anew. Here it is the window.
-    let root = pipeline.element_tree().root().unwrap().children()[0].id();
-    without_animation(|| {
-        crate::pipeline::mark_element_dirty(pipeline.element_tree().pipeline_id(), root)
-    });
-    let pixels = frame(&mut pipeline);
+    let start_moving = |body| {
+        crate::update_system_preferences(|preferences| preferences.reduces_motion = None);
+        let (on, mut pipeline) = start_scene(body);
+        with_animation(linear(500).repeat_forever(true), || on.set(true));
+        frame(&mut pipeline);
+        tick(&mut pipeline, 700);
+        assert!(pipeline.has_visual_animation());
+        crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
+        pipeline.invalidate_descriptions();
+        (frame(&mut pipeline), pipeline)
+    };
+    let (pixels, pipeline) = start_moving(moved);
     assert!(!pipeline.has_visual_animation());
     assert!(pixels == frame(&mut start(true, false, moved).1));
+    // Not what fades, nor what is to move all the same.
+    assert!(start_moving(faded).1.has_visual_animation());
+    assert!(start_moving(moved_with_motion).1.has_visual_animation());
+}
+
+#[test]
+fn what_is_on_its_way_arrives_when_the_system_asks_for_less() {
+    let (show, mut pipeline) = start_scene(arriving);
+    with_animation(linear(1000), || show.set(true));
+    frame(&mut pipeline);
+    tick(&mut pipeline, 100);
+    assert!(pipeline.has_visual_animation());
+    crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
+    pipeline.invalidate_descriptions();
+    let pixels = frame(&mut pipeline);
+    assert!(!pipeline.has_visual_animation());
+    assert!(pixels == frame(&mut start(true, false, arriving).1));
 }
 
 #[test]
 fn another_change_of_the_system_leaves_motion_alone() {
-    let (on, mut pipeline) = start(false, false, moved);
+    let (on, mut pipeline) = start_scene(moved);
     with_animation(linear(500).repeat_forever(true), || on.set(true));
     frame(&mut pipeline);
     tick(&mut pipeline, 700);

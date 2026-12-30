@@ -354,11 +354,37 @@ fn controls_change_at_once_where_motion_is_reduced() {
     host.frame();
     assert!(host.pipeline.has_visual_animation());
 
-    // A part of the window can decide for itself, also when it gets an event.
-    for reduces in [true, false] {
-        let toggle = Toggle::new(state(false)).reduce_motion(reduces);
-        let mut host = Host::new(toggle);
-        host.press_at(Point::new(30.0, 30.0));
-        assert_eq!(host.pipeline.has_visual_animation(), !reduces);
+    // A part of the window can decide for itself, also when it gets an event
+    // and whatever changes the value.
+    for system in [false, true] {
+        crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(system));
+        for reduces in [true, false] {
+            let on = state(false);
+            let mut host = Host::new(Toggle::new(on.clone()).reduce_motion(reduces));
+            host.press_at(Point::new(30.0, 30.0));
+            assert_eq!(host.pipeline.has_visual_animation(), !reduces);
+            host.release_at(Point::new(30.0, 30.0));
+            host.tick(2000);
+            on.set(!on.get());
+            host.frame();
+            assert_eq!(host.pipeline.has_visual_animation(), !reduces);
+            host.tick(2000);
+
+            let number = state(1);
+            let options = [(1, "One"), (2, "Two"), (3, "Three")];
+            let picker = Picker::new(number.clone()).options(options);
+            let mut host = Host::new(picker.style(PickerStyle::Segmented).reduce_motion(reduces));
+            number.set(3);
+            host.frame();
+            assert_eq!(host.pipeline.has_visual_animation(), !reduces);
+            host.tick(2000);
+            let one = host
+                .find(AccessibilityRole::RadioButton, "One")
+                .bounds
+                .center();
+            host.press_at(one);
+            host.release_at(one);
+            assert_eq!(number.get(), 1);
+        }
     }
 }
