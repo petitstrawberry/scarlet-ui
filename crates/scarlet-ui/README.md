@@ -34,7 +34,7 @@ in the matching backend crate; `scarlet-ui-core` itself never depends on
 The default feature set is:
 
 ```toml
-default = ["std", "platform-sws"]
+default = ["std"]
 ```
 
 For native desktop builds, depend on ScarletUI with `platform-winit`:
