@@ -66,15 +66,15 @@ impl Host {
         let event = if down {
             MouseEvent::ButtonPressed {
                 button,
-                x,
-                y,
+                x: x as f32,
+                y: y as f32,
                 click_count: clicks,
             }
         } else {
             MouseEvent::ButtonReleased {
                 button,
-                x,
-                y,
+                x: x as f32,
+                y: y as f32,
                 click_count: clicks,
             }
         };
@@ -104,8 +104,8 @@ impl Host {
             time_ns: self.time,
             id: 1,
             phase,
-            x,
-            y,
+            x: x as f32,
+            y: y as f32,
             pressure: None,
             touch_major: None,
         };

@@ -154,6 +154,7 @@ pub unsafe extern "C" fn scarlet_ui_frame_pointer(
     let Some(chrome) = frame.chrome.as_mut() else {
         return -1;
     };
+    let (x, y) = (x as f32, y as f32);
     let event = match kind {
         0 => MouseEvent::Moved { x, y },
         1 => MouseEvent::ButtonPressed {

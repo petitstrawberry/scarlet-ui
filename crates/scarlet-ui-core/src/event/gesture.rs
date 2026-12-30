@@ -103,19 +103,13 @@ impl GestureRecognizer for TapGestureRecognizer {
     fn process_event(&mut self, event: &MouseEvent) -> Option<Gesture> {
         match event {
             MouseEvent::ButtonPressed { x, y, .. } => {
-                self.start_position = Some(Point {
-                    x: *x as f32,
-                    y: *y as f32,
-                });
+                self.start_position = Some(Point { x: *x, y: *y });
                 self.is_active = true;
                 None
             }
             MouseEvent::ButtonReleased { x, y, .. } => {
                 if let (Some(start), true) = (self.start_position, self.is_active) {
-                    let end = Point {
-                        x: *x as f32,
-                        y: *y as f32,
-                    };
+                    let end = Point { x: *x, y: *y };
                     let dx = end.x - start.x;
                     let dy = end.y - start.y;
                     let distance = libm::sqrtf(dx * dx + dy * dy);
@@ -210,10 +204,7 @@ impl GestureRecognizer for DragGestureRecognizer {
     fn process_event(&mut self, event: &MouseEvent) -> Option<Gesture> {
         match event {
             MouseEvent::ButtonPressed { x, y, .. } => {
-                self.start_position = Some(Point {
-                    x: *x as f32,
-                    y: *y as f32,
-                });
+                self.start_position = Some(Point { x: *x, y: *y });
                 self.current_position = self.start_position;
                 self.is_active = true;
                 self.has_started = false;
@@ -221,10 +212,7 @@ impl GestureRecognizer for DragGestureRecognizer {
             }
             MouseEvent::Moved { x, y } => {
                 if let (Some(start), true) = (self.start_position, self.is_active) {
-                    let current = Point {
-                        x: *x as f32,
-                        y: *y as f32,
-                    };
+                    let current = Point { x: *x, y: *y };
                     let delta = Point {
                         x: current.x - start.x,
                         y: current.y - start.y,
@@ -329,10 +317,7 @@ impl GestureRecognizer for LongPressGestureRecognizer {
     fn process_event(&mut self, event: &MouseEvent) -> Option<Gesture> {
         match event {
             MouseEvent::ButtonPressed { x, y, .. } => {
-                self.start_position = Some(Point {
-                    x: *x as f32,
-                    y: *y as f32,
-                });
+                self.start_position = Some(Point { x: *x, y: *y });
                 self.duration_ms = 0;
                 self.is_active = true;
                 self.has_triggered = false;
@@ -340,10 +325,7 @@ impl GestureRecognizer for LongPressGestureRecognizer {
             }
             MouseEvent::Moved { x, y } => {
                 if let (Some(start), true) = (self.start_position, self.is_active) {
-                    let current = Point {
-                        x: *x as f32,
-                        y: *y as f32,
-                    };
+                    let current = Point { x: *x, y: *y };
                     let dx = current.x - start.x;
                     let dy = current.y - start.y;
                     let distance = libm::sqrtf(dx * dx + dy * dy);

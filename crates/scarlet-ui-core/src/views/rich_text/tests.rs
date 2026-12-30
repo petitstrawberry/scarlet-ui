@@ -350,7 +350,7 @@ impl Host {
     }
 
     #[track_caller]
-    fn click(&mut self, x: i32, y: i32) {
+    fn click(&mut self, x: f32, y: f32) {
         self.mouse(MouseEvent::Moved { x, y });
         let button = MouseButton::Left;
         self.mouse(MouseEvent::ButtonPressed {
@@ -405,11 +405,9 @@ fn linked(source: &str) -> (RichText, Log) {
     (text, log)
 }
 
-fn middle(rect: Rect) -> (i32, i32) {
-    (
-        (rect.origin.x + rect.size.width * 0.5) as i32,
-        (rect.origin.y + rect.size.height * 0.5) as i32,
-    )
+fn middle(rect: Rect) -> (f32, f32) {
+    let center = rect.center();
+    (center.x, center.y)
 }
 
 #[test]
@@ -436,11 +434,11 @@ fn links_follow_pointer_keyboard_and_assistive_technology() {
     host.mouse(MouseEvent::ButtonReleased {
         button: MouseButton::Left,
         x,
-        y: 150,
+        y: 150.0,
         click_count: 1,
     });
-    host.mouse(MouseEvent::Moved { x: 3, y: 150 });
-    host.click(links[0].bounds.origin.x as i32 - 6, y);
+    host.mouse(MouseEvent::Moved { x: 3.0, y: 150.0 });
+    host.click(links[0].bounds.origin.x - 6.0, y);
     assert!(log.take().is_empty());
 
     let mut host = Host::new(linked("x").0);
@@ -471,10 +469,10 @@ fn a_link_across_lines_reacts_only_where_its_letters_are() {
     let bounds = link.bounds;
     assert!(bounds.size.height > 40.0);
     // Left of where it starts on its first line there is other text.
-    host.click(bounds.origin.x as i32 + 3, bounds.origin.y as i32 + 8);
+    host.click(bounds.origin.x + 3.0, bounds.origin.y + 8.0);
     assert!(log.take().is_empty());
-    let bottom = (bounds.origin.y + bounds.size.height) as i32;
-    host.click(bounds.origin.x as i32 + 3, bottom - 8);
+    let bottom = bounds.origin.y + bounds.size.height;
+    host.click(bounds.origin.x + 3.0, bottom - 8.0);
     assert_eq!(log.take(), ["a"]);
 }
 

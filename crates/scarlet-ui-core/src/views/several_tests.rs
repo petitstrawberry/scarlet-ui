@@ -169,7 +169,10 @@ fn a_moved_item_stays_selected_with_the_others() {
     // Dragging one of them does not end the selection.
     host.mouse(MouseButton::Left, true, row(1), 1);
     for y in [40, 60, 90] {
-        (host.pipeline).handle_event(&Event::Mouse(MouseEvent::Moved { x: 50, y }));
+        (host.pipeline).handle_event(&Event::Mouse(MouseEvent::Moved {
+            x: 50.0,
+            y: y as f32,
+        }));
         host.frame();
     }
     host.mouse(MouseButton::Left, false, row(4), 1);

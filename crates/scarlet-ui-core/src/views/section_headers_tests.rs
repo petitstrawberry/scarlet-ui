@@ -72,10 +72,10 @@ fn at(pipeline: &RenderingPipeline, section: usize) -> f32 {
 
 fn wheel(pipeline: &mut RenderingPipeline, delta: i32) {
     pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-        x: 20,
-        y: 60,
-        delta_x: 0,
-        delta_y: delta,
+        x: 20.0,
+        y: 60.0,
+        delta_x: 0.0,
+        delta_y: delta as f32,
         phase: WheelPhase::Moved,
         source: ScrollSource::Trackpad,
     }));
@@ -525,8 +525,10 @@ fn moved_items_stay_in_their_section() {
     let mut y = 60;
     while y < 290 {
         y += 5;
-        host.pipeline
-            .handle_event(&Event::Mouse(MouseEvent::Moved { x: 50, y }));
+        host.pipeline.handle_event(&Event::Mouse(MouseEvent::Moved {
+            x: 50.0,
+            y: y as f32,
+        }));
         host.frame();
     }
     host.mouse(Left, false, (50, 290), 1);
@@ -780,10 +782,10 @@ fn headers_become_sticky_in_each_copy_of_a_view() {
     for phase in [WheelPhase::Ended, WheelPhase::Started] {
         let ended = phase == WheelPhase::Ended;
         host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            x: 20,
-            y: 200,
-            delta_x: 0,
-            delta_y: if ended { 0 } else { -50 },
+            x: 20.0,
+            y: 200.0,
+            delta_x: 0.0,
+            delta_y: if ended { 0.0 } else { -50.0 },
             phase,
             source: ScrollSource::Trackpad,
         }));
@@ -863,10 +865,10 @@ fn people_scroll_on_a_header_too() {
     let mut host = Host::new(list(&items, &state(None)));
     scroll(&mut host, -100);
     host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-        x: 20,
-        y: 10,
-        delta_x: 0,
-        delta_y: -20,
+        x: 20.0,
+        y: 10.0,
+        delta_x: 0.0,
+        delta_y: -20.0,
         phase: WheelPhase::Moved,
         source: ScrollSource::Trackpad,
     }));

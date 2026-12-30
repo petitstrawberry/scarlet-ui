@@ -708,7 +708,7 @@ impl<A: View + Clone + 'static, B: View + Clone + 'static> ElementRenderObject
                 return match change.phase {
                     TouchPhase::Down => {
                         if self.touch_press_id.is_none()
-                            && self.point_in_divider(Point::new(change.x as f32, change.y as f32))
+                            && self.point_in_divider(Point::new(change.x, change.y))
                         {
                             self.touch_press_id = Some(change.id);
                             true
@@ -746,13 +746,10 @@ impl<A: View + Clone + 'static, B: View + Clone + 'static> ElementRenderObject
                 delta_x,
                 delta_y,
             }) => {
-                let point = Point::new(*x as f32, *y as f32);
+                let point = Point::new(*x, *y);
                 return match phase {
                     GesturePhase::Started => {
-                        let start = Point::new(
-                            x.saturating_sub(*delta_x) as f32,
-                            y.saturating_sub(*delta_y) as f32,
-                        );
+                        let start = Point::new(x - delta_x, y - delta_y);
                         if self.touch_drag_id.is_none() && self.point_in_divider(start) {
                             self.touch_drag_id = Some(*id);
                             self.touch_drag_pointer_offset = self.point_axis_position(start)
@@ -795,7 +792,7 @@ impl<A: View + Clone + 'static, B: View + Clone + 'static> ElementRenderObject
 
         match *mouse_event {
             MouseEvent::Moved { x, y } => {
-                let point = Point::new(x as f32, y as f32);
+                let point = Point::new(x, y);
                 if self.dragging {
                     return self.update_fraction_from_point(point, self.drag_pointer_offset);
                 }
@@ -810,7 +807,7 @@ impl<A: View + Clone + 'static, B: View + Clone + 'static> ElementRenderObject
                 y,
                 ..
             } => {
-                let point = Point::new(x as f32, y as f32);
+                let point = Point::new(x, y);
                 if self.point_in_divider(point) {
                     self.dragging = true;
                     self.hovered = true;
@@ -928,15 +925,15 @@ mod tests {
         for event in [
             MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 101,
-                y: 20,
+                x: 101.0,
+                y: 20.0,
                 click_count: 1,
             },
-            MouseEvent::Moved { x: 221, y: 20 },
+            MouseEvent::Moved { x: 221.0, y: 20.0 },
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 221,
-                y: 20,
+                x: 221.0,
+                y: 20.0,
                 click_count: 1,
             },
         ] {
@@ -1053,8 +1050,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 201,
-                y: 20,
+                x: 201.0,
+                y: 20.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1062,7 +1059,7 @@ mod tests {
         assert!(render_object.is_dragging());
 
         assert!(render_object.handle_event(
-            &Event::Mouse(MouseEvent::Moved { x: 251, y: 20 }),
+            &Event::Mouse(MouseEvent::Moved { x: 251.0, y: 20.0 }),
             Phase::Target,
         ));
         assert_eq!(render_object.first_extent(), 250.0);
@@ -1078,8 +1075,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 195,
-                y: 20,
+                x: 195.0,
+                y: 20.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1088,7 +1085,7 @@ mod tests {
         assert_eq!(render_object.first_extent(), 200.0);
 
         assert!(render_object.handle_event(
-            &Event::Mouse(MouseEvent::Moved { x: 245, y: 20 }),
+            &Event::Mouse(MouseEvent::Moved { x: 245.0, y: 20.0 }),
             Phase::Target,
         ));
         assert_eq!(render_object.first_extent(), 250.0);
@@ -1113,8 +1110,8 @@ mod tests {
                 time_ns: 1,
                 id: 7,
                 phase: TouchPhase::Down,
-                x: 195,
-                y: 20,
+                x: 195.0,
+                y: 20.0,
                 pressure: None,
                 touch_major: None,
             }),
@@ -1128,10 +1125,10 @@ mod tests {
             &Event::TouchGesture(TouchGesture::Drag {
                 id: 7,
                 phase: GesturePhase::Started,
-                x: 245,
-                y: 20,
-                delta_x: 50,
-                delta_y: 0,
+                x: 245.0,
+                y: 20.0,
+                delta_x: 50.0,
+                delta_y: 0.0,
             }),
             Phase::Target,
         ));
@@ -1141,10 +1138,10 @@ mod tests {
             &Event::TouchGesture(TouchGesture::Drag {
                 id: 7,
                 phase: GesturePhase::Ended,
-                x: 245,
-                y: 20,
-                delta_x: 0,
-                delta_y: 0,
+                x: 245.0,
+                y: 20.0,
+                delta_x: 0.0,
+                delta_y: 0.0,
             }),
             Phase::Target,
         ));
@@ -1161,8 +1158,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 201,
-                y: 20,
+                x: 201.0,
+                y: 20.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1173,8 +1170,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 251,
-                y: 20,
+                x: 251.0,
+                y: 20.0,
                 click_count: 1,
             }),
             Phase::Target,

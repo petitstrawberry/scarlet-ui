@@ -82,10 +82,10 @@ fn trackpad(host: &mut Host, y: i32, deltas: &[(i32, i32)]) {
         let source = ScrollSource::Trackpad;
         let x = 100;
         host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x,
-            delta_y,
-            x,
-            y,
+            delta_x: delta_x as f32,
+            delta_y: delta_y as f32,
+            x: x as f32,
+            y: y as f32,
             phase,
             source,
         }));
@@ -282,10 +282,10 @@ fn a_wheel_closes_an_open_row() {
     swipe(&mut host, 60, 250, 150);
     assert!(places(&host)[1] < 0.0);
     host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-        delta_x: 0,
-        delta_y: -10,
-        x: 100,
-        y: 100,
+        delta_x: 0.0,
+        delta_y: -10.0,
+        x: 100.0,
+        y: 100.0,
         phase: WheelPhase::Moved,
         source: ScrollSource::Wheel,
     }));

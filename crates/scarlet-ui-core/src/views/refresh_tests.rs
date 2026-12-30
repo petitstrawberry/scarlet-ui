@@ -67,10 +67,10 @@ impl Page {
 
     fn wheel(&mut self, delta_y: i32, phase: WheelPhase) {
         (self.host.pipeline).handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y,
-            x: 100,
-            y: 100,
+            delta_x: 0.0,
+            delta_y: delta_y as f32,
+            x: 100.0,
+            y: 100.0,
             phase,
             source: ScrollSource::Trackpad,
         }));
@@ -283,10 +283,10 @@ fn the_same_view_shown_twice_is_pulled_by_itself() {
         for phase in [WheelPhase::Started, WheelPhase::Moved, WheelPhase::Ended] {
             let ended = phase == WheelPhase::Ended;
             host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: if ended { 0 } else { delta_y },
-                x: 100,
-                y,
+                delta_x: 0.0,
+                delta_y: if ended { 0.0 } else { delta_y as f32 },
+                x: 100.0,
+                y: y as f32,
                 phase,
                 source: ScrollSource::Trackpad,
             }));

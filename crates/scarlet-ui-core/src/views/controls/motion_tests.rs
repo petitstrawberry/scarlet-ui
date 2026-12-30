@@ -98,7 +98,7 @@ fn press_and_release(view: impl View + Clone, role: AccessibilityRole, label: &s
     let node = host.find(role, label);
     // The buttons of a stepper are at its end.
     let at = Point::new(node.bounds.right() - 5.0, node.bounds.center().y);
-    let (x, y) = (at.x as i32, at.y as i32);
+    let (x, y) = (at.x, at.y);
     host.mouse(MouseEvent::Moved { x, y });
     let still = rest(&mut host);
     host.press_at(at);
@@ -176,7 +176,7 @@ fn a_dragged_thumb_is_exactly_under_the_pointer() {
     let at = |x: f32| Point::new(bounds.left() + x, bounds.center().y);
     let drag = |host: &mut Host, x: f32| {
         let at = at(x);
-        let (x, y) = (at.x as i32, at.y as i32);
+        let (x, y) = (at.x, at.y);
         host.mouse(MouseEvent::Moved { x, y });
     };
     // On the thumb.
@@ -219,8 +219,8 @@ fn a_list_of_options_opens_and_closes_without_getting_in_the_way() {
         let closed = host.screen.clone();
         let release = |at: Point| MouseEvent::ButtonReleased {
             button: MouseButton::Left,
-            x: at.x as i32,
-            y: at.y as i32,
+            x: at.x,
+            y: at.y,
             click_count: 1,
         };
         host.mouse(release(at));
@@ -239,7 +239,7 @@ fn a_list_of_options_opens_and_closes_without_getting_in_the_way() {
         while host.pipeline.has_visual_animation() {
             host.tick(16);
         }
-        host.mouse(MouseEvent::Moved { x: 0, y: 0 });
+        host.mouse(MouseEvent::Moved { x: 0.0, y: 0.0 });
         let same = Host::new(choices(style, &chosen));
         assert!(host.screen == same.screen, "nothing of it is left");
     }
@@ -306,7 +306,7 @@ fn motion_draws_only_the_place_of_the_control() {
         .bounds
         .center();
     host.press_at(at);
-    let (x, y) = (at.x as i32, at.y as i32);
+    let (x, y) = (at.x, at.y);
     host.mouse(MouseEvent::ButtonReleased {
         button: MouseButton::Left,
         x,

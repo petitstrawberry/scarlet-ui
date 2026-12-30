@@ -80,10 +80,9 @@ pub(crate) fn edit_events(old: &str, new: &str, cursor: u32, anchor: u32) -> Vec
 }
 
 /// Match core's circular touch slop; a diagonal scroll must not reopen a keyboard.
-pub(crate) fn tap_moved(start_x: i32, start_y: i32, x: i32, y: i32) -> bool {
-    let dx = i64::from(x) - i64::from(start_x);
-    let dy = i64::from(y) - i64::from(start_y);
-    dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)) >= 8 * 8
+pub(crate) fn tap_moved(start_x: f32, start_y: f32, x: f32, y: f32) -> bool {
+    let (dx, dy) = (x - start_x, y - start_y);
+    dx * dx + dy * dy >= 8.0 * 8.0
 }
 
 /// Prefer the original selection for composition: repeated characters can make

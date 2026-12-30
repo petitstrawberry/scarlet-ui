@@ -335,10 +335,10 @@ fn scrolling_does_not_draw_again() {
     assert_eq!(calls.replace(0), 12);
     let before = host.frame();
     host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-        delta_x: 0,
-        delta_y: -25,
-        x: 60,
-        y: 60,
+        delta_x: 0.0,
+        delta_y: -25.0,
+        x: 60.0,
+        y: 60.0,
         phase: WheelPhase::Moved,
         source: ScrollSource::Trackpad,
     }));

@@ -90,7 +90,7 @@ impl Host {
     }
 
     pub(super) fn press_at(&mut self, at: Point) {
-        let (x, y) = (at.x as i32, at.y as i32);
+        let (x, y) = (at.x, at.y);
         self.mouse(MouseEvent::Moved { x, y });
         self.mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
@@ -103,8 +103,8 @@ impl Host {
     pub(super) fn release_at(&mut self, at: Point) {
         self.mouse(MouseEvent::ButtonReleased {
             button: MouseButton::Left,
-            x: at.x as i32,
-            y: at.y as i32,
+            x: at.x,
+            y: at.y,
             click_count: 1,
         });
         self.tick(1000);
@@ -189,8 +189,8 @@ fn a_press_that_ends_elsewhere_does_nothing() {
     host.press_at(at);
     let away = Point::new(at.x, at.y + 100.0);
     host.mouse(MouseEvent::Moved {
-        x: away.x as i32,
-        y: away.y as i32,
+        x: away.x,
+        y: away.y,
     });
     host.release_at(away);
     assert!(!is_on.get());
@@ -243,8 +243,8 @@ fn a_tap_acts_where_it_was() {
     let count = state(5);
     let mut element = Stepper::new(count.clone()).create_element();
     element.layout(LayoutConstraints::loose(300.0, 100.0));
-    for (x, expected) in [(10, 4), (40, 5), (45, 6)] {
-        let tap = TouchGesture::Tap { id: 1, x, y: 10 };
+    for (x, expected) in [(10.0, 4), (40.0, 5), (45.0, 6)] {
+        let tap = TouchGesture::Tap { id: 1, x, y: 10.0 };
         assert!(element.handle_event(&Event::TouchGesture(tap), Phase::Target));
         assert_eq!(count.get(), expected);
     }

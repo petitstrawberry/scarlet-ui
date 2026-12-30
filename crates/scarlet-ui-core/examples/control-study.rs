@@ -32,7 +32,7 @@ fn deliver(element: &mut dyn Element, event: Event) {
 }
 
 fn posture(element: &mut dyn Element, row: usize, column: usize) {
-    let at = (8, 8);
+    let at = (8.0, 8.0);
     if row == 1 || row == 2 || row == 3 {
         deliver(
             element,

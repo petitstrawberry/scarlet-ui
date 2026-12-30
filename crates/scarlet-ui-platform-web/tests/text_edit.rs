@@ -111,10 +111,11 @@ fn diff_never_splits_shared_unicode_bytes_or_overlaps_prefix_suffix() {
 
 #[test]
 fn diagonal_scroll_and_boundary_slop_do_not_count_as_taps() {
-    assert!(!tap_moved(10, 10, 14, 14));
-    assert!(tap_moved(10, 10, 16, 16));
-    assert!(tap_moved(10, 10, 18, 10));
-    assert!(tap_moved(i32::MIN, i32::MIN, i32::MAX, i32::MAX));
+    assert!(!tap_moved(10.0, 10.0, 14.0, 14.0));
+    assert!(tap_moved(10.0, 10.0, 16.0, 16.0));
+    assert!(!tap_moved(10.0, 10.0, 17.5, 10.0));
+    assert!(tap_moved(10.0, 10.0, 18.0, 10.0));
+    assert!(tap_moved(f32::MIN, f32::MIN, f32::MAX, f32::MAX));
 }
 #[test]
 fn composition_over_repeated_text_keeps_the_original_anchor() {

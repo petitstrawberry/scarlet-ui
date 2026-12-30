@@ -361,8 +361,8 @@ impl SelectionAreaRenderObject {
         }
     }
 
-    fn press(&self, x: i32, y: i32, modifiers: KeyModifiers, clicks: u8) {
-        let point = Point::new(x as f32, y as f32);
+    fn press(&self, x: f32, y: f32, modifiers: KeyModifiers, clicks: u8) {
+        let point = Point::new(x, y);
         if matches!((self.item_at)(point, self.size), At::Header) {
             return;
         }

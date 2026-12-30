@@ -70,13 +70,13 @@ impl Host {
         }
     }
 
-    fn scroll(&mut self, by: i32) {
+    fn scroll(&mut self, by: f32) {
         self.0.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
+            delta_x: 0.0,
             delta_y: -by,
-            x: 20,
+            x: 20.0,
             // Below the titles of a table.
-            y: 50,
+            y: 50.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
         }));
@@ -97,15 +97,15 @@ fn check_calls<V: View + Clone>(make: impl FnOnce(State<Vec<usize>>, Calls) -> V
     let (items, calls) = (state((0..50).collect::<Vec<usize>>()), Calls::default());
     let mut host = Host::new(make(items.clone(), calls.clone()));
     assert_eq!(calls.take(), 0, "far away");
-    host.scroll(700);
+    host.scroll(700.0);
     assert_eq!(calls.take(), 0, "still far away");
-    host.scroll(10_000);
+    host.scroll(10_000.0);
     assert_eq!(calls.take(), 1);
-    host.scroll(-50);
-    host.scroll(50);
+    host.scroll(-50.0);
+    host.scroll(50.0);
     assert_eq!(calls.take(), 0, "still near, with the same items");
-    host.scroll(-1000);
-    host.scroll(10_000);
+    host.scroll(-1000.0);
+    host.scroll(10_000.0);
     assert_eq!(calls.take(), 1, "near anew");
     items.update(|items| items.push(50));
     host.run();
@@ -192,9 +192,9 @@ fn what_is_above_a_stack_counts_from_the_first_layout_on() {
         ScrollView::new(VStack::new((header, stack)).spacing(0.0)).content_size(100.0, 1200.0),
     );
     assert_eq!(calls.take(), 0);
-    host.scroll(950);
+    host.scroll(950.0);
     assert_eq!(calls.take(), 0);
-    host.scroll(100);
+    host.scroll(100.0);
     assert_eq!(calls.take(), 1);
 }
 
@@ -265,12 +265,12 @@ fn a_footer_follows_the_last_item_and_keeps_the_position() {
             loading: loading.clone(),
             grid,
         });
-        host.scroll(10_000);
+        host.scroll(10_000.0);
         assert_eq!(host.pixel(95), row_pixel(19));
         loading.set(true);
         host.run();
         assert_eq!(host.pixel(95), row_pixel(19), "the position is kept");
-        host.scroll(10_000);
+        host.scroll(10_000.0);
         assert_eq!(host.pixel(95), GREEN);
         assert_eq!(host.pixel(71), GREEN);
         assert_eq!(host.pixel(69), row_pixel(19));
@@ -279,7 +279,7 @@ fn a_footer_follows_the_last_item_and_keeps_the_position() {
         assert_eq!(host.pixel(80), row_pixel(20), "new items push it down");
         loading.set(false);
         host.run();
-        host.scroll(10_000);
+        host.scroll(10_000.0);
         assert_eq!(host.pixel(95), row_pixel(20));
         items.set(Vec::from([5]));
         loading.set(true);

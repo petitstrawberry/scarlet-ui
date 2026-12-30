@@ -27,11 +27,10 @@ text, exact size and output scale are cache keys. Oversized runs bypass retentio
 
 ## Gesture continuity
 
-Winit's integer logical wheel events retain fractional remainders between native
-pixel samples. Previously, every small HiDPI delta was rounded separately: 100
-samples of 0.4 physical pixels at 2x scale could produce no motion instead of 20
-logical pixels. Remainders are per window and reset at gesture boundaries, focus
-loss, scale changes and discrete wheel input.
+Wheel events carry their distance in `f32` logical pixels, and the platform
+adapters pass on every fraction. Small HiDPI deltas are not rounded: 100 samples
+of 0.4 physical pixels at 2x scale move the content by 20 logical pixels, and no
+remainder has to be kept between samples.
 
 A single-axis ScrollView discriminates direction when acquiring a trackpad
 gesture. After motion starts, diagonal jitter no longer drops subsequent samples
