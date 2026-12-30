@@ -195,3 +195,33 @@ fn a_gesture_over_a_list_at_its_end_scrolls_the_page() {
     assert_eq!(offset(&pipeline, &list).1, 110.0);
     assert_eq!(offset(&pipeline, &page).1, 20.0);
 }
+
+#[test]
+fn a_text_in_a_page_scrolls_before_the_page() {
+    use scarlet_ui_core::state::StateId;
+    use scarlet_ui_core::views::{TextSelection, TextViewScroll};
+    let lines: String = (0..60).map(|line| format!("line {line}\n")).collect();
+    let text = State::new(StateId::new(9001), lines);
+    let selection = State::new(StateId::new(9002), TextSelection::collapsed(0));
+    let scroll = State::new(StateId::new(9003), TextViewScroll::default());
+    let page = ScrollView::new(
+        vstack![
+            TextView::new(text, selection)
+                .scroll_state(scroll.clone())
+                .frame(100.0, 60.0),
+            Rectangle::new().frame(100.0, 800.0)
+        ]
+        .spacing(0.0),
+    );
+    let mut pipeline = pipeline(page.clone());
+    swipe(&mut pipeline, 30.0, &[-10.0; 4]);
+    assert_eq!(scroll.get().y, 40.0);
+    assert_eq!(offset(&pipeline, &page).1, 0.0);
+    // At its end it leaves the next gesture to the page.
+    swipe(&mut pipeline, 30.0, &[-1000.0; 4]);
+    assert_eq!(offset(&pipeline, &page).1, 0.0);
+    let end = scroll.get().y;
+    swipe(&mut pipeline, 30.0, &[-10.0; 2]);
+    assert_eq!(scroll.get().y, end);
+    assert_eq!(offset(&pipeline, &page).1, 20.0);
+}

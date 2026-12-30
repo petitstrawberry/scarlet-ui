@@ -1029,6 +1029,24 @@ impl ElementRenderObject for TextViewRenderObject {
             || self.layout.content_height > self.layout.viewport_height
     }
 
+    fn captures_wheel_event(&self, event: &crate::event::MouseEvent) -> bool {
+        let crate::event::MouseEvent::Wheel {
+            delta_x, delta_y, ..
+        } = *event
+        else {
+            return false;
+        };
+        // Only the way that the gesture mainly goes. A little text that is wider
+        // than the view must not hold up the page.
+        let is_sideways = delta_x.abs() > delta_y.abs();
+        let from = self.layout.clamp_scroll(self.scroll);
+        let to = self.layout.clamp_scroll(TextViewScroll {
+            x: from.x - if is_sideways { delta_x } else { 0.0 },
+            y: from.y - if is_sideways { 0.0 } else { delta_y },
+        });
+        (to.x - from.x).abs().max((to.y - from.y).abs()) > 0.01
+    }
+
     fn avoid_input_occlusion(
         &mut self,
         occlusion: Option<Rect>,
