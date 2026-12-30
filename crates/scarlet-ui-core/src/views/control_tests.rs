@@ -184,6 +184,8 @@ fn select_invalid_selection_shows_placeholder_and_can_be_recovered_by_keyboard()
     .create_element();
     focus(element.as_mut());
     assert_eq!(value.get(), usize::MAX);
+    // The first press opens the list, the second goes to the first option.
+    key(element.as_mut(), KeyCode::Home);
     key(element.as_mut(), KeyCode::Home);
     key(element.as_mut(), KeyCode::Enter);
     assert_eq!(value.get(), 0);
@@ -351,8 +353,10 @@ fn focused_button_paints_a_focus_ring_and_disabling_cancels_held_key() {
         .as_any_mut()
         .downcast_mut::<ButtonRenderObject>()
         .unwrap();
+    // The dispatcher sets this when the focus comes from Tab.
+    object.focus_ring = true;
     let mut ctx = PaintContext::new();
-    object.paint(&mut ctx, Point::ZERO);
+    object.paint_overlay(&mut ctx, Point::ZERO);
     assert!(ctx.commands().iter().any(|command| matches!(command, PaintCommand::StrokeRoundedRect { color, .. } if *color == crate::color::ColorPalette::default().primary())));
     object.update(&view.enabled(false));
     assert!(!object.is_focused());
