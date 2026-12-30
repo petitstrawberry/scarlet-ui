@@ -52,15 +52,25 @@ pub fn set_current_scale_milli(scale_milli: u32) {
 /// invariant even when retained content crosses the window origin.
 #[doc(hidden)]
 pub fn text_origin_physical(value: f32, scale_milli: u32) -> i32 {
-    libm::floorf(value * (scale_milli.max(1) as f32 / 1000.) + 0.5) as i32
+    half_up(value * (scale_milli.max(1) as f32 / 1000.)) as i32
 }
 
-/// The pixel that a physical coordinate is on but for rounding errors, which come
-/// from the way through several origins.
+/// How far rounding errors, which come from the way through several origins, can
+/// move a physical coordinate.
+const PIXEL_SLACK: f32 = 1. / 128.;
+
+/// The nearest pixel, and the next one from halfway on. At scales such as 1.25,
+/// a distance that is a whole number can be on half a pixel. Where it is drawn
+/// must not depend on rounding errors then, which are others after each scroll.
+pub(crate) fn half_up(physical: f32) -> f32 {
+    libm::floorf(physical + 0.5 + PIXEL_SLACK)
+}
+
+/// The pixel that a physical coordinate is on but for rounding errors.
 #[doc(hidden)]
 pub fn on_pixel(physical: f32) -> Option<f32> {
     let nearest = libm::roundf(physical);
-    ((physical - nearest).abs() < 1. / 128.).then_some(nearest)
+    ((physical - nearest).abs() < PIXEL_SLACK).then_some(nearest)
 }
 
 /// Where to put a picture that is drawn on its own, on the output pixel grid, and
@@ -97,7 +107,7 @@ pub fn text_origin_y_physical(
         Some(stack) => font_metrics_sized_with_font_stack(font_size * scale, stack),
         None => font_metrics_sized(font_size * scale),
     };
-    (libm::floorf(top * scale + metrics.ascent + 0.5) - libm::floorf(metrics.ascent + 0.5)) as i32
+    (half_up(top * scale + metrics.ascent) - libm::floorf(metrics.ascent + 0.5)) as i32
 }
 
 #[cfg(test)]

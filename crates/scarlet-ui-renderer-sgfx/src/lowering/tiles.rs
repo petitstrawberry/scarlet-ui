@@ -2,6 +2,7 @@
 //! tiles are drawn on the GPU; warm interiors only composite their textures.
 //! Viewport-boundary dependencies replay in paint order. No CPU raster upload.
 use super::*;
+use crate::geometry::{ceil_pixel, floor_pixel};
 use scarlet_ui_core::{
     geometry::{Point, Rect},
     graphics::{on_pixel, pixel_grid_origin},
@@ -789,9 +790,7 @@ impl SgfxPaintEncoder {
         }
         // Bake fractional offset phases into separate tiles and composite on
         // the physical grid, preserving window-space physical text snapping.
-        // Fractional DPI retains the precise normal path.
         if self.tile_depth >= MAX_TILE_DEPTH
-            || scale % 1000 != 0
             || scale == 0
             || scale > 8000
             || !origin.x.is_finite()
@@ -819,7 +818,8 @@ impl SgfxPaintEncoder {
         let (base, phase) = pixel_grid_origin(origin, scale);
         let phase_values = [phase.x, phase.y];
         let phase = phase_values.map(f32::to_bits);
-        let unit = scale / 1000;
+        // A tile covers whole logical pixels, if the scale has whole pixels for one.
+        let unit = if scale % 1000 == 0 { scale / 1000 } else { 1 };
         let padding = if let Some(tile) = self
             .raster_tiles
             .iter()
@@ -828,7 +828,7 @@ impl SgfxPaintEncoder {
             tile.padding
         } else {
             let halo = sampling_halo(list, factor);
-            (libm::ceilf(halo / factor) as u32) * unit
+            (libm::ceilf(halo / unit as f32) as u32) * unit
         };
         if padding * 2 >= extent {
             return Ok(None);
@@ -861,6 +861,10 @@ impl SgfxPaintEncoder {
                 transformed_meshes: Vec::new(),
             }));
         };
+        // A rounding error must not make another tile visible.
+        let [left, top, right, bottom] = [visible.x, visible.y, visible.right(), visible.bottom()]
+            .map(|edge| on_pixel(edge).unwrap_or(edge));
+        let visible = FloatRect::new(left, top, right - left, bottom - top);
         let mut live = if list.reads_backdrop() {
             live_boundary(list, origin, factor, visible, clips, full)
         } else {
@@ -1151,12 +1155,12 @@ impl SgfxPaintEncoder {
                         let mut areas: Vec<_> = regions
                             .iter()
                             .filter_map(|region| {
-                                let left = libm::floorf(region.left() * factor).max(0.) as u32;
-                                let top = libm::floorf(region.top() * factor).max(0.) as u32;
+                                let left = floor_pixel(region.left() * factor) as u32;
+                                let top = floor_pixel(region.top() * factor) as u32;
                                 let right =
-                                    (libm::ceilf(region.right() * factor) as u32).min(size[0]);
+                                    (ceil_pixel(region.right() * factor) as u32).min(size[0]);
                                 let bottom =
-                                    (libm::ceilf(region.bottom() * factor) as u32).min(size[1]);
+                                    (ceil_pixel(region.bottom() * factor) as u32).min(size[1]);
                                 (right > left && bottom > top).then(|| PixelBounds {
                                     x: left,
                                     y: top,
@@ -2145,20 +2149,18 @@ mod tests {
 
     #[test]
     fn a_page_on_whole_pixels_has_one_set_of_tiles() {
-        for scale in [1, 2, 3] {
+        for scale in [1000, 1250, 1500, 1750, 2000, 3000] {
             let mut renderer = SgfxPaintEncoder::new(300, 300, false).unwrap();
             let target = renderer.target_texture(0).unwrap();
-            let size = 300. / scale as f32;
+            let factor = scale as f32 / 1000.;
+            let size = 300. / factor;
             let list = glass_page(size, 3000.);
             let mut trace = Trace::default();
             // Within one row of tiles, a pixel of the output at a time.
             for pixel in [80, 81, 82, 83, 84, 91] {
                 let mut paint = PaintContext::new();
                 paint.push_rounded_clip(Rect::from_xywh(0., 0., size, size), 0.);
-                paint.draw_display_list(
-                    Point::new(0., -(pixel as f32) / scale as f32),
-                    list.clone(),
-                );
+                paint.draw_display_list(Point::new(0., -(pixel as f32) / factor), list.clone());
                 paint.pop_clip();
                 renderer
                     .encode_frame(
@@ -2167,7 +2169,7 @@ mod tests {
                         None,
                         &paint,
                         UiColor::WHITE,
-                        scale * 1000,
+                        scale,
                         &[(0, 0, 300, 300)],
                     )
                     .unwrap();

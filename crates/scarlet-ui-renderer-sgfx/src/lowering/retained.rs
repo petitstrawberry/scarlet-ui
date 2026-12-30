@@ -2,8 +2,10 @@
 //! Rounded outer clips and commands with position-dependent rasterization use
 //! the normal lowering path whenever replay cannot preserve their semantics.
 use super::*;
+use crate::geometry::{ceil_pixel, floor_pixel};
 use scarlet_ui_core::{
     geometry::{Point, Rect},
+    graphics::on_pixel,
     renderer::DisplayList,
 };
 pub(super) const MAX_RETAINED_MESHES: usize = 256;
@@ -345,13 +347,13 @@ impl SgfxPaintEncoder {
                                         let Some(rect) = rect.intersect(limit) else {
                                             continue;
                                         };
-                                        let left = libm::floorf(rect.x).max(0.) as u32;
-                                        let top = libm::floorf(rect.y).max(0.) as u32;
+                                        let left = floor_pixel(rect.x) as u32;
+                                        let top = floor_pixel(rect.y) as u32;
                                         draw.geometry.scissor = PixelBounds {
                                             x: left,
                                             y: top,
-                                            width: libm::ceilf(rect.right()) as u32 - left,
-                                            height: libm::ceilf(rect.bottom()) as u32 - top,
+                                            width: ceil_pixel(rect.right()) as u32 - left,
+                                            height: ceil_pixel(rect.bottom()) as u32 - top,
                                         };
                                     } else {
                                         draw.geometry.scissor = scissor;
@@ -409,7 +411,7 @@ impl SgfxPaintEncoder {
                 }
             }
             // Keep precise rounded clipping, nested lists, extensions, opacity,
-            // fractional-DPI rasterization and oversized recordings on the
+            // images at fractional scales and oversized recordings on the
             // existing path. Every command retains its original paint order.
             let one = if self.tile_depth > 0 {
                 if let PaintCommand::DrawDisplayList { origin, list } = command {
@@ -790,11 +792,11 @@ fn replay_offset(list: &DisplayList, origin: Point, scale_milli: u32) -> Option<
             // physical offsets. Fractional shifts must rerun clipping/rounding.
             PaintCommand::PushClip { corner_radius, .. }
                 if *corner_radius == 0.
-                    && origin.x * scale == libm::floorf(origin.x * scale)
-                    && origin.y * scale == libm::floorf(origin.y * scale) => {}
+                    && on_pixel(origin.x * scale).is_some()
+                    && on_pixel(origin.y * scale).is_some() => {}
             PaintCommand::PopClip
-                if origin.x * scale == libm::floorf(origin.x * scale)
-                    && origin.y * scale == libm::floorf(origin.y * scale) => {}
+                if on_pixel(origin.x * scale).is_some() && on_pixel(origin.y * scale).is_some() => {
+            }
             PaintCommand::DrawBuffer { dst, .. } | PaintCommand::DrawBufferRect { dst, .. }
                 if scale_milli % 1000 == 0
                     && origin.x >= 0.
@@ -873,10 +875,10 @@ fn replay_scissor(
         }
         scissor = scissor.intersect(clip)?;
     }
-    let left = libm::floorf(scissor.x).max(0.) as u32;
-    let top = libm::floorf(scissor.y).max(0.) as u32;
-    let right = libm::ceilf(scissor.right()).min(full.width as f32) as u32;
-    let bottom = libm::ceilf(scissor.bottom()).min(full.height as f32) as u32;
+    let left = floor_pixel(scissor.x) as u32;
+    let top = floor_pixel(scissor.y) as u32;
+    let right = ceil_pixel(scissor.right()).min(full.width as f32) as u32;
+    let bottom = ceil_pixel(scissor.bottom()).min(full.height as f32) as u32;
     (right > left && bottom > top).then_some(PixelBounds {
         x: left,
         y: top,

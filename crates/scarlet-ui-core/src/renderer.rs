@@ -1039,8 +1039,9 @@ impl<'a> PaintContext<'a> {
                                 / scale
                                 - base.x
                                 + offset.x,
-                            libm::floorf((position.y + scene_origin.y) * scale + ascent + 0.5)
-                                / scale
+                            crate::graphics::half_up(
+                                (position.y + scene_origin.y) * scale + ascent,
+                            ) / scale
                                 - ascent / scale
                                 - base.y
                                 + offset.y,
