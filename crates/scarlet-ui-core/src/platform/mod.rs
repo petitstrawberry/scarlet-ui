@@ -800,6 +800,11 @@ pub trait PlatformWindow: Any {
         Ok(())
     }
 
+    /// Tell the colors of the window, for what the backend draws itself around
+    /// the content, such as a menu bar. Called before the first menu is
+    /// installed, and each time the colors have changed.
+    fn set_palette(&mut self, _palette: &crate::color::ColorPalette) {}
+
     /// Update menu titles for the window (format: "menu1|menu2|menu3")
     fn set_menu_titles(&mut self, menu_titles: &str) -> Result<()>;
 
