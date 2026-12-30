@@ -115,7 +115,9 @@ Shift+Tab always move on.
 - `focus_changed` is also called when only `visible` changes. If it sets a state,
   compare first, as setting an equal value notifies too.
 - An object that stops accepting the focus, because it is disabled for example,
-  has to say `false` in `has_focus` as well.
+  has to say `false` in `has_focus` as well. `disabled` around the view does not
+  do this for it: read `IsEnabled::current()` where the object is made and
+  updated.
 - Take a new description in `update`. An object that is made again instead gets
   the focus again, with `visible` as `false` if its element stays.
 - An object that is removed while it has the focus is only told if its removal is
