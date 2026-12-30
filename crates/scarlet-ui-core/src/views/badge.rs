@@ -25,6 +25,10 @@ const DOT: f32 = 8.0;
 const ON_ICON: f32 = 4.0;
 /// How much of any other view is, where a letter can be.
 const ON_VIEW: f32 = 1.0;
+/// How far a count reaches beyond the top and the right of a button.
+const BEYOND_BUTTON: f32 = 7.0;
+/// How much higher a count of three signs is, to keep off the title.
+const HIGHER: f32 = 2.0;
 /// Between a mark and what is left of the icon below it.
 const ICON_GAP: f32 = 1.5;
 /// More than the width of `99+`.
@@ -255,7 +259,7 @@ pub(crate) struct BadgeRenderObject {
     /// The color that it was drawn with.
     color: Color,
     is_on_icon: bool,
-    /// Of the corner that the mark is on.
+    /// Of the corner that the mark is on. Zero for what is not a button.
     radius: f32,
     size: Size,
 }
@@ -285,18 +289,23 @@ impl BadgeRenderObject {
             let at = corner_of_icon(side);
             let (x, y) = (self.size.width - side, self.size.height - side);
             Point::new(x / 2.0 + at.x, y / 2.0 + at.y)
-        } else {
-            let middle = 3.0;
-            // A round corner has less below the mark, so it goes further in.
-            let mark = self.badge.size().height / 2.0;
-            let (from, reach) = (self.radius - middle, self.radius + mark - ON_VIEW);
-            let further = if from > 0.0 {
-                self.radius + mark - libm::sqrtf((reach * reach - from * from).max(0.0))
+        } else if self.radius > 0.0 {
+            // A longer count grows to the left, over the button.
+            let size = self.badge.size();
+            if self.badge.mark == Mark::Dot {
+                // Its middle is on the curve of the corner.
+                let inset = self.radius * (1.0 - core::f32::consts::FRAC_1_SQRT_2);
+                let inset = libm::roundf(inset);
+                Point::new(self.size.width - inset - size.width / 2.0, inset)
             } else {
-                0.0
-            };
-            let on_view = libm::roundf(further.max(ON_VIEW));
-            Point::new(self.size.width - on_view, middle)
+                let middle = HEIGHT / 2.0 - BEYOND_BUTTON;
+                let is_long = self.badge.text().len() > 2;
+                let higher = if is_long { HIGHER } else { 0.0 };
+                let right = self.size.width + BEYOND_BUTTON;
+                Point::new(right - size.width, middle - higher)
+            }
+        } else {
+            Point::new(self.size.width - ON_VIEW, 3.0)
         }
     }
 }
@@ -352,8 +361,16 @@ impl ElementRenderObject for BadgeRenderObject {
     fn paint_outsets(&self) -> EdgeInsets {
         // As for the largest badge, since the one before has to be drawn over.
         // With a pixel for soft edges, and some for where the others begin.
-        let at = self.corner();
         let beyond = |room: f32| room.max(0.0) + 3.0;
+        if self.radius > 0.0 {
+            return EdgeInsets::new(
+                beyond(LARGEST - BEYOND_BUTTON - self.size.width),
+                beyond(BEYOND_BUTTON + HIGHER),
+                beyond(BEYOND_BUTTON),
+                beyond(HEIGHT - BEYOND_BUTTON - self.size.height),
+            );
+        }
+        let at = self.corner();
         EdgeInsets::new(
             beyond(-at.x),
             beyond(HEIGHT / 2.0 - at.y),
@@ -476,8 +493,50 @@ mod tests {
             }
         }
         check(IconView::new(Icon::Home));
-        check(Button::new("Inbox"));
         check(Text::new("Inbox"));
+    }
+
+    #[test]
+    fn counts_on_a_button_end_at_the_same_place_and_keep_off_its_title() {
+        let host = |count: u32| {
+            let button = Button::new("Inbox").badge(count);
+            Host::new(VStack::new((button, Text::new("Below"))).frame(320.0, 220.0))
+        };
+        let blank = host(0);
+        let button = blank.find(AccessibilityRole::Button, "Inbox").bounds;
+        for count in [1, 42, 100] {
+            let screen = host(count).screen;
+            let changed = |x: usize, y: usize| screen[y * WIDTH + x] != blank.screen[y * WIDTH + x];
+            let columns = |x: &usize| (0..220).any(|y| changed(*x, y));
+            let rows = |y: &usize| (0..WIDTH).any(|x| changed(x, *y));
+            let right = (0..WIDTH).rfind(columns).unwrap() + 1;
+            // The button can begin between two pixels.
+            let end = libm::ceilf(button.right() + BEYOND_BUTTON);
+            assert_eq!(right as f32, end, "{count}");
+            let left = (0..WIDTH).find(columns).unwrap() as f32;
+            let width = Badge::count(count.into()).size().width;
+            assert!((right as f32 - left - width).abs() <= 1.0, "{count}");
+            // As far beyond the top, and above the letters if it is long.
+            let top = (0..220).find(rows).unwrap() as f32;
+            let higher = if count > 99 { HIGHER } else { 0.0 };
+            let begin = libm::floorf(button.top() - BEYOND_BUTTON - higher);
+            assert_eq!(top, begin, "{count}");
+        }
+    }
+
+    #[test]
+    fn a_dot_is_on_the_curve_of_a_button() {
+        let object = |mark: Badge| BadgeRenderObject {
+            badge: mark,
+            color: Color::BLACK,
+            is_on_icon: false,
+            radius: 14.0,
+            size: Size::new(60.0, 28.0),
+        };
+        let at = object(Badge::dot()).corner();
+        let center = Point::new(46.0, 14.0);
+        let away = libm::hypotf(at.x + DOT / 2.0 - center.x, at.y - center.y);
+        assert!((away - 14.0).abs() < 0.5, "{away}");
     }
 
     fn badge_text<V>(view: &BadgeView<V>) -> String {

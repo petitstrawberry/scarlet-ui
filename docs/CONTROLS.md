@@ -184,8 +184,11 @@ leave some space there, also within a `ScrollView`, which cuts off what is outsi
 
 It covers a small part of an icon, and a gap around it, cut out of the icon, keeps the two
 apart on every background. For this, put `.badge` on the `IconView` before other modifiers.
-Any other view, such as a text or a button, is hardly covered. A longer count grows away
-from the view.
+A longer count grows away from the icon.
+
+On a button, the badge reaches as far beyond the top as beyond the right, and a longer count
+grows to the left, over the button. Its right end stays where it is. Any other view, such as
+a text, is hardly covered, and the count grows away from it.
 
 Screen readers say the count in full after the name of the view, tab or link, or the
 `label` if there is one. A dot without a label is "New".
