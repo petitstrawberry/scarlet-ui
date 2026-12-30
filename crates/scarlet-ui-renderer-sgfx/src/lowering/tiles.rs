@@ -324,6 +324,7 @@ fn sampling_halo(list: &DisplayList, factor: f32) -> f32 {
         .map(|command| match command {
             PaintCommand::DrawDisplayList { list, .. } => sampling_halo(list, factor),
             PaintCommand::BackdropFilterRoundedRect {
+                rect,
                 blur_radius,
                 refraction,
                 ..
@@ -331,7 +332,9 @@ fn sampling_halo(list: &DisplayList, factor: f32) -> f32 {
                 let blur = (blur_radius.max(0.) * factor).min(64.);
                 blur + (blur / 4.).max(1.)
                     + 2.
-                    + if *refraction > 0. {
+                    + if *refraction > 1. {
+                        0.5 * rect.size.width.min(rect.size.height) * factor
+                    } else if *refraction > 0. {
                         12. * 1.4 * factor
                     } else {
                         0.

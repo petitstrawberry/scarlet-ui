@@ -3,9 +3,10 @@
 //! Both parts here keep nothing while they rest, so that a control that is not
 //! being touched costs no more than a pointer that is empty.
 
-use crate::animation::{Animated, Animation, current_transaction};
+use crate::animation::{Animatable, Animated, Animation, current_transaction};
 use crate::color::{Color, ColorPalette, ColorScheme};
-use crate::geometry::{Affine, EdgeInsets, Point, Rect, Size};
+use crate::geometry::{Affine, EdgeInsets, Offset, Point, Rect, Size};
+use crate::glass::{GlassLens, GlassQuality, glass_quality};
 use crate::input_environment::{InteractionMode, current_input_environment};
 use crate::renderer::PaintContext;
 use crate::views::style;
@@ -18,8 +19,6 @@ const fn ms(millis: u64) -> Duration {
 
 /// A press is shown at least this long, so that a quick tap is seen as well.
 const SHORTEST_PRESS: Duration = ms(90);
-/// A strong rim inside that of the bar would look like a second frame.
-const LENS_STRENGTH: f32 = 0.45;
 /// Longer frames are taken in parts, so that a late one leads to the same end.
 const LONGEST_STEP: Duration = ms(16);
 const GLOW_FADE: Animation = Animation::ease_out(ms(220));
@@ -566,11 +565,6 @@ impl Slide {
     }
 }
 
-/// Whether a lens bends what is behind it, so that it has to be drawn last.
-pub(crate) fn lens_refracts() -> bool {
-    crate::glass::glass_quality() == crate::glass::GlassQuality::Refractive
-}
-
 /// Whether a label is all inside a mark, and must not be drawn below it as
 /// well: two copies look bold. The resting pill is a little smaller than its
 /// item.
@@ -579,26 +573,75 @@ pub(crate) fn covers(mark: Rect, item: Rect) -> bool {
     mark.left() <= item.left() + MARGIN && mark.right() >= item.right() - MARGIN
 }
 
-/// The glass of a lens that is `opacity` of the way there. `reads_backdrop`
-/// must be true for whoever draws this.
-pub(crate) fn paint_lens(ctx: &mut PaintContext<'_>, rect: Rect, opacity: f32) {
-    if opacity <= 0.04 {
-        return;
-    }
+/// How far the shadows of a lens go beyond it.
+pub(crate) const LENS_SHADOW: EdgeInsets = EdgeInsets {
+    left: 14.0,
+    top: 8.0,
+    right: 14.0,
+    bottom: 20.0,
+};
+
+/// What is below the labels in a lens that is `opacity` of the way there: its
+/// shadow, and the `bar` with the `mark` of the selection, so that the labels
+/// that the bar has there do not show twice.
+pub(crate) fn paint_lens_body(
+    ctx: &mut PaintContext<'_>,
+    rect: Rect,
+    opacity: f32,
+    mark: Color,
+    (bar, bar_radius, bar_color): (Rect, f32, Color),
+) {
     let radius = style::radius_for(rect, f32::MAX);
-    let light = match ColorPalette::current().scheme() {
-        ColorScheme::Light => 0.10,
-        ColorScheme::Dark => 0.06,
+    let palette = ColorPalette::current();
+    let primary = palette.primary();
+    let is_drop = crate::glass::glass_lens() == GlassLens::Drop;
+    if opacity > 0.0 {
+        let mut shadow = |color: Color, alpha: f32, blur: f32, down: f32| {
+            let offset = Offset::new(0.0, down * opacity);
+            let color = color.with_opacity(alpha * opacity);
+            ctx.draw_rounded_rect_shadow(rect, radius, offset, blur, 0.0, color);
+        };
+        shadow(palette.shadow(), 0.06, 14.0, 6.0);
+        if is_drop {
+            // Light that went through the gel.
+            shadow(palette.shadow(), 0.03, 4.0, 3.0);
+            shadow(primary, 0.30, 10.0, 4.0);
+        }
+        ctx.push_rounded_clip(bar, bar_radius);
+        ctx.fill_rounded_rect(rect, radius, bar_color.with_opacity(opacity));
+        ctx.pop_clip();
+        if !is_drop && palette.scheme() == ColorScheme::Light {
+            ctx.fill_rounded_rect(rect, radius, Color::WHITE.with_opacity(0.5 * opacity));
+        }
+    }
+    // The color of the resting mark stays, and only gets denser.
+    ctx.fill_rounded_rect(rect, radius, mark);
+    if is_drop && opacity > 0.0 {
+        ctx.fill_rounded_rect(rect, radius, primary.with_opacity(0.16 * opacity));
+    }
+}
+
+/// The color of a label in a lens. It stands out from the denser gel too.
+pub(crate) fn lens_label(color: Color, opacity: f32) -> Color {
+    let palette = ColorPalette::current();
+    let share = match palette.scheme() {
+        ColorScheme::Light => 0.2,
+        ColorScheme::Dark => 0.45,
     };
-    if lens_refracts() {
-        let tint = Color::WHITE.with_opacity(light * opacity);
-        // Clear glass, but without any blur nothing would be bent.
-        // A low lens would throw pieces of its label onto its own rim.
-        let strength = opacity * (rect.size.height / 64.0).min(1.0) * LENS_STRENGTH;
-        ctx.refractive_glass_rounded_rect(rect, radius, 0.6 * opacity, tint, strength);
-    } else {
-        let tint = Color::WHITE.with_opacity(4.0 * light * opacity);
-        ctx.fill_rounded_rect(rect, radius, tint);
+    color.interpolate(&palette.text(), share * opacity)
+}
+
+/// How much larger things look through a lens.
+pub(crate) fn lens_scale(lift: f32) -> f32 {
+    1.0 + 0.06 * lift
+}
+
+/// The glass of a lens that is `opacity` of the way there, over all that shows
+/// in it. `reads_backdrop` must be true for whoever draws this.
+pub(crate) fn paint_lens(ctx: &mut PaintContext<'_>, rect: Rect, opacity: f32) {
+    if opacity > 0.04 && glass_quality() == GlassQuality::Refractive {
+        let radius = style::radius_for(rect, f32::MAX);
+        ctx.glass_lens_rounded_rect(rect, radius, crate::glass::glass_lens(), opacity);
     }
 }
 

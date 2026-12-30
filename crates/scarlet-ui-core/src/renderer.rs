@@ -1218,6 +1218,25 @@ impl<'a> PaintContext<'a> {
         });
     }
 
+    /// A lens over the preceding scene, `amount` of the way there.
+    #[doc(hidden)]
+    pub fn glass_lens_rounded_rect(
+        &mut self,
+        rect: Rect,
+        corner_radius: f32,
+        lens: crate::glass::GlassLens,
+        amount: f32,
+    ) {
+        self.commands.push(PaintCommand::BackdropFilterRoundedRect {
+            rect,
+            corner_radius,
+            // It is clear, but without any blur renderers do not read the scene.
+            blur_radius: 0.4 * amount,
+            tint: Color::TRANSPARENT,
+            refraction: crate::glass::encoded_lens(lens, amount),
+        });
+    }
+
     /// Draw a soft rounded-rectangle drop shadow.
     pub fn draw_rounded_rect_shadow(
         &mut self,
@@ -2719,6 +2738,7 @@ impl CpuPaintRenderer {
         {
             return;
         }
+        let lens = crate::glass::decoded_lens(refraction);
         let active = self.active_clip_rect();
         if !self.clip_stack.is_empty() && active.is_none() {
             return;
@@ -2738,10 +2758,15 @@ impl CpuPaintRenderer {
         }
         self.flush_backdrop_layers();
 
-        let sample_left = (left - support as i32).max(0);
-        let sample_top = (top - support as i32).max(0);
-        let sample_right = (right + support as i32).min(self.buffer.width() as i32);
-        let sample_bottom = (bottom + support as i32).min(self.buffer.height() as i32);
+        // A lens brings what it shows from far inside.
+        let read = match lens {
+            Some(_) => raster_bounds(&self.buffer, rect, None),
+            None => (left, top, right, bottom),
+        };
+        let sample_left = (read.0 - support as i32).max(0);
+        let sample_top = (read.1 - support as i32).max(0);
+        let sample_right = (read.2 + support as i32).min(self.buffer.width() as i32);
+        let sample_bottom = (read.3 + support as i32).min(self.buffer.height() as i32);
         let width = (sample_right - sample_left) as usize;
         let height = (sample_bottom - sample_top) as usize;
         let area = width.checked_mul(height).unwrap_or(usize::MAX);
@@ -2862,31 +2887,48 @@ impl CpuPaintRenderer {
                     self.backdrop.pixels
                         [(y - sample_top) as usize * width + (x - sample_left) as usize]
                 } else if blur {
+                    let source = &self.backdrop.pixels;
+                    let take = |p: Point| {
+                        let sx = (p.x - 0.5 - sample_left as f32).clamp(0.0, (width - 1) as f32);
+                        let sy = (p.y - 0.5 - sample_top as f32).clamp(0.0, (height - 1) as f32);
+                        let x0 = sx as usize;
+                        let y0 = sy as usize;
+                        let x1 = (x0 + 1).min(width - 1);
+                        let y1 = (y0 + 1).min(height - 1);
+                        let tx = sx - x0 as f32;
+                        let ty = sy - y0 as f32;
+                        let mut sample = [0.0; 4];
+                        for c in 0..4 {
+                            let a = source[y0 * width + x0][c] * (1.0 - tx)
+                                + source[y0 * width + x1][c] * tx;
+                            let b = source[y1 * width + x0][c] * (1.0 - tx)
+                                + source[y1 * width + x1][c] * tx;
+                            sample[c] = a * (1.0 - ty) + b * ty;
+                        }
+                        sample
+                    };
+                    let at = Point::new(x as f32 + 0.5, y as f32 + 0.5);
+                    if let Some(lens) = lens {
+                        // A pixel begins with its blue.
+                        let take = |p: Point| {
+                            let [b, g, r, a] = take(p).map(|value| value / 255.0);
+                            [r, g, b, a]
+                        };
+                        let [r, g, b, a] =
+                            crate::glass::lens_pixel(rect, radius, scale, at, lens, take);
+                        let color = [b, g, r, a];
+                        let output =
+                            core::array::from_fn(|c| old[c] + (color[c] * 255.0 - old[c]) * amount);
+                        pixels[index] = unpremultiply_pixel(output);
+                        continue;
+                    }
                     let p = crate::glass::glass_sample(
                         logical,
                         radius / scale,
-                        Point::new((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale),
+                        Point::new(at.x / scale, at.y / scale),
                         refraction,
                     );
-                    let sx =
-                        (p.x * scale - 0.5 - sample_left as f32).clamp(0.0, (width - 1) as f32);
-                    let sy =
-                        (p.y * scale - 0.5 - sample_top as f32).clamp(0.0, (height - 1) as f32);
-                    let x0 = sx as usize;
-                    let y0 = sy as usize;
-                    let x1 = (x0 + 1).min(width - 1);
-                    let y1 = (y0 + 1).min(height - 1);
-                    let tx = sx - x0 as f32;
-                    let ty = sy - y0 as f32;
-                    let mut sample = [0.0; 4];
-                    for c in 0..4 {
-                        let a = self.backdrop.pixels[y0 * width + x0][c] * (1.0 - tx)
-                            + self.backdrop.pixels[y0 * width + x1][c] * tx;
-                        let b = self.backdrop.pixels[y1 * width + x0][c] * (1.0 - tx)
-                            + self.backdrop.pixels[y1 * width + x1][c] * tx;
-                        sample[c] = a * (1.0 - ty) + b * ty;
-                    }
-                    sample
+                    take(Point::new(p.x * scale, p.y * scale))
                 } else {
                     old
                 };
@@ -2904,7 +2946,7 @@ impl CpuPaintRenderer {
                         bezel,
                         scale,
                     );
-                    let strength = refraction.clamp(0., 1.);
+                    let strength = crate::glass::plain_refraction(logical, refraction);
                     (light * strength, near * strength, line * strength)
                 } else {
                     (0.0, 0.0, 0.0)

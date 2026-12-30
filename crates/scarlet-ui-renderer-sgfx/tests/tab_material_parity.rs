@@ -479,6 +479,73 @@ fn responsive_navigation_renders_rounded_glass_in_portrait_and_landscape() {
 /// A popup must keep labels readable even when the page changes from white to
 /// black underneath it. Exercise the portable Scarlet/Web path as well as WGSL.
 #[test]
+fn lenses_match_cpu_and_bend_what_is_behind_them() {
+    let Some(context) = context() else {
+        assert!(std::env::var_os("SCARLET_REQUIRE_GPU_TESTS").is_none());
+        eprintln!("SKIP: no usable WGPU adapter; lens parity unverified");
+        return;
+    };
+    let output = std::env::var_os("SCARLET_TAB_PARITY_DIR").map(std::path::PathBuf::from);
+    for scale in [1000, 1500, 2000] {
+        let (width, height) = (240 * scale / 1000, 120 * scale / 1000);
+        let render = |paint: &PaintContext<'_>, analytic: bool| {
+            let mut encoder = SgfxPaintEncoder::new(width, height, false).unwrap();
+            encoder.set_analytic_glass(analytic);
+            let target = encoder.target_texture(0).unwrap();
+            let mut resources = context.create_resources(encoder.resource_table());
+            let image = context.create_image(width, height, TextureFormat::Bgra8Unorm);
+            resources.map_image(target, image.unwrap()).unwrap();
+            let queue = context.create_queue();
+            let mut executor = queue.executor(&mut resources);
+            let whole = [(0, 0, width, height)];
+            encoder
+                .encode_frame(&mut executor, 0, None, paint, Color::WHITE, scale, &whole)
+                .unwrap();
+            assert_eq!(encoder.backdrop_fallback_count(), 0);
+            resources.read_texture(target).unwrap()
+        };
+        for lens in [GlassLens::Drop, GlassLens::SoapBubble] {
+            for amount in [0.0, 0.3, 1.0] {
+                let mut paint = PaintContext::new();
+                // Soft, so that both renderers sample the same between pixels.
+                for x in (0..240).step_by(2) {
+                    let wave = 0.5 + 0.5 * (x as f32 * 0.12).sin();
+                    let color = Color::rgb_f32(0.95 * wave, 0.4 + 0.3 * wave, 0.9 - 0.5 * wave);
+                    paint.fill_rect(Rect::from_xywh(x as f32, 0., 2., 120.), color);
+                }
+                let plain = render(&paint, true);
+                let rect = Rect::from_xywh(60., 28., 100., 66.);
+                if amount > 0.0 {
+                    paint.glass_lens_rounded_rect(rect, 33., lens, amount);
+                }
+                let gpu = render(&paint, true);
+                let mut cpu = CpuPaintRenderer::new(Size::new(240., 120.), scale, Color::WHITE);
+                cpu.execute(&paint);
+                let cpu: Vec<u8> = (cpu.buffer().as_slice().iter())
+                    .flat_map(|pixel| pixel.to_le_bytes())
+                    .collect();
+                let name = format!("lens-{lens:?}-{amount}-{scale}");
+                if let Some(dir) = &output {
+                    fs::create_dir_all(dir).unwrap();
+                    save(&dir.join(format!("{name}-cpu.ppm")), width, height, &cpu).unwrap();
+                    save(&dir.join(format!("{name}-gpu.ppm")), width, height, &gpu).unwrap();
+                }
+                let largest = |a: &[u8], b: &[u8]| {
+                    let differences = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b));
+                    differences.max().unwrap()
+                };
+                let off = largest(&cpu, &gpu);
+                assert!(off <= 18, "{name}: CPU and GPU differ by {off}");
+                let change = largest(&plain, &gpu);
+                assert!((change > 25) == (amount > 0.0), "{name}: {change}");
+                // Where shaders cannot be used it is ordinary glass.
+                assert!(largest(&plain, &render(&paint, false)) < 140, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
 fn menu_background_contrast_is_bounded_in_both_render_paths() {
     use scarlet_ui_core::{
         element::ElementRenderObject,

@@ -219,6 +219,12 @@ impl SgfxPaintEncoder {
         {
             return Ok(());
         }
+        let lens = scarlet_ui_core::glass::decoded_lens(refraction);
+        let refraction = if self.analytic_glass && lens.is_some() && blur_radius > 0. {
+            refraction
+        } else {
+            scarlet_ui_core::glass::plain_refraction(rect, refraction)
+        };
         let radius = (blur_radius.max(0.) * scale).min(MAX_PHYSICAL_RADIUS);
         let Some(bounds) = source_bounds(physical, radius, self.width, self.height) else {
             return Ok(());
@@ -251,7 +257,12 @@ impl SgfxPaintEncoder {
         }
         // At full resolution, filter only what the visible part reads.
         let bounds = if refraction > 0.0 {
-            let shift = 1.4 * 12.0 * scale + 1.0;
+            // A lens brings what it shows from far inside.
+            let shift = if lens.is_some() {
+                0.5 * physical.width.min(physical.height) + 1.0
+            } else {
+                1.4 * 12.0 * scale + 1.0
+            };
             let samples = FloatRect::new(
                 visible.x as f32 - shift,
                 visible.y as f32 - shift,
@@ -290,7 +301,7 @@ impl SgfxPaintEncoder {
         let full_resolution = refraction > 0.0;
         let analytic = self.analytic_glass && full_resolution;
         let refraction = if analytic || self.has_room_for_optics(tessellator) {
-            refraction.clamp(0.0, 1.0)
+            refraction
         } else {
             0.0
         };

@@ -246,7 +246,7 @@ fn command_lens(c: &PaintCommand, reads: PaintRegion, scale: u32) -> Option<Lens
                 ..
             },
             PaintRegion::Rect(reads),
-        ) if *refraction > 0. && corner_radius.is_finite() => {
+        ) if (0. ..=1.).contains(refraction) && *refraction > 0. && corner_radius.is_finite() => {
             let bezel = crate::glass::glass_bezel(*rect, *corner_radius);
             // A mesh of the material mixes both directions beyond its corners.
             let mixed = crate::glass::glass_shift(corner_radius.max(0.), bezel);

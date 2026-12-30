@@ -974,6 +974,7 @@ pub(crate) struct WidgetFactory {
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
+    glass_lens: State<usize>,
     study_disabled_text: State<String>,
     study_disabled_toggle: State<bool>,
     study_disabled_selected: State<usize>,
@@ -1037,6 +1038,7 @@ impl WidgetFactory {
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
             glass_quality: State::new(StateId::new(34), 2),
+            glass_lens: State::new(StateId::new(125), 0),
             study_disabled_text: State::new(StateId::new(31), String::from("Project name")),
             study_disabled_toggle: State::new(StateId::new(35), false),
             study_disabled_selected: State::new(StateId::new(32), 0),
@@ -1666,6 +1668,19 @@ impl WidgetFactory {
                 })),
             ]
             .spacing(12.0),
+            hstack![
+                Text::new("Lens of a held tab").text_style(TextStyle::Callout),
+                Select::new(
+                    vec![String::from("Drop"), String::from("Soap bubble")],
+                    self.glass_lens.clone()
+                )
+                .width(160.0)
+                .on_change(|index| set_glass_lens(match index {
+                    0 => GlassLens::Drop,
+                    _ => GlassLens::SoapBubble,
+                })),
+            ]
+            .spacing(12.0),
             ZStack::new((
                 MaterialBackdrop {
                     phase: (self.study_count.get() % 3) as usize
@@ -1928,6 +1943,7 @@ impl View for WidgetFactory {
             &self.text_value,
             &self.study_count,
             &self.glass_quality,
+            &self.glass_lens,
             &self.study_disabled_text,
             &self.study_disabled_selected,
             &self.selected,

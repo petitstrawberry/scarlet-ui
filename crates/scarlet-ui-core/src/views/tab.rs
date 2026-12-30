@@ -14,7 +14,7 @@ use crate::element::{
 use crate::event::{
     Event, GesturePhase, MouseButton, MouseEvent, Phase, TouchDragAxis, TouchGesture, TouchPhase,
 };
-use crate::geometry::{EdgeInsets, Point, Rect, Size};
+use crate::geometry::{Affine, EdgeInsets, Point, Rect, Size};
 use crate::graphics;
 use crate::input_environment::InteractionMode;
 use crate::renderer::PaintContext;
@@ -845,21 +845,34 @@ impl TabViewRenderObject {
         self.paint_labels(ctx, origin, self.text_color, |tab| {
             !reaction::covers(face, tab)
         });
-        let fill = self.selected_color;
-        ctx.fill_rounded_rect(face, radius, fill.with_opacity(fill.a * (1.0 - lens)));
-        // What lies under a real lens is bent with it, so the glass comes last.
-        let is_last = reaction::lens_refracts();
-        if !is_last {
-            reaction::paint_lens(ctx, face, lens);
+        if let Some(material) = self.material {
+            let color = self.background_color.blend_over(material.tint);
+            let bar = (
+                bar,
+                style::radius_for(bar, self.tab_bar_height * 0.5),
+                color,
+            );
+            reaction::paint_lens_body(ctx, face, lens, self.selected_color, bar);
+        } else {
+            ctx.fill_rounded_rect(face, radius, self.selected_color);
         }
-        ctx.push_rounded_clip(face, radius);
-        self.paint_labels(ctx, origin, self.selected_text_color, |tab| {
+        let mut labels = PaintContext::new();
+        let color = reaction::lens_label(self.selected_text_color, lens);
+        self.paint_labels(&mut labels, origin, color, |tab| {
             tab.left() < face.right() && tab.right() > face.left()
         });
+        let scale = if has_glass {
+            reaction::lens_scale(mark.lift)
+        } else {
+            1.0
+        };
+        ctx.push_rounded_clip(face, radius);
+        ctx.draw_transformed(
+            Affine::scale_rotate(scale, scale, 0.0, face.center()),
+            labels.into_display_list(),
+        );
         ctx.pop_clip();
-        if is_last {
-            reaction::paint_lens(ctx, face, lens);
-        }
+        reaction::paint_lens(ctx, face, lens);
     }
 
     fn tab_index_at(&self, point: Point) -> Option<usize> {

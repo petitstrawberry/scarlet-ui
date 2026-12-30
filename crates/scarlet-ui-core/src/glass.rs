@@ -40,6 +40,143 @@ pub fn glass_quality() -> GlassQuality {
     }
 }
 
+/// What the mark of the selected tab turns into while it is held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+#[repr(u8)]
+pub enum GlassLens {
+    /// A drop of colored gel. It has the color of the mark, only denser.
+    #[default]
+    Drop = 0,
+    /// A clear bubble with the colors of a soap film around it.
+    SoapBubble = 1,
+}
+static LENS: AtomicU8 = AtomicU8::new(GlassLens::Drop as u8);
+
+/// Set the lens of all tab and navigation bars. It is used from the next time
+/// that they are drawn.
+pub fn set_glass_lens(lens: GlassLens) {
+    LENS.store(lens as u8, Ordering::Relaxed);
+}
+pub fn glass_lens() -> GlassLens {
+    match LENS.load(Ordering::Relaxed) {
+        1 => GlassLens::SoapBubble,
+        _ => GlassLens::Drop,
+    }
+}
+
+/// A lens as the refraction of a paint command. That of ordinary glass is at
+/// most 1, and a renderer that does not know lenses draws them as such.
+pub(crate) fn encoded_lens(lens: GlassLens, amount: f32) -> f32 {
+    2.0 + 2.0 * f32::from(lens as u8) + amount.clamp(0.0, 1.0)
+}
+
+/// The lens that a refraction stands for, and how much of it there is.
+#[doc(hidden)]
+pub fn decoded_lens(refraction: f32) -> Option<(GlassLens, f32)> {
+    match refraction {
+        2.0..4.0 => Some((GlassLens::Drop, (refraction - 2.0).min(1.0))),
+        4.0..=5.0 => Some((GlassLens::SoapBubble, refraction - 4.0)),
+        _ => None,
+    }
+}
+
+/// The refraction of the ordinary glass that comes closest.
+#[doc(hidden)]
+pub fn plain_refraction(rect: Rect, refraction: f32) -> f32 {
+    match decoded_lens(refraction) {
+        // A low lens would throw pieces of its label onto its own rim.
+        Some((_, amount)) => amount * (rect.size.height / 64.0).min(1.0) * 0.45,
+        None => refraction.clamp(0.0, 1.0),
+    }
+}
+
+fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The colors of a thin film, which come again when its thickness grows by 1.
+fn film(thickness: f32) -> [f32; 3] {
+    [0.0, 0.33, 0.67]
+        .map(|phase| 0.5 + 0.5 * libm::cosf(2.0 * core::f32::consts::PI * (thickness + phase)))
+}
+
+/// A pixel of a lens. All places are in pixels, and colors premultiplied and
+/// up to 1. `take` reads what is behind the lens. The shader is the same.
+pub(crate) fn lens_pixel(
+    rect: Rect,
+    radius: f32,
+    scale: f32,
+    at: Point,
+    (lens, amount): (GlassLens, f32),
+    take: impl Fn(Point) -> [f32; 4],
+) -> [f32; 4] {
+    let (distance, nx, ny) = glass_edge(rect, radius, at);
+    let distance = distance.max(0.0);
+    let half = rect.size.width.min(rect.size.height) * 0.5;
+    let (band, bend, parting) = match lens {
+        GlassLens::Drop => (0.95, 0.90, 0.05),
+        GlassLens::SoapBubble => (0.85, 0.95, 0.14),
+    };
+    // It bends most at its ends. The label is close to the other edges.
+    let band = half * (0.36 + (band - 0.36) * nx * nx);
+    let x = (1.0 - distance / band.max(0.0001)).clamp(0.0, 1.0);
+    let shift = band * bend * x * x * amount;
+    let moved = |shift: f32| take(Point::new(at.x + nx * shift, at.y + ny * shift));
+    let mut color = moved(shift);
+    if x > 0.0 {
+        color[0] = moved(shift * (1.0 - parting))[0];
+        color[2] = moved(shift * (1.0 + parting))[2];
+    }
+    let alpha = color[3];
+    let mix = |color: &mut [f32; 4], to: [f32; 3], share: f32| {
+        for (value, to) in color.iter_mut().zip(to) {
+            *value += (to - *value) * share;
+        }
+    };
+    let white = [alpha; 3];
+    // What is dark glows in its own color, where what is pale turns white.
+    let pale = (0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2]).clamp(0.0, 1.0);
+    let from_edge = distance / half.max(0.0001);
+    match lens {
+        GlassLens::Drop => {
+            let t = (1.0 - from_edge / 0.62).clamp(0.0, 1.0);
+            // The light comes from above, through the drop, and gathers below.
+            // The shade has a deeper color and is not gray.
+            let shade = 0.37 * t * t * (0.35 + 0.65 * (ny * 0.8 + 0.3).clamp(0.0, 1.0));
+            let deep = [color[0], color[1], color[2]].map(|value| value * value * value);
+            mix(&mut color, deep, shade * amount);
+            let glow = [color[0], color[1], color[2]].map(|value| {
+                let own = (value * 2.2).min(alpha);
+                own + (alpha - own) * pale
+            });
+            let light = 0.68 * t * smoothstep(0.1, 1.0, -ny);
+            mix(&mut color, glow, light * amount);
+            let dx = (at.x - rect.left() - 0.72 * half) / (0.27 * half);
+            let dy = (at.y - rect.top() - 0.42 * half) / (0.1 * half);
+            let spot = 1.0 - smoothstep(0.6, 1.1, libm::sqrtf(dx * dx + dy * dy));
+            mix(&mut color, white, 0.71 * spot * amount);
+            let line = (0.5 * scale - distance + 0.5).clamp(0.0, 1.0);
+            mix(&mut color, [0.0; 3], 0.08 * line * amount);
+        }
+        GlassLens::SoapBubble => {
+            let t = (1.0 - from_edge / 0.55).clamp(0.0, 1.0);
+            let along = (at.x - rect.left()) / rect.size.width * 0.9
+                + (at.y - rect.top()) / rect.size.height * 0.6;
+            let film = film(along + from_edge * 1.1);
+            let colored = core::array::from_fn(|c| {
+                let on_dark = 0.5 * film[c] * (1.0 - pale) * alpha;
+                (color[c] * (0.64 + 0.36 * film[c]) + on_dark).min(alpha)
+            });
+            mix(&mut color, colored, 0.9 * t * t * amount);
+            let shine = (1.0 - (distance - 2.2 * scale).abs() / (1.4 * scale)).clamp(0.0, 1.0);
+            mix(&mut color, white, 0.8 * shine * ny.abs() * amount);
+        }
+    }
+    color
+}
+
 /// Inward unit normal and distance to a rounded rectangle's boundary.
 /// Coordinates must be finite; radius is clamped to the rectangle.
 #[doc(hidden)]

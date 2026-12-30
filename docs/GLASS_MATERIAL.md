@@ -121,6 +121,21 @@ header/titlebar backgrounds are uniform rather than faux-glass gradients. Main
 window bodies, text, tracks and semantic separators are not blurred merely for
 consistency. No refraction or desktop sampling is claimed.
 
+## The lens of a held tab
+
+The mark of the selection in a glass tab or navigation bar turns into a lens
+while it is held. `set_glass_lens` chooses which one for the whole application:
+
+- `GlassLens::Drop` (default): a drop of gel. It has the color of the resting
+  mark and only gets denser, so that the mark swells and melts back instead of
+  being replaced by something else.
+- `GlassLens::SoapBubble`: clear, with the colors of a soap film around it.
+
+A lens bends far more than a panel, most of all at its two ends, and parts the
+colors there. The shader and the CPU renderer draw the same. Renderers without
+shaders draw ordinary refractive glass on the same body, and in `Frosted` and
+`TintOnly` quality only the body with its shadow remains.
+
 ## Scene semantics
 
 The first-class `BackdropFilterRoundedRect` command samples only the preceding

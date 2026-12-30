@@ -1,11 +1,11 @@
 //! Render objects used by `NavigationView`.
 
 use crate::buffer::Buffer;
-use crate::color::{Color, ColorPalette, ColorScheme};
+use crate::color::{Color, ColorPalette};
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
-use crate::geometry::{EdgeInsets, Point, Rect, Size};
+use crate::geometry::{Affine, EdgeInsets, Point, Rect, Size};
 use crate::graphics;
 use crate::icon::{Icon, IconStyle};
 use crate::renderer::PaintContext;
@@ -888,41 +888,29 @@ impl NavigationSidebarRenderObject {
     }
 
     fn paint_bottom_lens(&self, ctx: &mut PaintContext<'_>, origin: Point, mark: Mark, lens: Rect) {
-        let palette = ColorPalette::current();
+        let primary = ColorPalette::current().primary();
         let lift = mark.opacity();
         let radius = style::radius_for(lens, lens.size.height * 0.5);
-        if lift > 0.0 {
-            let shadow = palette.shadow();
-            style::elevation_shadow(
-                ctx,
-                lens,
-                radius,
-                shadow.with_opacity(0.45 * shadow.a * lift),
-                style::ElevationRole::Raised,
-            );
-            // Clear glass is not darkened by its own shadow.
-            if palette.scheme() == ColorScheme::Light {
-                ctx.fill_rounded_rect(lens, radius, Color::WHITE.with_opacity(0.6 * lift));
-            }
-        }
-        ctx.fill_rounded_rect(
-            lens,
-            radius,
-            palette.primary().with_opacity(0.075 * (1.0 - lift)),
+        let panel = grown_panel(self.glass_bottom_panel(origin), mark);
+        let bar = (
+            panel,
+            style::radius_for(panel, FLOATING_BAR_RADIUS),
+            style::GlassMaterial::regular().tint,
         );
-        // What lies under a real lens is bent with it, so the glass comes last.
-        let is_last = reaction::lens_refracts();
-        if !is_last {
-            reaction::paint_lens(ctx, lens, lift);
-        }
-        ctx.push_rounded_clip(lens, radius);
-        self.paint_bottom_items(ctx, origin, palette.primary(), |item| {
+        reaction::paint_lens_body(ctx, lens, lift, primary.with_opacity(0.075), bar);
+        let mut labels = PaintContext::new();
+        let color = reaction::lens_label(primary, lift);
+        self.paint_bottom_items(&mut labels, origin, color, |item| {
             item.left() < lens.right() && item.right() > lens.left()
         });
+        let scale = reaction::lens_scale(mark.lift);
+        ctx.push_rounded_clip(lens, radius);
+        ctx.draw_transformed(
+            Affine::scale_rotate(scale, scale, 0.0, lens.center()),
+            labels.into_display_list(),
+        );
         ctx.pop_clip();
-        if is_last {
-            reaction::paint_lens(ctx, lens, lift);
-        }
+        reaction::paint_lens(ctx, lens, lift);
     }
 
     fn paint_bottom_item(
@@ -1239,6 +1227,13 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
         let Some(mark) = self.slide.mark() else {
             return shadow;
         };
+        let lens_shadow = reaction::LENS_SHADOW;
+        let shadow = EdgeInsets::new(
+            shadow.left.max(lens_shadow.left),
+            shadow.top.max(lens_shadow.top),
+            shadow.right.max(lens_shadow.right),
+            shadow.bottom.max(lens_shadow.bottom),
+        );
         let panel = grown_panel(self.glass_bottom_panel(Point::ZERO), mark);
         let lens = self.lens_rect(Point::ZERO, mark);
         // And a pixel for soft edges.
