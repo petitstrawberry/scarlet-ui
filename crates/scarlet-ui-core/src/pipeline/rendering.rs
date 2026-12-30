@@ -4140,10 +4140,15 @@ impl RenderingPipeline {
 
     /// Advance only declarative presentation properties, at most once per frame grant.
     pub fn advance_visual_animations(&mut self, elapsed: core::time::Duration) -> bool {
+        crate::graphics::set_current_scale_milli(self.scale_milli);
         let menu_moved = self.advance_context_menus(Some(elapsed));
-        self.visual_animations
-            .advance(self.pipeline_id(), &mut self.element_tree, elapsed, false)
-            || menu_moved
+        let id = self.pipeline_id();
+        let moved = (self.visual_animations).advance(id, &mut self.element_tree, elapsed, false);
+        if moved {
+            // What is dragged may be over something else now.
+            self.event_dispatcher.retarget_drag(&mut self.element_tree);
+        }
+        moved || menu_moved
     }
 
     fn advance_context_menus(&mut self, elapsed: Option<core::time::Duration>) -> bool {
