@@ -156,6 +156,9 @@ page that take files themselves keep working.
 On Wayland, files arrive if the application runs through XWayland, which it does
 when it is started without `WAYLAND_DISPLAY`.
 
+Not everyone can drag, so also offer a button that
+[chooses files](FILE_DIALOGS.md).
+
 A test can call `RenderingPipeline::handle_file_drag` with files made by
 `DroppedFile::from_path` or `DroppedFile::new`.
 
