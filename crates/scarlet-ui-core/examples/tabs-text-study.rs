@@ -72,15 +72,15 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         if row == 1 {
             deliver(
                 element.as_mut(),
-                &Event::Mouse(MouseEvent::Moved { x: 130, y: 18 }),
+                &Event::Mouse(MouseEvent::Moved { x: 130.0, y: 18.0 }),
             );
         } else if row == 2 {
             deliver(
                 element.as_mut(),
                 &Event::Mouse(MouseEvent::ButtonPressed {
                     button: MouseButton::Left,
-                    x: 20,
-                    y: 18,
+                    x: 20.0,
+                    y: 18.0,
                     click_count: 1,
                 }),
             );

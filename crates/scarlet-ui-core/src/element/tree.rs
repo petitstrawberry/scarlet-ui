@@ -888,10 +888,10 @@ mod text_input_tests {
         dispatcher.dispatch(
             &mut tree,
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -1000,
-                x: 20,
-                y: 20,
+                delta_x: 0.0,
+                delta_y: -1000.0,
+                x: 20.0,
+                y: 20.0,
                 phase: WheelPhase::Started,
                 source: ScrollSource::Trackpad,
             }),

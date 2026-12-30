@@ -78,7 +78,7 @@ type SoftbufferSurface =
     softbuffer::Surface<::winit::event_loop::OwnedDisplayHandle, Rc<WinitWindow>>;
 
 const DOUBLE_CLICK_THRESHOLD: Duration = Duration::from_millis(500);
-const DOUBLE_CLICK_DISTANCE: i32 = 5;
+const DOUBLE_CLICK_DISTANCE: f32 = 5.0;
 const TRACKPAD_END_GRACE: Duration = Duration::from_millis(120);
 const TRACKPAD_MOVED_MIN_INTERVAL: Duration = Duration::from_millis(16);
 
@@ -278,8 +278,8 @@ struct WinitEventState {
     scale_factor: f64,
     cursor_physical_x: f64,
     cursor_physical_y: f64,
-    cursor_x: i32,
-    cursor_y: i32,
+    cursor_x: f32,
+    cursor_y: f32,
     cursor_position_known: bool,
     cursor_inside: bool,
     window_focused: bool,
@@ -301,13 +301,12 @@ struct WinitEventState {
     pending_empty_preedit: Option<(u32, u32)>,
     modifiers: KeyModifiers,
     click_state: ClickState,
-    wheel_delta: WheelDeltaAccumulator,
     pending_trackpad_end: Option<PendingTrackpadEnd>,
     pending_trackpad_moved: Option<PendingTrackpadMoved>,
     last_trackpad_moved_emit_at: Option<Instant>,
     wheel_coalesce_enabled: bool,
     direct_touch_advertised: bool,
-    native_touch_contacts: Vec<(DeviceId, u64, u64, i32, i32)>,
+    native_touch_contacts: Vec<(DeviceId, u64, u64, f32, f32)>,
     next_native_touch_id: u64,
     next_native_touch_serial: u64,
     native_touch_clock: Instant,
@@ -328,8 +327,8 @@ struct PendingTrackpadMoved {
 #[derive(Clone, Copy, Debug)]
 struct ClickState {
     last_button: Option<MouseButton>,
-    last_x: i32,
-    last_y: i32,
+    last_x: f32,
+    last_y: f32,
     last_time: Option<Instant>,
     last_count: u8,
     active_button: Option<MouseButton>,
@@ -340,8 +339,8 @@ impl Default for ClickState {
     fn default() -> Self {
         Self {
             last_button: None,
-            last_x: 0,
-            last_y: 0,
+            last_x: 0.0,
+            last_y: 0.0,
             last_time: None,
             last_count: 0,
             active_button: None,
@@ -351,7 +350,7 @@ impl Default for ClickState {
 }
 
 impl ClickState {
-    fn press_count(&mut self, button: MouseButton, x: i32, y: i32) -> u8 {
+    fn press_count(&mut self, button: MouseButton, x: f32, y: f32) -> u8 {
         let now = Instant::now();
         let same_button = self.last_button == Some(button);
         let close_enough = (self.last_x - x).abs() <= DOUBLE_CLICK_DISTANCE
@@ -408,8 +407,8 @@ impl WinitEventState {
             scale_factor,
             cursor_physical_x: 0.0,
             cursor_physical_y: 0.0,
-            cursor_x: 0,
-            cursor_y: 0,
+            cursor_x: 0.0,
+            cursor_y: 0.0,
             cursor_position_known: false,
             cursor_inside: false,
             window_focused: true,
@@ -429,7 +428,6 @@ impl WinitEventState {
             pending_empty_preedit: None,
             modifiers: KeyModifiers::empty(),
             click_state: ClickState::default(),
-            wheel_delta: WheelDeltaAccumulator::default(),
             pending_trackpad_end: None,
             pending_trackpad_moved: None,
             last_trackpad_moved_emit_at: None,
@@ -452,9 +450,14 @@ impl WinitEventState {
         }
     }
 
+    /// Returns whether the pointer moved. A place that is not finite is ignored.
     fn update_cursor_position(&mut self, physical_x: f64, physical_y: f64) -> bool {
-        let x = physical_to_logical_pos(physical_x, self.scale_factor);
-        let y = physical_to_logical_pos(physical_y, self.scale_factor);
+        let (Some(x), Some(y)) = (
+            physical_to_logical_pos(physical_x, self.scale_factor),
+            physical_to_logical_pos(physical_y, self.scale_factor),
+        ) else {
+            return false;
+        };
         let changed = !self.cursor_position_known || self.cursor_x != x || self.cursor_y != y;
         self.cursor_physical_x = physical_x;
         self.cursor_physical_y = physical_y;
@@ -471,9 +474,12 @@ impl WinitEventState {
         phase: TouchPhase,
         location: PhysicalPosition<f64>,
     ) {
-        let x = physical_to_logical_pos(location.x, self.scale_factor);
-        let y = physical_to_logical_pos(location.y, self.scale_factor);
-        let id = if phase == TouchPhase::Started {
+        let place = physical_to_logical_pos(location.x, self.scale_factor)
+            .zip(physical_to_logical_pos(location.y, self.scale_factor));
+        let (id, x, y) = if phase == TouchPhase::Started {
+            let Some((x, y)) = place else {
+                return;
+            };
             let id = self.next_native_touch_id;
             self.next_native_touch_id = self
                 .next_native_touch_id
@@ -481,18 +487,20 @@ impl WinitEventState {
                 .expect("touch ID exhausted");
             self.native_touch_contacts
                 .push((device_id, touch_id, id, x, y));
-            id
+            (id, x, y)
         } else {
-            let Some((_, _, id, old_x, old_y)) = self
+            let Some((_, _, id, last_x, last_y)) = self
                 .native_touch_contacts
                 .iter_mut()
                 .find(|(device, raw_id, _, _, _)| *device == device_id && *raw_id == touch_id)
             else {
                 return;
             };
-            *old_x = x;
-            *old_y = y;
-            *id
+            // Without a new place, a contact still ends where it last was.
+            if let Some((x, y)) = place {
+                (*last_x, *last_y) = (x, y);
+            }
+            (*id, *last_x, *last_y)
         };
         let serial = self.next_native_touch_serial;
         self.next_native_touch_serial = self.next_native_touch_serial.wrapping_add(1);
@@ -760,8 +768,8 @@ impl WinitEventState {
             return false;
         };
 
-        *pending_delta_x = pending_delta_x.saturating_add(*delta_x);
-        *pending_delta_y = pending_delta_y.saturating_add(*delta_y);
+        *pending_delta_x += *delta_x;
+        *pending_delta_y += *delta_y;
         *pending_x = *x;
         *pending_y = *y;
         if scarlet_ui_core::debug::wheel_log_enabled() {
@@ -1146,7 +1154,6 @@ impl ApplicationHandler for WinitPumpHandler {
                 if !focused {
                     state.reconcile_pointer_buttons(0);
                     state.cancel_native_touches();
-                    state.wheel_delta = WheelDeltaAccumulator::default();
                     self.shared.clear_pointer_lock_owner(window_id);
                     release_native_pointer_lock(&window, &mut state);
                     state.manual_move_active = false;
@@ -1175,8 +1182,8 @@ impl ApplicationHandler for WinitPumpHandler {
                     state.update_cursor_position(position.x, position.y);
                     return;
                 }
-                let logical_position_changed = state.update_cursor_position(position.x, position.y);
-                if state.pointer_locked || !logical_position_changed {
+                let position_changed = state.update_cursor_position(position.x, position.y);
+                if state.pointer_locked || !position_changed {
                     return;
                 }
                 let x = state.cursor_x;
@@ -1256,7 +1263,7 @@ impl ApplicationHandler for WinitPumpHandler {
             }
             WindowEvent::MouseWheel { delta, phase, .. } => {
                 let scale_factor = state.scale_factor;
-                let (delta_x, delta_y, source) = state.wheel_delta.map(delta, phase, scale_factor);
+                let (delta_x, delta_y, source) = map_winit_wheel_delta(delta, scale_factor);
                 let x = state.cursor_x;
                 let y = state.cursor_y;
                 let mapped_phase = map_wheel_phase(phase);
@@ -1407,12 +1414,11 @@ fn relative_motion_event(
     is_pointer_lock_owner: bool,
     state: &WinitEventState,
 ) -> Option<Event> {
-    (is_pointer_lock_owner && state.window_focused && state.pointer_locked).then(|| {
-        Event::Mouse(MouseEvent::RelativeMotion {
-            dx: f64_to_i32_saturated(dx.round()),
-            dy: f64_to_i32_saturated(dy.round()),
-        })
-    })
+    if !(is_pointer_lock_owner && state.window_focused && state.pointer_locked) {
+        return None;
+    }
+    let (dx, dy) = (finite(dx)?, finite(dy)?);
+    Some(Event::Mouse(MouseEvent::RelativeMotion { dx, dy }))
 }
 
 fn release_native_pointer_lock(window: &WinitWindow, state: &mut WinitEventState) {
@@ -2188,64 +2194,39 @@ fn scale_factor_to_milli(scale_factor: f64) -> u32 {
     (scale_factor.max(0.001) * 1000.0).round() as u32
 }
 
-fn physical_to_logical_pos(value: f64, scale_factor: f64) -> i32 {
-    (value / scale_factor.max(0.001)).round() as i32
+fn physical_to_logical_pos(value: f64, scale_factor: f64) -> Option<f32> {
+    finite(value / scale_factor.max(0.001))
 }
 
-// The portable wheel event has integer logical deltas. Preserve the fractional
-// remainder between native trackpad samples: rounding each sample separately
-// can erase an entire slow gesture, especially on HiDPI displays.
-#[derive(Default)]
-struct WheelDeltaAccumulator {
-    remainder: [f64; 2],
-    scale: Option<f64>,
+/// A coordinate for the core, which takes no others than finite ones.
+fn finite(value: f64) -> Option<f32> {
+    let value = value as f32;
+    value.is_finite().then_some(value)
 }
 
-impl WheelDeltaAccumulator {
-    fn map(
-        &mut self,
-        delta: MouseScrollDelta,
-        phase: TouchPhase,
-        scale: f64,
-    ) -> (i32, i32, ScrollSource) {
-        let scale = if scale.is_finite() && scale > 0.0 {
-            scale
-        } else {
-            1.0
-        };
-        if matches!(phase, TouchPhase::Started) || self.scale != Some(scale) {
-            self.remainder = [0.0; 2];
+/// The distance of a wheel event in logical pixels. An axis without a finite one
+/// does not move.
+fn map_winit_wheel_delta(delta: MouseScrollDelta, scale: f64) -> (f32, f32, ScrollSource) {
+    let distance = |value| finite(value).unwrap_or(0.0);
+    match delta {
+        MouseScrollDelta::LineDelta(x, y) => (
+            distance(f64::from(x) * 32.0),
+            distance(f64::from(y) * 32.0),
+            ScrollSource::Wheel,
+        ),
+        MouseScrollDelta::PixelDelta(delta) => {
+            let scale = if scale.is_finite() && scale > 0.0 {
+                scale
+            } else {
+                1.0
+            };
+            (
+                distance(delta.x / scale),
+                distance(delta.y / scale),
+                ScrollSource::Trackpad,
+            )
         }
-        self.scale = Some(scale);
-        let result = match delta {
-            MouseScrollDelta::LineDelta(x, y) => {
-                self.remainder = [0.0; 2];
-                ((x * 32.0) as i32, (y * 32.0) as i32, ScrollSource::Wheel)
-            }
-            MouseScrollDelta::PixelDelta(delta) => {
-                let mut values = [0; 2];
-                for (axis, physical) in [delta.x, delta.y].into_iter().enumerate() {
-                    let total = physical / scale + self.remainder[axis];
-                    if total.is_finite() {
-                        values[axis] = total.round() as i32;
-                        self.remainder[axis] = (total - f64::from(values[axis])).clamp(-0.5, 0.5);
-                    } else {
-                        self.remainder[axis] = 0.0;
-                    }
-                }
-                (values[0], values[1], ScrollSource::Trackpad)
-            }
-        };
-        if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
-            self.remainder = [0.0; 2];
-        }
-        result
     }
-}
-
-#[cfg(test)]
-fn map_winit_wheel_delta(delta: MouseScrollDelta, scale_factor: f64) -> (i32, i32, ScrollSource) {
-    WheelDeltaAccumulator::default().map(delta, TouchPhase::Moved, scale_factor)
 }
 
 fn f64_to_i32_saturated(value: f64) -> i32 {
@@ -2558,9 +2539,11 @@ mod tests {
     #[test]
     fn native_tracking_mouse_up_cancels_capture_and_manual_move_once() {
         let mut state = WinitEventState::new_with_wheel_coalesce(2.0, false);
-        state.cursor_x = 100;
-        state.cursor_y = 200;
-        state.click_state.press_count(MouseButton::Left, 100, 200);
+        state.cursor_x = 100.0;
+        state.cursor_y = 200.0;
+        state
+            .click_state
+            .press_count(MouseButton::Left, 100.0, 200.0);
         state.manual_move_active = true;
         state.reconcile_pointer_buttons(1);
         assert!(state.manual_move_active);
@@ -2572,8 +2555,8 @@ mod tests {
             state.pop(),
             Some(Event::Mouse(MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
-                x: 100,
-                y: 200,
+                x: 100.0,
+                y: 200.0,
             }))
         ));
         assert!(state.click_state.active_button.is_none());
@@ -2588,7 +2571,7 @@ mod tests {
     fn a_move_by_the_system_cancels_the_press_and_takes_a_late_release() {
         for released in [true, false] {
             let mut state = WinitEventState::new_with_wheel_coalesce(1.0, false);
-            state.click_state.press_count(MouseButton::Left, 5, 6);
+            state.click_state.press_count(MouseButton::Left, 5.0, 6.0);
             state.begin_native_move();
             assert!(matches!(
                 state.pop(),
@@ -2612,7 +2595,7 @@ mod tests {
     #[test]
     fn pointer_reconciliation_keeps_other_held_buttons() {
         let mut state = WinitEventState::new_with_wheel_coalesce(1.0, false);
-        state.click_state.press_count(MouseButton::Right, 0, 0);
+        state.click_state.press_count(MouseButton::Right, 0.0, 0.0);
         state.reconcile_pointer_buttons(2);
         assert_eq!(state.click_state.active_button, Some(MouseButton::Right));
         assert!(state.pop().is_none());
@@ -2627,12 +2610,18 @@ mod tests {
     }
 
     #[test]
-    fn cursor_position_changes_emit_once_per_logical_coordinate() {
+    fn cursor_position_changes_emit_once_per_position() {
         let mut state = WinitEventState::new_with_wheel_coalesce(2.0, false);
         assert!(state.update_cursor_position(10.0, 12.0));
-        assert!(!state.update_cursor_position(10.4, 12.4));
+        assert!(!state.update_cursor_position(10.0, 12.0));
+        assert!(state.update_cursor_position(11.0, 12.0));
+        assert_eq!((state.cursor_x, state.cursor_y), (5.5, 6.0));
         assert!(state.update_cursor_position(12.0, 12.0));
-        assert_eq!((state.cursor_x, state.cursor_y), (6, 6));
+        assert_eq!((state.cursor_x, state.cursor_y), (6.0, 6.0));
+        for (x, y) in [(f64::NAN, 12.0), (12.0, f64::INFINITY), (f64::MAX, 0.0)] {
+            assert!(!state.update_cursor_position(x, y));
+        }
+        assert_eq!((state.cursor_x, state.cursor_y), (6.0, 6.0));
         assert_eq!(
             (state.cursor_physical_x, state.cursor_physical_y),
             (12.0, 12.0)
@@ -2643,7 +2632,7 @@ mod tests {
     fn line_wheel_mapping_preserves_platform_direction() {
         assert_eq!(
             map_winit_wheel_delta(MouseScrollDelta::LineDelta(1.0, -2.0), 1.0),
-            (32, -64, ScrollSource::Wheel)
+            (32.0, -64.0, ScrollSource::Wheel)
         );
     }
 
@@ -2654,7 +2643,7 @@ mod tests {
                 MouseScrollDelta::PixelDelta(PhysicalPosition::new(20.0, -10.0)),
                 2.0,
             ),
-            (10, -5, ScrollSource::Trackpad)
+            (10.0, -5.0, ScrollSource::Trackpad)
         );
     }
 
@@ -2670,20 +2659,20 @@ mod tests {
         );
     }
 
-    fn wheel(delta_y: i32, phase: WheelPhase, source: ScrollSource) -> Event {
+    fn wheel(delta_y: f32, phase: WheelPhase, source: ScrollSource) -> Event {
         Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
+            delta_x: 0.0,
             delta_y,
-            x: 10,
-            y: 20,
+            x: 10.0,
+            y: 20.0,
             phase,
             source,
         })
     }
 
-    fn trackpad_moved(delta_y: i32, x: i32, y: i32) -> Event {
+    fn trackpad_moved(delta_y: f32, x: f32, y: f32) -> Event {
         Event::Mouse(MouseEvent::Wheel {
-            delta_x: 1,
+            delta_x: 1.0,
             delta_y,
             x,
             y,
@@ -2701,9 +2690,13 @@ mod tests {
 
         assert!(matches!(
             relative_motion_event(3.6, -2.4, true, &owner_state),
-            Some(Event::Mouse(MouseEvent::RelativeMotion { dx: 4, dy: -2 }))
+            Some(Event::Mouse(MouseEvent::RelativeMotion {
+                dx: 3.6,
+                dy: -2.4
+            }))
         ));
         assert!(relative_motion_event(3.6, -2.4, false, &other_state).is_none());
+        assert!(relative_motion_event(f64::NAN, -2.4, true, &owner_state).is_none());
 
         owner_state.window_focused = false;
         assert!(relative_motion_event(3.6, -2.4, true, &owner_state).is_none());
@@ -2760,9 +2753,9 @@ mod tests {
         let Some(Event::TouchFrame(second)) = state.pop() else {
             panic!("second native touch frame missing")
         };
-        assert_eq!((first.changes[0].x, first.changes[0].y), (10, 6));
+        assert_eq!((first.changes[0].x, first.changes[0].y), (10.0, 6.0));
         assert_ne!(first.changes[0].id, second.changes[0].id);
-        assert_eq!((state.cursor_x, state.cursor_y), (0, 0));
+        assert_eq!((state.cursor_x, state.cursor_y), (0.0, 0.0));
 
         state.push_native_touch_event(
             device,
@@ -2787,59 +2780,119 @@ mod tests {
     #[test]
     fn slow_hidpi_trackpad_gestures_preserve_motion_in_both_directions() {
         for sign in [-1.0, 1.0] {
-            let mut state = WheelDeltaAccumulator::default();
-            let mut sum = (0, 0);
+            let mut sum = (0.0, 0.0);
             for _ in 0..100 {
                 let delta =
                     MouseScrollDelta::PixelDelta(PhysicalPosition::new(sign * 0.4, sign * 0.2));
-                let (x, y, source) = state.map(delta, TouchPhase::Moved, 2.0);
+                let (x, y, source) = map_winit_wheel_delta(delta, 2.0);
                 assert_eq!(source, ScrollSource::Trackpad);
                 sum.0 += x;
                 sum.1 += y;
             }
-            assert_eq!(sum, ((sign * 20.0) as i32, (sign * 10.0) as i32));
+            assert!((sum.0 - sign as f32 * 20.0).abs() < 0.001, "{sum:?}");
+            assert!((sum.1 - sign as f32 * 10.0).abs() < 0.001, "{sum:?}");
         }
     }
 
     #[test]
-    fn wheel_fraction_changes_direction_without_drift_and_resets_at_boundaries() {
-        let sample = |x| MouseScrollDelta::PixelDelta(PhysicalPosition::new(x, 0.0));
-        let mut state = WheelDeltaAccumulator::default();
-        assert_eq!(state.map(sample(0.4), TouchPhase::Started, 1.0).0, 0);
-        assert_eq!(state.map(sample(-0.4), TouchPhase::Moved, 1.0).0, 0);
-        assert_eq!(state.remainder, [0.0; 2]);
-        state.map(sample(0.4), TouchPhase::Moved, 1.0);
-        assert_eq!(state.map(sample(0.4), TouchPhase::Started, 1.0).0, 0);
-        state.map(sample(0.0), TouchPhase::Cancelled, 1.0);
-        assert_eq!(state.remainder, [0.0; 2]);
-        state.map(sample(0.4), TouchPhase::Moved, 1.0);
-        assert_eq!(state.map(sample(0.4), TouchPhase::Moved, 2.0).0, 0);
+    fn wheel_fraction_belongs_to_its_own_sample() {
+        let map = |x, scale| {
+            let delta = MouseScrollDelta::PixelDelta(PhysicalPosition::new(x, 0.0));
+            map_winit_wheel_delta(delta, scale).0
+        };
+        // Whatever came before, in either direction and at another scale.
+        for _ in 0..2 {
+            assert_eq!(map(0.4, 1.0), 0.4);
+            assert_eq!(map(-0.4, 1.0), -0.4);
+            assert_eq!(map(0.4, 2.0), 0.2);
+            assert_eq!(map(0.0, 2.0), 0.0);
+            assert_eq!(map(f64::NAN, 2.0), 0.0);
+            assert_eq!(map(f64::INFINITY, 2.0), 0.0);
+            assert_eq!(map(0.4, f64::NAN), 0.4);
+            assert_eq!(map(0.4, 0.0), 0.4);
+        }
+        // Wheels with a high resolution turn by parts of a notch.
         assert_eq!(
-            state
-                .map(
-                    MouseScrollDelta::LineDelta(0.0, 1.0),
-                    TouchPhase::Moved,
-                    2.0
-                )
-                .1,
-            32
+            map_winit_wheel_delta(MouseScrollDelta::LineDelta(f32::NAN, 0.125), 2.0),
+            (0.0, 4.0, ScrollSource::Wheel)
         );
-        assert_eq!(state.remainder, [0.0; 2]);
-        assert_eq!(state.map(sample(f64::NAN), TouchPhase::Moved, 2.0).0, 0);
-        assert_eq!(state.remainder, [0.0; 2]);
-        state.map(sample(0.4), TouchPhase::Moved, 1.0);
-        state.map(sample(0.0), TouchPhase::Ended, 1.0);
-        assert_eq!(state.remainder, [0.0; 2]);
+    }
+
+    #[test]
+    fn half_a_pixel_reaches_a_handler_on_a_scaled_display_in_a_scrolled_view() {
+        use scarlet_ui_core::{pipeline::RenderingPipeline, prelude::*};
+        use std::{cell::RefCell, rc::Rc};
+
+        let places = Rc::new(RefCell::new(Vec::new()));
+        let recorded = places.clone();
+        let canvas = Rectangle::new()
+            .frame(100.0, 1000.0)
+            .on_mouse_move(move |x, y| recorded.borrow_mut().push((x, y)));
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_root(
+            Window::new("Half a pixel", ScrollView::new(canvas).wheel_scale(1.0))
+                .decorated(false)
+                .shadow(false)
+                .size(Size::new(100.0, 100.0))
+                .create_element(),
+        );
+        pipeline.set_scale_milli(2000);
+        pipeline.layout_initial();
+        pipeline.render_for_present().unwrap();
+
+        let mut state = WinitEventState::new_with_wheel_coalesce(2.0, false);
+        // Half a logical pixel, in physical ones.
+        let finger = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -1.0));
+        let (delta_x, delta_y, source) = map_winit_wheel_delta(finger, state.scale_factor);
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
+            delta_x,
+            delta_y,
+            x: 50.0,
+            y: 50.0,
+            phase: WheelPhase::Moved,
+            source,
+        }));
+        pipeline.render_for_present().unwrap();
+        places.take();
+        for x in [41.0, 42.0] {
+            assert!(state.update_cursor_position(x, 20.0));
+            pipeline.handle_event(&Event::Mouse(MouseEvent::Moved {
+                x: state.cursor_x,
+                y: state.cursor_y,
+            }));
+        }
+        places.borrow_mut().dedup();
+        assert_eq!(*places.borrow(), [(20.5, 10.5), (21.0, 10.5)]);
+    }
+
+    #[test]
+    fn half_a_pixel_and_no_place_at_all_arrive_as_they_should_from_a_finger() {
+        let mut state = WinitEventState::new_with_wheel_coalesce(2.0, false);
+        let device = DeviceId::dummy();
+        let nowhere = PhysicalPosition::new(f64::NAN, 3.0);
+        let mut touch = |phase, at| {
+            state.push_native_touch_event(device, 7, phase, at);
+            let Some(Event::TouchFrame(frame)) = state.pop() else {
+                return None;
+            };
+            Some((frame.changes[0].x, frame.changes[0].y))
+        };
+        assert_eq!(touch(TouchPhase::Started, nowhere), None);
+        assert_eq!(touch(TouchPhase::Ended, nowhere), None);
+        let at = PhysicalPosition::new(21.0, 13.0);
+        assert_eq!(touch(TouchPhase::Started, at), Some((10.5, 6.5)));
+        // The core has to hear that it ended all the same.
+        assert_eq!(touch(TouchPhase::Ended, nowhere), Some((10.5, 6.5)));
     }
 
     #[test]
     fn consecutive_trackpad_moved_events_are_coalesced() {
         let mut state = WinitEventState::new_with_wheel_coalesce(1.0, true);
 
-        state.push(wheel(0, WheelPhase::Started, ScrollSource::Trackpad));
-        state.push(trackpad_moved(4, 10, 20));
-        state.push(trackpad_moved(7, 30, 40));
-        state.push(trackpad_moved(-2, 50, 60));
+        state.push(wheel(0.0, WheelPhase::Started, ScrollSource::Trackpad));
+        state.push(trackpad_moved(4.0, 10.0, 20.0));
+        state.push(trackpad_moved(7.0, 30.0, 40.0));
+        state.push(trackpad_moved(-2.0, 50.0, 60.0));
 
         assert!(matches!(
             state.pop(),
@@ -2852,10 +2905,10 @@ mod tests {
         assert!(matches!(
             state.pop(),
             Some(Event::Mouse(MouseEvent::Wheel {
-                delta_x: 1,
-                delta_y: 4,
-                x: 10,
-                y: 20,
+                delta_x: 1.0,
+                delta_y: 4.0,
+                x: 10.0,
+                y: 20.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }))
@@ -2869,10 +2922,10 @@ mod tests {
         assert!(matches!(
             state.pop(),
             Some(Event::Mouse(MouseEvent::Wheel {
-                delta_x: 2,
-                delta_y: 5,
-                x: 50,
-                y: 60,
+                delta_x: 2.0,
+                delta_y: 5.0,
+                x: 50.0,
+                y: 60.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }))
@@ -2884,18 +2937,18 @@ mod tests {
     fn trackpad_moved_events_are_rate_limited() {
         let mut state = WinitEventState::new_with_wheel_coalesce(1.0, true);
 
-        state.push(trackpad_moved(4, 10, 20));
+        state.push(trackpad_moved(4.0, 10.0, 20.0));
         assert!(matches!(
             state.pop(),
             Some(Event::Mouse(MouseEvent::Wheel {
-                delta_y: 4,
+                delta_y: 4.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
                 ..
             }))
         ));
 
-        state.push(trackpad_moved(7, 30, 40));
+        state.push(trackpad_moved(7.0, 30.0, 40.0));
         assert!(state.pop().is_none());
 
         state.last_trackpad_moved_emit_at = Some(
@@ -2906,7 +2959,7 @@ mod tests {
         assert!(matches!(
             state.pop(),
             Some(Event::Mouse(MouseEvent::Wheel {
-                delta_y: 7,
+                delta_y: 7.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
                 ..
@@ -2918,13 +2971,13 @@ mod tests {
     fn discrete_wheel_moved_events_are_not_coalesced() {
         let mut state = WinitEventState::new_with_wheel_coalesce(1.0, true);
 
-        state.push(wheel(4, WheelPhase::Moved, ScrollSource::Wheel));
-        state.push(wheel(7, WheelPhase::Moved, ScrollSource::Wheel));
+        state.push(wheel(4.0, WheelPhase::Moved, ScrollSource::Wheel));
+        state.push(wheel(7.0, WheelPhase::Moved, ScrollSource::Wheel));
 
         assert!(matches!(
             state.pop(),
             Some(Event::Mouse(MouseEvent::Wheel {
-                delta_y: 4,
+                delta_y: 4.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Wheel,
                 ..
@@ -2933,7 +2986,7 @@ mod tests {
         assert!(matches!(
             state.pop(),
             Some(Event::Mouse(MouseEvent::Wheel {
-                delta_y: 7,
+                delta_y: 7.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Wheel,
                 ..
@@ -2946,16 +2999,16 @@ mod tests {
     fn winit_trackpad_moved_coalescing_can_be_disabled() {
         let mut state = WinitEventState::new_with_wheel_coalesce(1.0, false);
 
-        state.push(trackpad_moved(4, 10, 20));
-        state.push(trackpad_moved(7, 30, 40));
+        state.push(trackpad_moved(4.0, 10.0, 20.0));
+        state.push(trackpad_moved(7.0, 30.0, 40.0));
 
         assert!(matches!(
             state.pop(),
             Some(Event::Mouse(MouseEvent::Wheel {
-                delta_x: 1,
-                delta_y: 4,
-                x: 10,
-                y: 20,
+                delta_x: 1.0,
+                delta_y: 4.0,
+                x: 10.0,
+                y: 20.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }))
@@ -2963,10 +3016,10 @@ mod tests {
         assert!(matches!(
             state.pop(),
             Some(Event::Mouse(MouseEvent::Wheel {
-                delta_x: 1,
-                delta_y: 7,
-                x: 30,
-                y: 40,
+                delta_x: 1.0,
+                delta_y: 7.0,
+                x: 30.0,
+                y: 40.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Trackpad,
             }))

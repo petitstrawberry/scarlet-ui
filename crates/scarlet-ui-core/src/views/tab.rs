@@ -1018,12 +1018,11 @@ impl ElementRenderObject for TabViewRenderObject {
             Event::Touch(change) if phase == Phase::Target => {
                 return match change.phase {
                     TouchPhase::Down => {
-                        let pressed =
-                            self.tab_index_at(Point::new(change.x as f32, change.y as f32));
+                        let pressed = self.tab_index_at(Point::new(change.x, change.y));
                         let next = pressed.map(|index| (change.id, index));
                         if self.touch_pressed.is_none() {
                             self.touch_pressed = next;
-                            self.grab(Point::new(change.x as f32, change.y as f32));
+                            self.grab(Point::new(change.x, change.y));
                             next.is_some()
                         } else {
                             false
@@ -1059,13 +1058,13 @@ impl ElementRenderObject for TabViewRenderObject {
                 y,
                 ..
             }) => {
-                return self.handle_drag(*id, *drag, Point::new(*x as f32, *y as f32));
+                return self.handle_drag(*id, *drag, Point::new(*x, *y));
             }
             // Whoever watches the lens for a while chooses as well.
             Event::TouchGesture(
                 TouchGesture::Tap { x, y, .. } | TouchGesture::LongPress { x, y, .. },
             ) => {
-                return self.select_at(Point::new(*x as f32, *y as f32));
+                return self.select_at(Point::new(*x, *y));
             }
             _ => {}
         }
@@ -1077,13 +1076,13 @@ impl ElementRenderObject for TabViewRenderObject {
         match *mouse_event {
             MouseEvent::Moved { x, y } | MouseEvent::Entered { x, y } => {
                 if self.mouse_down {
-                    self.drag(Point::new(x as f32, y as f32));
+                    self.drag(Point::new(x, y));
                 }
-                let hovered = self.tab_index_at(Point::new(x as f32, y as f32));
+                let hovered = self.tab_index_at(Point::new(x, y));
                 let mut changed = hovered != self.hovered_index;
                 self.hovered_index = hovered;
                 if self.mouse_down {
-                    let held = self.held_tab_at(Point::new(x as f32, y as f32));
+                    let held = self.held_tab_at(Point::new(x, y));
                     changed |= self.pressed_index != held;
                     self.pressed_index = held;
                 }
@@ -1099,11 +1098,11 @@ impl ElementRenderObject for TabViewRenderObject {
                 y,
                 ..
             } => {
-                let pressed = self.tab_index_at(Point::new(x as f32, y as f32));
+                let pressed = self.tab_index_at(Point::new(x, y));
                 let changed = pressed != self.pressed_index;
                 self.pressed_index = pressed;
                 self.mouse_down = pressed.is_some();
-                self.grab(Point::new(x as f32, y as f32));
+                self.grab(Point::new(x, y));
                 changed
             }
             MouseEvent::ButtonCancelled {
@@ -1120,7 +1119,7 @@ impl ElementRenderObject for TabViewRenderObject {
                 y,
                 ..
             } => {
-                let at = Point::new(x as f32, y as f32);
+                let at = Point::new(x, y);
                 let was_pressed = self.pressed_index.take().is_some();
                 self.slide.release();
                 if core::mem::take(&mut self.mouse_down)
@@ -1494,8 +1493,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 80,
-                y: 12,
+                x: 80.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1528,8 +1527,8 @@ mod tests {
                 time_ns: 1,
                 id: 1,
                 phase,
-                x: 80,
-                y: 12,
+                x: 80.0,
+                y: 12.0,
                 pressure: None,
                 touch_major: None,
             })
@@ -1548,8 +1547,8 @@ mod tests {
         assert!(tabs.handle_event(
             &Event::TouchGesture(TouchGesture::Tap {
                 id: 1,
-                x: 80,
-                y: 12,
+                x: 80.0,
+                y: 12.0,
             }),
             Phase::Target,
         ));
@@ -1567,7 +1566,7 @@ mod tests {
         let mut tabs = tab_render_object(&content);
         tabs.layout(LayoutConstraints::tight(300.0, 180.0));
         let at = tabs.tab_rect(1).center();
-        let (x, y) = (at.x as i32, at.y as i32);
+        let (x, y) = (at.x, at.y);
         let gesture = TouchGesture::LongPress { id: 1, x, y };
         assert!(tabs.handle_event(&Event::TouchGesture(gesture), Phase::Target));
         assert_eq!(tabs.selected(), 1);
@@ -1651,8 +1650,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 80,
-                y: 162,
+                x: 80.0,
+                y: 162.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1682,8 +1681,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 12,
-                y: 12,
+                x: 12.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1693,8 +1692,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 12,
-                y: 12,
+                x: 12.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1724,8 +1723,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 80,
-                y: 12,
+                x: 80.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1735,8 +1734,8 @@ mod tests {
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
-                x: 80,
-                y: 12,
+                x: 80.0,
+                y: 12.0,
             }),
             Phase::Target,
         ));
@@ -1951,8 +1950,8 @@ mod tests {
         tabs.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: (tabs.tab_rect(0).origin.x + 12.0) as i32,
-                y: 12,
+                x: tabs.tab_rect(0).origin.x + 12.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,
@@ -1963,8 +1962,8 @@ mod tests {
         tabs.handle_event(
             &Event::Mouse(MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
-                x: (tabs.tab_rect(0).origin.x + 12.0) as i32,
-                y: 12,
+                x: tabs.tab_rect(0).origin.x + 12.0,
+                y: 12.0,
             }),
             Phase::Target,
         );
@@ -2054,8 +2053,8 @@ mod tests {
             let editor = tabs.tab_rect(1);
             tabs.handle_event(
                 &Event::Mouse(MouseEvent::Moved {
-                    x: (editor.origin.x + 1.0) as i32,
-                    y: (editor.origin.y + 1.0) as i32,
+                    x: editor.origin.x + 1.0,
+                    y: editor.origin.y + 1.0,
                 }),
                 Phase::Target,
             );
@@ -2187,8 +2186,8 @@ mod tests {
         tabs.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 12,
-                y: 12,
+                x: 12.0,
+                y: 12.0,
                 click_count: 1,
             }),
             Phase::Target,

@@ -74,8 +74,8 @@ fn captured_selection_crosses_view_edges_rebuilds_and_stops_on_release_or_blur()
             .as_any()
             .downcast_ref::<TextViewRenderObject>()
             .unwrap();
-        let x = (rect.origin.x + object.layout.text_origin_x + 35.) as i32;
-        let y = (rect.origin.y + 45.) as i32;
+        let x = rect.origin.x + object.layout.text_origin_x + 35.;
+        let y = rect.origin.y + 45.;
         let storage = object.layout.visual_lines.as_ptr();
         mouse(
             &mut pipeline,
@@ -90,7 +90,7 @@ fn captured_selection_crosses_view_edges_rebuilds_and_stops_on_release_or_blur()
         mouse(
             &mut pipeline,
             MouseEvent::Moved {
-                x: rect.origin.x as i32 - 30,
+                x: rect.origin.x - 30.0,
                 y,
             },
         );
@@ -100,8 +100,8 @@ fn captured_selection_crosses_view_edges_rebuilds_and_stops_on_release_or_blur()
             "left edge must keep extending selection"
         );
         let outside = (
-            (rect.origin.x + rect.size.width + 40.) as i32,
-            (rect.origin.y + rect.size.height + 40.) as i32,
+            (rect.origin.x + rect.size.width + 40.0),
+            (rect.origin.y + rect.size.height + 40.0),
         );
         mouse(
             &mut pipeline,
@@ -153,8 +153,8 @@ fn captured_selection_crosses_view_edges_rebuilds_and_stops_on_release_or_blur()
         mouse(
             &mut pipeline,
             MouseEvent::Moved {
-                x: rect.origin.x as i32 - 50,
-                y: rect.origin.y as i32 - 50,
+                x: rect.origin.x - 50.0,
+                y: rect.origin.y - 50.0,
             },
         );
         for _ in 0..200 {
@@ -174,8 +174,8 @@ fn captured_selection_crosses_view_edges_rebuilds_and_stops_on_release_or_blur()
             &mut pipeline,
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: -50,
-                y: -50,
+                x: -50.0,
+                y: -50.0,
                 click_count: 1,
             },
         );
@@ -281,12 +281,16 @@ fn captured_drag_clamps_at_document_end_and_cancellation_stops_motion() {
         &mut object,
         &MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 5,
-            y: 5,
+            x: 5.0,
+            y: 5.0,
             click_count: 1,
         },
     );
-    handle_text_view_mouse(&view, &mut object, &MouseEvent::Moved { x: 500, y: 500 });
+    handle_text_view_mouse(
+        &view,
+        &mut object,
+        &MouseEvent::Moved { x: 500.0, y: 500.0 },
+    );
     for _ in 0..20 {
         advance_text_selection_drag(&view, &mut object, Duration::from_millis(50));
     }
@@ -299,22 +303,29 @@ fn captured_drag_clamps_at_document_end_and_cancellation_stops_motion() {
         &mut large,
         &MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 5,
-            y: 5,
+            x: 5.0,
+            y: 5.0,
             click_count: 1,
         },
     );
-    handle_text_view_mouse(&view, &mut large, &MouseEvent::Moved { x: 5, y: 250 });
+    handle_text_view_mouse(&view, &mut large, &MouseEvent::Moved { x: 5.0, y: 250.0 });
     assert_eq!(selection.get().caret.byte, text.get().len());
-    handle_text_view_mouse(&view, &mut object, &MouseEvent::Moved { x: -100, y: -100 });
+    handle_text_view_mouse(
+        &view,
+        &mut object,
+        &MouseEvent::Moved {
+            x: -100.0,
+            y: -100.0,
+        },
+    );
     assert!(object.selection_drag_needs_animation());
     handle_text_view_mouse(
         &view,
         &mut object,
         &MouseEvent::ButtonCancelled {
             button: MouseButton::Left,
-            x: -100,
-            y: -100,
+            x: -100.0,
+            y: -100.0,
         },
     );
     let stopped = selection.get();
@@ -323,6 +334,6 @@ fn captured_drag_clamps_at_document_end_and_cancellation_stops_motion() {
         &mut object,
         Duration::from_millis(50)
     ));
-    handle_text_view_mouse(&view, &mut object, &MouseEvent::Moved { x: 10, y: 10 });
+    handle_text_view_mouse(&view, &mut object, &MouseEvent::Moved { x: 10.0, y: 10.0 });
     assert_eq!(selection.get(), stopped);
 }

@@ -109,7 +109,7 @@ impl Host {
         handled
     }
 
-    fn click_at(&mut self, x: i32, y: i32) {
+    fn click_at(&mut self, x: f32, y: f32) {
         let button = MouseButton::Left;
         for event in [
             MouseEvent::Moved { x, y },
@@ -133,7 +133,7 @@ impl Host {
 
     fn click(&mut self, label: &str) {
         let center = self.find(AccessibilityRole::Button, label).bounds.center();
-        self.click_at(center.x as i32, center.y as i32);
+        self.click_at(center.x, center.y);
     }
 
     fn tree(&self) -> AccessibilityTree {
@@ -265,10 +265,10 @@ fn escape_and_outside_clicks_dismiss_unless_disabled() {
         for outside in [false, true] {
             shown.set(true);
             host.settle();
-            host.click_at(210, 160);
+            host.click_at(210.0, 160.0);
             assert!(shown.get(), "a click inside the panel");
             if outside {
-                host.click_at(8, 8);
+                host.click_at(8.0, 8.0);
             } else {
                 assert!(host.key(KeyCode::Escape));
             }
@@ -288,7 +288,7 @@ fn a_drag_out_of_the_panel_does_not_dismiss() {
     let mut host = Host::new(Text::new("Behind").sheet(shown.clone(), sheet_content));
     host.settle();
     let button = MouseButton::Left;
-    for (from, to) in [((210, 160), (8, 8)), ((8, 8), (210, 160))] {
+    for (from, to) in [((210.0, 160.0), (8.0, 8.0)), ((8.0, 8.0), (210.0, 160.0))] {
         host.pipeline
             .handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
                 button,
@@ -325,15 +325,15 @@ fn covered_content_gets_no_input() {
             .sheet(shown.clone(), sheet_content)
             .interactive_dismiss_disabled(true),
     );
-    host.click_at(30, 30);
+    host.click_at(30.0, 30.0);
     host.key(KeyCode::Down);
     let seen = keys.get();
     assert!(clicks.get() == 1 && seen > 0);
 
     shown.set(true);
     host.settle();
-    host.click_at(30, 30);
-    host.click_at(210, 100);
+    host.click_at(30.0, 30.0);
+    host.click_at(210.0, 100.0);
     for key in [
         KeyCode::Down,
         KeyCode::Space,
@@ -348,7 +348,7 @@ fn covered_content_gets_no_input() {
     // Input is back before the exit has finished.
     host.frame();
     assert!(host.pipeline.has_visual_animation());
-    host.click_at(30, 30);
+    host.click_at(30.0, 30.0);
     assert_eq!(clicks.get(), 2);
 }
 
@@ -367,11 +367,11 @@ fn an_open_select_behind_a_modal_takes_no_clicks() {
         .sheet(shown.clone(), || Text::new("Details").padding(4.0))
         .interactive_dismiss_disabled(true),
     );
-    host.click_at(210, 12);
+    host.click_at(210.0, 12.0);
     shown.set(true);
     host.settle();
-    for y in [30, 60, 90] {
-        host.click_at(210, y);
+    for y in [30.0, 60.0, 90.0] {
+        host.click_at(210.0, y);
     }
     assert_eq!(choice.get(), 0);
 }
@@ -484,7 +484,7 @@ fn alerts_answer_with_buttons_enter_and_escape() {
         host.settle();
         assert!(host.has(AlertRole, "Save changes?"));
         assert!(host.has(TextRole, "They are lost otherwise."));
-        host.click_at(8, 8);
+        host.click_at(8.0, 8.0);
         assert!(shown.get(), "clicks outside do not answer");
         how(host);
         assert!(!shown.get() && !host.has(AlertRole, "Save changes?"));
@@ -730,7 +730,7 @@ fn the_title_bar_stays_usable() {
     host.settle();
     let close = host.find(ButtonNode, "Close").bounds.center();
     let button = MouseButton::Left;
-    let (x, y) = (close.x as i32, close.y as i32);
+    let (x, y) = (close.x, close.y);
     for event in [
         MouseEvent::ButtonPressed {
             button,
@@ -928,7 +928,7 @@ fn a_popover_takes_input_until_dismissed() {
     assert!(!shown.get());
     shown.set(true);
     host.settle();
-    host.click_at(400, 300);
+    host.click_at(400.0, 300.0);
     assert!(!shown.get());
 }
 
@@ -961,7 +961,7 @@ fn a_popover_follows_its_view() {
     assert_eq!(third.left() - second.left(), 40.0);
 }
 
-fn rest(host: &mut Host, x: i32, y: i32) {
+fn rest(host: &mut Host, x: f32, y: f32) {
     host.pipeline
         .handle_event(&Event::Mouse(MouseEvent::Moved { x, y }));
     host.settle();
@@ -996,7 +996,7 @@ fn a_tooltip_appears_when_the_pointer_rests_and_takes_no_input() {
     let resting = host.elements();
     let at = |host: &Host, label: &str| {
         let center = host.find(ButtonNode, label).bounds.center();
-        (center.x as i32, center.y as i32)
+        (center.x, center.y)
     };
     let (x, y) = at(&host, "First");
     rest(&mut host, x, y);
@@ -1053,7 +1053,7 @@ fn the_innermost_help_answers_and_goes_away_with_its_view() {
     ));
     let resting = host.elements();
     let inner = host.find(ButtonNode, "Inner").bounds.center();
-    rest(&mut host, inner.x as i32, inner.y as i32);
+    rest(&mut host, inner.x, inner.y);
     wait(&mut host);
     let one = host.elements();
     assert!(one > resting);

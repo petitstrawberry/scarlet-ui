@@ -607,7 +607,7 @@ pub struct OnMouseDelta<V: View, F: Clone + 'static> {
     callback: F,
 }
 
-impl<V: View, F: Fn(i32, i32) + Clone + 'static> OnMouseDelta<V, F> {
+impl<V: View, F: Fn(f32, f32) + Clone + 'static> OnMouseDelta<V, F> {
     /// Create a relative pointer-motion modifier.
     ///
     /// # Arguments
@@ -623,7 +623,7 @@ impl<V: View, F: Fn(i32, i32) + Clone + 'static> OnMouseDelta<V, F> {
     }
 }
 
-impl<V: View + Clone, F: Fn(i32, i32) + Clone + 'static> View for OnMouseDelta<V, F> {
+impl<V: View + Clone, F: Fn(f32, f32) + Clone + 'static> View for OnMouseDelta<V, F> {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::with_view_content(
             self.clone(),
@@ -650,7 +650,7 @@ impl<V: View + Clone, F: Fn(i32, i32) + Clone + 'static> View for OnMouseDelta<V
 
 /// Render object for [`OnMouseDelta`].
 pub struct OnMouseDeltaRenderObject {
-    callback: Box<dyn Fn(i32, i32)>,
+    callback: Box<dyn Fn(f32, f32)>,
     size: Size,
 }
 
@@ -833,14 +833,14 @@ impl ElementRenderObject for OnMouseButtonRenderObject {
     fn render(&mut self) {}
 }
 
-impl<V: View, F: Fn(i32, i32) + Clone + 'static> OnMouseMove<V, F> {
+impl<V: View, F: Fn(f32, f32) + Clone + 'static> OnMouseMove<V, F> {
     /// Create a new mouse-move modifier.
     pub fn new(inner: V, callback: F) -> Self {
         Self { inner, callback }
     }
 }
 
-impl<V: View + Clone, F: Fn(i32, i32) + Clone + 'static> View for OnMouseMove<V, F> {
+impl<V: View + Clone, F: Fn(f32, f32) + Clone + 'static> View for OnMouseMove<V, F> {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::with_view_content(
             self.clone(),
@@ -869,7 +869,7 @@ fn update_on_mouse_move_render_object<V, F>(
 ) -> UpdateResult
 where
     V: View,
-    F: Fn(i32, i32) + Clone + 'static,
+    F: Fn(f32, f32) + Clone + 'static,
 {
     render_object.set_callback(Box::new(view.callback.clone()));
     UpdateResult::NoChange
@@ -877,7 +877,7 @@ where
 
 /// Render object for [`OnMouseMove`].
 pub struct OnMouseMoveRenderObject {
-    callback: Option<Box<dyn Fn(i32, i32)>>,
+    callback: Option<Box<dyn Fn(f32, f32)>>,
     size: Size,
 }
 
@@ -889,7 +889,7 @@ impl OnMouseMoveRenderObject {
         }
     }
 
-    fn set_callback(&mut self, callback: Box<dyn Fn(i32, i32)>) {
+    fn set_callback(&mut self, callback: Box<dyn Fn(f32, f32)>) {
         self.callback = Some(callback);
     }
 }
@@ -1399,26 +1399,31 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render_with_damage().expect("initial paint");
         let mut events = (20..24)
-            .map(|x| Event::Mouse(MouseEvent::Moved { x, y: 20 }))
+            .map(|x| {
+                Event::Mouse(MouseEvent::Moved {
+                    x: x as f32,
+                    y: 20.0,
+                })
+            })
             .collect::<Vec<_>>();
         events.extend([
             Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 23,
-                y: 20,
+                x: 23.0,
+                y: 20.0,
                 click_count: 1,
             }),
             Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 23,
-                y: 20,
+                x: 23.0,
+                y: 20.0,
                 click_count: 1,
             }),
             Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: 32,
-                x: 23,
-                y: 20,
+                delta_x: 0.0,
+                delta_y: 32.0,
+                x: 23.0,
+                y: 20.0,
                 phase: WheelPhase::Moved,
                 source: ScrollSource::Wheel,
             }),
@@ -1462,7 +1467,7 @@ mod tests {
         );
         pipeline.layout_initial();
         pipeline.render_with_damage().expect("initial paint");
-        assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 20, y: 20 })));
+        assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 20.0, y: 20.0 })));
         assert_eq!(text.get(), "after");
         assert!(
             pipeline.has_dirty(),
@@ -1505,24 +1510,24 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render_with_damage().expect("initial paint");
         // Establish the hover path before counting the ordinary move dispatch.
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 20, y: 20 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 20.0, y: 20.0 }));
         pipeline.render_with_damage();
         let before = target_calls.get();
-        assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 21, y: 20 })));
+        assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 21.0, y: 20.0 })));
         assert_eq!(target_calls.get(), before);
         assert_eq!(capture_calls.get(), 2);
         assert!(!pipeline.has_dirty());
         for event in [
             MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 21,
-                y: 20,
+                x: 21.0,
+                y: 20.0,
                 click_count: 1,
             },
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 21,
-                y: 20,
+                x: 21.0,
+                y: 20.0,
                 click_count: 1,
             },
         ] {
@@ -1675,20 +1680,20 @@ mod tests {
         for event in [
             MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 10,
-                y: 10,
+                x: 10.0,
+                y: 10.0,
                 click_count: 1,
             },
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 10,
-                y: 10,
+                x: 10.0,
+                y: 10.0,
                 click_count: 1,
             },
         ] {
             pipeline.handle_event(&Event::Mouse(event));
         }
-        assert_eq!(*positions.borrow(), [(6, 6), (6, 6)]);
+        assert_eq!(*positions.borrow(), [(6.0, 6.0), (6.0, 6.0)]);
         assert_eq!(clicks.get(), 1);
 
         for (serial, phase) in [(1, TouchPhase::Down), (2, TouchPhase::Up)] {
@@ -1702,8 +1707,8 @@ mod tests {
                     time_ns: serial * 16_000_000,
                     id: 1,
                     phase,
-                    x: 10,
-                    y: 10,
+                    x: 10.0,
+                    y: 10.0,
                     pressure: None,
                     touch_major: None,
                 }],
@@ -1734,10 +1739,10 @@ mod tests {
         pipeline.layout_initial();
         for expected in 1..=2 {
             assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-                delta_x: 0,
-                delta_y: -1,
-                x: 10,
-                y: 10,
+                delta_x: 0.0,
+                delta_y: -1.0,
+                x: 10.0,
+                y: 10.0,
                 source: ScrollSource::Wheel,
                 phase: WheelPhase::Moved,
             })));
@@ -1776,18 +1781,18 @@ mod tests {
             (
                 MouseEvent::ButtonPressed {
                     button: MouseButton::Left,
-                    x: 10,
-                    y: 10,
+                    x: 10.0,
+                    y: 10.0,
                     click_count: 1,
                 },
                 1,
             ),
-            (MouseEvent::Moved { x: 200, y: 200 }, 2),
+            (MouseEvent::Moved { x: 200.0, y: 200.0 }, 2),
             (
                 MouseEvent::ButtonReleased {
                     button: MouseButton::Left,
-                    x: 200,
-                    y: 200,
+                    x: 200.0,
+                    y: 200.0,
                     click_count: 1,
                 },
                 3,
@@ -1796,7 +1801,7 @@ mod tests {
             assert!(pipeline.handle_event(&Event::Mouse(event)));
             assert_eq!(count.get(), expected);
         }
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 200, y: 200 }));
+        pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 200.0, y: 200.0 }));
         assert_eq!(
             count.get(),
             3,
@@ -1827,10 +1832,10 @@ mod tests {
         pipeline.set_root(view.create_element());
         pipeline.layout_initial();
         for (serial, phase, y) in [
-            (1, TouchPhase::Down, 90),
-            (2, TouchPhase::Move, 70),
-            (3, TouchPhase::Move, 50),
-            (4, TouchPhase::Up, 50),
+            (1, TouchPhase::Down, 90.0),
+            (2, TouchPhase::Move, 70.0),
+            (3, TouchPhase::Move, 50.0),
+            (4, TouchPhase::Up, 50.0),
         ] {
             pipeline.handle_event(&Event::TouchFrame(TouchFrame {
                 seat_id: 0,
@@ -1842,7 +1847,7 @@ mod tests {
                     time_ns: serial * 16_000_000,
                     id: 1,
                     phase,
-                    x: 10,
+                    x: 10.0,
                     y,
                     pressure: None,
                     touch_major: None,
@@ -2008,8 +2013,8 @@ mod tests {
             .render_object()
             .expect("hover modifier should own a render object")
             as *const dyn ElementRenderObject as *const ();
-        let entered = Event::Mouse(MouseEvent::Entered { x: 1, y: 1 });
-        let exited = Event::Mouse(MouseEvent::Exited { x: 1, y: 1 });
+        let entered = Event::Mouse(MouseEvent::Entered { x: 1.0, y: 1.0 });
+        let exited = Event::Mouse(MouseEvent::Exited { x: 1.0, y: 1.0 });
 
         assert!(element.handle_event(&entered, Phase::Target));
         assert_eq!(first_count.get(), 1);
@@ -2036,8 +2041,8 @@ mod tests {
 
     #[test]
     fn mouse_delta_modifier_observes_relative_motion() {
-        let dx_seen = Rc::new(Cell::new(0));
-        let dy_seen = Rc::new(Cell::new(0));
+        let dx_seen = Rc::new(Cell::new(0.0));
+        let dy_seen = Rc::new(Cell::new(0.0));
         let dx_callback = dx_seen.clone();
         let dy_callback = dy_seen.clone();
         let mut element = Text::new("relative target")
@@ -2048,11 +2053,11 @@ mod tests {
             .create_element();
 
         assert!(!element.handle_event(
-            &Event::Mouse(MouseEvent::RelativeMotion { dx: 7, dy: -4 }),
+            &Event::Mouse(MouseEvent::RelativeMotion { dx: 7.5, dy: -0.25 }),
             Phase::Target,
         ));
-        assert_eq!(dx_seen.get(), 7);
-        assert_eq!(dy_seen.get(), -4);
+        assert_eq!(dx_seen.get(), 7.5);
+        assert_eq!(dy_seen.get(), -0.25);
     }
 
     #[test]
@@ -2069,8 +2074,8 @@ mod tests {
         assert!(element.handle_event(
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: crate::event::MouseButton::Right,
-                x: 2,
-                y: 3,
+                x: 2.0,
+                y: 3.0,
                 click_count: 1,
             }),
             Phase::Target,

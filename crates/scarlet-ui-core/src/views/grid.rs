@@ -951,10 +951,10 @@ mod tests {
         pipeline.render_with_damage();
         assert_eq!(offset(pipeline.element_tree().root().unwrap()), Some(2016.));
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: 100000,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: 100000.0,
+            x: 20.0,
+            y: 20.0,
             phase: crate::event::WheelPhase::Moved,
             source: crate::event::ScrollSource::Trackpad,
         }));
@@ -1019,10 +1019,10 @@ mod tests {
         assert_eq!(grid.items.len(), 100);
         assert_eq!(grid.size.height, 2740.);
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -100_000,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -100_000.0,
+            x: 20.0,
+            y: 20.0,
             phase: crate::event::WheelPhase::Moved,
             source: crate::event::ScrollSource::Trackpad,
         }));
@@ -1094,10 +1094,10 @@ mod tests {
         pipeline.layout_initial();
         pipeline.render_with_damage();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -100_000,
-            x: 20,
-            y: 20,
+            delta_x: 0.0,
+            delta_y: -100_000.0,
+            x: 20.0,
+            y: 20.0,
             phase: crate::event::WheelPhase::Moved,
             source: crate::event::ScrollSource::Trackpad,
         }));
@@ -1372,8 +1372,8 @@ mod tests {
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 75,
-                y: 60,
+                x: 75.0,
+                y: 60.0,
                 click_count: 1,
             }))
         );
@@ -1383,8 +1383,8 @@ mod tests {
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 75,
-                y: 180,
+                x: 75.0,
+                y: 180.0,
                 click_count: 1,
             }))
         );

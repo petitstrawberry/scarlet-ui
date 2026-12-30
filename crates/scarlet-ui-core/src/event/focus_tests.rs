@@ -769,8 +769,8 @@ fn modifier_only_primary_click_reports_text_hit_without_selecting_then_plain_cli
     pipeline.handle_event(&Event::ModifiersChanged(primary));
     let press = Event::Mouse(MouseEvent::ButtonPressed {
         button: MouseButton::Left,
-        x: 35,
-        y: 20,
+        x: 35.0,
+        y: 20.0,
         click_count: 1,
     });
     assert!(pipeline.handle_event(&press));
@@ -778,12 +778,12 @@ fn modifier_only_primary_click_reports_text_hit_without_selecting_then_plain_cli
     assert!(hits.borrow()[0].byte_offset > 0);
     assert_eq!(hits.borrow()[0].position, Point::new(35.0, 20.0));
     assert_eq!(selection.get(), TextSelection::collapsed(0));
-    pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 75, y: 20 }));
+    pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x: 75.0, y: 20.0 }));
     assert_eq!(selection.get(), TextSelection::collapsed(0));
     pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
         button: MouseButton::Left,
-        x: 75,
-        y: 20,
+        x: 75.0,
+        y: 20.0,
         click_count: 1,
     }));
     pipeline.handle_event(&Event::ModifiersChanged(KeyModifiers::empty()));
@@ -873,14 +873,14 @@ fn only_focus_from_the_keyboard_has_a_ring() {
         for event in [
             crate::event::MouseEvent::ButtonPressed {
                 button: crate::event::MouseButton::Left,
-                x: 20,
-                y: 10,
+                x: 20.0,
+                y: 10.0,
                 click_count: 1,
             },
             crate::event::MouseEvent::ButtonReleased {
                 button: crate::event::MouseButton::Left,
-                x: 20,
-                y: 10,
+                x: 20.0,
+                y: 10.0,
                 click_count: 1,
             },
         ] {

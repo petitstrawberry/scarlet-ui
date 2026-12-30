@@ -1012,7 +1012,7 @@ impl WindowTitleBarRenderObject {
         }
     }
 
-    fn update_button_states(&mut self, mouse_x: i32, mouse_y: i32, mouse_pressed: bool) -> bool {
+    fn update_button_states(&mut self, mouse_x: f32, mouse_y: f32, mouse_pressed: bool) -> bool {
         let old_close_state = self.close_button_state;
         let old_maximize_state = self.maximize_button_state;
         let old_minimize_state = self.minimize_button_state;
@@ -1030,12 +1030,12 @@ impl WindowTitleBarRenderObject {
     fn button_state(
         width: u32,
         index_from_right: u32,
-        mouse_x: i32,
-        mouse_y: i32,
+        mouse_x: f32,
+        mouse_y: f32,
         mouse_pressed: bool,
     ) -> u8 {
         let rect = WindowRenderObject::control_button_rect_static(width, index_from_right);
-        if rect.contains(Point::new(mouse_x as f32, mouse_y as f32)) {
+        if rect.contains(Point::new(mouse_x, mouse_y)) {
             if mouse_pressed { 2 } else { 1 }
         } else {
             0
@@ -1284,10 +1284,10 @@ pub struct WindowRenderElement<C: View + Clone + WindowViewInfo> {
     pending_window_action: Option<crate::event::WindowEvent>,
     // Track which button is currently pressed (0=none, 1=close, 2=maximize, 3=minimize, 4=titlebar)
     pressed_button: u8,
-    touch_pressed_button: Option<(u64, u8, i32, i32)>,
+    touch_pressed_button: Option<(u64, u8, f32, f32)>,
     // Track last mouse position to detect changes
-    last_mouse_x: i32,
-    last_mouse_y: i32,
+    last_mouse_x: f32,
+    last_mouse_y: f32,
     last_mouse_pressed: bool,
     // Track maximized state for toggle
     maximized: bool,
@@ -1321,8 +1321,8 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
             pending_window_action: None,
             pressed_button: 0,
             touch_pressed_button: None,
-            last_mouse_x: -1,
-            last_mouse_y: -1,
+            last_mouse_x: -1.0,
+            last_mouse_y: -1.0,
             last_mouse_pressed: false,
             maximized: false,
             pipeline_id: PipelineId::default(),
@@ -1417,8 +1417,8 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
         // transition, including a subsequent return to desktop presentation.
         self.pressed_button = 0;
         self.touch_pressed_button = None;
-        self.last_mouse_x = -1;
-        self.last_mouse_y = -1;
+        self.last_mouse_x = -1.0;
+        self.last_mouse_y = -1.0;
         self.last_mouse_pressed = false;
         self.pending_window_action = None;
         if self.mounted {
@@ -1472,12 +1472,9 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
             .then_some(0)
     }
 
-    fn managed_event_position(&self, x: i32, y: i32) -> (i32, i32) {
+    fn managed_event_position(&self, x: f32, y: f32) -> (f32, f32) {
         let origin = self.render_object.safe_window_geometry_rect().origin;
-        (
-            x.saturating_sub(origin.x as i32),
-            y.saturating_sub(origin.y as i32),
-        )
+        (x - origin.x, y - origin.y)
     }
 
     fn titlebar_render_object_mut(&mut self) -> Option<&mut WindowTitleBarRenderObject> {
@@ -1491,8 +1488,8 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
 
     fn update_titlebar_button_states(
         &mut self,
-        mouse_x: i32,
-        mouse_y: i32,
+        mouse_x: f32,
+        mouse_y: f32,
         mouse_pressed: bool,
     ) -> bool {
         let (mouse_x, mouse_y, mouse_pressed) = self
@@ -1503,15 +1500,15 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
             .is_some_and(|titlebar| titlebar.update_button_states(mouse_x, mouse_y, mouse_pressed))
     }
 
-    fn titlebar_button_at(&self, x: i32, y: i32) -> Option<u8> {
+    fn titlebar_button_at(&self, x: f32, y: f32) -> Option<u8> {
         if !self.render_object.decoration.title_bar.is_custom()
-            || y < 0
-            || y >= titlebar_height() as i32
+            || y < 0.0
+            || y >= titlebar_height() as f32
         {
             return None;
         }
         let width = self.render_object.safe_window_geometry_rect().size.width as u32;
-        let point = Point::new(x as f32, y as f32);
+        let point = Point::new(x, y);
         [
             self.render_object.close_button_rect(width),
             self.render_object.maximize_button_rect(width),
@@ -1639,10 +1636,9 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
                 delta_y,
                 ..
             }) => {
-                let (start_x, start_y) = self
-                    .managed_event_position(x.saturating_sub(*delta_x), y.saturating_sub(*delta_y));
-                if start_y >= 0
-                    && start_y < titlebar_height() as i32
+                let (start_x, start_y) = self.managed_event_position(x - delta_x, y - delta_y);
+                if start_y >= 0.0
+                    && start_y < titlebar_height() as f32
                     && self.titlebar_button_at(start_x, start_y).is_none()
                 {
                     self.pending_window_action = Some(crate::event::WindowEvent::MoveRequested);
@@ -1959,9 +1955,9 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
                 let (local_x, local_y) = self.managed_event_position(*x, *y);
 
                 // Check if click is in titlebar
-                let titlebar_height = titlebar_height() as i32;
+                let titlebar_height = titlebar_height() as f32;
 
-                if local_y >= 0 && local_y < titlebar_height {
+                if local_y >= 0.0 && local_y < titlebar_height {
                     // Determine which button was pressed
                     if let Some(button) = self.titlebar_button_at(local_x, local_y) {
                         self.pressed_button = button;
@@ -3373,8 +3369,8 @@ mod tests {
             .downcast_ref::<WindowRenderObject>()
             .unwrap()
             .close_button_rect(400);
-        let x = (close.origin.x + close.size.width / 2.0) as i32;
-        let y = (close.origin.y + close.size.height / 2.0) as i32;
+        let x = close.origin.x + close.size.width / 2.0;
+        let y = close.origin.y + close.size.height / 2.0;
         let change = TouchChange {
             seat_id: 1,
             serial: 1,
@@ -3440,8 +3436,8 @@ mod tests {
             .unwrap();
         let geometry = render.safe_window_geometry_rect();
         let close = render.close_button_rect(geometry.size.width as u32);
-        let x = (geometry.origin.x + close.center().x) as i32;
-        let y = (geometry.origin.y + close.center().y) as i32;
+        let x = geometry.origin.x + close.center().x;
+        let y = geometry.origin.y + close.center().y;
         let change = TouchChange {
             seat_id: 1,
             serial: 1,
@@ -3454,7 +3450,7 @@ mod tests {
             touch_major: None,
         };
         assert!(!element.handle_event(
-            &Event::Touch(TouchChange { y: 10, ..change }),
+            &Event::Touch(TouchChange { y: 10.0, ..change }),
             Phase::Capture
         ));
         assert!(element.handle_event(&Event::Touch(change), Phase::Capture));
@@ -3480,10 +3476,10 @@ mod tests {
             &Event::TouchGesture(TouchGesture::Drag {
                 id: 7,
                 phase: GesturePhase::Started,
-                x: 150,
-                y: 16,
-                delta_x: 30,
-                delta_y: 0,
+                x: 150.0,
+                y: 16.0,
+                delta_x: 30.0,
+                delta_y: 0.0,
             }),
             Phase::Capture,
         ));

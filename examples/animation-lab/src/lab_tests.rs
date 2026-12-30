@@ -121,10 +121,10 @@ fn responsive_page_reconciliation_does_not_scroll_past_its_heading() {
     pipeline.resize(Size::new(390.0, 830.0));
     assert_page_stays_below_header(&mut pipeline, gap);
     pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-        x: 140,
-        y: 400,
-        delta_x: 0,
-        delta_y: -120,
+        x: 140.0,
+        y: 400.0,
+        delta_x: 0.0,
+        delta_y: -120.0,
         phase: WheelPhase::Started,
         source: ScrollSource::Trackpad,
     }));
@@ -166,11 +166,11 @@ fn vertical_pages_accept_browser_wheel_samples_with_diagonal_jitter() {
         // Browsers report pixel wheels without a reliable device identity or
         // gesture boundaries. Vertical motion must not stop when a finger also
         // moves a few pixels sideways partway through the scroll.
-        for (dx, dy) in [(0, -20), (4, -8), (-3, -8), (1, -4)] {
+        for (dx, dy) in [(0.0, -20.0), (4.0, -8.0), (-3.0, -8.0), (1.0, -4.0)] {
             let before = page_bounds(&pipeline).top();
             pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-                x: 500,
-                y: 350,
+                x: 500.0,
+                y: 350.0,
                 delta_x: dx,
                 delta_y: dy,
                 phase: WheelPhase::Moved,
@@ -186,10 +186,10 @@ fn vertical_pages_accept_browser_wheel_samples_with_diagonal_jitter() {
         // or ancestor; loosening the page must not capture a guessed gesture.
         let before = page_bounds(&pipeline).top();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            x: 500,
-            y: 350,
-            delta_x: -20,
-            delta_y: -4,
+            x: 500.0,
+            y: 350.0,
+            delta_x: -20.0,
+            delta_y: -4.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Unknown,
         }));
@@ -431,7 +431,7 @@ fn click_button(pipeline: &mut RenderingPipeline, label: &str, index: usize) {
         };
         if contains_rect(visible, rect) {
             let point = rect.center();
-            let (x, y) = (point.x.round() as i32, point.y.round() as i32);
+            let (x, y) = (point.x.round(), point.y.round());
             pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x, y }));
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
@@ -461,12 +461,12 @@ fn click_button(pipeline: &mut RenderingPipeline, label: &str, index: usize) {
             "{label:?} must fit the content width: {rect:?}, viewport {visible:?}"
         );
         let point = visible.center();
-        let delta_y = (point.y - rect.center().y).round() as i32;
-        for (phase, delta_y) in [(WheelPhase::Started, delta_y), (WheelPhase::Ended, 0)] {
+        let delta_y = (point.y - rect.center().y).round();
+        for (phase, delta_y) in [(WheelPhase::Started, delta_y), (WheelPhase::Ended, 0.0)] {
             pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-                x: point.x.round() as i32,
-                y: point.y.round() as i32,
-                delta_x: 0,
+                x: point.x.round(),
+                y: point.y.round(),
+                delta_x: 0.0,
                 delta_y,
                 phase,
                 source: ScrollSource::Trackpad,

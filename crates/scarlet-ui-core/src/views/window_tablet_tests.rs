@@ -186,7 +186,7 @@ fn hidden_titlebar_cannot_receive_mouse_touch_or_a_stale_release() {
     let mut element = window.create_element();
     element.layout(LayoutConstraints::tight(400.0, 300.0));
     let close = render(element.as_ref()).close_button_rect(400).center();
-    let (x, y) = (close.x as i32, close.y as i32);
+    let (x, y) = (close.x, close.y);
     let press = Event::Mouse(MouseEvent::ButtonPressed {
         button: MouseButton::Left,
         x,
@@ -223,10 +223,10 @@ fn hidden_titlebar_cannot_receive_mouse_touch_or_a_stale_release() {
             &Event::TouchGesture(crate::event::TouchGesture::Drag {
                 id: 1,
                 phase: crate::event::GesturePhase::Started,
-                x: 100,
-                y: 16,
-                delta_x: 10,
-                delta_y: 0,
+                x: 100.0,
+                y: 16.0,
+                delta_x: 10.0,
+                delta_y: 0.0,
             }),
             phase
         ));

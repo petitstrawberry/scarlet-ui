@@ -831,11 +831,11 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> TableRenderObject<T, K> {
     }
 
     fn handle_mouse(&mut self, event: &MouseEvent) -> bool {
-        let point = |x: &i32, y: &i32| Point::new(*x as f32, *y as f32);
+        let point = |x: &f32, y: &f32| Point::new(*x, *y);
         match event {
             MouseEvent::Moved { x, y } | MouseEvent::Entered { x, y } => {
                 if self.resizing.is_some() {
-                    self.resize(*x as f32);
+                    self.resize(*x);
                     return true;
                 }
                 let hovered = self.control_at(point(x, y));
@@ -853,7 +853,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> TableRenderObject<T, K> {
                     true
                 }
                 Some(Header::Edge(column)) => {
-                    self.begin_resizing(column, *x as f32, None);
+                    self.begin_resizing(column, *x, None);
                     true
                 }
                 Some(Header::Title(column)) => {
@@ -889,12 +889,10 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> TableRenderObject<T, K> {
 
     fn handle_touch(&mut self, gesture: &TouchGesture) -> bool {
         match gesture {
-            TouchGesture::Tap { x, y, .. } => {
-                match self.header_at(Point::new(*x as f32, *y as f32), 0.0) {
-                    Some(Header::Title(column)) => self.sort_by(column),
-                    _ => false,
-                }
-            }
+            TouchGesture::Tap { x, y, .. } => match self.header_at(Point::new(*x, *y), 0.0) {
+                Some(Header::Title(column)) => self.sort_by(column),
+                _ => false,
+            },
             TouchGesture::Drag {
                 id,
                 phase,
@@ -904,7 +902,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> TableRenderObject<T, K> {
                 delta_y,
             } => {
                 if *phase == GesturePhase::Started && self.resizing.is_none() {
-                    let start = Point::new((x - delta_x) as f32, (y - delta_y) as f32);
+                    let start = Point::new(x - delta_x, y - delta_y);
                     if let Some(Header::Edge(column)) = self.header_at(start, EDGE_REACH_TOUCH) {
                         self.begin_resizing(column, start.x, Some(*id));
                     }
@@ -916,7 +914,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> TableRenderObject<T, K> {
                 {
                     return false;
                 }
-                self.resize(*x as f32);
+                self.resize(*x);
                 if !matches!(phase, GesturePhase::Started | GesturePhase::Moved) {
                     self.resizing = None;
                 }
@@ -1278,9 +1276,9 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject
                 y,
                 click_count,
                 ..
-            }) => self.shared.press(*y as f32, self.modifiers, *click_count),
+            }) => self.shared.press(*y, self.modifiers, *click_count),
             Event::TouchGesture(TouchGesture::Tap { y, .. }) => {
-                self.shared.press(*y as f32, KeyModifiers::empty(), 1)
+                self.shared.press(*y, KeyModifiers::empty(), 1)
             }
             _ => false,
         }

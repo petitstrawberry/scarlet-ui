@@ -151,10 +151,10 @@ fn text_view_cpu_benchmark() {
                     &view,
                     &mut object,
                     &MouseEvent::Wheel {
-                        delta_x: 0,
-                        delta_y: if sample % 2 == 0 { -31 } else { 29 },
-                        x: 100,
-                        y: 100,
+                        delta_x: 0.0,
+                        delta_y: if sample % 2 == 0 { -31.0 } else { 29.0 },
+                        x: 100.0,
+                        y: 100.0,
                         phase: WheelPhase::Moved,
                         source: ScrollSource::Trackpad,
                     },
@@ -335,7 +335,7 @@ fn text_view_verified_scroll_benchmark() {
             };
             let mut timings = Vec::new();
             for sample in 0..samples {
-                let delta_y = if sample % 2 == 0 { -31 } else { 29 };
+                let delta_y = if sample % 2 == 0 { -31.0 } else { 29.0 };
                 let before_y = object.scroll.y;
                 let before_row_y = object.layout.visual_lines[0].y;
                 let mut paint = PaintContext::new();
@@ -344,10 +344,10 @@ fn text_view_verified_scroll_benchmark() {
                     &view,
                     &mut object,
                     &MouseEvent::Wheel {
-                        delta_x: 0,
+                        delta_x: 0.0,
                         delta_y,
-                        x: 100,
-                        y: 100,
+                        x: 100.0,
+                        y: 100.0,
                         phase: WheelPhase::Moved,
                         source: ScrollSource::Trackpad,
                     },
@@ -370,7 +370,7 @@ fn text_view_verified_scroll_benchmark() {
                 assert!(handled && painted);
                 assert_eq!(
                     after_y,
-                    before_y - delta_y as f32,
+                    before_y - delta_y,
                     "wheel must move by the requested pixels without clamping"
                 );
                 assert_eq!(

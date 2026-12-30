@@ -154,14 +154,14 @@ fn disabled_controls_reject_focus_pointer_and_keyboard_mutation() {
         for event in [
             MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 5,
-                y: 5,
+                x: 5.0,
+                y: 5.0,
                 click_count: 1,
             },
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 5,
-                y: 5,
+                x: 5.0,
+                y: 5.0,
                 click_count: 1,
             },
         ] {
@@ -202,8 +202,8 @@ fn toggle_pointer_activation_requires_press_and_touch_uses_same_callback() {
     element.layout(LayoutConstraints::loose(300.0, 100.0));
     let release = Event::Mouse(MouseEvent::ButtonReleased {
         button: MouseButton::Left,
-        x: 5,
-        y: 5,
+        x: 5.0,
+        y: 5.0,
         click_count: 1,
     });
     element.handle_event(&release, Phase::Target);
@@ -211,8 +211,8 @@ fn toggle_pointer_activation_requires_press_and_touch_uses_same_callback() {
     element.handle_event(
         &Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 5,
-            y: 5,
+            x: 5.0,
+            y: 5.0,
             click_count: 1,
         }),
         Phase::Target,
@@ -221,7 +221,11 @@ fn toggle_pointer_activation_requires_press_and_touch_uses_same_callback() {
     assert!(value.get());
     assert_eq!(count.get(), 1);
     element.handle_event(
-        &Event::TouchGesture(crate::event::TouchGesture::Tap { id: 1, x: 5, y: 5 }),
+        &Event::TouchGesture(crate::event::TouchGesture::Tap {
+            id: 1,
+            x: 5.0,
+            y: 5.0,
+        }),
         Phase::Target,
     );
     assert!(!value.get());
@@ -316,17 +320,21 @@ fn disabled_button_blocks_keyboard_mouse_touch_and_repeat() {
     for event in [
         Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 5,
-            y: 5,
+            x: 5.0,
+            y: 5.0,
             click_count: 1,
         }),
         Event::Mouse(MouseEvent::ButtonReleased {
             button: MouseButton::Left,
-            x: 5,
-            y: 5,
+            x: 5.0,
+            y: 5.0,
             click_count: 1,
         }),
-        Event::TouchGesture(crate::event::TouchGesture::Tap { id: 1, x: 5, y: 5 }),
+        Event::TouchGesture(crate::event::TouchGesture::Tap {
+            id: 1,
+            x: 5.0,
+            y: 5.0,
+        }),
     ] {
         assert!(!element.handle_event(&event, Phase::Target));
     }
@@ -410,8 +418,8 @@ fn slider_pointer_callback_rollback_updates_the_rendered_value() {
     assert!(element.handle_event(
         &Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 150,
-            y: 16,
+            x: 150.0,
+            y: 16.0,
             click_count: 1
         }),
         Phase::Target

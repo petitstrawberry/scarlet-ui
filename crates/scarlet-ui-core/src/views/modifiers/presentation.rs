@@ -724,12 +724,12 @@ mod tests {
         tree.layout(LayoutConstraints::tight(100.0, 140.0));
         let mut dispatcher = EventDispatcher::new();
         dispatcher.set_root(tree.root().unwrap().id());
-        for y in [20, 100] {
+        for y in [20.0, 100.0] {
             dispatcher.dispatch(
                 &mut tree,
                 &Event::Mouse(MouseEvent::ButtonPressed {
                     button: MouseButton::Left,
-                    x: 30,
+                    x: 30.0,
                     y,
                     click_count: 1,
                 }),
@@ -738,7 +738,7 @@ mod tests {
                 &mut tree,
                 &Event::Mouse(MouseEvent::ButtonReleased {
                     button: MouseButton::Left,
-                    x: 30,
+                    x: 30.0,
                     y,
                     click_count: 1,
                 }),

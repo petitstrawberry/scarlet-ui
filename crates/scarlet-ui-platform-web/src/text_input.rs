@@ -673,12 +673,12 @@ impl TextInput {
         self.request_reveal(true);
         self.flush();
     }
-    pub fn focus_at(&self, x: i32, y: i32) {
+    pub fn focus_at(&self, x: f32, y: f32) {
         let hit = self
             .state
             .borrow()
             .as_ref()
-            .is_some_and(|s| s.input_rect.contains(Point::new(x as f32, y as f32)));
+            .is_some_and(|s| s.input_rect.contains(Point::new(x, y)));
         if hit {
             self.focus_editor();
         }
@@ -762,14 +762,14 @@ mod tests {
                 use scarlet_ui_core::event::{MouseButton, MouseEvent};
                 pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
                     button: MouseButton::Left,
-                    x: 10,
-                    y: 10,
+                    x: 10.0,
+                    y: 10.0,
                     click_count: 1,
                 }));
                 pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
                     button: MouseButton::Left,
-                    x: 10,
-                    y: 10,
+                    x: 10.0,
+                    y: 10.0,
                     click_count: 1,
                 }));
                 assert!(pipeline.focused_text_input_state().is_some());
@@ -875,10 +875,10 @@ mod tests {
                 .events
                 .borrow_mut()
                 .push_back(Event::Mouse(MouseEvent::Wheel {
-                    delta_x: 0,
-                    delta_y,
-                    x: 10,
-                    y: 40,
+                    delta_x: 0.0,
+                    delta_y: delta_y as f32,
+                    x: 10.0,
+                    y: 40.0,
                     phase: WheelPhase::Moved,
                     source: ScrollSource::Unknown,
                 }));
@@ -898,7 +898,7 @@ mod tests {
                 source: ScrollSource::Unknown,
                 phase: WheelPhase::Moved,
                 ..
-            })) if delta_y == expected)
+            })) if delta_y == expected as f32)
             );
         }
         assert!(window.poll_event().is_none());
@@ -1064,11 +1064,11 @@ mod tests {
             anchor_byte: 0,
         };
         field.bridge.sync(Some(&state), 25.0);
-        field.bridge.focus_at(250, 150); // ordinary non-editor tap
+        field.bridge.focus_at(250.0, 150.0); // ordinary non-editor tap
         assert!(!field.bridge.focused());
-        field.bridge.focus_at(20, 50);
+        field.bridge.focus_at(20.0, 50.0);
         assert!(field.bridge.focused());
-        field.bridge.focus_at(20, 50);
+        field.bridge.focus_at(20.0, 50.0);
         assert!(field.bridge.focused());
         assert_eq!(field.bridge.element.selection_start().unwrap(), Some(0));
         assert_eq!(field.bridge.element.selection_end().unwrap(), Some(2));

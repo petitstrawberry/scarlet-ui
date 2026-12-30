@@ -89,11 +89,11 @@ impl Host {
         self.pipeline.handle_event(&Event::Mouse(event));
     }
 
-    fn move_to(&mut self, x: i32, y: i32) {
+    fn move_to(&mut self, x: f32, y: f32) {
         self.mouse(MouseEvent::Moved { x, y });
     }
 
-    fn down(&mut self, x: i32, y: i32) {
+    fn down(&mut self, x: f32, y: f32) {
         self.move_to(x, y);
         self.mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
@@ -103,7 +103,7 @@ impl Host {
         });
     }
 
-    fn up(&mut self, x: i32, y: i32) {
+    fn up(&mut self, x: f32, y: f32) {
         self.mouse(MouseEvent::ButtonReleased {
             button: MouseButton::Left,
             x,
@@ -112,7 +112,7 @@ impl Host {
         });
     }
 
-    fn touch(&mut self, phase: TouchPhase, x: i32, y: i32) {
+    fn touch(&mut self, phase: TouchPhase, x: f32, y: f32) {
         static SERIAL: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
         let serial = SERIAL.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         self.pipeline.handle_event(&Event::TouchFrame(TouchFrame {
@@ -134,7 +134,7 @@ impl Host {
     }
 
     /// The middle of what has this name.
-    fn center(&self, role: AccessibilityRole, label: &str) -> (i32, i32) {
+    fn center(&self, role: AccessibilityRole, label: &str) -> (f32, f32) {
         let tree = self.pipeline.accessibility_tree();
         let node = tree
             .nodes
@@ -142,10 +142,10 @@ impl Host {
             .find(|node| node.properties.role == role && node.properties.label == label)
             .unwrap_or_else(|| panic!("no {label:?}"));
         let center = node.bounds.center();
-        (center.x as i32, center.y as i32)
+        (center.x, center.y)
     }
 
-    fn tab(&self, label: &str) -> (i32, i32) {
+    fn tab(&self, label: &str) -> (f32, f32) {
         self.center(AccessibilityRole::Tab, label)
     }
 
@@ -229,10 +229,10 @@ fn leaving_a_button_relaxes_it_without_a_click() {
     let (x, y) = host.center(AccessibilityRole::Button, "Press");
     host.down(x, y);
     host.run(10);
-    host.move_to(5, 5);
+    host.move_to(5.0, 5.0);
     host.settle();
     assert_eq!(host.screen, rest);
-    host.up(5, 5);
+    host.up(5.0, 5.0);
     assert_eq!(clicks.get(), 0);
 }
 
@@ -320,7 +320,7 @@ fn dragging_along_a_bar_selects_on_release() {
         host.down(one.0, one.1);
         host.run(8);
         for step in 1..=10 {
-            host.move_to(one.0 + (third.0 - one.0) * step / 10, one.1);
+            host.move_to(one.0 + (third.0 - one.0) * step as f32 / 10.0, one.1);
             host.run(1);
         }
         assert_eq!(selected.get(), 0, "{kind:?}: nothing is chosen yet");
@@ -348,10 +348,10 @@ fn leaving_a_sidebar_selects_nothing() {
     host.run(5);
     host.move_to(second.0, second.1);
     host.run(5);
-    host.move_to(390, 150);
+    host.move_to(390.0, 150.0);
     host.settle();
     assert_eq!(host.changed_since(&rest), None);
-    host.up(390, 150);
+    host.up(390.0, 150.0);
     host.settle();
     assert_eq!(selected.get(), 0);
 }
@@ -360,7 +360,7 @@ fn leaving_a_sidebar_selects_nothing() {
 fn a_held_lens_follows_beside_its_bar_like_a_slider() {
     for kind in [Bar::Bottom, Bar::Tabs] {
         for by_touch in [false, true] {
-            let go = |host: &mut Host, phase, (x, y): (i32, i32)| match (by_touch, phase) {
+            let go = |host: &mut Host, phase, (x, y): (f32, f32)| match (by_touch, phase) {
                 (true, _) => host.touch(phase, x, y),
                 (false, TouchPhase::Down) => host.down(x, y),
                 (false, TouchPhase::Move) => host.move_to(x, y),
@@ -368,10 +368,12 @@ fn a_held_lens_follows_beside_its_bar_like_a_slider() {
             };
             let (mut host, selected) = bar(kind, 0);
             let (one, second) = (host.tab("One"), host.tab("Second"));
-            let (third, middle) = (host.tab("Three"), HEIGHT as i32 / 2);
+            let (third, middle) = (host.tab("Three"), HEIGHT as f32 / 2.0);
             go(&mut host, TouchPhase::Down, one);
             for step in 1..=5 {
-                let x = one.0 + (second.0 - one.0) * step / 5;
+                // Exactly where the second one is, in the end.
+                let part = step as f32 / 5.0;
+                let x = one.0 * (1.0 - part) + second.0 * part;
                 go(&mut host, TouchPhase::Move, (x, one.1));
                 host.run(1);
             }
@@ -388,10 +390,10 @@ fn a_held_lens_follows_beside_its_bar_like_a_slider() {
             host.run(3);
             assert!(host.is_moving(), "{kind:?} touch: {by_touch}: and goes on");
             // Beyond the end it is the last one.
-            go(&mut host, TouchPhase::Move, (WIDTH as i32 + 60, middle));
+            go(&mut host, TouchPhase::Move, (WIDTH as f32 + 60.0, middle));
             host.run(60);
             assert_eq!(selected.get(), 0, "{kind:?}: nothing is chosen yet");
-            go(&mut host, TouchPhase::Up, (WIDTH as i32 + 60, middle));
+            go(&mut host, TouchPhase::Up, (WIDTH as f32 + 60.0, middle));
             assert_eq!(selected.get(), 2, "{kind:?} touch: {by_touch}");
             host.settle();
         }
@@ -408,7 +410,7 @@ fn a_finger_drags_the_lens_and_a_cancelled_touch_drops_it() {
             assert!(host.is_moving(), "{kind:?}");
             host.run(3);
             for step in 1..=5 {
-                let x = one.0 + (second.0 - one.0) * step / 5;
+                let x = one.0 + (second.0 - one.0) * step as f32 / 5.0;
                 host.touch(TouchPhase::Move, x, one.1);
                 host.run(1);
             }
@@ -433,7 +435,7 @@ fn a_tap_and_a_change_from_elsewhere_slide_the_selection() {
         assert!(host.is_moving(), "{kind:?}");
         host.settle();
 
-        host.move_to(390, 150);
+        host.move_to(390.0, 150.0);
         host.settle();
         selected.set(2);
         host.frame();
@@ -451,7 +453,7 @@ fn the_color_of_a_released_lens_melts_into_the_resting_mark() {
         let (mut host, _) = bar(kind, 0);
         let one = host.tab("One");
         // Below the label, inside the mark.
-        let at = (one.1 + 9) as usize * WIDTH + one.0 as usize;
+        let at = (one.1 + 9.0) as usize * WIDTH + one.0 as usize;
         let color = |host: &Host| {
             let pixel = host.screen[at].to_le_bytes();
             [pixel[0] as i32, pixel[1] as i32, pixel[2] as i32]

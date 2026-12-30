@@ -28,9 +28,9 @@ fn update_slider_value(
     slider: &crate::views::Slider,
     pipeline_id: PipelineId,
     id: ElementId,
-    x: i32,
+    x: f32,
 ) {
-    let new_value = render_object.value_from_local_x(x as f32);
+    let new_value = render_object.value_from_local_x(x);
     if (render_object.get_value() - new_value).abs() > 0.001 {
         render_object.set_value(new_value);
         crate::pipeline::mark_element_needs_paint(pipeline_id, id);
@@ -49,10 +49,10 @@ fn reach_slider_value(
     slider: &crate::views::Slider,
     pipeline_id: PipelineId,
     id: ElementId,
-    x: i32,
+    x: f32,
 ) {
-    let value = render_object.value_from_local_x(x as f32);
-    render_object.reach_for(x as f32, value);
+    let value = render_object.value_from_local_x(x);
+    render_object.reach_for(x, value);
     crate::pipeline::mark_element_needs_paint(pipeline_id, id);
     update_slider_value(render_object, slider, pipeline_id, id, x);
 }
@@ -166,12 +166,12 @@ pub(super) fn choose_sidebar_item(
 
 fn activate_sidebar(
     render_object: &mut crate::views::navigation::NavigationSidebarRenderObject,
-    x: i32,
-    y: i32,
+    x: f32,
+    y: f32,
     pipeline_id: PipelineId,
     id: ElementId,
 ) -> bool {
-    let Some(index) = render_object.index_at_point(x as f32, y as f32) else {
+    let Some(index) = render_object.index_at_point(x, y) else {
         return false;
     };
     choose_sidebar_item(render_object, index, pipeline_id, id);
@@ -3087,7 +3087,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         bar.release(Holder::Touch(id));
                     }
                     TouchGesture::LongPress { id, x, y } => {
-                        let at = Point::new(x as f32, y as f32);
+                        let at = Point::new(x, y);
                         // Whoever watches the lens for a while chooses as well.
                         if let Some(index) = bar.drop_lens(at, Holder::Touch(id)) {
                             choose_sidebar_item(bar, index, self.pipeline_id, self.id);
@@ -3098,7 +3098,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         id, phase, x, y, ..
                     } if bar.has_lens() => {
                         let holder = Holder::Touch(id);
-                        let at = Point::new(x as f32, y as f32);
+                        let at = Point::new(x, y);
                         match phase {
                             GesturePhase::Started => bar.press(at, holder),
                             GesturePhase::Moved => bar.drag(at, holder),
@@ -3141,9 +3141,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
 
             if matches!(_phase, Phase::Target | Phase::Bubble)
                 && let crate::event::TouchGesture::Tap { x, y, .. } = gesture
-                && self
-                    .render_object
-                    .hit_test(Point::new(*x as f32, *y as f32))
+                && self.render_object.hit_test(Point::new(*x, *y))
             {
                 if let Some(click) = self
                     .render_object
@@ -3165,7 +3163,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         return true;
                     }
                     if let Some(control) = self.shared_control_mut() {
-                        control.tap(Point::new(*x as f32, *y as f32));
+                        control.tap(Point::new(*x, *y));
                         return true;
                     }
                     if let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>()
@@ -3198,7 +3196,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         activate_select(
                             select,
                             render_object,
-                            Point::new(*x as f32, *y as f32),
+                            Point::new(*x, *y),
                             false,
                             self.pipeline_id,
                             self.id,
@@ -3232,12 +3230,10 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             if _phase == Phase::Target
                 && let crate::event::TouchGesture::Tap { x, y, .. }
                 | crate::event::TouchGesture::LongPress { x, y, .. } = gesture
-                && self
-                    .render_object
-                    .hit_test(Point::new(*x as f32, *y as f32))
+                && self.render_object.hit_test(Point::new(*x, *y))
             {
                 let select_word = matches!(gesture, crate::event::TouchGesture::LongPress { .. });
-                let point = Point::new(*x as f32, *y as f32);
+                let point = Point::new(*x, *y);
                 if let Some(text) = self.selectable_text_mut()
                     && text.handle_touch(point, select_word)
                 {
@@ -3438,7 +3434,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         return true;
                     }
                     if let Some(control) = self.shared_control_mut() {
-                        let at = Point::new(change.x as f32, change.y as f32);
+                        let at = Point::new(change.x, change.y);
                         control.set_touch_pressed(change.id, at, pressed);
                         crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                         return true;
@@ -3454,7 +3450,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 let holder = crate::views::navigation::Holder::Touch(change.id);
                 match change.phase {
                     crate::event::TouchPhase::Down => {
-                        bar.press(Point::new(change.x as f32, change.y as f32), holder);
+                        bar.press(Point::new(change.x, change.y), holder);
                     }
                     crate::event::TouchPhase::Cancel => {
                         bar.release(holder);
@@ -3553,9 +3549,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 y,
                 ..
             } = mouse_event
-                && self
-                    .render_object
-                    .hit_test(Point::new(*x as f32, *y as f32))
+                && self.render_object.hit_test(Point::new(*x, *y))
             {
                 if let Some(render_object) =
                     self.render_object
@@ -3719,8 +3713,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             {
                 match mouse_event {
                     MouseEvent::Entered { x, y } | MouseEvent::Moved { x, y } => {
-                        let local_x = *x as f32;
-                        let local_y = *y as f32;
+                        let local_x = *x;
+                        let local_y = *y;
                         let hovered = render_object.hit_test(local_x, local_y);
                         if hovered != render_object.hovered() {
                             render_object.set_hovered(hovered);
@@ -3741,8 +3735,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         y,
                         ..
                     } => {
-                        let local_x = *x as f32;
-                        let local_y = *y as f32;
+                        let local_x = *x;
+                        let local_y = *y;
                         if let Some(index) = render_object.hit_test(local_x, local_y) {
                             render_object.invoke_item(index);
                             return true;
@@ -3815,16 +3809,13 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 match mouse_event {
                     MouseEvent::Entered { x, y } | MouseEvent::Moved { x, y } => {
                         render_object.set_hovered(true);
-                        let hovered =
-                            render_object.option_index_at_point(Point::new(*x as f32, *y as f32));
+                        let hovered = render_object.option_index_at_point(Point::new(*x, *y));
                         render_object.set_hovered_index(hovered);
                         crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                         return true;
                     }
                     MouseEvent::Wheel { delta_y, .. } if render_object.is_expanded() => {
-                        if *delta_y != 0 {
-                            render_object.scroll_rows(delta_y.signum());
-                        }
+                        render_object.scroll_by_wheel(*delta_y);
                         crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                         return true;
                     }
@@ -3864,7 +3855,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                             activate_select(
                                 select,
                                 render_object,
-                                Point::new(*x as f32, *y as f32),
+                                Point::new(*x, *y),
                                 false,
                                 self.pipeline_id,
                                 self.id,
@@ -3987,8 +3978,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             use crate::views::navigation::Holder;
             match mouse_event {
                 MouseEvent::Entered { x, y } | MouseEvent::Moved { x, y } => {
-                    render_object.drag(Point::new(*x as f32, *y as f32), Holder::Mouse);
-                    let hovered = render_object.index_at_point(*x as f32, *y as f32);
+                    render_object.drag(Point::new(*x, *y), Holder::Mouse);
+                    let hovered = render_object.index_at_point(*x, *y);
                     if render_object.hovered_index() != hovered {
                         render_object.set_hovered_index(hovered);
                         crate::pipeline::mark_element_needs_self_paint(self.pipeline_id, self.id);
@@ -4010,7 +4001,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     ..
                 } => {
                     // Nothing is chosen yet, so others may see it as well.
-                    render_object.press(Point::new(*x as f32, *y as f32), Holder::Mouse);
+                    render_object.press(Point::new(*x, *y), Holder::Mouse);
                 }
                 MouseEvent::ButtonCancelled {
                     button: MouseButton::Left,
@@ -4024,7 +4015,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     y,
                     ..
                 } => {
-                    let at = Point::new(*x as f32, *y as f32);
+                    let at = Point::new(*x, *y);
                     if let Some(index) = render_object.drop_lens(at, Holder::Mouse) {
                         choose_sidebar_item(render_object, index, self.pipeline_id, self.id);
                         return true;
@@ -4073,15 +4064,15 @@ mod control_state_tests {
         Event::Mouse(if pressed {
             MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 5,
-                y: 5,
+                x: 5.0,
+                y: 5.0,
                 click_count: 1,
             }
         } else {
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 5,
-                y: 5,
+                x: 5.0,
+                y: 5.0,
                 click_count: 1,
             }
         })
@@ -4145,8 +4136,8 @@ mod control_state_tests {
             element.as_mut(),
             Event::Mouse(MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
-                x: 5,
-                y: 5,
+                x: 5.0,
+                y: 5.0,
             }),
         );
         send(element.as_mut(), mouse(false));
@@ -4180,7 +4171,11 @@ mod control_state_tests {
         for event in [
             mouse(false),
             key(KeyCode::Space, false),
-            Event::TouchGesture(TouchGesture::Tap { id: 1, x: 5, y: 5 }),
+            Event::TouchGesture(TouchGesture::Tap {
+                id: 1,
+                x: 5.0,
+                y: 5.0,
+            }),
             Event::Focus(FocusEvent::Gained),
         ] {
             assert!(!send(element.as_mut(), event));
@@ -4256,12 +4251,12 @@ mod control_state_tests {
         assert_eq!(hovered(element.as_ref()), None);
         send(
             element.as_mut(),
-            Event::Mouse(MouseEvent::Moved { x: 250, y: 42 }),
+            Event::Mouse(MouseEvent::Moved { x: 250.0, y: 42.0 }),
         );
         assert_eq!(hovered(element.as_ref()), Some(1));
         send(
             element.as_mut(),
-            Event::Mouse(MouseEvent::Moved { x: 20, y: 42 }),
+            Event::Mouse(MouseEvent::Moved { x: 20.0, y: 42.0 }),
         );
         assert_eq!(hovered(element.as_ref()), None);
         assert_eq!(selected.get(), 0);
@@ -4270,8 +4265,8 @@ mod control_state_tests {
             element.as_mut(),
             Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 250,
-                y: 42,
+                x: 250.0,
+                y: 42.0,
                 click_count: 1,
             }),
         );
@@ -4279,8 +4274,8 @@ mod control_state_tests {
             element.as_mut(),
             Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 20,
-                y: 42,
+                x: 20.0,
+                y: 42.0,
                 click_count: 1,
             }),
         );
@@ -4293,8 +4288,8 @@ mod control_state_tests {
             element.as_mut(),
             Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 250,
-                y: 42,
+                x: 250.0,
+                y: 42.0,
                 click_count: 1,
             }),
         );
@@ -4302,8 +4297,8 @@ mod control_state_tests {
             element.as_mut(),
             Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 250,
-                y: 42,
+                x: 250.0,
+                y: 42.0,
                 click_count: 1,
             }),
         );
@@ -4333,8 +4328,8 @@ mod control_state_tests {
             element.as_mut(),
             Event::Mouse(MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
-                x: 5,
-                y: 5,
+                x: 5.0,
+                y: 5.0,
             }),
         );
         send(element.as_mut(), mouse(false));
@@ -4482,10 +4477,10 @@ mod viewport_tests {
         assert_eq!(first, 0x14c828);
         let before = layouts.load(Ordering::Relaxed);
         assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -1000,
-            x: 100,
-            y: 100,
+            delta_x: 0.0,
+            delta_y: -1000.0,
+            x: 100.0,
+            y: 100.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad
         })));
@@ -4534,10 +4529,10 @@ mod viewport_tests {
         assert_eq!(visible.lock().unwrap().last().unwrap().origin.y, 500.0);
         assert_eq!(layouts.load(Ordering::Relaxed), before);
         assert!(pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -100,
-            x: 100,
-            y: 100,
+            delta_x: 0.0,
+            delta_y: -100.0,
+            x: 100.0,
+            y: 100.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad
         })));

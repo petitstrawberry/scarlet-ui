@@ -26,7 +26,7 @@ impl HoverHandoff {
         &mut self,
         mouse: &MouseEvent,
         consumed: bool,
-        content_offset: i32,
+        content_offset: f32,
     ) -> Option<MouseEvent> {
         if consumed {
             if let MouseEvent::Moved { x, y } | MouseEvent::Entered { x, y } = mouse {
@@ -104,8 +104,8 @@ impl WebMenu {
     pub fn is_open(&self) -> bool {
         !self.popups.is_empty() || self.top.is_some()
     }
-    pub fn owns_pointer(&self, y: i32) -> bool {
-        let y = y as f32 - self.safe_area.top;
+    pub fn owns_pointer(&self, y: f32) -> bool {
+        let y = y - self.safe_area.top;
         !self.popups.is_empty() || self.top.is_some() || (0.0..self.height()).contains(&y)
     }
     pub fn height(&self) -> f32 {
@@ -470,7 +470,7 @@ impl WebMenu {
             | MouseEvent::ButtonPressed { x, y, .. }
             | MouseEvent::ButtonReleased { x, y, .. }
             | MouseEvent::ButtonCancelled { x, y, .. }
-            | MouseEvent::Wheel { x, y, .. } => (*x as f32, *y as f32),
+            | MouseEvent::Wheel { x, y, .. } => (*x, *y),
             _ => return (false, None),
         };
         let x = x - self.safe_area.left;
@@ -632,15 +632,15 @@ mod tests {
         let mouse = if down {
             MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: point.x as i32,
-                y: point.y as i32,
+                x: point.x,
+                y: point.y,
                 click_count: 1,
             }
         } else {
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: point.x as i32,
-                y: point.y as i32,
+                x: point.x,
+                y: point.y,
                 click_count: 1,
             }
         };
@@ -658,8 +658,8 @@ mod tests {
     fn safe_area_keeps_menu_paint_and_pointer_mapping_together() {
         let mut menu = menu();
         menu.set_safe_area_insets(EdgeInsets::new(41., 57., 43., 27.));
-        assert!(!menu.owns_pointer(12));
-        assert!(menu.owns_pointer(67));
+        assert!(!menu.owns_pointer(12.0));
+        assert!(menu.owns_pointer(67.0));
         assert_eq!(menu.size, Size::new(556., 396.));
         let first = menu.bar_bounds[0];
         let point = Point::new(first.origin.x + 41. + 5., first.origin.y + 57. + 5.);
@@ -790,7 +790,7 @@ mod tests {
     #[test]
     fn right_click_does_not_substitute_application_menu_or_consume_scene_input() {
         let mut menu = menu();
-        for (x, y) in [(639, 479), (10, 10)] {
+        for (x, y) in [(639.0, 479.0), (10.0, 10.0)] {
             menu.open_top(0);
             assert_eq!(
                 menu.handle(&Event::Mouse(MouseEvent::ButtonPressed {
@@ -895,35 +895,35 @@ mod tests {
     #[test]
     fn menu_hover_handoff_exits_scene_once_then_rearms_on_scene_input() {
         let mut handoff = HoverHandoff::default();
-        let scene = MouseEvent::Moved { x: 40, y: 80 };
-        let menu = MouseEvent::Moved { x: 60, y: 10 };
-        assert_eq!(handoff.route(&scene, false, 28), None);
+        let scene = MouseEvent::Moved { x: 40.0, y: 80.0 };
+        let menu = MouseEvent::Moved { x: 60.0, y: 10.0 };
+        assert_eq!(handoff.route(&scene, false, 28.0), None);
         assert_eq!(
-            handoff.route(&menu, true, 28),
-            Some(MouseEvent::Exited { x: 60, y: -18 })
+            handoff.route(&menu, true, 28.0),
+            Some(MouseEvent::Exited { x: 60.0, y: -18.0 })
         );
-        assert_eq!(handoff.route(&menu, true, 28), None);
-        assert_eq!(handoff.route(&scene, false, 28), None);
+        assert_eq!(handoff.route(&menu, true, 28.0), None);
+        assert_eq!(handoff.route(&scene, false, 28.0), None);
         assert_eq!(
-            handoff.route(&menu, true, 28),
-            Some(MouseEvent::Exited { x: 60, y: -18 })
+            handoff.route(&menu, true, 28.0),
+            Some(MouseEvent::Exited { x: 60.0, y: -18.0 })
         );
     }
     #[test]
     fn menu_hover_handoff_does_not_duplicate_real_exit_or_consume_actions() {
         let mut handoff = HoverHandoff::default();
-        handoff.route(&MouseEvent::Moved { x: 40, y: 80 }, false, 28);
-        handoff.route(&MouseEvent::Exited { x: -1, y: -1 }, false, 28);
+        handoff.route(&MouseEvent::Moved { x: 40.0, y: 80.0 }, false, 28.0);
+        handoff.route(&MouseEvent::Exited { x: -1.0, y: -1.0 }, false, 28.0);
         assert_eq!(
-            handoff.route(&MouseEvent::Moved { x: 20, y: 10 }, true, 28),
+            handoff.route(&MouseEvent::Moved { x: 20.0, y: 10.0 }, true, 28.0),
             None
         );
         let release = MouseEvent::ButtonReleased {
             button: MouseButton::Left,
-            x: 20,
-            y: 10,
+            x: 20.0,
+            y: 10.0,
             click_count: 1,
         };
-        assert_eq!(handoff.route(&release, true, 28), None);
+        assert_eq!(handoff.route(&release, true, 28.0), None);
     }
 }

@@ -98,8 +98,8 @@ macro_rules! logln {
 const DEFAULT_SCALE_MILLI: u32 = 1000;
 const ACTIVATION_TOKEN_ENV: &str = "SWS_ACTIVATION_TOKEN";
 static ACTIVATION_TOKEN_CONSUMED: AtomicBool = AtomicBool::new(false);
-const WHEEL_LINE_DELTA: i32 = 32;
-const WHEEL_HI_RES_UNITS_PER_NOTCH: i32 = 120;
+const WHEEL_LINE_DELTA: f32 = 32.0;
+const WHEEL_HI_RES_UNITS_PER_NOTCH: f32 = 120.0;
 const SWS_LEGACY_WHEEL_PIXELS_PER_NOTCH: i32 = 10;
 
 const KEY_LEFTCTRL: u16 = 0x1d;
@@ -117,7 +117,7 @@ fn sgfx_event_epoch_is_stale(backend_lost: Option<u32>, event_epoch: u32) -> boo
 }
 
 const DOUBLE_CLICK_THRESHOLD: Duration = Duration::from_millis(500);
-const DOUBLE_CLICK_DISTANCE: i32 = 5;
+const DOUBLE_CLICK_DISTANCE: f32 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RequestedRendererBackend {
@@ -593,8 +593,8 @@ impl PaintBackend for SwsSgfxPaintBackend {
 #[derive(Clone, Copy, Debug)]
 struct ClickState {
     last_button: Option<MouseButton>,
-    last_x: i32,
-    last_y: i32,
+    last_x: f32,
+    last_y: f32,
     last_time: Option<Instant>,
     last_count: u8,
     active_button: Option<MouseButton>,
@@ -605,8 +605,8 @@ impl Default for ClickState {
     fn default() -> Self {
         Self {
             last_button: None,
-            last_x: 0,
-            last_y: 0,
+            last_x: 0.0,
+            last_y: 0.0,
             last_time: None,
             last_count: 0,
             active_button: None,
@@ -616,7 +616,7 @@ impl Default for ClickState {
 }
 
 impl ClickState {
-    fn press_count(&mut self, button: MouseButton, x: i32, y: i32) -> u8 {
+    fn press_count(&mut self, button: MouseButton, x: f32, y: f32) -> u8 {
         let same_button = self.last_button == Some(button);
         let close_enough = (self.last_x - x).abs() <= DOUBLE_CLICK_DISTANCE
             && (self.last_y - y).abs() <= DOUBLE_CLICK_DISTANCE;
@@ -745,7 +745,7 @@ impl PendingWheelDelta {
         self.has_hi_res_y = true;
     }
 
-    fn take_normalized(&mut self) -> Option<(i32, i32)> {
+    fn take_normalized(&mut self) -> Option<(f32, f32)> {
         let delta_x = normalized_wheel_axis(
             self.discrete_x,
             self.has_discrete_x,
@@ -760,7 +760,7 @@ impl PendingWheelDelta {
         );
         *self = Self::default();
 
-        if delta_x == 0 && delta_y == 0 {
+        if delta_x == 0.0 && delta_y == 0.0 {
             None
         } else {
             Some((delta_x, delta_y))
@@ -802,8 +802,8 @@ pub struct SWSPlatformWindow {
     pointer_lock_requested: Option<bool>,
     pending_events: Vec<Event>,
     pending_head: usize,
-    pointer_x: i32,
-    pointer_y: i32,
+    pointer_x: f32,
+    pointer_y: f32,
     pending_move: bool,
     left_shift_pressed: bool,
     right_shift_pressed: bool,
@@ -826,21 +826,21 @@ pub struct SWSPlatformWindow {
     quit_queued: bool,
 }
 
-fn normalized_wheel_axis(discrete: i32, has_discrete: bool, hi_res: i32, has_hi_res: bool) -> i32 {
+fn normalized_wheel_axis(discrete: i32, has_discrete: bool, hi_res: i32, has_hi_res: bool) -> f32 {
     if has_hi_res {
         normalize_hi_res_wheel_delta(hi_res)
     } else if has_discrete {
         normalize_discrete_wheel_delta(discrete)
     } else {
-        0
+        0.0
     }
 }
 
-fn normalize_hi_res_wheel_delta(value: i32) -> i32 {
-    scale_i32_round(value, WHEEL_LINE_DELTA, WHEEL_HI_RES_UNITS_PER_NOTCH)
+fn normalize_hi_res_wheel_delta(value: i32) -> f32 {
+    value as f32 * WHEEL_LINE_DELTA / WHEEL_HI_RES_UNITS_PER_NOTCH
 }
 
-fn normalize_discrete_wheel_delta(value: i32) -> i32 {
+fn normalize_discrete_wheel_delta(value: i32) -> f32 {
     let detents = if value.unsigned_abs() >= SWS_LEGACY_WHEEL_PIXELS_PER_NOTCH as u32
         && value % SWS_LEGACY_WHEEL_PIXELS_PER_NOTCH == 0
     {
@@ -848,29 +848,7 @@ fn normalize_discrete_wheel_delta(value: i32) -> i32 {
     } else {
         value
     };
-    detents.saturating_mul(WHEEL_LINE_DELTA)
-}
-
-fn scale_i32_round(value: i32, numerator: i32, denominator: i32) -> i32 {
-    debug_assert!(denominator > 0);
-    let scaled = (value as i64).saturating_mul(numerator as i64);
-    let divisor = denominator as i64;
-    let rounded = if scaled >= 0 {
-        scaled.saturating_add(divisor / 2) / divisor
-    } else {
-        scaled.saturating_sub(divisor / 2) / divisor
-    };
-    saturate_i64_to_i32(rounded)
-}
-
-fn saturate_i64_to_i32(value: i64) -> i32 {
-    if value < i32::MIN as i64 {
-        i32::MIN
-    } else if value > i32::MAX as i64 {
-        i32::MAX
-    } else {
-        value as i32
-    }
+    detents as f32 * WHEEL_LINE_DELTA
 }
 
 /// Scarlet Window Server backend.
@@ -1114,8 +1092,8 @@ impl SWSPlatformWindow {
         }
     }
 
-    fn physical_to_logical_pos(&self, value: i32) -> i32 {
-        ((value as i64).saturating_mul(1000) / self.scale_milli as i64) as i32
+    fn physical_to_logical_pos(&self, value: i32) -> f32 {
+        (f64::from(value) * 1000.0 / f64::from(self.scale_milli.max(1))) as f32
     }
 
     /// Get the connection
@@ -1401,8 +1379,8 @@ impl SWSPlatformWindow {
             pointer_lock_requested: None,
             pending_events: Vec::new(),
             pending_head: 0,
-            pointer_x: 0,
-            pointer_y: 0,
+            pointer_x: 0.0,
+            pointer_y: 0.0,
             pending_move: false,
             left_shift_pressed: false,
             right_shift_pressed: false,
@@ -2682,7 +2660,10 @@ impl PlatformWindow for SWSPlatformWindow {
 impl SWSPlatformWindow {
     fn flush_pending_relative_motion(&mut self) {
         if let Some((dx, dy)) = self.pending_relative.take() {
-            self.push_event(Event::Mouse(MouseEvent::RelativeMotion { dx, dy }));
+            self.push_event(Event::Mouse(MouseEvent::RelativeMotion {
+                dx: dx as f32,
+                dy: dy as f32,
+            }));
         }
     }
 
@@ -3480,6 +3461,10 @@ mod tests {
 
         assert_eq!(delta_x, -WHEEL_LINE_DELTA);
         assert_eq!(delta_y, WHEEL_LINE_DELTA);
+
+        // Part of a notch keeps its fraction.
+        pending.add_hi_res_y(-1);
+        assert_eq!(pending.take_normalized(), Some((0.0, -32.0 / 120.0)));
     }
 
     #[test]

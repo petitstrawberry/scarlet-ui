@@ -375,7 +375,7 @@ fn links_go_to_the_application() {
         .on_link(move |address| log.borrow_mut().push(address.into()));
     let mut host = Host::new(view, 300.0);
     let at = host.find("Next").bounds;
-    let (x, y) = (at.left() as i32 + 4, at.top() as i32 + 6);
+    let (x, y) = (at.left() + 4.0, at.top() + 6.0);
     let (button, click_count) = (MouseButton::Left, 1);
     host.pipeline
         .handle_event(&Event::Mouse(MouseEvent::ButtonPressed {

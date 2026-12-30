@@ -192,10 +192,7 @@ impl Element for MenuBarElement {
             | crate::event::MouseEvent::Entered { x, y }
             | crate::event::MouseEvent::ButtonPressed { x, y, .. }
             | crate::event::MouseEvent::ButtonReleased { x, y, .. }
-            | crate::event::MouseEvent::ButtonCancelled { x, y, .. } => Point {
-                x: *x as f32,
-                y: *y as f32,
-            },
+            | crate::event::MouseEvent::ButtonCancelled { x, y, .. } => Point { x: *x, y: *y },
             crate::event::MouseEvent::Exited { .. }
             | crate::event::MouseEvent::Wheel { .. }
             | crate::event::MouseEvent::RelativeMotion { .. } => {

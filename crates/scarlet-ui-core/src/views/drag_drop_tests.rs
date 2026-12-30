@@ -85,7 +85,7 @@ impl Host {
         self.frame();
     }
 
-    fn press(&mut self, x: i32, y: i32) {
+    fn press(&mut self, x: f32, y: f32) {
         self.send(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
             x,
@@ -94,11 +94,11 @@ impl Host {
         });
     }
 
-    fn move_to(&mut self, x: i32, y: i32) {
+    fn move_to(&mut self, x: f32, y: f32) {
         self.send(MouseEvent::Moved { x, y });
     }
 
-    fn release(&mut self, x: i32, y: i32) {
+    fn release(&mut self, x: f32, y: f32) {
         self.send(MouseEvent::ButtonReleased {
             button: MouseButton::Left,
             x,
@@ -112,14 +112,14 @@ impl Host {
         self.frame();
     }
 
-    fn drag(&mut self, from: (i32, i32), to: (i32, i32)) {
+    fn drag(&mut self, from: (f32, f32), to: (f32, f32)) {
         self.press(from.0, from.1);
         self.move_to(to.0, to.1);
         self.release(to.0, to.1);
         self.tick(500);
     }
 
-    fn touch(&mut self, phase: TouchPhase, x: i32, y: i32) {
+    fn touch(&mut self, phase: TouchPhase, x: f32, y: f32) {
         self.now += 10_000_000;
         let change = TouchChange {
             seat_id: 0,
@@ -197,10 +197,10 @@ fn source_and_target(write: impl Fn(String) + Clone + 'static) -> impl View + Cl
 fn a_value_is_dropped_where_the_pointer_lets_go() {
     let (log, write) = log();
     let mut host = Host::new(source_and_target(write));
-    host.press(20, 10);
-    host.move_to(22, 12);
+    host.press(20.0, 10.0);
+    host.move_to(22.0, 12.0);
     assert!(!host.is_dragging(), "still a click");
-    host.move_to(40, 60);
+    host.move_to(40.0, 60.0);
     assert!(host.is_dragging());
     assert_eq!(taken(&log), ["drag true"]);
     // The copy keeps the grabbed point below the pointer, and is translucent.
@@ -209,13 +209,13 @@ fn a_value_is_dropped_where_the_pointer_lets_go() {
     assert_eq!(host.pixel(18, 52), host.pixel(5, 75));
     assert_eq!(host.pixel(10, 10), host.pixel(90, 30), "the source stays");
 
-    host.move_to(40, 90);
-    host.move_to(50, 95);
+    host.move_to(40.0, 90.0);
+    host.move_to(50.0, 95.0);
     assert_eq!(taken(&log), ["target true", "enter 5"]);
-    host.move_to(40, 60);
+    host.move_to(40.0, 60.0);
     assert_eq!(taken(&log), ["target false"]);
-    host.move_to(30, 100);
-    host.release(30, 105);
+    host.move_to(30.0, 100.0);
+    host.release(30.0, 105.0);
     assert_eq!(
         taken(&log),
         [
@@ -236,7 +236,7 @@ fn a_value_is_dropped_where_the_pointer_lets_go() {
 fn a_drag_without_a_drop_returns_to_its_view() {
     type End = fn(&mut Host);
     let ends: [End; 4] = [
-        |host| host.release(250, 60),
+        |host| host.release(250.0, 60.0),
         |host| {
             host.pipeline
                 .handle_event(&Event::Keyboard(KeyEvent::Pressed {
@@ -251,16 +251,16 @@ fn a_drag_without_a_drop_returns_to_its_view() {
         |host| {
             host.send(MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
-                x: 250,
-                y: 60,
+                x: 250.0,
+                y: 60.0,
             })
         },
     ];
     for end in ends {
         let (log, write) = log();
         let mut host = Host::new(source_and_target(write));
-        host.press(20, 10);
-        host.move_to(250, 60);
+        host.press(20.0, 10.0);
+        host.move_to(250.0, 60.0);
         end(&mut host);
         assert_eq!(taken(&log), ["drag true", "drag false"]);
         assert!(host.is_dragging(), "on the way back");
@@ -270,8 +270,8 @@ fn a_drag_without_a_drop_returns_to_its_view() {
         assert!(!host.is_dragging() && !host.pipeline.has_active_animation());
         assert_eq!(host.pixel(250, 60), host.pixel(299, 199));
         // The button may still be down.
-        host.move_to(20, 100);
-        host.release(20, 100);
+        host.move_to(20.0, 100.0);
+        host.release(20.0, 100.0);
         assert_eq!(taken(&log), [""; 0]);
     }
 }
@@ -303,8 +303,8 @@ fn destinations_choose_by_type_value_and_nesting() {
         ),
     ]);
     let mut host = Host::new(content);
-    for y in [50, 90, 130] {
-        host.drag((20, 10), (30, y));
+    for y in [50.0, 90.0, 130.0] {
+        host.drag((20.0, 10.0), (30.0, y));
         assert_eq!(taken(&log), ["outer 5"], "{y}");
     }
 }
@@ -333,17 +333,17 @@ fn clicks_and_inner_drags_keep_working() {
         ),
     ]);
     let mut host = Host::new(content);
-    host.press(20, 20);
-    host.release(21, 21);
+    host.press(20.0, 20.0);
+    host.release(21.0, 21.0);
     assert_eq!(taken(&log), ["click"]);
-    host.drag((20, 20), (20, 130));
+    host.drag((20.0, 20.0), (20.0, 130.0));
     assert_eq!(taken(&log), ["drop 1"], "and no click");
-    host.press(20, 60);
-    host.move_to(80, 60);
+    host.press(20.0, 60.0);
+    host.move_to(80.0, 60.0);
     assert!(value.get() > 0.5);
-    host.move_to(80, 130);
-    host.release(80, 130);
-    host.drag((20, 100), (20, 130));
+    host.move_to(80.0, 130.0);
+    host.release(80.0, 130.0);
+    host.drag((20.0, 100.0), (20.0, 130.0));
     assert_eq!(taken(&log), [""; 0]);
 }
 
@@ -400,15 +400,15 @@ fn rows_reorder_while_one_is_dragged() {
     let mut host = Host::new(column(vec![Box::new(Rows {
         items: items.clone(),
     })]));
-    host.press(20, 10);
-    host.move_to(20, 50);
+    host.press(20.0, 10.0);
+    host.move_to(20.0, 50.0);
     assert_eq!(items.get(), [2, 1, 3, 4]);
-    host.move_to(20, 55);
+    host.move_to(20.0, 55.0);
     assert_eq!(items.get(), [2, 1, 3, 4], "over itself now");
-    host.move_to(20, 130);
+    host.move_to(20.0, 130.0);
     assert_eq!(items.get(), [2, 3, 4, 1]);
-    host.move_to(20, 10);
-    host.release(20, 10);
+    host.move_to(20.0, 10.0);
+    host.release(20.0, 10.0);
     assert_eq!(items.get(), [1, 2, 3, 4]);
 }
 
@@ -425,25 +425,25 @@ fn the_drag_outlives_its_view() {
         }),
     ]);
     let mut host = Host::new(content);
-    host.press(20, 50);
-    host.move_to(200, 50);
+    host.press(20.0, 50.0);
+    host.move_to(200.0, 50.0);
     items.set(vec![2]);
     host.frame();
-    host.move_to(200, 60);
+    host.move_to(200.0, 60.0);
     let [_, red, _, _] = host.pixel(200, 60);
     assert!(red > 180, "the preview is still there");
-    host.move_to(20, 10);
-    host.release(20, 10);
+    host.move_to(20.0, 10.0);
+    host.release(20.0, 10.0);
     assert_eq!(taken(&log), ["drop 1"]);
     host.tick(500);
     // Without a view to return to, it just ends.
     items.set(vec![1, 2]);
     host.frame();
-    host.press(20, 50);
-    host.move_to(200, 50);
+    host.press(20.0, 50.0);
+    host.move_to(200.0, 50.0);
     items.set(vec![2]);
     host.frame();
-    host.release(200, 50);
+    host.release(200.0, 50.0);
     assert!(!host.is_dragging());
 }
 
@@ -469,34 +469,34 @@ fn scrolling(write: impl Fn(String) + Clone + 'static) -> impl View + Clone {
 fn holding_a_drag_at_the_edge_scrolls() {
     let (log, write) = log();
     let mut host = Host::new(scrolling(write));
-    host.press(150, 50);
-    host.move_to(150, 100);
+    host.press(150.0, 50.0);
+    host.move_to(150.0, 100.0);
     assert!(!host.pipeline.has_active_animation(), "idle in the middle");
-    host.move_to(150, 198);
+    host.move_to(150.0, 198.0);
     assert!(host.pipeline.has_active_animation());
     for _ in 0..200 {
         host.pipeline.advance_animations(Duration::from_millis(16));
     }
     host.frame();
     assert!(!host.pipeline.has_active_animation(), "idle at the end");
-    host.release(150, 198);
+    host.release(150.0, 198.0);
     assert_eq!(taken(&log), ["1 on 19"]);
     // The wheel scrolls as well, and what is below the pointer changes.
     host.tick(500);
-    host.press(150, 100);
-    host.move_to(150, 110);
+    host.press(150.0, 100.0);
+    host.move_to(150.0, 110.0);
     for _ in 0..40 {
         host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: 120,
-            x: 150,
-            y: 110,
+            delta_x: 0.0,
+            delta_y: 120.0,
+            x: 150.0,
+            y: 110.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         }));
     }
     host.frame();
-    host.release(150, 110);
+    host.release(150.0, 110.0);
     assert_eq!(taken(&log), ["17 on 2"]);
 }
 
@@ -504,34 +504,34 @@ fn holding_a_drag_at_the_edge_scrolls() {
 fn a_resting_finger_lifts_and_a_moving_one_scrolls() {
     let (log, write) = log();
     let mut host = Host::new(scrolling(write));
-    host.touch(TouchPhase::Down, 150, 90);
+    host.touch(TouchPhase::Down, 150.0, 90.0);
     host.tick(200);
-    host.touch(TouchPhase::Move, 152, 92);
+    host.touch(TouchPhase::Move, 152.0, 92.0);
     assert!(!host.is_dragging());
     host.tick(250);
     assert!(host.is_dragging());
-    host.touch(TouchPhase::Move, 150, 130);
-    host.touch(TouchPhase::Up, 150, 130);
+    host.touch(TouchPhase::Move, 150.0, 130.0);
+    host.touch(TouchPhase::Up, 150.0, 130.0);
     assert_eq!(taken(&log), ["2 on 3"]);
     host.tick(500);
 
-    host.touch(TouchPhase::Down, 150, 150);
-    host.touch(TouchPhase::Move, 150, 110);
+    host.touch(TouchPhase::Down, 150.0, 150.0);
+    host.touch(TouchPhase::Move, 150.0, 110.0);
     host.tick(600);
     assert!(!host.is_dragging());
-    host.touch(TouchPhase::Up, 150, 110);
+    host.touch(TouchPhase::Up, 150.0, 110.0);
     host.tick(3000);
     // Scrolled by the finger, so another row is at the top.
-    host.touch(TouchPhase::Down, 150, 100);
+    host.touch(TouchPhase::Down, 150.0, 100.0);
     host.tick(450);
-    host.touch(TouchPhase::Up, 150, 100);
+    host.touch(TouchPhase::Up, 150.0, 100.0);
     let dropped = taken(&log);
     assert!(dropped.len() == 1 && dropped[0] != "2 on 2", "{dropped:?}");
     host.tick(500);
     // A cancelled contact drops nothing.
-    host.touch(TouchPhase::Down, 150, 100);
+    host.touch(TouchPhase::Down, 150.0, 100.0);
     host.tick(450);
-    host.touch(TouchPhase::Cancel, 150, 100);
+    host.touch(TouchPhase::Cancel, 150.0, 100.0);
     assert_eq!(taken(&log), [""; 0]);
 }
 
@@ -542,8 +542,8 @@ fn an_own_preview_is_centered_on_the_pointer() {
             || Rectangle::new().fill(RED).frame(20.0, 20.0),
         ))]);
     let mut host = Host::new(content);
-    host.press(5, 5);
-    host.move_to(200, 100);
+    host.press(5.0, 5.0);
+    host.move_to(200.0, 100.0);
     for (x, y, inside) in [
         (191, 91, true),
         (208, 108, true),
@@ -567,8 +567,8 @@ fn a_scaled_destination_gets_its_own_coordinates() {
     ]);
     let mut host = Host::new(content);
     // Half as large around its center, so from 25,50 to 75,70.
-    host.drag((20, 10), (10, 45));
+    host.drag((20.0, 10.0), (10.0, 45.0));
     assert_eq!(taken(&log), [""; 0]);
-    host.drag((20, 10), (45, 55));
+    host.drag((20.0, 10.0), (45.0, 55.0));
     assert_eq!(taken(&log), ["40,10"]);
 }

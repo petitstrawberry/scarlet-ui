@@ -287,8 +287,8 @@ impl EventDispatcher {
                 &Event::TouchGesture(TouchGesture::ScrollMomentum {
                     id: route.id,
                     phase: GesturePhase::Moved,
-                    delta_x,
-                    delta_y,
+                    delta_x: delta_x as f32,
+                    delta_y: delta_y as f32,
                 }),
             );
             let Some(consumer) = consumer else {
@@ -329,8 +329,8 @@ impl EventDispatcher {
                 &Event::TouchGesture(TouchGesture::ScrollMomentum {
                     id: route.id,
                     phase,
-                    delta_x: 0,
-                    delta_y: 0,
+                    delta_x: 0.0,
+                    delta_y: 0.0,
                 }),
                 Phase::Target,
             );
@@ -349,6 +349,10 @@ impl EventDispatcher {
 
     /// Dispatch an event to the appropriate element
     pub fn dispatch(&mut self, element_tree: &mut ElementTree, event: &Event) -> bool {
+        debug_assert!(
+            event.has_finite_coordinates(),
+            "a platform has to leave out {event:?}"
+        );
         if matches!(
             event,
             Event::Mouse(crate::event::MouseEvent::ButtonPressed { .. })
@@ -479,8 +483,8 @@ impl EventDispatcher {
                             element_tree,
                             &crate::event::MouseEvent::ButtonCancelled {
                                 button: crate::event::MouseButton::Left,
-                                x: point.x as i32,
-                                y: point.y as i32,
+                                x: point.x,
+                                y: point.y,
                             },
                         );
                     }
@@ -555,7 +559,7 @@ impl EventDispatcher {
         let mut handled = false;
         for &change in &frame.changes {
             if change.phase == TouchPhase::Down {
-                let point = Point::new(change.x as f32, change.y as f32);
+                let point = Point::new(change.x, change.y);
                 let Some(path) = self.hit_test_with_path_ids(element_tree, point) else {
                     continue;
                 };
@@ -847,8 +851,8 @@ impl EventDispatcher {
             &Event::TouchGesture(TouchGesture::ScrollMomentum {
                 id,
                 phase: GesturePhase::Started,
-                delta_x: 0,
-                delta_y: 0,
+                delta_x: 0.0,
+                delta_y: 0.0,
             }),
             Phase::Target,
         );
@@ -913,7 +917,7 @@ impl EventDispatcher {
     }
 
     fn localize_touch_event(event: &Event, space: Space) -> Event {
-        let map = |x: i32, y: i32| Self::localize_point(x, y, space);
+        let map = |x: f32, y: f32| Self::localize_point(x, y, space);
         match event {
             Event::Touch(change) => Event::Touch(TouchChange {
                 x: map(change.x, change.y).0,
@@ -2138,35 +2142,14 @@ impl EventDispatcher {
     /// Extract point from a mouse event
     fn extract_point_from_mouse(&self, event: &crate::event::MouseEvent) -> Point {
         match event {
-            crate::event::MouseEvent::Moved { x, y } => Point {
-                x: *x as f32,
-                y: *y as f32,
-            },
-            crate::event::MouseEvent::Entered { x, y } => Point {
-                x: *x as f32,
-                y: *y as f32,
-            },
-            crate::event::MouseEvent::Exited { x, y } => Point {
-                x: *x as f32,
-                y: *y as f32,
-            },
+            crate::event::MouseEvent::Moved { x, y } => Point { x: *x, y: *y },
+            crate::event::MouseEvent::Entered { x, y } => Point { x: *x, y: *y },
+            crate::event::MouseEvent::Exited { x, y } => Point { x: *x, y: *y },
             crate::event::MouseEvent::RelativeMotion { .. } => Point::ZERO,
-            crate::event::MouseEvent::ButtonPressed { x, y, .. } => Point {
-                x: *x as f32,
-                y: *y as f32,
-            },
-            crate::event::MouseEvent::ButtonReleased { x, y, .. } => Point {
-                x: *x as f32,
-                y: *y as f32,
-            },
-            crate::event::MouseEvent::ButtonCancelled { x, y, .. } => Point {
-                x: *x as f32,
-                y: *y as f32,
-            },
-            crate::event::MouseEvent::Wheel { x, y, .. } => Point {
-                x: *x as f32,
-                y: *y as f32,
-            },
+            crate::event::MouseEvent::ButtonPressed { x, y, .. } => Point { x: *x, y: *y },
+            crate::event::MouseEvent::ButtonReleased { x, y, .. } => Point { x: *x, y: *y },
+            crate::event::MouseEvent::ButtonCancelled { x, y, .. } => Point { x: *x, y: *y },
+            crate::event::MouseEvent::Wheel { x, y, .. } => Point { x: *x, y: *y },
         }
     }
 
@@ -2368,26 +2351,18 @@ impl EventDispatcher {
         }
     }
 
-    /// Window pixels in an element's own coordinates.
-    fn localize_point(x: i32, y: i32, space: Space) -> (i32, i32) {
-        let origin = space.origin;
-        if space.outer.is_none() {
-            return (x - origin.x as i32, y - origin.y as i32);
-        }
-        // Map the center of the pixel, then keep the pixel that contains it.
-        let flat = space.flat_point(Point::new(x as f32 + 0.5, y as f32 + 0.5));
-        (
-            libm::floorf(flat.x - origin.x) as i32,
-            libm::floorf(flat.y - origin.y) as i32,
-        )
+    /// A point of the window in an element's own coordinates.
+    fn localize_point(x: f32, y: f32, space: Space) -> (f32, f32) {
+        let flat = space.flat_point(Point::new(x, y));
+        (flat.x - space.origin.x, flat.y - space.origin.y)
     }
 
     fn update_hover_path(
         &mut self,
         element_tree: &mut ElementTree,
         new_path: Option<&[ElementId]>,
-        x: i32,
-        y: i32,
+        x: f32,
+        y: f32,
     ) {
         let new_path = new_path.unwrap_or(&[]);
         if self.hovered_path.as_slice() == new_path {
@@ -2529,7 +2504,7 @@ impl EventDispatcher {
         event: &crate::event::MouseEvent,
         space: Space,
     ) -> crate::event::MouseEvent {
-        let map = |x: i32, y: i32| Self::localize_point(x, y, space);
+        let map = |x: f32, y: f32| Self::localize_point(x, y, space);
         match *event {
             crate::event::MouseEvent::RelativeMotion { dx, dy } => {
                 crate::event::MouseEvent::RelativeMotion { dx, dy }
@@ -2706,17 +2681,17 @@ mod tests {
             pipeline.layout_initial();
             pipeline.render_with_damage();
             for event in [
-                MouseEvent::Moved { x: 240, y: 25 },
+                MouseEvent::Moved { x: 240.0, y: 25.0 },
                 MouseEvent::ButtonPressed {
                     button: MouseButton::Left,
-                    x: 240,
-                    y: 25,
+                    x: 240.0,
+                    y: 25.0,
                     click_count: 1,
                 },
                 MouseEvent::ButtonReleased {
                     button: MouseButton::Left,
-                    x: 240,
-                    y: 25,
+                    x: 240.0,
+                    y: 25.0,
                     click_count: 1,
                 },
             ] {
@@ -2742,17 +2717,17 @@ mod tests {
             }
 
             for event in [
-                MouseEvent::Moved { x: 32, y: 72 },
+                MouseEvent::Moved { x: 32.0, y: 72.0 },
                 MouseEvent::ButtonPressed {
                     button: MouseButton::Left,
-                    x: 32,
-                    y: 72,
+                    x: 32.0,
+                    y: 72.0,
                     click_count: 1,
                 },
                 MouseEvent::ButtonReleased {
                     button: MouseButton::Left,
-                    x: 32,
-                    y: 72,
+                    x: 32.0,
+                    y: 72.0,
                     click_count: 1,
                 },
             ] {
@@ -2976,29 +2951,29 @@ mod tests {
         );
     }
 
-    fn wheel_event(y: i32, phase: WheelPhase) -> Event {
+    fn wheel_event(y: f32, phase: WheelPhase) -> Event {
         wheel_event_with_source(y, phase, ScrollSource::Trackpad)
     }
 
-    fn wheel_event_with_source(y: i32, phase: WheelPhase, source: ScrollSource) -> Event {
+    fn wheel_event_with_source(y: f32, phase: WheelPhase, source: ScrollSource) -> Event {
         Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: 40,
-            x: 10,
+            delta_x: 0.0,
+            delta_y: 40.0,
+            x: 10.0,
             y,
             phase,
             source,
         })
     }
 
-    fn mouse_moved(y: i32) -> Event {
-        Event::Mouse(MouseEvent::Moved { x: 10, y })
+    fn mouse_moved(y: f32) -> Event {
+        Event::Mouse(MouseEvent::Moved { x: 10.0, y })
     }
 
     #[test]
     fn pointer_lock_routes_relative_motion_to_clicked_nonfocusable_canvas() {
-        let first_seen = Rc::new(Cell::new(0));
-        let second_seen = Rc::new(Cell::new(0));
+        let first_seen = Rc::new(Cell::new(0.0));
+        let second_seen = Rc::new(Cell::new(0.0));
         let first_callback = first_seen.clone();
         let second_callback = second_seen.clone();
         let root = HStack::new((
@@ -3016,33 +2991,33 @@ mod tests {
 
         assert!(!dispatcher.dispatch(
             &mut tree,
-            &Event::Mouse(MouseEvent::RelativeMotion { dx: 99, dy: 0 }),
+            &Event::Mouse(MouseEvent::RelativeMotion { dx: 99.0, dy: 0.0 }),
         ));
-        assert_eq!(first_seen.get(), 0);
-        assert_eq!(second_seen.get(), 0);
+        assert_eq!(first_seen.get(), 0.0);
+        assert_eq!(second_seen.get(), 0.0);
 
         let press_first = Event::Mouse(MouseEvent::ButtonPressed {
             button: crate::event::MouseButton::Left,
-            x: 25,
-            y: 25,
+            x: 25.0,
+            y: 25.0,
             click_count: 1,
         });
         let _ = dispatcher.dispatch(&mut tree, &press_first);
         let _ = dispatcher.dispatch(&mut tree, &Event::PointerLockChanged { locked: true });
         assert!(!dispatcher.dispatch(
             &mut tree,
-            &Event::Mouse(MouseEvent::RelativeMotion { dx: 13, dy: -2 }),
+            &Event::Mouse(MouseEvent::RelativeMotion { dx: 13.0, dy: -2.0 }),
         ));
-        assert_eq!(first_seen.get(), 13);
-        assert_eq!(second_seen.get(), 0);
+        assert_eq!(first_seen.get(), 13.0);
+        assert_eq!(second_seen.get(), 0.0);
 
         let _ = dispatcher.dispatch(&mut tree, &Event::PointerLockChanged { locked: false });
         let _ = dispatcher.dispatch(
             &mut tree,
             &Event::Mouse(MouseEvent::ButtonReleased {
                 button: crate::event::MouseButton::Left,
-                x: 25,
-                y: 25,
+                x: 25.0,
+                y: 25.0,
                 click_count: 1,
             }),
         );
@@ -3050,18 +3025,18 @@ mod tests {
             &mut tree,
             &Event::Mouse(MouseEvent::ButtonPressed {
                 button: crate::event::MouseButton::Left,
-                x: 75,
-                y: 25,
+                x: 75.0,
+                y: 25.0,
                 click_count: 1,
             }),
         );
         let _ = dispatcher.dispatch(&mut tree, &Event::PointerLockChanged { locked: true });
         assert!(!dispatcher.dispatch(
             &mut tree,
-            &Event::Mouse(MouseEvent::RelativeMotion { dx: -7, dy: 4 }),
+            &Event::Mouse(MouseEvent::RelativeMotion { dx: -7.0, dy: 4.0 }),
         ));
-        assert_eq!(first_seen.get(), 13);
-        assert_eq!(second_seen.get(), -7);
+        assert_eq!(first_seen.get(), 13.0);
+        assert_eq!(second_seen.get(), -7.0);
     }
 
     fn nested_wheel_tree(outer_count: Rc<Cell<u32>>, inner_count: Rc<Cell<u32>>) -> ElementTree {
@@ -3124,15 +3099,15 @@ mod tests {
         let mut tree = nested_wheel_tree(outer_count.clone(), inner_count.clone());
         let mut dispatcher = EventDispatcher::new();
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(10, WheelPhase::Started)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(10.0, WheelPhase::Started)));
         assert_eq!(outer_count.get(), 1);
         assert_eq!(inner_count.get(), 0);
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Moved)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Moved)));
         assert_eq!(outer_count.get(), 2);
         assert_eq!(inner_count.get(), 0);
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Started)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Started)));
         assert_eq!(outer_count.get(), 3);
         assert_eq!(inner_count.get(), 0);
     }
@@ -3147,7 +3122,7 @@ mod tests {
         // Start scrolling over the outer region.
         assert!(dispatcher.dispatch(
             &mut tree,
-            &wheel_event_with_source(10, WheelPhase::Moved, ScrollSource::Wheel)
+            &wheel_event_with_source(10.0, WheelPhase::Moved, ScrollSource::Wheel)
         ));
         assert_eq!(outer_count.get(), 1);
         assert_eq!(inner_count.get(), 0);
@@ -3157,7 +3132,7 @@ mod tests {
         // stops scrolling (see `WHEEL_GESTURE_IDLE`).
         assert!(dispatcher.dispatch(
             &mut tree,
-            &wheel_event_with_source(60, WheelPhase::Moved, ScrollSource::Wheel)
+            &wheel_event_with_source(60.0, WheelPhase::Moved, ScrollSource::Wheel)
         ));
         assert_eq!(outer_count.get(), 2);
         assert_eq!(inner_count.get(), 0);
@@ -3174,7 +3149,7 @@ mod tests {
 
         assert!(dispatcher.dispatch(
             &mut tree,
-            &wheel_event_with_source(60, WheelPhase::Moved, ScrollSource::Wheel)
+            &wheel_event_with_source(60.0, WheelPhase::Moved, ScrollSource::Wheel)
         ));
 
         assert_eq!(outer_count.get(), 1);
@@ -3191,7 +3166,7 @@ mod tests {
 
         assert!(dispatcher.dispatch(
             &mut tree,
-            &wheel_event_with_source(60, WheelPhase::Moved, ScrollSource::Wheel)
+            &wheel_event_with_source(60.0, WheelPhase::Moved, ScrollSource::Wheel)
         ));
         assert_eq!(outer_count.get(), 0);
         assert_eq!(inner_count.get(), 1);
@@ -3205,7 +3180,7 @@ mod tests {
 
         assert!(dispatcher.dispatch(
             &mut tree,
-            &wheel_event_with_source(60, WheelPhase::Moved, ScrollSource::Wheel)
+            &wheel_event_with_source(60.0, WheelPhase::Moved, ScrollSource::Wheel)
         ));
         assert_eq!(outer_count.get(), 0);
         assert_eq!(inner_count.get(), 1);
@@ -3218,19 +3193,19 @@ mod tests {
         let mut tree = nested_wheel_tree(outer_count.clone(), inner_count.clone());
         let mut dispatcher = EventDispatcher::new();
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(10, WheelPhase::Moved)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(10.0, WheelPhase::Moved)));
         assert_eq!(outer_count.get(), 1);
         assert_eq!(inner_count.get(), 0);
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Moved)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Moved)));
         assert_eq!(outer_count.get(), 2);
         assert_eq!(inner_count.get(), 0);
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Ended)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Ended)));
         assert_eq!(outer_count.get(), 3);
         assert_eq!(inner_count.get(), 0);
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Moved)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Moved)));
         assert_eq!(outer_count.get(), 3);
         assert_eq!(inner_count.get(), 1);
     }
@@ -3242,20 +3217,20 @@ mod tests {
         let mut tree = nested_wheel_tree(outer_count.clone(), inner_count.clone());
         let mut dispatcher = EventDispatcher::new();
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(10, WheelPhase::Started)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(10.0, WheelPhase::Started)));
         assert_eq!(outer_count.get(), 1);
         assert_eq!(inner_count.get(), 0);
 
-        assert!(!dispatcher.dispatch(&mut tree, &mouse_moved(60)));
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Moved)));
+        assert!(!dispatcher.dispatch(&mut tree, &mouse_moved(60.0)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Moved)));
         assert_eq!(outer_count.get(), 2);
         assert_eq!(inner_count.get(), 0);
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Ended)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Ended)));
         assert_eq!(outer_count.get(), 3);
         assert_eq!(inner_count.get(), 0);
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Started)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Started)));
         assert_eq!(outer_count.get(), 3);
         assert_eq!(inner_count.get(), 1);
     }
@@ -3274,7 +3249,7 @@ mod tests {
         );
         let mut dispatcher = EventDispatcher::new();
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(10, WheelPhase::Started)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(10.0, WheelPhase::Started)));
         assert_eq!(old_outer_count.get(), 1);
         assert_eq!(old_inner_count.get(), 0);
 
@@ -3289,16 +3264,16 @@ mod tests {
             true,
         );
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Moved)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Moved)));
         assert_eq!(new_outer_count.get(), 0);
         assert_eq!(new_inner_count.get(), 1);
         assert_eq!(dispatcher.wheel_target, Some(ElementId::new(30)));
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Ended)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Ended)));
         assert_eq!(new_outer_count.get(), 0);
         assert_eq!(new_inner_count.get(), 2);
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Started)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Started)));
         assert_eq!(new_outer_count.get(), 0);
         assert_eq!(new_inner_count.get(), 3);
     }
@@ -3310,7 +3285,7 @@ mod tests {
         let mut tree = nested_wheel_tree(outer_count.clone(), inner_count.clone());
         let mut dispatcher = EventDispatcher::new();
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Started)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Started)));
         assert_eq!(outer_count.get(), 0);
         assert_eq!(inner_count.get(), 1);
         assert_eq!(dispatcher.wheel_target, Some(ElementId::new(3)));
@@ -3321,7 +3296,7 @@ mod tests {
             .expect("inner test element should exist");
         inner.handles_wheel = false;
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(10, WheelPhase::Moved)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(10.0, WheelPhase::Moved)));
         assert_eq!(outer_count.get(), 1);
         assert_eq!(inner_count.get(), 1);
         assert_eq!(dispatcher.wheel_target, Some(ElementId::new(2)));
@@ -3335,7 +3310,7 @@ mod tests {
             nested_wheel_tree_with_inner_behavior(outer_count.clone(), inner_count.clone(), false);
         let mut dispatcher = EventDispatcher::new();
 
-        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60, WheelPhase::Started)));
+        assert!(dispatcher.dispatch(&mut tree, &wheel_event(60.0, WheelPhase::Started)));
         assert_eq!(outer_count.get(), 0);
         assert_eq!(inner_count.get(), 0);
     }
@@ -3376,8 +3351,8 @@ mod tests {
                 time_ns,
                 id: 7,
                 phase,
-                x: 25,
-                y: 25,
+                x: 25.0,
+                y: 25.0,
                 pressure: None,
                 touch_major: None,
             }],
@@ -3386,7 +3361,7 @@ mod tests {
 
     #[test]
     fn standard_button_releases_activate_after_in_bounds_motion_and_long_holds() {
-        for (x, time_ns) in [(45, 50_000_000), (25, 650_000_000), (45, 650_000_000)] {
+        for (x, time_ns) in [(45.0, 50_000_000), (25.0, 650_000_000), (45.0, 650_000_000)] {
             let (mut tree, mut dispatcher, activations) = button_fixture(false);
             dispatcher.dispatch(&mut tree, &button_touch(TouchPhase::Down, 1));
             let mut moved = button_touch(TouchPhase::Move, 20_000_000);
@@ -3412,7 +3387,7 @@ mod tests {
         dispatcher.dispatch(&mut tree, &button_touch(TouchPhase::Down, 1));
         let mut outside = button_touch(TouchPhase::Move, 20_000_000);
         if let Event::TouchFrame(frame) = &mut outside {
-            frame.changes[0].x = 101;
+            frame.changes[0].x = 101.0;
         }
         dispatcher.dispatch(&mut tree, &outside);
         dispatcher.dispatch(&mut tree, &button_touch(TouchPhase::Move, 30_000_000));
@@ -3446,7 +3421,7 @@ mod tests {
             assert_eq!(activations.get(), before + u32::from(enabled && repeat));
             let mut moved = button_touch(TouchPhase::Move, 20_000_000);
             if let Event::TouchFrame(frame) = &mut moved {
-                frame.changes[0].x = 45;
+                frame.changes[0].x = 45.0;
             }
             dispatcher.dispatch(&mut tree, &moved);
             dispatcher.dispatch(&mut tree, &button_touch(TouchPhase::Up, 650_000_000));
@@ -3523,9 +3498,9 @@ mod tests {
             }
             dispatcher.dispatch(tree, &event);
         };
-        send(&mut tree, TouchPhase::Down, 10);
-        send(&mut tree, TouchPhase::Move, -30);
-        send(&mut tree, TouchPhase::Up, -30);
+        send(&mut tree, TouchPhase::Down, 10.0);
+        send(&mut tree, TouchPhase::Move, -30.0);
+        send(&mut tree, TouchPhase::Up, -30.0);
         assert_eq!(clicks.get(), 0, "panning from a button must not click it");
         let offset = tree
             .root()
@@ -3548,12 +3523,12 @@ mod tests {
         let root = Button::new("touch target").on_click(move || activated.set(activated.get() + 1));
         tree.set_root(root.create_element());
         tree.layout(LayoutConstraints::tight(100.0, 100.0));
-        send(&mut tree, TouchPhase::Down, 10);
-        send(&mut tree, TouchPhase::Cancel, 10);
-        send(&mut tree, TouchPhase::Up, 10);
+        send(&mut tree, TouchPhase::Down, 10.0);
+        send(&mut tree, TouchPhase::Cancel, 10.0);
+        send(&mut tree, TouchPhase::Up, 10.0);
         assert_eq!(clicks.get(), 0);
-        send(&mut tree, TouchPhase::Down, 10);
-        send(&mut tree, TouchPhase::Up, 10);
+        send(&mut tree, TouchPhase::Down, 10.0);
+        send(&mut tree, TouchPhase::Up, 10.0);
         assert_eq!(clicks.get(), 1);
     }
     #[test]
@@ -3585,25 +3560,25 @@ mod tests {
             }
             dispatcher.dispatch(tree, &event);
         };
-        send(&mut tree, &mut dispatcher, TouchPhase::Down, 80);
+        send(&mut tree, &mut dispatcher, TouchPhase::Down, 80.0);
         assert!(
             tree.focused_text_input_state().is_some(),
             "pending contact retains focus"
         );
-        send(&mut tree, &mut dispatcher, TouchPhase::Cancel, 80);
+        send(&mut tree, &mut dispatcher, TouchPhase::Cancel, 80.0);
         assert!(
             tree.focused_text_input_state().is_some(),
             "cancel is not a tap"
         );
-        send(&mut tree, &mut dispatcher, TouchPhase::Down, 80);
-        send(&mut tree, &mut dispatcher, TouchPhase::Move, 40);
-        send(&mut tree, &mut dispatcher, TouchPhase::Up, 40);
+        send(&mut tree, &mut dispatcher, TouchPhase::Down, 80.0);
+        send(&mut tree, &mut dispatcher, TouchPhase::Move, 40.0);
+        send(&mut tree, &mut dispatcher, TouchPhase::Up, 40.0);
         assert!(
             tree.focused_text_input_state().is_some(),
             "scrolling retains focus"
         );
-        send(&mut tree, &mut dispatcher, TouchPhase::Down, 80);
-        send(&mut tree, &mut dispatcher, TouchPhase::Up, 80);
+        send(&mut tree, &mut dispatcher, TouchPhase::Down, 80.0);
+        send(&mut tree, &mut dispatcher, TouchPhase::Up, 80.0);
         assert!(
             tree.focused_text_input_state().is_none(),
             "completed blank tap dismisses editor"
@@ -3615,8 +3590,8 @@ mod tests {
                 anchor_byte: 0
             }
         ));
-        send(&mut tree, &mut dispatcher, TouchPhase::Down, 10);
-        send(&mut tree, &mut dispatcher, TouchPhase::Up, 10);
+        send(&mut tree, &mut dispatcher, TouchPhase::Down, 10.0);
+        send(&mut tree, &mut dispatcher, TouchPhase::Up, 10.0);
         assert!(
             tree.focused_text_input_state().is_some(),
             "editor can be focused again"
@@ -3670,8 +3645,8 @@ mod tests {
             );
             let point = button_center(tree.root().unwrap(), Point::ZERO).unwrap();
             assert!(point.y > 10.0 && point.y < 110.0);
-            let x = point.x as i32;
-            let y = point.y as i32;
+            let x = point.x;
+            let y = point.y;
             if touch {
                 for phase in [TouchPhase::Down, TouchPhase::Up] {
                     let mut event = button_touch(phase, 1);
@@ -3738,7 +3713,7 @@ mod tests {
         };
         let mut down = button_touch(TouchPhase::Down, 1);
         if let Event::TouchFrame(frame) = &mut down {
-            frame.changes[0].y = 185;
+            frame.changes[0].y = 185.0;
         }
         dispatcher.dispatch(&mut tree, &down);
         assert!(

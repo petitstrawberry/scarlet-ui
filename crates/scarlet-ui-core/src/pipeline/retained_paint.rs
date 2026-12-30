@@ -1564,11 +1564,11 @@ mod tests {
         pipeline.render_for_present().unwrap();
         (pipeline, pixels, lists)
     }
-    fn wheel(pipeline: &mut RenderingPipeline, delta: i32) {
+    fn wheel(pipeline: &mut RenderingPipeline, delta: f32) {
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            x: 20,
-            y: 20,
-            delta_x: 0,
+            x: 20.0,
+            y: 20.0,
+            delta_x: 0.0,
             delta_y: delta,
             phase: WheelPhase::Moved,
             source: ScrollSource::Trackpad,
@@ -1617,7 +1617,7 @@ mod tests {
         let (mut retained, pixels, lists) = pipeline(items.clone(), true);
         let (mut direct, expected, _) = pipeline(items, false);
         let original = lists.borrow().clone();
-        for delta in [-4, -4, -160, -160, -160, 80] {
+        for delta in [-4.0, -4.0, -160.0, -160.0, -160.0, 80.0] {
             wheel(&mut retained, delta);
             wheel(&mut direct, delta);
             retained.render_for_present().unwrap();
@@ -1634,13 +1634,13 @@ mod tests {
         let items = State::new(crate::generate_state_id(), (0..100).collect());
         let (mut retained, pixels, _) = pipeline(items.clone(), true);
         let (mut direct, expected, _) = pipeline(items.clone(), false);
-        wheel(&mut retained, -400);
-        wheel(&mut direct, -400);
+        wheel(&mut retained, -400.0);
+        wheel(&mut direct, -400.0);
         retained.render_for_present().unwrap();
         direct.render_for_present().unwrap();
         items.set((200..210).chain(0..100).collect());
-        wheel(&mut retained, -16);
-        wheel(&mut direct, -16);
+        wheel(&mut retained, -16.0);
+        wheel(&mut direct, -16.0);
         retained.render_for_present().unwrap();
         direct.render_for_present().unwrap();
         assert_eq!(pixels.borrow().data(), expected.borrow().data());
@@ -1732,7 +1732,7 @@ mod tests {
             pipeline.render_for_present().unwrap();
             pipelines.push((pipeline, pixels));
         }
-        for delta in [-4, -4, -80, 20] {
+        for delta in [-4.0, -4.0, -80.0, 20.0] {
             for (pipeline, _) in &mut pipelines {
                 wheel(pipeline, delta);
                 pipeline.render_for_present().unwrap();
@@ -1983,7 +1983,7 @@ mod tests {
         ));
         pipelines[1].0.render_for_present().unwrap();
         for (pipeline, _) in &mut pipelines {
-            wheel(pipeline, -2000);
+            wheel(pipeline, -2000.0);
             pipeline.render_for_present().unwrap();
         }
         assert_eq!(

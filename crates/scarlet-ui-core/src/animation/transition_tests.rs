@@ -347,14 +347,14 @@ fn leaving_views_receive_no_input_or_focus() {
         MouseEvent::ButtonPressed {
             button: MouseButton::Left,
             click_count: 1,
-            x: 60,
-            y: 20,
+            x: 60.0,
+            y: 20.0,
         },
         MouseEvent::ButtonReleased {
             button: MouseButton::Left,
             click_count: 1,
-            x: 60,
-            y: 20,
+            x: 60.0,
+            y: 20.0,
         },
     ] {
         pipeline.handle_event(&Event::Mouse(event));

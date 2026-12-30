@@ -95,9 +95,9 @@ impl ContextMenuPopup {
             .get(index)
             .is_some_and(|item| item.enabled_value() && item.action_value() == MenuAction::Item)
     }
-    fn hit(&self, x: i32, y: i32) -> Option<usize> {
+    fn hit(&self, x: f32, y: f32) -> Option<usize> {
         self.renderer
-            .hit_test(x as f32 - self.origin.x, y as f32 - self.origin.y)
+            .hit_test(x - self.origin.x, y - self.origin.y)
             .filter(|index| self.actionable(*index))
     }
     /// The popup as it is drawn, for assistive technology.
@@ -139,7 +139,7 @@ impl ContextMenuPopup {
                     *button != MouseButton::Left
                         || self
                             .renderer
-                            .hit_test(*x as f32 - self.origin.x, *y as f32 - self.origin.y)
+                            .hit_test(*x - self.origin.x, *y - self.origin.y)
                             .is_none(),
                 )
             }
@@ -296,12 +296,12 @@ mod tests {
             WheelPhase::Ended,
             WheelPhase::Cancelled,
         ] {
-            for delta in [0, 1, -40] {
+            for delta in [0.0, 1.0, -40.0] {
                 assert_eq!(
                     popup.handle(&Event::Mouse(MouseEvent::Wheel {
-                        x: 10,
-                        y: 10,
-                        delta_x: 0,
+                        x: 10.0,
+                        y: 10.0,
+                        delta_x: 0.0,
                         delta_y: delta,
                         phase,
                         source: ScrollSource::Trackpad,
@@ -326,8 +326,8 @@ mod tests {
         assert_eq!(
             popup.handle(&Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: 0,
-                y: 0,
+                x: 0.0,
+                y: 0.0,
                 click_count: 1
             })),
             (true, true)
@@ -349,8 +349,8 @@ mod tests {
         assert_eq!(
             popup.handle(&Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 20,
-                y: 15,
+                x: 20.0,
+                y: 15.0,
                 click_count: 1
             })),
             (true, false)
@@ -358,15 +358,15 @@ mod tests {
         assert_eq!(calls.get(), 0);
         popup.handle(&Event::Mouse(MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 20,
-            y: 15,
+            x: 20.0,
+            y: 15.0,
             click_count: 1,
         }));
         assert_eq!(
             popup.handle(&Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: 20,
-                y: 15,
+                x: 20.0,
+                y: 15.0,
                 click_count: 1
             })),
             (true, true)
@@ -466,8 +466,8 @@ mod integration_tests {
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Right,
-                x: 20,
-                y: 20,
+                x: 20.0,
+                y: 20.0,
                 click_count: 1
             }))
         );
@@ -475,8 +475,8 @@ mod integration_tests {
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
-                x: -1,
-                y: -1,
+                x: -1.0,
+                y: -1.0,
                 click_count: 1
             }))
         );
@@ -484,8 +484,8 @@ mod integration_tests {
         assert!(
             pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
-                x: -1,
-                y: -1,
+                x: -1.0,
+                y: -1.0,
                 click_count: 1
             }))
         );
@@ -586,10 +586,10 @@ mod integration_tests {
         pipeline.advance_visual_animations(Duration::from_secs(1));
         assert!(!pipeline.has_visual_animation());
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: 0,
-            delta_y: -40,
-            x: 10,
-            y: 190,
+            delta_x: 0.0,
+            delta_y: -40.0,
+            x: 10.0,
+            y: 190.0,
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         }));

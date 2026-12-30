@@ -293,7 +293,7 @@ fn controls_follow_and_edit_a_part_across_rebuilds() {
     assert_eq!(taken(&builds), 0, "only the controls depend on the form");
 
     // Open the list, then describe everything again with new bindings.
-    let select = |pipeline: &mut RenderingPipeline, x: i32, y: i32| {
+    let select = |pipeline: &mut RenderingPipeline, x: f32, y: f32| {
         for event in [
             crate::event::MouseEvent::ButtonPressed {
                 button: crate::event::MouseButton::Left,
@@ -315,7 +315,7 @@ fn controls_follow_and_edit_a_part_across_rebuilds() {
     let root = pipeline.element_tree().root().unwrap();
     let bounds = select_bounds(root, crate::geometry::Point::ZERO).unwrap();
     let center = bounds.center();
-    select(&mut pipeline, center.x as i32, center.y as i32);
+    select(&mut pipeline, center.x, center.y);
     assert!(read(&mut pipeline).2, "opened");
     title.set("Changed".into());
     pipeline.render_for_present().unwrap();

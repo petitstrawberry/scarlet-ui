@@ -349,7 +349,7 @@ impl WebWindow {
         let pressed = Rc::new(Cell::new(None));
         let clicks = Rc::new(Cell::new(clicks::Clicks::default()));
         let touches = Rc::new(RefCell::new(touch::TouchContacts::default()));
-        let tap = Rc::new(Cell::new(None::<(i32, i32, i32)>));
+        let tap = Rc::new(Cell::new(None::<(i32, f32, f32)>));
         for kind in [
             "pointermove",
             "pointerdown",
@@ -372,13 +372,9 @@ impl WebWindow {
                 if e.pointer_type() != "touch" && !e.is_primary() {
                     return;
                 }
-                let rect = canvas.get_bounding_client_rect();
-                let x = ((e.client_x() as f64 - rect.left()) * canvas.client_width() as f64
-                    / rect.width().max(1.0))
-                .floor() as i32;
-                let y = ((e.client_y() as f64 - rect.top()) * canvas.client_height() as f64
-                    / rect.height().max(1.0))
-                .floor() as i32;
+                let Some((x, y)) = place_in_canvas(&canvas, &e) else {
+                    return;
+                };
                 if kind == "pointerdown" {
                     e.prevent_default(); // DOM focus must follow resolved ScarletUI focus.
                     // Finish pending DOM text before core can switch the focused field.
@@ -724,7 +720,6 @@ impl WebWindow {
         }
         let events = self.events.clone();
         let canvas = self.canvas.clone();
-        let mut remainder = [0.0_f64; 2];
         self.listen("wheel", move |event| {
             let Some(wheel) = event.dyn_ref::<WheelEvent>() else {
                 return;
@@ -750,27 +745,17 @@ impl WebWindow {
             if wheel.shift_key() && delta[0] == 0.0 {
                 delta.swap(0, 1);
             }
-            let mut logical = [0; 2];
-            for axis in 0..2 {
-                let total = delta[axis] + remainder[axis];
-                if total.is_finite() {
-                    logical[axis] = total.round() as i32;
-                    remainder[axis] = (total - f64::from(logical[axis])).clamp(-0.5, 0.5);
-                } else {
-                    remainder[axis] = 0.0;
-                }
-            }
+            // An axis without a finite distance does not move.
+            let logical = delta
+                .map(|distance| distance as f32)
+                .map(|distance| if distance.is_finite() { distance } else { 0.0 });
             wheel.prevent_default();
-            if logical == [0, 0] {
+            if logical == [0.0, 0.0] {
                 return;
             }
-            let rect = canvas.get_bounding_client_rect();
-            let x = ((wheel.client_x() as f64 - rect.left()) * canvas.client_width() as f64
-                / rect.width().max(1.0))
-            .floor() as i32;
-            let y = ((wheel.client_y() as f64 - rect.top()) * canvas.client_height() as f64
-                / rect.height().max(1.0))
-            .floor() as i32;
+            let Some((x, y)) = place_in_canvas(&canvas, wheel) else {
+                return;
+            };
             events
                 .borrow_mut()
                 .push_back(Event::Mouse(MouseEvent::Wheel {
@@ -790,6 +775,29 @@ impl WebWindow {
         })?;
         Ok(())
     }
+}
+
+#[wasm_bindgen]
+extern "C" {
+    /// A mouse event whose place has fractions. `web_sys` cuts them off.
+    #[wasm_bindgen(extends = web_sys::MouseEvent)]
+    type PlacedMouseEvent;
+
+    #[wasm_bindgen(method, getter, structural, js_name = clientX)]
+    fn place_x(this: &PlacedMouseEvent) -> f64;
+
+    #[wasm_bindgen(method, getter, structural, js_name = clientY)]
+    fn place_y(this: &PlacedMouseEvent) -> f64;
+}
+
+/// Where a mouse event is in the canvas, in logical pixels, if it is anywhere.
+fn place_in_canvas(canvas: &HtmlCanvasElement, event: &web_sys::MouseEvent) -> Option<(f32, f32)> {
+    let event = event.unchecked_ref::<PlacedMouseEvent>();
+    let rect = canvas.get_bounding_client_rect();
+    let x = (event.place_x() - rect.left()) * canvas.client_width() as f64 / rect.width().max(1.0);
+    let y = (event.place_y() - rect.top()) * canvas.client_height() as f64 / rect.height().max(1.0);
+    let (x, y) = (x as f32, y as f32);
+    (x.is_finite() && y.is_finite()).then_some((x, y))
 }
 
 fn map_key(key: &str) -> KeyCode {
@@ -900,7 +908,7 @@ impl PlatformWindow for WebWindow {
                 self.menus.borrow_mut().handle(&event)
             };
             if let Event::Mouse(mouse) = &event {
-                let offset = self.menus.borrow().height() as i32;
+                let offset = self.menus.borrow().height();
                 if let Some(exit) = self.hover_handoff.route(mouse, consumed, offset) {
                     // Keep the menu's dirty flag intact: the next poll schedules
                     // its full repaint, after the scene has cleared old hover.
@@ -923,7 +931,7 @@ impl PlatformWindow for WebWindow {
                 }
                 continue;
             }
-            let offset = self.menus.borrow().height() as i32;
+            let offset = self.menus.borrow().height();
             if let Event::Mouse(ref mut mouse) = event {
                 match mouse {
                     MouseEvent::Moved { y, .. }

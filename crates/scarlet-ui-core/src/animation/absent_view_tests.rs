@@ -61,17 +61,17 @@ fn click(pipeline: &mut RenderingPipeline) -> (u32, u32) {
     BELOW.with(|clicks| clicks.set(0));
     ABOVE.with(|clicks| clicks.set(0));
     for event in [
-        MouseEvent::Moved { x: 10, y: 10 },
+        MouseEvent::Moved { x: 10.0, y: 10.0 },
         MouseEvent::ButtonPressed {
             button: MouseButton::Left,
-            x: 10,
-            y: 10,
+            x: 10.0,
+            y: 10.0,
             click_count: 1,
         },
         MouseEvent::ButtonReleased {
             button: MouseButton::Left,
-            x: 10,
-            y: 10,
+            x: 10.0,
+            y: 10.0,
             click_count: 1,
         },
     ] {

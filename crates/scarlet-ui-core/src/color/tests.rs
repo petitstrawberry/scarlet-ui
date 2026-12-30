@@ -74,7 +74,7 @@ impl Host {
         &self.screen
     }
 
-    fn mouse(&mut self, button: MouseButton, x: i32, y: i32) {
+    fn mouse(&mut self, button: MouseButton, x: f32, y: f32) {
         for event in [
             MouseEvent::Moved { x, y },
             MouseEvent::ButtonPressed {
@@ -526,7 +526,7 @@ fn a_context_menu_looks_like_its_view() {
             }
         };
         if inside {
-            host.mouse(MouseButton::Right, 20, 20);
+            host.mouse(MouseButton::Right, 20.0, 20.0);
         }
         assert!(host.pipeline.context_menu_is_open());
         // Beside the label, inside the menu.
