@@ -397,6 +397,31 @@ pub trait PlatformBackend {
     /// Create a new platform window for the supplied request.
     fn create_window(&mut self, request: WindowCreateRequest) -> Result<Box<dyn PlatformWindow>>;
 
+    /// Create a window that keeps its size and position under `key` from one
+    /// run of the application to the next.
+    ///
+    /// What was kept replaces the size and placement of the request. Backends
+    /// for systems where windows do not place themselves ignore the key.
+    fn create_remembered_window(
+        &mut self,
+        request: WindowCreateRequest,
+        _key: &str,
+    ) -> Result<Box<dyn PlatformWindow>> {
+        self.create_window(request)
+    }
+
+    /// Show a notification of the system, and report the outcome to `receipt`
+    /// when it is known. This must not block.
+    fn show_notification(
+        &mut self,
+        _notification: crate::notification::Notification,
+        receipt: crate::notification::NotificationHandle,
+    ) {
+        receipt.complete(Err(crate::notification::NotificationError::Unsupported(
+            "notifications are not available on this system".into(),
+        )));
+    }
+
     /// Drive application ticks inside the native event loop when required by
     /// the window system. A tick returns its next wake delay, or `None` to exit.
     /// The callback receives a backend valid for creating windows in that
@@ -443,6 +468,15 @@ pub trait PlatformWindow: Any {
 
     /// Poll for events (returns None if no events available)
     fn poll_event(&mut self) -> Option<Event>;
+
+    /// Take the next change of a drag of files from another application.
+    ///
+    /// The runner asks after it has handled the events of a cycle. Report where
+    /// the files are as [`FileDrag::Moved`](crate::file_drop::FileDrag::Moved)
+    /// each time that changes, and end with one of the others.
+    fn poll_file_drag(&mut self) -> Option<crate::file_drop::FileDrag> {
+        None
+    }
 
     /// Wait until more events arrive or the timeout expires.
     fn wait_for_event(&mut self, timeout: Duration) {
@@ -685,6 +719,15 @@ pub trait PlatformWindow: Any {
     /// no-op. Window managers remain free to reject the request.
     fn focus(&mut self) -> Result<()> {
         Ok(())
+    }
+
+    /// Ask the user to look at this window, without raising it.
+    ///
+    /// # Returns
+    ///
+    /// Whether the system was asked. `false` where windows cannot do this.
+    fn request_attention(&mut self) -> bool {
+        false
     }
 
     /// Request that the window manager begins an interactive move

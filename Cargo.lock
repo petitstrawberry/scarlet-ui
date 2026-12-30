@@ -2668,6 +2668,7 @@ dependencies = [
  "scarlet-ui-renderer-sgfx",
  "sgfx-backend-wgpu",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
 ]
@@ -2695,7 +2696,10 @@ dependencies = [
  "sgfx",
  "softbuffer",
  "unicode-segmentation",
+ "windows-sys 0.61.2",
  "winit",
+ "x11rb",
+ "zbus",
 ]
 
 [[package]]
