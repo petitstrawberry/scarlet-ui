@@ -677,14 +677,21 @@ pub(super) fn append_frame(
     frame: LoweredFrame<'_>,
 ) -> Result<()> {
     let mut frame = owned_frame(frame);
-    let first = u32::try_from(target.vertex_bytes.len() / PAINT_VERTEX_STRIDE as usize)
-        .map_err(|_| Error::FrameTooComplex)?;
     let needed =
         (target.vertex_bytes.len() + frame.vertex_bytes.len()) / PAINT_VERTEX_STRIDE as usize;
     if needed > MAX_FRAME_VERTICES {
         return Err(encoder.too_complex("vertices", MAX_FRAME_VERTICES, needed));
     }
-    for draw in &mut frame.draws {
+    // Only the draws have an order. Move the fewer vertices behind the others.
+    let moved = if target.vertex_bytes.len() < frame.vertex_bytes.len() {
+        core::mem::swap(&mut target.vertex_bytes, &mut frame.vertex_bytes);
+        &mut target.draws
+    } else {
+        &mut frame.draws
+    };
+    let first = u32::try_from(target.vertex_bytes.len() / PAINT_VERTEX_STRIDE as usize)
+        .map_err(|_| Error::FrameTooComplex)?;
+    for draw in moved {
         if draw.vertex_buffer.is_some() {
             continue;
         }
@@ -694,7 +701,7 @@ pub(super) fn append_frame(
             .checked_add(first)
             .ok_or(Error::FrameTooComplex)?;
     }
-    target.vertex_bytes.extend(frame.vertex_bytes);
+    target.vertex_bytes.extend_from_slice(&frame.vertex_bytes);
     target.draws.extend(frame.draws);
     target.uploads.extend(frame.uploads);
     target.transformed_meshes.extend(frame.transformed_meshes);

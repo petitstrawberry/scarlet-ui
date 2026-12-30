@@ -11,13 +11,16 @@ use crate::color::{Color, ColorPalette};
 use crate::element::{
     ComponentElement, Element, ElementRenderObject, LayoutConstraints, RenderElement,
 };
-use crate::event::{Event, MouseButton, MouseEvent, Phase, TouchGesture, TouchPhase};
-use crate::geometry::{EdgeInsets, Point, Rect, Size};
+use crate::event::{
+    Event, GesturePhase, MouseButton, MouseEvent, Phase, TouchDragAxis, TouchGesture, TouchPhase,
+};
+use crate::geometry::{Affine, EdgeInsets, Point, Rect, Size};
 use crate::graphics;
 use crate::input_environment::InteractionMode;
 use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
+use crate::views::reaction::{self, Mark, Slide, Span};
 use crate::views::style;
 use crate::views::style::Glass;
 use crate::views::{HorizontalSizeClass, WindowSizeClass};
@@ -27,6 +30,10 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::time::Duration;
+
+/// Room between the bar and the face of the selected tab.
+const FACE_INSET: f32 = 3.0;
 
 /// Policy that determines where a [`TabView`] places its tab bar.
 ///
@@ -490,6 +497,10 @@ pub struct TabViewRenderObject {
     selected_index: State<usize>,
     hovered_index: Option<usize>,
     pressed_index: Option<usize>,
+    /// The button went down on a tab, wherever the pointer is now.
+    mouse_down: bool,
+    /// The finger that moves the selection along the bar.
+    dragged_by: Option<u64>,
     touch_pressed: Option<(u64, usize)>,
     tab_bar_height: f32,
     tab_bar_placement: TabBarPlacement,
@@ -506,6 +517,11 @@ pub struct TabViewRenderObject {
     indicator_height: f32,
     material: Option<style::GlassMaterial>,
     size: Size,
+    /// The tab that was marked as selected last.
+    shown_index: usize,
+    slide: Slide,
+    /// The last update can have changed the layout, unlike a frame of motion.
+    was_updated: bool,
 }
 
 impl TabViewRenderObject {
@@ -598,10 +614,15 @@ impl TabViewRenderObject {
         selected_text_color: Color,
     ) -> Self {
         Self {
+            shown_index: selected_index.get(),
+            slide: Slide::default(),
+            was_updated: true,
             labels,
             selected_index,
             hovered_index: None,
             pressed_index: None,
+            mouse_down: false,
+            dragged_by: None,
             touch_pressed: None,
             tab_bar_height,
             tab_bar_placement,
@@ -703,6 +724,157 @@ impl TabViewRenderObject {
         )
     }
 
+    fn selected(&self) -> usize {
+        self.selected_index
+            .get()
+            .min(self.labels.len().saturating_sub(1))
+    }
+
+    fn tab_span(&self, index: usize) -> Span {
+        Span::across(self.tab_rect(index))
+    }
+
+    /// Pick up the mark of the selection.
+    fn grab(&mut self, at: Point) {
+        if let Some(index) = self.tab_index_at(at) {
+            self.hold(index, at);
+        }
+    }
+
+    fn hold(&mut self, index: usize, at: Point) {
+        let home = self.tab_span(self.selected());
+        self.slide.press(home, self.tab_span(index), at.x);
+    }
+
+    /// The tab for what holds the mark. Like with a slider, only the place
+    /// along the bar counts, so that it can go on beside it.
+    fn held_tab_at(&self, at: Point) -> Option<usize> {
+        let last = self.labels.len().checked_sub(1)?;
+        let is_past = |index: &usize| at.x >= self.tab_rect(*index).right();
+        Some((0..last).take_while(is_past).count())
+    }
+
+    /// Let the mark follow the pointer or finger that holds it.
+    fn drag(&mut self, at: Point) {
+        let Some(index) = self.held_tab_at(at) else {
+            return;
+        };
+        // A drag begins with the end of the press.
+        if !self.slide.is_held() {
+            self.hold(index, at);
+        }
+        let first = self.tab_span(0).center;
+        let last = self.tab_span(self.labels.len() - 1).center;
+        let target = Span {
+            center: at.x.clamp(first, last.max(first)),
+            length: self.tab_span(index).length,
+        };
+        self.slide.drag(target, at.x);
+    }
+
+    fn select_at(&mut self, at: Point) -> bool {
+        self.tab_index_at(at)
+            .is_some_and(|index| self.select_index(index))
+    }
+
+    fn select_index(&mut self, index: usize) -> bool {
+        if self.selected_index.get() != index {
+            self.selected_index.set(index);
+        }
+        true
+    }
+
+    /// The face of the selected tab on its way. It fills the bar when it is
+    /// held, but stays inside, since the content next to the bar covers it.
+    fn mark_rect(&self, bar: Rect, mark: Mark) -> Rect {
+        let inset = FACE_INSET * (1.0 - mark.lift);
+        let size = mark.stretched(
+            mark.span.length - 2.0 * inset,
+            self.tab_bar_height - 2.0 * inset,
+        );
+        let height = size.height.min(self.tab_bar_height);
+        let width = size.width.min(bar.size.width);
+        // Local positions start at the view, and the bar can be further in.
+        let local = mark.span.center - self.bar_rect().origin.x;
+        let left = (local - width * 0.5).clamp(0.0, bar.size.width - width);
+        Rect::from_xywh(
+            bar.origin.x + left,
+            bar.origin.y + (self.tab_bar_height - height) * 0.5,
+            width,
+            height,
+        )
+    }
+
+    fn paint_labels(
+        &self,
+        ctx: &mut PaintContext,
+        origin: Point,
+        color: Color,
+        is_shown: impl Fn(Rect) -> bool,
+    ) {
+        for (index, label) in self.labels.iter().enumerate() {
+            let rect = self.tab_rect(index);
+            let left = origin.x + rect.origin.x;
+            if !is_shown(Rect::from_xywh(left, origin.y, rect.size.width, 0.0)) {
+                continue;
+            }
+            let text_y = rect.origin.y + style::control_text_y(self.tab_bar_height, self.font_size);
+            ctx.draw_text(
+                Point::new(
+                    origin.x + rect.origin.x + self.tab_padding,
+                    origin.y + text_y,
+                ),
+                label.clone(),
+                color,
+                self.font_size,
+            );
+        }
+    }
+
+    /// The tabs while the selection is held or on its way.
+    fn paint_moving_tabs(&self, ctx: &mut PaintContext, origin: Point, bar: Rect, mark: Mark) {
+        let face = self.mark_rect(bar, mark);
+        let has_glass = self.material.is_some();
+        let radius = if has_glass {
+            face.size.height * 0.5
+        } else {
+            12.0
+        };
+        let radius = style::radius_for(face, radius);
+        let lens = if has_glass { mark.opacity() } else { 0.0 };
+        self.paint_labels(ctx, origin, self.text_color, |tab| {
+            !reaction::covers(face, tab)
+        });
+        if let Some(material) = self.material {
+            let color = self.background_color.blend_over(material.tint);
+            let bar = (
+                bar,
+                style::radius_for(bar, self.tab_bar_height * 0.5),
+                color,
+            );
+            reaction::paint_lens_body(ctx, face, lens, self.selected_color, bar);
+        } else {
+            ctx.fill_rounded_rect(face, radius, self.selected_color);
+        }
+        let mut labels = PaintContext::new();
+        let color = reaction::lens_label(self.selected_text_color, lens);
+        self.paint_labels(&mut labels, origin, color, |tab| {
+            tab.left() < face.right() && tab.right() > face.left()
+        });
+        let scale = if has_glass {
+            reaction::lens_scale(mark.lift)
+        } else {
+            1.0
+        };
+        ctx.push_rounded_clip(face, radius);
+        ctx.draw_transformed(
+            Affine::scale_rotate(scale, scale, 0.0, face.center()),
+            labels.into_display_list(),
+        );
+        ctx.pop_clip();
+        reaction::paint_lens(ctx, face, lens);
+    }
+
     fn tab_index_at(&self, point: Point) -> Option<usize> {
         if !Rect::new(Point::ZERO, self.size).contains(point) {
             return None;
@@ -716,12 +888,41 @@ impl TabViewRenderObject {
     }
 }
 
+impl TabViewRenderObject {
+    /// A finger that began on the tabs moves along them.
+    fn handle_drag(&mut self, id: u64, phase: GesturePhase, at: Point) -> bool {
+        if phase == GesturePhase::Started
+            && self.dragged_by.is_none()
+            && self.tab_index_at(at).is_some()
+        {
+            self.dragged_by = Some(id);
+        }
+        if self.dragged_by != Some(id) {
+            return false;
+        }
+        match phase {
+            GesturePhase::Started | GesturePhase::Moved => {
+                self.drag(at);
+                self.touch_pressed = self.held_tab_at(at).map(|index| (id, index));
+            }
+            GesturePhase::Ended | GesturePhase::Cancelled => {
+                self.dragged_by = None;
+                self.touch_pressed = None;
+                self.slide.release();
+                if phase == GesturePhase::Ended
+                    && let Some(index) = self.held_tab_at(at)
+                {
+                    self.select_index(index);
+                }
+            }
+        }
+        true
+    }
+}
+
 impl ElementRenderObject for TabViewRenderObject {
     fn accessibility(&self) -> Option<AccessibilityInfo> {
-        let selected = self
-            .selected_index
-            .get()
-            .min(self.labels.len().saturating_sub(1));
+        let selected = self.selected();
         let mut bar = AccessibilityPart::new(
             1,
             self.bar_rect(),
@@ -764,6 +965,7 @@ impl ElementRenderObject for TabViewRenderObject {
             finite_tab_axis(constraints.min_height, constraints.max_height),
         );
         self.resolve_tab_bar_position();
+        self.was_updated = false;
         self.size
     }
 
@@ -807,6 +1009,7 @@ impl ElementRenderObject for TabViewRenderObject {
                         let next = pressed.map(|index| (change.id, index));
                         if self.touch_pressed.is_none() {
                             self.touch_pressed = next;
+                            self.grab(Point::new(change.x as f32, change.y as f32));
                             next.is_some()
                         } else {
                             false
@@ -815,6 +1018,7 @@ impl ElementRenderObject for TabViewRenderObject {
                     TouchPhase::Up | TouchPhase::Cancel => {
                         if self.touch_pressed.is_some_and(|(id, _)| id == change.id) {
                             self.touch_pressed = None;
+                            self.slide.release();
                             true
                         } else {
                             false
@@ -829,18 +1033,25 @@ impl ElementRenderObject for TabViewRenderObject {
                     .is_some_and(|(pressed_id, _)| pressed_id == *id)
                 {
                     self.touch_pressed = None;
+                    self.slide.release();
                     return true;
                 }
                 return false;
             }
-            Event::TouchGesture(TouchGesture::Tap { x, y, .. }) => {
-                if let Some(index) = self.tab_index_at(Point::new(*x as f32, *y as f32)) {
-                    if self.selected_index.get() != index {
-                        self.selected_index.set(index);
-                    }
-                    return true;
-                }
-                return false;
+            Event::TouchGesture(TouchGesture::Drag {
+                id,
+                phase: drag,
+                x,
+                y,
+                ..
+            }) => {
+                return self.handle_drag(*id, *drag, Point::new(*x as f32, *y as f32));
+            }
+            // Whoever watches the lens for a while chooses as well.
+            Event::TouchGesture(
+                TouchGesture::Tap { x, y, .. } | TouchGesture::LongPress { x, y, .. },
+            ) => {
+                return self.select_at(Point::new(*x as f32, *y as f32));
             }
             _ => {}
         }
@@ -851,16 +1062,22 @@ impl ElementRenderObject for TabViewRenderObject {
 
         match *mouse_event {
             MouseEvent::Moved { x, y } | MouseEvent::Entered { x, y } => {
+                if self.mouse_down {
+                    self.drag(Point::new(x as f32, y as f32));
+                }
                 let hovered = self.tab_index_at(Point::new(x as f32, y as f32));
-                let changed = hovered != self.hovered_index;
+                let mut changed = hovered != self.hovered_index;
                 self.hovered_index = hovered;
+                if self.mouse_down {
+                    let held = self.held_tab_at(Point::new(x as f32, y as f32));
+                    changed |= self.pressed_index != held;
+                    self.pressed_index = held;
+                }
                 changed
             }
             MouseEvent::Exited { .. } => {
-                let changed = self.hovered_index.is_some() || self.pressed_index.is_some();
-                self.hovered_index = None;
-                self.pressed_index = None;
-                changed
+                // A mark that is held stays so.
+                self.hovered_index.take().is_some()
             }
             MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
@@ -871,26 +1088,33 @@ impl ElementRenderObject for TabViewRenderObject {
                 let pressed = self.tab_index_at(Point::new(x as f32, y as f32));
                 let changed = pressed != self.pressed_index;
                 self.pressed_index = pressed;
+                self.mouse_down = pressed.is_some();
+                self.grab(Point::new(x as f32, y as f32));
                 changed
             }
             MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
                 ..
-            } => self.pressed_index.take().is_some(),
+            } => {
+                self.mouse_down = false;
+                self.slide.release();
+                self.pressed_index.take().is_some()
+            }
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
                 x,
                 y,
                 ..
             } => {
-                let was_pressed = self.pressed_index.take();
-                if let Some(index) = self.tab_index_at(Point::new(x as f32, y as f32)) {
-                    if self.selected_index.get() != index {
-                        self.selected_index.set(index);
-                    }
-                    return true;
+                let at = Point::new(x as f32, y as f32);
+                let was_pressed = self.pressed_index.take().is_some();
+                self.slide.release();
+                if core::mem::take(&mut self.mouse_down)
+                    && let Some(index) = self.held_tab_at(at)
+                {
+                    return self.select_index(index);
                 }
-                was_pressed.is_some()
+                self.select_at(at) || was_pressed
             }
             _ => false,
         }
@@ -949,11 +1173,17 @@ impl ElementRenderObject for TabViewRenderObject {
 
         // Keep visual selection aligned with active_content when external state
         // briefly points beyond a shortened tab collection.
-        let selected = self
-            .selected_index
-            .get()
-            .min(self.labels.len().saturating_sub(1));
-        for (index, label) in self.labels.iter().enumerate() {
+        let selected = self.selected();
+        let mark = self.slide.mark();
+        if let Some(mark) = mark {
+            self.paint_moving_tabs(ctx, origin, bar, mark);
+        }
+        let resting = if mark.is_none() {
+            &self.labels[..]
+        } else {
+            &[]
+        };
+        for (index, label) in resting.iter().enumerate() {
             let local_rect = self.tab_rect(index);
             let rect = Rect::from_xywh(
                 origin.x + local_rect.origin.x,
@@ -961,7 +1191,7 @@ impl ElementRenderObject for TabViewRenderObject {
                 local_rect.size.width,
                 local_rect.size.height,
             );
-            let inset = 3.0_f32;
+            let inset = FACE_INSET;
             let inset_x = inset.min(rect.size.width * 0.5);
             let inset_y = inset.min(rect.size.height * 0.5);
             let face = Rect::from_xywh(
@@ -1042,7 +1272,13 @@ impl ElementRenderObject for TabViewRenderObject {
             );
         }
         if selected < self.labels.len() && indicator_height > 0.0 && self.indicator_color.a > 0.0 {
-            let selected_rect = self.tab_rect(selected);
+            let selected_rect = mark.map_or_else(
+                || self.tab_rect(selected),
+                |mark| {
+                    let left = mark.span.center - mark.span.length * 0.5;
+                    Rect::from_xywh(left, 0.0, mark.span.length, 0.0)
+                },
+            );
             ctx.fill_rect(
                 Rect::from_xywh(
                     origin.x + selected_rect.origin.x,
@@ -1073,8 +1309,19 @@ impl ElementRenderObject for TabViewRenderObject {
             return crate::element::UpdateResult::Replaced;
         };
 
-        self.labels = content.tabs.labels();
+        let labels = content.tabs.labels();
+        let from = self.tab_span(self.shown_index);
+        let same_tabs = self.labels == labels && self.tab_bar_height == content.tabs.tab_bar_height;
+        self.labels = labels;
         self.selected_index = content.tabs.selected_index_state().clone();
+        let selected = self.selected();
+        if !same_tabs {
+            self.slide.finish();
+        } else if self.shown_index != selected && self.size.width > 0.0 {
+            self.slide.start(from, self.tab_span(selected));
+        }
+        self.shown_index = selected;
+        self.was_updated = true;
         self.tab_bar_height = content.tabs.tab_bar_height;
         self.tab_bar_placement = content.tabs.tab_bar_placement;
         self.tab_padding = content.tabs.tab_padding;
@@ -1102,7 +1349,39 @@ impl ElementRenderObject for TabViewRenderObject {
     }
 
     fn update_needs_layout(&self) -> bool {
-        true
+        self.was_updated
+    }
+
+    // The content next to the bar stays as it is while the selection moves.
+    fn update_needs_subtree_paint(&self) -> bool {
+        self.was_updated
+    }
+
+    fn self_paint_bounds(&self, origin: Point) -> Option<Rect> {
+        Some(Rect::from_xywh(
+            origin.x,
+            origin.y + self.tab_bar_origin_y(),
+            self.size.width,
+            self.tab_bar_height,
+        ))
+    }
+
+    fn has_visual_animation(&self) -> bool {
+        self.slide.is_moving()
+    }
+
+    fn advance_visual_animation(&mut self, elapsed: Duration) -> bool {
+        self.was_updated = false;
+        let home = self.tab_span(self.selected());
+        self.slide.advance(elapsed, home)
+    }
+
+    fn finish_visual_animation(&mut self) -> bool {
+        self.slide.finish()
+    }
+
+    fn touch_drag_axis(&self, at: Point) -> Option<TouchDragAxis> {
+        self.tab_index_at(at).map(|_| TouchDragAxis::Horizontal)
     }
 
     fn render(&mut self) {
@@ -1268,6 +1547,23 @@ mod tests {
             Phase::Target,
         ));
         assert_eq!(selected.get(), 1);
+    }
+
+    #[test]
+    fn a_finger_that_rests_on_a_tab_selects_it_as_well() {
+        let content = TabViewContent {
+            tabs: TabView::new(vec![
+                TabItem::new("Mixer", Spacer::new),
+                TabItem::new("Editor", Spacer::new),
+            ]),
+        };
+        let mut tabs = tab_render_object(&content);
+        tabs.layout(LayoutConstraints::tight(300.0, 180.0));
+        let at = tabs.tab_rect(1).center();
+        let (x, y) = (at.x as i32, at.y as i32);
+        let gesture = TouchGesture::LongPress { id: 1, x, y };
+        assert!(tabs.handle_event(&Event::TouchGesture(gesture), Phase::Target));
+        assert_eq!(tabs.selected(), 1);
     }
 
     #[test]

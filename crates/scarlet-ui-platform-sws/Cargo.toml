@@ -31,7 +31,7 @@ scarlet-ui-renderer-sgfx = { path = "../scarlet-ui-renderer-sgfx", default-featu
 
 [target.'cfg(target_os = "scarlet")'.dependencies]
 scarlet-std = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", package = "scarlet-std", optional = true }
-sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "03505010fdc6b502b4104d51a2f3962a3462e7d4", package = "sgfx", default-features = false, features = ["backend-dynamic"] }
+sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "570855384f6a75ebd8f23d84dca29c6de65bdbb3", package = "sgfx", default-features = false, features = ["backend-dynamic"] }
 sws-client = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", package = "sws-client", default-features = false }
 sws-protocol = { git = "https://github.com/petitstrawberry/Scarlet", rev = "b0527aaccc1a08e2e9a7899a5f9302628de9c29a", package = "sws-protocol", default-features = false }
 

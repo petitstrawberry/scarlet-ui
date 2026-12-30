@@ -141,6 +141,36 @@ impl From<Vec<Footprint>> for Footprints {
 /// How many changes among the commands of a recording are kept apart.
 const MAX_SEPARATE_CHANGES: usize = 16;
 
+/// Whether two commands draw the same at the same place.
+fn draws_same(a: &PaintCommand, b: &PaintCommand) -> bool {
+    match (a, b) {
+        (
+            PaintCommand::DrawDisplayList { origin: p, list: a },
+            PaintCommand::DrawDisplayList { origin: q, list: b },
+        ) => p == q && (Arc::ptr_eq(a, b) || a.identity() == b.identity()),
+        _ => a == b && !a.has_live_content(),
+    }
+}
+
+/// How much later the children that stay are in `new` than in `old`. A list
+/// that shows other rows loses some at one end and gets some at the other.
+fn slide(old: &[PaintCommand], new: &[PaintCommand]) -> Option<isize> {
+    /// The rows at an end may have changed as well.
+    const TRIED: usize = 4;
+    let find = |from: &[PaintCommand], to: &[PaintCommand]| {
+        from.iter()
+            .take(TRIED)
+            .enumerate()
+            .find_map(|(i, command)| {
+                matches!(command, PaintCommand::DrawDisplayList { .. })
+                    .then(|| to.iter().position(|other| draws_same(command, other)))
+                    .flatten()
+                    .map(|j| j as isize - i as isize)
+            })
+    };
+    (find(old, new).or_else(|| find(new, old).map(|shift| -shift))).filter(|shift| *shift != 0)
+}
+
 fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     let (x, y) = (a.left().max(b.left()), a.top().max(b.top()));
     let (r, b) = (a.right().min(b.right()), a.bottom().min(b.bottom()));
@@ -216,7 +246,7 @@ fn command_lens(c: &PaintCommand, reads: PaintRegion, scale: u32) -> Option<Lens
                 ..
             },
             PaintRegion::Rect(reads),
-        ) if *refraction > 0. && corner_radius.is_finite() => {
+        ) if (0. ..=1.).contains(refraction) && *refraction > 0. && corner_radius.is_finite() => {
             let bezel = crate::glass::glass_bezel(*rect, *corner_radius);
             // A mesh of the material mixes both directions beyond its corners.
             let mixed = crate::glass::glass_shift(corner_radius.max(0.), bezel);
@@ -712,7 +742,12 @@ impl DisplayList {
     // Match immutable children before descending. A translated unchanged scroll
     // picture contributes its old/new bounds without atomizing every control.
     // Changed children still recurse, preserving localized revision damage.
-    fn hierarchical_damage(&self, previous: &Self, scale: u32) -> Option<Option<Vec<Rect>>> {
+    fn hierarchical_damage(
+        &self,
+        previous: &Self,
+        scale: u32,
+        area: Option<Rect>,
+    ) -> Option<Option<Vec<Rect>>> {
         let (new, old) = (&self.context.commands, &previous.context.commands);
         if new.len() != old.len()
             || !self.context.buffers.is_empty()
@@ -721,7 +756,7 @@ impl DisplayList {
             return None;
         }
         let key = ExtentKey::current(scale);
-        let mut clips = Vec::new();
+        let mut clips = Vec::from_iter(area);
         let mut damage = Vec::new();
         // A fade changes only the opacity, and with it all that follows.
         let (mut opacity, mut old_opacity) = (1.0, 1.0);
@@ -778,7 +813,11 @@ impl DisplayList {
             ) = (a, b)
             {
                 if p == q {
-                    let Some(changes) = a.damage_since(b, scale) else {
+                    // Without a look into each child of a long list.
+                    if Arc::ptr_eq(a, b) {
+                        continue;
+                    }
+                    let Some(changes) = a.damage_shown(b, *p, scale, &clips, area.is_some()) else {
                         return Some(None);
                     };
                     for r in changes {
@@ -846,17 +885,16 @@ impl DisplayList {
 
     /// Changes where commands were added, removed or moved among others that stay
     /// where they are. Return `None` if that takes a look at each of them.
-    fn sequence_damage(&self, previous: &Self, scale: u32) -> Option<Option<Vec<Rect>>> {
+    fn sequence_damage(
+        &self,
+        previous: &Self,
+        scale: u32,
+        area: Option<Rect>,
+    ) -> Option<Option<Vec<Rect>>> {
         if !self.context.buffers.is_empty() || !previous.context.buffers.is_empty() {
             return None;
         }
-        let same = |(a, b): &(&PaintCommand, &PaintCommand)| match (a, b) {
-            (
-                PaintCommand::DrawDisplayList { origin: p, list: a },
-                PaintCommand::DrawDisplayList { origin: q, list: b },
-            ) => p == q && a.identity() == b.identity(),
-            _ => a == b && !a.has_live_content(),
-        };
+        let same = |(a, b): &(&PaintCommand, &PaintCommand)| draws_same(a, b);
         let (new, old) = (&self.context.commands[..], &previous.context.commands[..]);
         let before = new.iter().zip(old).take_while(same).count();
         let (common, new, old) = (&new[..before], &new[before..], &old[before..]);
@@ -876,7 +914,7 @@ impl DisplayList {
         if changed.iter().any(|commands| commands.iter().any(stateful)) {
             return None;
         }
-        let mut clips = Vec::new();
+        let mut clips = Vec::from_iter(area);
         for command in common {
             match command {
                 PaintCommand::PushClip { rect, .. } => clips.push(*rect),
@@ -892,24 +930,49 @@ impl DisplayList {
         // children in the same order can be compared with one another.
         let mut replaced: [Vec<usize>; 2] = Default::default();
         let [old, new] = changed;
-        // Among commands that were only replaced, those that stay are skipped.
-        let stays = |i: usize| old.len() == new.len() && same(&(&old[i], &new[i]));
-        let staying = (0..old.len()).filter(|i| stays(*i)).collect::<Vec<_>>();
+        // Among commands that were only replaced, or that others came before or
+        // went from before, those that stay are skipped.
+        let staying_at = |shift: isize| {
+            (0..old.len())
+                .filter(|i| {
+                    i.checked_add_signed(shift)
+                        .and_then(|j| new.get(j))
+                        .is_some_and(|new| same(&(&old[*i], new)))
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut shift = 0;
+        let mut staying = staying_at(0);
+        if staying.len() < old.len() / 2
+            && let Some(found) = slide(old, new)
+        {
+            let moved = staying_at(found);
+            if moved.len() > staying.len() {
+                (shift, staying) = (found, moved);
+            }
+        }
         if old.len().max(new.len()) - staying.len() <= MAX_SEPARATE_CHANGES {
             let mut next = 0;
             for (i, command) in old.iter().enumerate() {
                 if !staying.is_empty() {
-                    next = i;
+                    let Some(place) = i.checked_add_signed(shift).filter(|j| *j < new.len()) else {
+                        continue;
+                    };
+                    next = place;
                 }
                 if staying.binary_search(&i).is_ok() {
                     replaced[0].push(i);
-                    replaced[1].push(i);
+                    replaced[1].push(next);
                     continue;
                 }
                 let PaintCommand::DrawDisplayList { origin, list } = command else {
                     continue;
                 };
-                let last = if staying.is_empty() { new.len() } else { i + 1 };
+                let last = if staying.is_empty() {
+                    new.len()
+                } else {
+                    next + 1
+                };
                 let found = new[next..last]
                     .iter()
                     .enumerate()
@@ -922,7 +985,8 @@ impl DisplayList {
                 let Some((j, new)) = found else {
                     continue;
                 };
-                let Some(changes) = new.damage_since(list, scale) else {
+                let changes = new.damage_shown(list, *origin, scale, &clips, area.is_some());
+                let Some(changes) = changes else {
                     return Some(None);
                 };
                 damage.extend(changes.into_iter().filter_map(|rect| {
@@ -983,6 +1047,64 @@ impl DisplayList {
     /// Local changes between immutable revisions, before dependency propagation.
     /// Unknown coverage returns None: callers must repaint the complete picture.
     pub fn damage_since(&self, previous: &DisplayList, scale: u32) -> Option<Vec<Rect>> {
+        self.damage_in(previous, scale, None)
+    }
+
+    /// Those of the changes that [`damage_since`](Self::damage_since) finds that
+    /// reach into `area`, in local coordinates. Others may be left out, and are
+    /// if that saves work.
+    pub fn damage_since_within(
+        &self,
+        previous: &DisplayList,
+        scale: u32,
+        area: Rect,
+    ) -> Option<Vec<Rect>> {
+        self.damage_in(previous, scale, Some(area))
+    }
+
+    /// The changes of a child at `origin`, where `clips` leave something of it.
+    fn damage_shown(
+        &self,
+        previous: &Self,
+        origin: Point,
+        scale: u32,
+        clips: &[Rect],
+        limited: bool,
+    ) -> Option<Vec<Rect>> {
+        if self.identity() == previous.identity() {
+            return Some(Vec::new());
+        }
+        if !limited {
+            return self.damage_in(previous, scale, None);
+        }
+        let shown = clips.iter().copied().reduce(|a, b| {
+            // An empty intersection has no place, but nothing is in it either.
+            intersect(a, b).unwrap_or(Rect::from_xywh(0., 0., 0., 0.))
+        });
+        let area = shown.map(|area| {
+            let place = Point::new(area.left() - origin.x, area.top() - origin.y);
+            Rect::new(place, area.size)
+        });
+        // The extent of a long list costs a look at each of its children, which
+        // finding its changes does anyway.
+        if let Some(area) = area {
+            let key = ExtentKey::current(scale);
+            let hidden = |list: &Self| {
+                list.context.commands.len() <= MAX_SEPARATE_CHANGES
+                    && match list.cached_write_bounds(key) {
+                        PaintRegion::Rect(rect) => intersect(rect, area).is_none(),
+                        PaintRegion::Empty => true,
+                        PaintRegion::Unknown => false,
+                    }
+            };
+            if hidden(self) && hidden(previous) {
+                return Some(Vec::new());
+            }
+        }
+        self.damage_in(previous, scale, area)
+    }
+
+    fn damage_in(&self, previous: &Self, scale: u32, area: Option<Rect>) -> Option<Vec<Rect>> {
         if self.identity() == previous.identity() {
             return Some(Vec::new());
         }
@@ -991,10 +1113,27 @@ impl DisplayList {
         if !self.restores_state || !previous.restores_state {
             return None;
         }
-        if let Some(damage) = self.hierarchical_damage(previous, scale) {
+        // Comparing the first with the first, and so on, would find every row
+        // of a list changed that shows as many as before, but others.
+        let (new, old) = (&self.context.commands, &previous.context.commands);
+        let moved = |(new, old): (&PaintCommand, &PaintCommand)| {
+            matches!((new, old), (
+                PaintCommand::DrawDisplayList { origin: p, .. },
+                PaintCommand::DrawDisplayList { origin: q, .. },
+            ) if p != q)
+        };
+        if new.len() == old.len()
+            && let Some(start) = new.iter().zip(old).position(|(a, b)| !draws_same(a, b))
+            && moved((&new[start], &old[start]))
+            && slide(&old[start..], &new[start..]).is_some()
+            && let Some(damage) = self.sequence_damage(previous, scale, area)
+        {
             return damage;
         }
-        if let Some(damage) = self.sequence_damage(previous, scale) {
+        if let Some(damage) = self.hierarchical_damage(previous, scale, area) {
+            return damage;
+        }
+        if let Some(damage) = self.sequence_damage(previous, scale, area) {
             return damage;
         }
         let mut old = Vec::new();
@@ -1080,6 +1219,43 @@ mod tests {
         );
     }
     #[test]
+    fn a_list_that_shows_other_rows_damages_only_those_at_its_ends() {
+        let rows = (0..60)
+            .map(|i| block(20. + i as f32, Color::BLUE))
+            .collect::<Vec<_>>();
+        let changed = block(200., Color::GREEN);
+        let show = |shown: core::ops::Range<usize>, change: Option<usize>| {
+            let mut paint = PaintContext::new();
+            paint.push_clip(r(0., 0., 300., 2000.));
+            for i in shown {
+                let row = change.map_or(&rows[i], |at| if at == i { &changed } else { &rows[i] });
+                paint.draw_display_list(Point::new(0., i as f32 * 20.), row.clone());
+            }
+            paint.pop_clip();
+            paint.into_display_list()
+        };
+        for (old, new) in [
+            (0..40, 3..43),
+            (3..43, 0..40),
+            (5..45, 5..50),
+            (5..45, 2..48),
+        ] {
+            for change in [None, Some(20)] {
+                let old_scene = show(old.clone(), None);
+                let damage = show(new.clone(), change)
+                    .damage_since(&old_scene, 1000)
+                    .unwrap();
+                let is_changed =
+                    |i: usize| old.contains(&i) != new.contains(&i) || change == Some(i);
+                for i in 0..60 {
+                    let row = r(0., i as f32 * 20., 20., 14.);
+                    let is_damaged = damage.iter().any(|rect| intersect(*rect, row).is_some());
+                    assert_eq!(is_damaged, is_changed(i), "row {i} of {old:?} -> {new:?}");
+                }
+            }
+        }
+    }
+    #[test]
     fn damage_covers_every_changed_pixel_of_a_changed_sequence() {
         let mut seed = 7u32;
         let mut random = move |n: usize| {
@@ -1124,19 +1300,24 @@ mod tests {
             }
             let new = record(&items);
             let damage = new.damage_since(&old, 1000).unwrap();
+            let area = r(random(60) as f32, random(80) as f32, 30., 30.);
+            let within = new.damage_since_within(&old, 1000, area).unwrap();
             let draw = |list: &DisplayList| {
                 let mut renderer = CpuPaintRenderer::new(Size::new(100., 120.), 1000, Color::WHITE);
                 renderer.execute(list.context());
                 renderer.buffer().as_slice().to_vec()
             };
             for (i, (a, b)) in draw(&old).iter().zip(&draw(&new)).enumerate() {
-                let (x, y) = ((i % 100) as f32, (i / 100) as f32);
+                let pixel = r((i % 100) as f32, (i / 100) as f32, 1., 1.);
+                let covers =
+                    |damage: &[Rect]| damage.iter().any(|d| intersect(*d, pixel).is_some());
                 assert!(
-                    a == b
-                        || damage
-                            .iter()
-                            .any(|d| intersect(*d, r(x, y, 1., 1.)).is_some()),
-                    "round {round}: ({x}, {y}) changed outside {damage:?}"
+                    a == b || covers(&damage),
+                    "round {round}: {pixel:?} changed outside {damage:?}"
+                );
+                assert!(
+                    a == b || intersect(pixel, area).is_none() || covers(&within),
+                    "round {round}: {pixel:?} changed in {area:?}, but outside {within:?}"
                 );
             }
         }
@@ -1161,6 +1342,27 @@ mod tests {
             changes.iter().all(|rect| rect.bottom() < 15.),
             "{changes:?}"
         );
+    }
+    #[test]
+    fn changes_of_children_outside_an_area_are_left_out() {
+        let scene = |color: Color| {
+            let mut rows = PaintContext::new();
+            for row in 0..100 {
+                rows.draw_display_list(Point::new(0., row as f32 * 20.), block(10., color));
+            }
+            let mut scene = PaintContext::new();
+            // Scrolled by ten rows.
+            scene.push_clip(r(0., 10., 100., 60.));
+            scene.draw_display_list(Point::new(0., -190.), rows.into_display_list());
+            scene.pop_clip();
+            scene.into_display_list()
+        };
+        let (old, new) = (scene(Color::RED), scene(Color::BLUE));
+        let changes = |area| new.damage_since_within(&old, 1000, area).unwrap();
+        // Each has two, what was there and what is.
+        assert_eq!(changes(r(0., 0., 100., 100.)).len(), 6);
+        assert_eq!(changes(r(0., 30., 100., 10.)).len(), 2);
+        assert!(changes(r(0., 80., 100., 10.)).is_empty());
     }
     #[test]
     fn a_change_on_glass_needs_only_what_the_glass_shows_there() {

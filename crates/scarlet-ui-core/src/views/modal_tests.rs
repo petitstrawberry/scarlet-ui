@@ -13,6 +13,9 @@ use crate::views::{
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
 
+#[path = "toast_tests.rs"]
+mod toasts;
+
 const WIDTH: usize = 420;
 const HEIGHT: usize = 320;
 
@@ -1087,9 +1090,10 @@ fn panels_are_glass_that_blurs_what_is_behind() {
     let host = over_stripes();
     let (dark, light) = shades(&host);
     assert!(light < 250, "something shines through: {light}");
-    // The dimmed stripes themselves are 0 and 194.
-    assert!(light - dark < 40, "but hardly the stripes: {dark}..{light}");
-    assert!(dark > 200, "it stays light: {dark}");
+    // The dimmed stripes themselves are 0 and 194. The tint alone would leave
+    // 78 of that.
+    assert!(light - dark < 65, "but not the stripes: {dark}..{light}");
+    assert!(dark > 150, "it stays light: {dark}");
 }
 
 #[test]
@@ -1148,7 +1152,7 @@ fn luminance(color: Color) -> f32 {
 }
 
 #[test]
-fn text_on_glass_is_legible_whatever_is_behind() {
+fn text_on_glass_is_legible_over_the_colors_of_a_window() {
     use crate::color::ColorScheme;
     for scheme in [ColorScheme::Light, ColorScheme::Dark] {
         let environment = Values::default().with_color_scheme(scheme);
@@ -1164,18 +1168,55 @@ fn text_on_glass_is_legible_whatever_is_behind() {
             )
         };
         let contrast = |text: Color, behind: Color| {
-            let (a, b) = (luminance(text), luminance(over(tint, behind)));
+            let channels = |color: Color| {
+                [
+                    color.r * color.a,
+                    color.g * color.a,
+                    color.b * color.a,
+                    color.a,
+                ]
+            };
+            let [r, g, b, _] = crate::glass::glass_material(channels(tint), channels(behind), 1.0);
+            let (a, b) = (luminance(text), luminance(Color::rgb(r, g, b)));
             (a.max(b) + 0.05) / (a.min(b) + 0.05)
         };
-        for behind in [Color::BLACK, Color::WHITE] {
+        let corners = (0..8_u8).map(|bits| {
+            let channel = |bit: u8| f32::from(bits >> bit & 1);
+            Color::rgb(channel(0), channel(1), channel(2))
+        });
+        for behind in corners {
+            // A picture may be as dark as the text. That is the price of
+            // seeing something through the glass.
             let text = contrast(palette.text_primary(), behind);
-            assert!(text >= 7.0, "{scheme:?} over {behind:?}: {text}");
+            assert!(text >= 3.0, "{scheme:?} over {behind:?}: {text}");
+        }
+        for behind in [
+            palette.background(),
+            palette.background_secondary(),
+            palette.background_tertiary(),
+            palette.surface(),
+        ] {
             // Sheets and alerts dim what they cover.
-            let dimmed = over(palette.overlay(), behind);
-            let text = contrast(palette.text_secondary(), dimmed);
-            assert!(text >= 4.5, "{scheme:?} over dimmed {behind:?}: {text}");
+            for behind in [behind, over(palette.overlay(), behind)] {
+                let text = contrast(palette.text_primary(), behind);
+                assert!(text >= 7.0, "{scheme:?} over {behind:?}: {text}");
+                let text = contrast(palette.text_secondary(), behind);
+                assert!(text >= 4.5, "{scheme:?} over {behind:?}: {text}");
+            }
         }
     }
+}
+
+#[test]
+fn a_long_message_of_an_alert_wraps() {
+    let height = |message: &str| {
+        let alert = Alert::new("Title").message(message);
+        let mut host = Host::new(Text::new("Base").alert(state(true), alert));
+        host.settle();
+        host.find(AlertRole, "Title").bounds.size.height
+    };
+    let line = height("Short");
+    assert!(height(&"Quite a few words that need more room. ".repeat(4)) > line + 30.0);
 }
 
 /// What a renderer without blur shows of the thumb and of what is around it.

@@ -2,6 +2,7 @@
 //!
 //! Toggle is a switch control that can be on or off.
 
+use crate::animation::{Animatable, Animated, Animation};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, RenderElement};
@@ -9,11 +10,13 @@ use crate::geometry::{EdgeInsets, Offset, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, State};
 use crate::view::View;
+use crate::views::motion;
 use crate::views::style::{self, SurfaceRole};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::time::Duration;
 
 /// Toggle View - on/off switch
 #[derive(Clone)]
@@ -68,6 +71,7 @@ impl View for Toggle {
         Box::new(RenderElement::new(self.clone(), {
             let mut object = ToggleRenderObject::new(self.is_on.get());
             object.enabled = self.enabled;
+            object.animates = true;
             object
         }))
     }
@@ -93,6 +97,12 @@ pub struct ToggleRenderObject {
     activation_key: Option<crate::event::KeyCode>,
     hovered: bool,
     pressed: crate::views::press::PressSources,
+    /// Where the thumb is, from 0 for off to 1 for on.
+    slide: Animated<f32>,
+    /// How far the thumb has grown under a press.
+    held: Animated<f32>,
+    /// Only a view is given time to move. Other users see each state at once.
+    animates: bool,
     size: Size,
     buffer: Option<Buffer>,
 }
@@ -138,15 +148,24 @@ impl ToggleRenderObject {
         self.focused
     }
 
+    /// Let the picture follow the state.
+    fn follow(&mut self) {
+        let motion = |animation| self.animates.then_some(animation);
+        let slide = Animation::spring(Duration::from_millis(260), 0.8);
+        let end = if self.is_on { 1.0 } else { 0.0 };
+        motion::move_to(&mut self.slide, end, motion(slide));
+        let pressed = self.pressed.is_pressed();
+        let held = if pressed { 1.0 } else { 0.0 };
+        let press = motion::press_animation(pressed);
+        motion::move_to(&mut self.held, held, motion(press));
+    }
+
     fn colors(&self, palette: &ColorPalette) -> (Color, Color) {
-        let base_track = if self.is_on {
-            palette.primary()
-        } else {
-            palette
-                .text_primary()
-                .with_opacity(0.10)
-                .blend_over(style::surface_color(palette, SurfaceRole::Section))
-        };
+        let off = palette
+            .text_primary()
+            .with_opacity(0.10)
+            .blend_over(style::surface_color(palette, SurfaceRole::Section));
+        let base_track = off.interpolate(&palette.primary(), self.slide.value().clamp(0.0, 1.0));
         let track = if self.pressed.is_pressed() {
             base_track.darken(0.035)
         } else if self.hovered {
@@ -174,6 +193,9 @@ impl ToggleRenderObject {
             activation_key: None,
             hovered: false,
             pressed: crate::views::press::PressSources::default(),
+            slide: Animated::new(if is_on { 1.0 } else { 0.0 }),
+            held: Animated::new(0.0),
+            animates: false,
             size: Size::new(metrics.toggle_width, metrics.toggle_height),
             buffer: None,
         }
@@ -187,6 +209,7 @@ impl ToggleRenderObject {
     /// Set is_on state
     pub fn set_is_on(&mut self, is_on: bool) {
         self.is_on = is_on;
+        self.follow();
     }
 
     pub fn set_hovered(&mut self, hovered: bool) {
@@ -199,10 +222,12 @@ impl ToggleRenderObject {
 
     pub fn set_pressed(&mut self, pressed: bool) {
         self.pressed.set_mouse(pressed);
+        self.follow();
     }
 
     pub fn set_touch_pressed(&mut self, id: u64, pressed: bool) {
         self.pressed.set_touch(id, pressed);
+        self.follow();
     }
 
     /// Replay the retained drawing for identical geometry and edges at every scale.
@@ -234,6 +259,24 @@ impl ToggleRenderObject {
 impl ElementRenderObject for ToggleRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
+    }
+
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
+    fn has_visual_animation(&self) -> bool {
+        self.slide.is_active() || self.held.is_active()
+    }
+
+    fn advance_visual_animation(&mut self, elapsed: Duration) -> bool {
+        let slid = self.slide.advance(elapsed);
+        self.held.advance(elapsed) || slid
+    }
+
+    fn finish_visual_animation(&mut self) -> bool {
+        let slid = self.slide.finish();
+        self.held.finish() || slid
     }
 
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
@@ -309,58 +352,37 @@ impl ElementRenderObject for ToggleRenderObject {
         let rect = Rect::from_xywh(origin.x, track_y, self.size.width, track_height);
         ctx.fill_rounded_rect(rect, track_height / 2.0, bg_color);
 
-        let thumb_width = 21.0;
-        let thumb_height = 14.0;
         let inset = 1.0;
-        let x = if self.is_on {
-            self.size.width - inset - thumb_width
-        } else {
-            inset
-        };
-        let thumb_rect = Rect::from_xywh(origin.x + x, track_y + inset, thumb_width, thumb_height);
-        if self.pressed.is_pressed() {
-            let held_rect = Rect::from_xywh(
-                thumb_rect.origin.x - 5.0,
-                origin.y + self.size.height / 2.0 - 11.0,
-                31.0,
-                22.0,
-            );
-            ctx.draw_rounded_rect_shadow(
-                held_rect,
-                11.0,
-                Offset::new(0.0, 0.5),
-                2.0,
-                0.0,
-                Color::BLACK.with_opacity(0.035),
-            );
-            style::paint_glass_material(
-                ctx,
-                held_rect,
-                11.0,
-                style::GlassMaterial {
-                    tint: thumb_color,
-                    ..style::GlassMaterial::thumb()
-                },
-            );
-        } else {
-            ctx.draw_rounded_rect_shadow(
-                thumb_rect,
-                8.0,
-                Offset::new(0.0, 0.5),
-                2.0,
-                0.0,
-                Color::BLACK.with_opacity(0.035),
-            );
-            style::paint_glass_material(
-                ctx,
-                thumb_rect,
-                thumb_height / 2.0,
-                style::GlassMaterial {
-                    tint: thumb_color,
-                    ..style::GlassMaterial::thumb()
-                },
-            );
-        }
+        let slide = self.slide.value();
+        let held = self.held.value();
+        let rest = Size::new(21.0, 14.0);
+        // On its way the thumb is longer, and past the end a little shorter.
+        let stretch = 20.0 * slide * (1.0 - slide);
+        let size = Size::new(rest.width + 10.0 * held + stretch, rest.height + 8.0 * held);
+        let x = inset + slide * (self.size.width - 2.0 * inset - rest.width);
+        let thumb = Rect::from_xywh(
+            origin.x + x - (size.width - rest.width) / 2.0,
+            track_y + inset - (size.height - rest.height) / 2.0,
+            size.width,
+            size.height,
+        );
+        ctx.draw_rounded_rect_shadow(
+            thumb,
+            8.0 + 3.0 * held,
+            Offset::new(0.0, 0.5),
+            2.0,
+            0.0,
+            Color::BLACK.with_opacity(0.035),
+        );
+        style::paint_glass_material(
+            ctx,
+            thumb,
+            size.height / 2.0,
+            style::GlassMaterial {
+                tint: thumb_color,
+                ..style::GlassMaterial::thumb()
+            },
+        );
         true
     }
 
@@ -390,6 +412,7 @@ impl ElementRenderObject for ToggleRenderObject {
                     self.pressed = Default::default();
                 }
                 self.is_on = new_is_on;
+                self.follow();
                 crate::element::UpdateResult::Updated
             } else {
                 crate::element::UpdateResult::NoChange

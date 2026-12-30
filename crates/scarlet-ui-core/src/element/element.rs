@@ -264,6 +264,18 @@ pub trait Element {
         true
     }
 
+    /// Whether this or anything below it takes viewport hints. Those with none
+    /// are passed over when their surroundings scroll.
+    fn takes_viewport_hint(&self) -> bool {
+        self.has_scroll_dependencies()
+    }
+
+    /// Whether a select, whose open list lies over everything else, can be this
+    /// or below it.
+    fn holds_select(&self) -> bool {
+        true
+    }
+
     /// Select a keyed visible item. Nested scrolling viewports are isolated.
     fn scroll_anchor(&self, viewport: Rect) -> Option<ScrollAnchor> {
         if !self.has_scroll_dependencies() {
@@ -281,7 +293,7 @@ pub trait Element {
                 position: Point::ZERO,
             });
         }
-        for child in self.children() {
+        for child in &self.children()[self.children_near(viewport)] {
             let position = child.position();
             let size = child.bounds().size;
             if position.x + size.width <= viewport.origin.x
@@ -327,6 +339,74 @@ pub trait Element {
             }
         }
         None
+    }
+
+    /// The keyed item that is at the top of what a scroll view shows, and what
+    /// holds it, as others can have items with the same keys.
+    ///
+    /// There is none where something without a key is above it: that would move
+    /// when what is between them grows, although it is what is being looked at.
+    #[doc(hidden)]
+    fn scroll_anchor_within(&self, viewport: Rect) -> Option<(ElementId, ScrollAnchor)> {
+        if !self.has_scroll_dependencies()
+            || (self.render_object()).is_some_and(|object| object.owns_child_viewport())
+        {
+            return None;
+        }
+        if self.retains_virtual_items() {
+            return Some((self.id(), self.scroll_anchor(viewport)?));
+        }
+        let mut covered = f32::INFINITY;
+        for child in &self.children()[self.children_near(viewport)] {
+            let (position, size) = (child.position(), child.bounds().size);
+            let bottom = position.y + size.height;
+            if position.x + size.width <= viewport.left()
+                || bottom <= viewport.top()
+                || position.x >= viewport.right()
+                || position.y >= viewport.bottom()
+                || position.y >= covered
+            {
+                continue;
+            }
+            let found = if let Some(key) = child.view_key() {
+                let position = Point::ZERO;
+                let key = key.clone();
+                Some((self.id(), ScrollAnchor { key, position }))
+            } else {
+                let origin = Point::new(viewport.left() - position.x, viewport.top() - position.y);
+                child.scroll_anchor_within(Rect::new(origin, viewport.size))
+            };
+            if let Some((holder, mut anchor)) = found {
+                anchor.position.x += position.x;
+                anchor.position.y += position.y;
+                return Some((holder, anchor));
+            }
+            if size.height > 0.0 {
+                covered = covered.min(bottom);
+            }
+        }
+        None
+    }
+
+    /// Where an item that `scroll_anchor_within` found is now.
+    #[doc(hidden)]
+    fn resolve_scroll_anchor_within(&self, holder: ElementId, key: &ViewKey) -> Option<Point> {
+        if self.id() == holder {
+            if self.retains_virtual_items() {
+                return self.resolve_scroll_anchor(key);
+            }
+            return (self.children().iter())
+                .find(|child| child.view_key() == Some(key))
+                .map(|child| child.position());
+        }
+        if (self.render_object()).is_some_and(|object| object.owns_child_viewport()) {
+            return None;
+        }
+        self.children().iter().find_map(|child| {
+            let found = child.resolve_scroll_anchor_within(holder, key)?;
+            let position = child.position();
+            Some(Point::new(found.x + position.x, found.y + position.y))
+        })
     }
 
     /// Whether this child takes part in its parent's layout. Children that are
@@ -464,6 +544,35 @@ pub trait Element {
     /// was. `None` if that is unknown, or if a layout is due.
     #[doc(hidden)]
     fn layout_pass(&self) -> Option<u32> {
+        None
+    }
+
+    /// Whether nothing at or below this element did more in its last layout than
+    /// [`RenderObject::has_plain_layout`](crate::element::ElementRenderObject)
+    /// allows. False if a layout is due.
+    #[doc(hidden)]
+    fn has_plain_layout(&self) -> bool {
+        false
+    }
+
+    /// Whether a point outside of the bounds of this element can hit neither it
+    /// nor anything below it. False if that is not certain.
+    #[doc(hidden)]
+    fn keeps_hits_inside(&self) -> bool {
+        false
+    }
+
+    /// The range outside of which no child has bounds that touch `area`, which is
+    /// given in the coordinates of the children.
+    #[doc(hidden)]
+    fn children_near(&self, _area: Rect) -> core::ops::Range<usize> {
+        0..self.children().len()
+    }
+
+    /// The pass in which something at or below this element was last reported as
+    /// changed. `None` if a layout can have changed more than sizes.
+    #[doc(hidden)]
+    fn reported_pass(&self) -> Option<u32> {
         None
     }
 
@@ -625,6 +734,12 @@ pub trait Element {
     /// Returns window information if this element is a window.
     fn get_window_info(&self) -> Option<crate::views::WindowInfo> {
         None
+    }
+
+    /// Whether this is a window, which [`Self::get_window_info`] describes.
+    #[doc(hidden)]
+    fn is_window(&self) -> bool {
+        self.get_window_info().is_some()
     }
 
     /// Replace the layers this window presents above its content, in order from

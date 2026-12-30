@@ -6,6 +6,7 @@ mod retained;
 mod shadow_cache;
 mod stages;
 mod still;
+pub(crate) mod text_runs;
 mod tiles;
 mod transformed;
 
@@ -23,7 +24,7 @@ use scarlet_ui_core::color::Color as UiColor;
 use scarlet_ui_core::compositor::DamageRect;
 use scarlet_ui_core::geometry::Affine;
 use scarlet_ui_core::graphics::{
-    GlyphRasterKey, rasterize_text_cached, rasterize_text_cached_with_font_stack,
+    GlyphRasterKey, RasterizedGlyph, rasterize_text_cached, rasterize_text_cached_with_font_stack,
 };
 use scarlet_ui_core::icon::{IconMaskKey, rasterize_icon};
 use scarlet_ui_core::renderer::{
@@ -45,10 +46,12 @@ use crate::canvas::{
 use crate::error::{Error, ExceededLimit, FrameError, Result, Stage};
 use crate::external_surface::{ExternalGpuSurfacePaint, SgfxFrameLease};
 use crate::geometry::{
-    FloatRect, GeometryRange, MAX_FRAME_VERTICES, PixelBounds, Tessellator, Vertex,
+    FloatRect, GeometryRange, MAX_FRAME_VERTICES, PixelBounds, Shadow, Tessellator, Vertex,
 };
 
 const PAINT_VERTEX_STRIDE: u32 = 40;
+/// More memory than for these is given back after a frame.
+const MAX_KEPT_VERTICES: usize = 1 << 16;
 const PASS_COMMANDS: usize = 2;
 const CANVAS_PASS_COMMANDS: usize = PASS_COMMANDS + 2; // viewport and scissor
 const MAX_PAINT_DRAW_COMMANDS: usize = 7;
@@ -65,11 +68,6 @@ const MAX_CANVAS_MESHES: usize = 256;
 const MAX_CANVAS_TEXTURES: usize = 128;
 const MAX_CANVAS_DRAWS: usize = 240;
 const GRADIENT_BAND_COUNT: usize = 8;
-const SHADOW_LAYER_COUNT: usize = 8;
-
-const SHADOW_LAYER_WEIGHTS: [f32; SHADOW_LAYER_COUNT] =
-    [0.02, 0.03, 0.05, 0.08, 0.12, 0.17, 0.23, 0.30];
-
 const CANVAS_TARGET_TEX_COORDS: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -212,12 +210,18 @@ struct IconTexture {
 struct GlyphAtlas {
     texture: TextureId,
     entries: Vec<GlyphTexture>,
+    /// Where each glyph is among these.
+    index: hashbrown::HashMap<GlyphRasterKey, usize>,
     icon_entries: Vec<IconTexture>,
     cursor_x: u32,
     cursor_y: u32,
     row_height: u32,
     used_frame: u64,
     generation: u64,
+    /// The first texel has been filled. Shapes have no texture coordinates, so
+    /// drawn with this mask they stay whole, and can go with the text they are
+    /// among.
+    has_white: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -238,22 +242,26 @@ impl GlyphAtlas {
         Self {
             texture,
             entries: Vec::new(),
+            index: hashbrown::HashMap::new(),
             icon_entries: Vec::new(),
-            cursor_x: 0,
+            // Beside the white texel.
+            cursor_x: 1,
             cursor_y: 0,
-            row_height: 0,
+            row_height: 1,
             used_frame: 0,
             generation: 0,
+            has_white: false,
         }
     }
 
     fn reset(&mut self, frame_serial: u64) {
         self.generation = self.generation.wrapping_add(1);
         self.entries.clear();
+        self.index.clear();
         self.icon_entries.clear();
-        self.cursor_x = 0;
+        self.cursor_x = 1;
         self.cursor_y = 0;
-        self.row_height = 0;
+        self.row_height = 1;
         self.used_frame = frame_serial;
     }
 
@@ -318,7 +326,7 @@ impl GlyphAtlas {
     fn empty_can_allocate(width: u32, height: u32) -> bool {
         [width, height]
             .into_iter()
-            .all(|side| side <= GLYPH_ATLAS_SIZE - 2 * GLYPH_ATLAS_PADDING)
+            .all(|side| side < GLYPH_ATLAS_SIZE - 2 * GLYPH_ATLAS_PADDING)
     }
 }
 
@@ -511,6 +519,11 @@ pub struct SgfxPaintEncoder {
     recording_mesh: bool,
     shadow_cache: Option<shadow_cache::ShadowCache>,
     shape_cache: crate::geometry::ShapeCache,
+    text_runs: text_runs::TextRuns,
+    /// Memory for the vertices of a frame, kept from one to the next.
+    vertex_storage: Vec<Vertex>,
+    /// The same for the rectangles of the tiles themselves.
+    tile_vertices: Vec<Vertex>,
     optical_cache: optical_cache::OpticalCache,
     transformed_meshes: transformed::TransformedMeshes,
     backdrop: Option<backdrop::Resources>,
@@ -524,7 +537,8 @@ pub struct SgfxPaintEncoder {
     analytic_glass: bool,
     raster_tiles: Vec<tiles::Tile>,
     raster_layer_plans: Vec<tiles::LayerPlan>,
-    tile_backdrops: Vec<Option<backdrop::Resources>>,
+    raster_activities: Vec<tiles::Activity>,
+    tile_backdrops: Vec<[Option<backdrop::Resources>; tiles::MAX_COLUMNS as usize]>,
     tile_depth: usize,
     // Logical translation from window coordinates into the current raster tile.
     tile_translation: scarlet_ui_core::geometry::Point,
@@ -673,11 +687,15 @@ impl SgfxPaintEncoder {
             analytic_glass: false,
             raster_tiles: Vec::new(),
             raster_layer_plans: Vec::new(),
+            raster_activities: Vec::new(),
             tile_backdrops: Vec::new(),
             tile_depth: 0,
             tile_translation: scarlet_ui_core::geometry::Point::ZERO,
             shadow_cache: None,
+            text_runs: Default::default(),
             shape_cache: crate::geometry::ShapeCache::default(),
+            vertex_storage: Vec::new(),
+            tile_vertices: Vec::new(),
             optical_cache: optical_cache::OpticalCache::default(),
             transformed_meshes: transformed::TransformedMeshes::default(),
             backdrop: None,
@@ -1374,6 +1392,7 @@ impl SgfxPaintEncoder {
         let mut tessellator =
             Tessellator::new(scale_milli, self.width, self.height, render_bounds)?;
         tessellator.shape_cache = core::mem::take(&mut self.shape_cache);
+        tessellator.use_storage(core::mem::take(&mut self.vertex_storage));
         self.transformed_meshes.begin_frame(self.frame_serial);
         let mut draws = Vec::new();
         let mut uploads = Vec::new();
@@ -1405,6 +1424,10 @@ impl SgfxPaintEncoder {
         )?;
         let vertex_bytes = encode_paint_vertices(tessellator.vertices())?;
         self.shape_cache = core::mem::take(&mut tessellator.shape_cache);
+        let storage = tessellator.into_storage();
+        if storage.capacity() <= MAX_KEPT_VERTICES {
+            self.vertex_storage = storage;
+        }
         Ok(LoweredFrame {
             vertex_bytes,
             draws,
@@ -1626,32 +1649,29 @@ impl SgfxPaintEncoder {
                     {
                         return Err(Error::InvalidFrame);
                     }
-                    let shadow = optical_cache::Shadow {
-                        rect: *rect,
+                    let full = ui_color(*color, opacity)?;
+                    let shadow = Shadow {
+                        rect: scarlet_ui_core::geometry::Rect::from_xywh(
+                            rect.origin.x + offset.dx,
+                            rect.origin.y + offset.dy,
+                            rect.size.width,
+                            rect.size.height,
+                        ),
                         radius: *corner_radius,
-                        offset: *offset,
                         blur: *blur_radius,
                         spread: *spread_radius,
+                        alpha: full[3],
                     };
-                    let full = ui_color(*color, opacity)?;
+                    let color = [full[0], full[1], full[2], 1.];
                     if let Some(draw) =
-                        self.cached_shadow_mesh(tessellator, shadow, full, scale_milli)?
+                        self.cached_shadow_mesh(tessellator, shadow, color, scale_milli)?
                     {
                         draws.try_reserve(1).map_err(|_| Error::FrameTooComplex)?;
                         draws.push(draw);
                         continue;
                     }
-                    for (rect, radius, weight) in shadow.layers() {
-                        if let Some(geometry) = tessellator.fill_rounded_rect(rect, radius)? {
-                            let color = color.with_opacity(color.a * weight);
-                            push_draw(
-                                draws,
-                                tessellator,
-                                geometry,
-                                ui_color(color, opacity)?,
-                                DrawSource::Solid,
-                            )?;
-                        }
+                    if let Some(geometry) = tessellator.fill_shadow(shadow)? {
+                        push_draw(draws, tessellator, geometry, color, DrawSource::Solid)?;
                     }
                 }
                 PaintCommand::StrokePath {
@@ -1744,10 +1764,48 @@ impl SgfxPaintEncoder {
                         ),
                         None => rasterize_text_cached(text, *font_size_px, scale_milli),
                     };
-                    for glyph in glyphs.iter() {
-                        if glyph.width == 0 || glyph.height == 0 {
+                    let place = |glyph: &RasterizedGlyph| {
+                        FloatRect::new(
+                            origin_x.saturating_add(glyph.x) as f32,
+                            origin_y.saturating_add(glyph.y) as f32,
+                            glyph.width as f32,
+                            glyph.height as f32,
+                        )
+                    };
+                    let snap_phase = if self.recording_mesh {
+                        [position.x, position.y + ascent / scale]
+                    } else {
+                        [0., 0.]
+                    };
+                    let exact = text_runs::exact_origin(origin_x, origin_y);
+                    if let Some(origin) = exact
+                        && let Some((texture, run)) =
+                            self.text_runs
+                                .get(&glyphs, &mut self.glyph_atlases, self.frame_serial)
+                    {
+                        let [x, y] = origin;
+                        let bounds = run.bounds;
+                        let bounds =
+                            FloatRect::new(bounds.x + x, bounds.y + y, bounds.width, bounds.height);
+                        if tessellator.takes_quads(core::iter::once(bounds)) {
+                            let start = tessellator.vertices().len();
+                            tessellator.push_quads(origin, &run.quads, color)?;
+                            if let Some(geometry) = tessellator.finish_range(start)? {
+                                let source = DrawSource::Glyph(texture);
+                                merge_draw(draws, tessellator, geometry, source, snap_phase)?;
+                            }
                             continue;
                         }
+                    }
+                    let visible =
+                        || (glyphs.iter()).filter(|glyph| glyph.width != 0 && glyph.height != 0);
+                    // Most text is not cut anywhere. Then its glyphs can be drawn
+                    // together, without a look at the clips for each of them.
+                    let together = tessellator.takes_quads(visible().map(place));
+                    let mut run: Option<(TextureId, usize)> = None;
+                    // All of it, once it is in one atlas.
+                    let mut kept = (together && exact.is_some()).then(Vec::new);
+                    for glyph in visible() {
                         let (texture, atlas_bounds, upload_required) =
                             self.glyph_texture(glyph.key, glyph.width, glyph.height)?;
                         if upload_required
@@ -1764,12 +1822,36 @@ impl SgfxPaintEncoder {
                                 bytes: UploadBytes::Shared(Arc::clone(&glyph.mask)),
                             });
                         }
-                        let destination = FloatRect::new(
-                            origin_x.saturating_add(glyph.x) as f32,
-                            origin_y.saturating_add(glyph.y) as f32,
-                            glyph.width as f32,
-                            glyph.height as f32,
-                        );
+                        let destination = place(glyph);
+                        if together {
+                            if let Some((previous, start)) = run
+                                && previous != texture
+                            {
+                                kept = None;
+                                if let Some(geometry) = tessellator.finish_range(start)? {
+                                    let source = DrawSource::Glyph(previous);
+                                    merge_draw(draws, tessellator, geometry, source, snap_phase)?;
+                                }
+                                run = None;
+                            }
+                            run.get_or_insert((texture, tessellator.vertices().len()));
+                            let [near, _, far, _] = atlas_tex_coords(atlas_bounds);
+                            if upload_required {
+                                kept = None;
+                            }
+                            if let Some(kept) = &mut kept {
+                                let size = [glyph.width as f32, glyph.height as f32];
+                                let rect = FloatRect::new(
+                                    glyph.x as f32,
+                                    glyph.y as f32,
+                                    size[0],
+                                    size[1],
+                                );
+                                kept.push(text_runs::Quad { rect, near, far });
+                            }
+                            tessellator.push_quad(destination, near, far, color)?;
+                            continue;
+                        }
                         if let (Some(geometry), smooth) =
                             tessellator.mask_rect(destination, atlas_tex_coords(atlas_bounds))?
                         {
@@ -1783,12 +1865,21 @@ impl SgfxPaintEncoder {
                                 } else {
                                     DrawSource::Glyph(texture)
                                 },
-                                if self.recording_mesh {
-                                    [position.x, position.y + ascent / scale]
-                                } else {
-                                    [0., 0.]
-                                },
+                                snap_phase,
                             )?;
+                        }
+                    }
+                    if let Some((texture, start)) = run
+                        && let Some(geometry) = tessellator.finish_range(start)?
+                    {
+                        let source = DrawSource::Glyph(texture);
+                        merge_draw(draws, tessellator, geometry, source, snap_phase)?;
+                        if let Some(quads) = kept
+                            && let Some(atlas) =
+                                (self.glyph_atlases.iter()).find(|atlas| atlas.texture == texture)
+                        {
+                            let frame = self.frame_serial;
+                            self.text_runs.insert(&glyphs, atlas, quads, frame);
                         }
                     }
                 }
@@ -3022,10 +3113,9 @@ impl SgfxPaintEncoder {
         height: u32,
     ) -> Result<(TextureId, PixelBounds, bool)> {
         for atlas in &mut self.glyph_atlases {
-            if let Some(entry) = atlas
-                .entries
-                .iter()
-                .find(|entry| entry.key == key && entry.width == width && entry.height == height)
+            if let Some(entry) = (atlas.index.get(&key))
+                .and_then(|index| atlas.entries.get(*index))
+                .filter(|entry| entry.width == width && entry.height == height)
             {
                 let bounds = PixelBounds {
                     x: entry.x,
@@ -3052,6 +3142,7 @@ impl SgfxPaintEncoder {
             self.glyph_atlas_rebuild_required = true;
             return Err(Error::FrameTooComplex);
         };
+        atlas.index.insert(key, atlas.entries.len());
         atlas.entries.push(GlyphTexture {
             key,
             x: bounds.x,
@@ -3453,10 +3544,11 @@ impl SgfxPaintEncoder {
         // aggregating the whole frame into one potentially oversized stream.
         // Native splitting of an individual upload remains backend-owned.
         for uploads in frame.uploads.chunk_by(|a, b| a.texture == b.texture) {
-            let is_atlas = self
+            let atlas = self
                 .glyph_atlases
                 .iter()
-                .any(|atlas| atlas.texture == uploads[0].texture);
+                .find(|atlas| atlas.texture == uploads[0].texture);
+            let is_atlas = atlas.is_some();
             // Upload the empty texels around a mask too. The atlas can still
             // hold older masks there.
             let bordered = uploads
@@ -3465,6 +3557,13 @@ impl SgfxPaintEncoder {
                 .map(|upload| upload.with_border(GLYPH_ATLAS_PADDING))
                 .collect::<Vec<_>>();
             let mut encoder = CommandEncoder::new(&table);
+            if atlas.is_some_and(|atlas| !atlas.has_white) {
+                let stage_error = |_| Error::sgfx(Stage::EncodeCommands);
+                let texture = table.texture_ref(uploads[0].texture).map_err(stage_error)?;
+                let texel = PixelRect::new(0, 0, 1, 1).map_err(stage_error)?;
+                let write = TextureWrite::new(texel, 1, &[u8::MAX]).map_err(stage_error)?;
+                encoder.write_texture(texture, write).map_err(stage_error)?;
+            }
             for upload in if is_atlas { &bordered } else { uploads } {
                 let texture = table
                     .texture_ref(upload.texture)
@@ -3503,6 +3602,7 @@ impl SgfxPaintEncoder {
                 if atlas.texture != upload.texture {
                     continue;
                 }
+                atlas.has_white = true;
                 if let Some(entry) = atlas.entries.iter_mut().find(|entry| {
                     entry.x == upload.x
                         && entry.y == upload.y
@@ -3841,6 +3941,17 @@ fn push_draw_phase(
     if !matches!(source, DrawSource::Backdrop(_)) {
         tessellator.color_geometry(geometry, color)?;
     }
+    merge_draw(draws, tessellator, geometry, source, snap_phase)
+}
+
+/// Draw geometry that has its colors, together with what is before it if possible.
+fn merge_draw(
+    draws: &mut Vec<Draw>,
+    tessellator: &Tessellator,
+    geometry: GeometryRange,
+    source: DrawSource,
+    snap_phase: [f32; 2],
+) -> Result<()> {
     if let Some(previous) = draws.last_mut() {
         let previous_end = previous
             .geometry
@@ -3900,27 +4011,17 @@ fn atlas_tex_coords(bounds: PixelBounds) -> [[f32; 2]; 4] {
 }
 
 fn encode_paint_vertices(vertices: &[Vertex]) -> Result<Vec<u8>> {
-    let capacity = vertices
-        .len()
-        .checked_mul(PAINT_VERTEX_STRIDE as usize)
-        .ok_or(Error::FrameTooComplex)?;
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(capacity)
+    let mut encoded: Vec<[[u8; 4]; PAINT_VERTEX_STRIDE as usize / 4]> = Vec::new();
+    encoded
+        // With room for what is drawn around them.
+        .try_reserve_exact(vertices.len() + vertices.len() / 32)
         .map_err(|_| Error::FrameTooComplex)?;
-    // One copy of known size for each vertex costs far less than one per number.
-    for vertex in vertices {
+    encoded.extend(vertices.iter().map(|vertex| {
         let ([x, y], [u, v]) = (vertex.position, vertex.tex_coord);
         let [r, g, b, a] = vertex.color.map(|component| component.clamp(0.0, 1.0));
-        let mut encoded = [0; PAINT_VERTEX_STRIDE as usize];
-        let numbers = [x, y, 0.0, 1.0, r, g, b, a, u, v];
-        for (bytes, number) in encoded.chunks_exact_mut(4).zip(numbers) {
-            bytes.copy_from_slice(&number.to_le_bytes());
-        }
-        bytes.extend_from_slice(&encoded);
-    }
-    debug_assert_eq!(bytes.len(), capacity);
-    Ok(bytes)
+        [x, y, 0.0, 1.0, r, g, b, a, u, v].map(f32::to_le_bytes)
+    }));
+    Ok(encoded.into_flattened().into_flattened())
 }
 
 fn encode_canvas_vertices(mesh: &SgfxMesh) -> Result<Vec<u8>> {
@@ -4308,9 +4409,10 @@ mod tests {
             )
             .unwrap();
         let second = atlas.allocate(AtlasEntryKind::Glyph, 8, 6).unwrap();
-        // One empty texel around each, shared between them.
-        assert_eq!((first.x, first.y), (1, 1));
-        assert_eq!((second.x, second.y), (1, 12));
+        // One empty texel around each, shared between them. The first texel of
+        // all is the white one for shapes.
+        assert_eq!((first.x, first.y), (1, 2));
+        assert_eq!((second.x, second.y), (1, 13));
         atlas.entries.push(GlyphTexture {
             key: GlyphRasterKey {
                 glyph_id: 'A' as u16,
@@ -4330,9 +4432,10 @@ mod tests {
 
         assert!(atlas.entries.is_empty());
         assert!(atlas.icon_entries.is_empty());
-        assert_eq!(atlas.cursor_x, 0);
+        assert_eq!(atlas.cursor_x, 1);
         assert_eq!(atlas.cursor_y, 0);
-        assert_eq!(atlas.row_height, 0);
+        assert_eq!(atlas.row_height, 1);
+        assert!(!atlas.has_white);
         assert_eq!(atlas.used_frame, 4);
     }
 
@@ -6446,7 +6549,8 @@ mod tests {
 
         assert!(!encoder.glyph_texture(glyph_key, 4, 5).unwrap().2);
         assert!(!encoder.icon_texture(icon_key, 6, 7).unwrap().2);
-        assert_eq!(executor.texture_write_counts, [2, 2]);
+        // With the white texel of the atlas.
+        assert_eq!(executor.texture_write_counts, [3, 3]);
     }
 
     #[test]

@@ -31,6 +31,6 @@ web-sys = { version = "0.3", features = ["Window", "Document", "HtmlCanvasElemen
 [target.'cfg(all(not(target_os = "scarlet"), not(target_arch = "wasm32")))'.dev-dependencies]
 scarlet-ui-renderer-sgfx = { path = "../../crates/scarlet-ui-renderer-sgfx" }
 sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "0ba12371440229ce467ba32c35b3f4b15c2437ee", package = "sgfx-core", default-features = false }
-sgfx-backend-wgpu = { git = "https://github.com/petitstrawberry/sgfx", rev = "03505010fdc6b502b4104d51a2f3962a3462e7d4" }
+sgfx-backend-wgpu = { git = "https://github.com/petitstrawberry/sgfx", rev = "570855384f6a75ebd8f23d84dca29c6de65bdbb3" }
 wgpu = "24"
 pollster = "0.4"

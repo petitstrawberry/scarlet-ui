@@ -1,0 +1,805 @@
+//! How controls answer to a press: they swell and wobble like a drop of glass.
+//!
+//! Both parts here keep nothing while they rest, so that a control that is not
+//! being touched costs no more than a pointer that is empty.
+
+use crate::animation::{Animatable, Animated, Animation, current_transaction};
+use crate::color::{Color, ColorPalette, ColorScheme};
+use crate::geometry::{Affine, EdgeInsets, Offset, Point, Rect, Size};
+use crate::glass::{GlassLens, GlassQuality, glass_quality};
+use crate::input_environment::{InteractionMode, current_input_environment};
+use crate::renderer::PaintContext;
+use crate::views::style;
+use alloc::boxed::Box;
+use core::time::Duration;
+
+const fn ms(millis: u64) -> Duration {
+    Duration::from_millis(millis)
+}
+
+/// A press is shown at least this long, so that a quick tap is seen as well.
+const SHORTEST_PRESS: Duration = ms(90);
+/// Longer frames are taken in parts, so that a late one leads to the same end.
+const LONGEST_STEP: Duration = ms(16);
+const GLOW_FADE: Animation = Animation::ease_out(ms(220));
+
+/// The reaction of one control to being held down.
+#[derive(Default)]
+pub(crate) struct Press(Option<Box<PressMotion>>);
+
+struct PressMotion {
+    /// 0 at rest and 1 while held. Width and height come back at different
+    /// speeds, which makes the control wobble.
+    width: Animated<f32>,
+    height: Animated<f32>,
+    glow: Animated<f32>,
+    pressed: bool,
+    /// Time since the press began.
+    shown: Duration,
+    /// The motion back has begun.
+    relaxes: bool,
+}
+
+impl PressMotion {
+    fn springs_are_active(&self) -> bool {
+        self.width.is_active() || self.height.is_active() || self.glow.is_active()
+    }
+}
+
+impl Press {
+    /// Tell whether the control is held down now.
+    pub(crate) fn set(&mut self, pressed: bool) {
+        if current_transaction().disables_animations {
+            self.0 = None;
+            return;
+        }
+        if !pressed {
+            if let Some(motion) = &mut self.0 {
+                motion.pressed = false;
+            }
+            return;
+        }
+        let motion = self.0.get_or_insert_with(|| {
+            Box::new(PressMotion {
+                width: Animated::new(0.0),
+                height: Animated::new(0.0),
+                glow: Animated::new(1.0),
+                pressed: false,
+                shown: Duration::ZERO,
+                relaxes: false,
+            })
+        });
+        if core::mem::replace(&mut motion.pressed, true) {
+            return;
+        }
+        motion.shown = Duration::ZERO;
+        motion.relaxes = false;
+        motion
+            .width
+            .retarget(1.0, Some(Animation::spring(ms(240), 0.8)));
+        motion
+            .height
+            .retarget(1.0, Some(Animation::spring(ms(270), 0.75)));
+        // The light comes at once, before anything has moved.
+        motion.glow = Animated::new(1.0);
+    }
+
+    /// Whether this needs time. A control that is held and has grown does not.
+    pub(crate) fn is_moving(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|motion| motion.springs_are_active() || !motion.pressed)
+    }
+
+    /// Return whether anything looks different.
+    pub(crate) fn advance(&mut self, elapsed: Duration) -> bool {
+        in_steps(elapsed, |step| self.step(step))
+    }
+
+    fn step(&mut self, elapsed: Duration) -> bool {
+        let Some(motion) = &mut self.0 else {
+            return false;
+        };
+        if !motion.pressed && !motion.relaxes && motion.shown >= SHORTEST_PRESS {
+            motion.relaxes = true;
+            motion
+                .width
+                .retarget(0.0, Some(Animation::spring(ms(360), 0.50)));
+            motion
+                .height
+                .retarget(0.0, Some(Animation::spring(ms(420), 0.46)));
+            motion.glow.retarget(0.0, Some(GLOW_FADE));
+        }
+        motion.shown = motion.shown.saturating_add(elapsed);
+        let mut changed = motion.width.advance(elapsed);
+        changed |= motion.height.advance(elapsed);
+        changed |= motion.glow.advance(elapsed);
+        if motion.relaxes && !motion.springs_are_active() {
+            self.0 = None;
+            changed = true;
+        }
+        changed
+    }
+
+    /// Go to where the motion leads at once.
+    pub(crate) fn finish(&mut self) -> bool {
+        if !self.is_moving() {
+            return false;
+        }
+        if let Some(motion) = self.0.as_mut().filter(|motion| motion.pressed) {
+            motion.width.finish();
+            motion.height.finish();
+            motion.glow.finish();
+        } else {
+            self.0 = None;
+        }
+        true
+    }
+
+    /// How bright the control is lit, between 0 and 1.
+    pub(crate) fn glow(&self) -> f32 {
+        self.0
+            .as_ref()
+            // A press that is over before a frame begins to show in the next.
+            .filter(|motion| motion.pressed || !motion.shown.is_zero())
+            .map_or(0.0, |motion| motion.glow.value().clamp(0.0, 1.0))
+    }
+
+    /// The bounds of something that grows by `growth` points in each direction.
+    pub(crate) fn grown(&self, bounds: Rect, growth: f32) -> Rect {
+        let Some(motion) = &self.0 else {
+            return bounds;
+        };
+        let extra = Size::new(
+            motion.width.value() * growth,
+            motion.height.value() * growth,
+        );
+        inflated(bounds, extra.width, extra.height)
+    }
+
+    /// How far that reaches beyond the bounds, on every side.
+    pub(crate) fn outsets(&self, growth: f32) -> EdgeInsets {
+        let Some(motion) = &self.0 else {
+            return EdgeInsets::ZERO;
+        };
+        // And a pixel for soft edges.
+        let side = |amount: f32| {
+            if amount > 0.0 {
+                amount * growth * 0.5 + 1.0
+            } else {
+                0.0
+            }
+        };
+        let (x, y) = (side(motion.width.value()), side(motion.height.value()));
+        EdgeInsets::new(x, y, x, y)
+    }
+}
+
+/// Advance in short steps until nothing changes any more.
+fn in_steps(mut elapsed: Duration, mut step: impl FnMut(Duration) -> bool) -> bool {
+    let mut changed = false;
+    while !elapsed.is_zero() {
+        let part = elapsed.min(LONGEST_STEP);
+        if !step(part) {
+            break;
+        }
+        changed = true;
+        elapsed -= part;
+    }
+    changed
+}
+
+/// How many points a button becomes larger while it is held. Large ones would
+/// jump if this were a factor.
+pub(crate) fn button_growth(size: Size, is_round: bool) -> f32 {
+    let side = size.width.min(size.height);
+    let touch = current_input_environment().interaction_mode() == InteractionMode::Touch;
+    match (is_round, touch) {
+        (true, true) => (side * 0.32).min(14.0),
+        (true, false) => (side * 0.22).min(10.0),
+        (false, true) => (side * 0.22).min(8.0),
+        (false, false) => (side * 0.15).min(4.0),
+    }
+}
+
+/// `color` under the light of a press.
+pub(crate) fn lit(color: Color, glow: f32) -> Color {
+    let strength = match ColorPalette::current().scheme() {
+        ColorScheme::Light => 0.42,
+        ColorScheme::Dark => 0.16,
+    };
+    Color {
+        a: color.a,
+        ..Color::WHITE
+            .with_opacity(strength * glow)
+            .blend_over(color.with_opacity(1.0))
+    }
+}
+
+/// Draw what is in `from` as if it were in `to`. Both sides change by the same
+/// factor unless it wobbles, so that letters keep their shape.
+pub(crate) fn paint_moved(
+    ctx: &mut PaintContext<'_>,
+    from: Rect,
+    to: Rect,
+    paint: impl FnOnce(&mut PaintContext<'_>),
+) {
+    let longest = from.size.width.max(from.size.height);
+    if to == from || longest <= 0.0 {
+        paint(ctx);
+        return;
+    }
+    let scale_x = 1.0 + (to.size.width - from.size.width) / longest;
+    let scale_y = 1.0 + (to.size.height - from.size.height) / longest;
+    let center = Point::new(
+        from.origin.x + from.size.width * 0.5,
+        from.origin.y + from.size.height * 0.5,
+    );
+    let mut content = PaintContext::new();
+    paint(&mut content);
+    ctx.draw_transformed(
+        Affine::scale_rotate(scale_x, scale_y, 0.0, center),
+        content.into_display_list(),
+    );
+}
+
+fn inflated(rect: Rect, width: f32, height: f32) -> Rect {
+    Rect::from_xywh(
+        rect.origin.x - width * 0.5,
+        rect.origin.y - height * 0.5,
+        (rect.size.width + width).max(0.0),
+        (rect.size.height + height).max(0.0),
+    )
+}
+
+/// Where one of several items is along a bar: its middle and its length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Span {
+    pub center: f32,
+    pub length: f32,
+}
+
+impl Span {
+    pub(crate) fn across(rect: Rect) -> Self {
+        Self {
+            center: rect.origin.x + rect.size.width * 0.5,
+            length: rect.size.width,
+        }
+    }
+
+    pub(crate) fn along(rect: Rect) -> Self {
+        Self {
+            center: rect.origin.y + rect.size.height * 0.5,
+            length: rect.size.height,
+        }
+    }
+
+    fn values(self) -> [f32; 2] {
+        [self.center, self.length]
+    }
+}
+
+/// How the mark of the selected item looks while it is not at rest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Mark {
+    pub span: Span,
+    /// 0 for the plain mark and 1 for the lens that it becomes when held.
+    pub lift: f32,
+    /// How far it is drawn out along its way, or squashed if this is negative.
+    pub stretch: f32,
+}
+
+impl Mark {
+    /// Length and thickness when those would be `length` and `thickness`.
+    pub(crate) fn stretched(&self, length: f32, thickness: f32) -> Size {
+        Size::new(
+            (length * (1.0 + 0.5 * self.stretch)).max(0.0),
+            (thickness * (1.0 - 0.3 * self.stretch)).max(0.0),
+        )
+    }
+
+    pub(crate) fn opacity(&self) -> f32 {
+        self.lift.clamp(0.0, 1.0)
+    }
+}
+
+/// The mark of the selected item in a bar. It can be picked up, and is then
+/// exactly where the finger or pointer is.
+///
+/// It slides to the next item, but no farther: whoever chose something looks
+/// at that already, and would only wait for the mark to arrive.
+#[derive(Default)]
+pub(crate) struct Slide(Option<Box<SlideMotion>>);
+
+struct SlideMotion {
+    span: Animated<[f32; 2]>,
+    lift: Animated<f32>,
+    stretch: f32,
+    stretch_speed: f32,
+    held: bool,
+    /// Whether this shows. A press begins to do so with the next frame.
+    is_shown: bool,
+    /// The selection changed, and no frame has passed since.
+    is_fresh: bool,
+    /// Where the press began, until it has moved enough to be a drag.
+    pressed_at: Option<f32>,
+    dragged: Option<Dragged>,
+    /// The middle in the last frame, for the speed.
+    last_center: f32,
+    shown: Duration,
+}
+
+struct Dragged {
+    target: Span,
+    /// How far from the target it was picked up. This is soon made up for.
+    offset: f32,
+}
+
+const SLIDE: Duration = ms(260);
+/// The farthest that it slides, in lengths of an item.
+const NEAR: f32 = 1.3;
+/// It is a little squashed when it appears somewhere else.
+const ARRIVAL: f32 = -0.22;
+/// A press that moves less than this stays on its item.
+const DRAG_DISTANCE: f32 = 4.0;
+
+impl SlideMotion {
+    fn at(span: Span) -> Box<Self> {
+        Box::new(Self {
+            span: Animated::new(span.values()),
+            lift: Animated::new(0.0),
+            stretch: 0.0,
+            stretch_speed: 0.0,
+            held: false,
+            is_shown: false,
+            is_fresh: false,
+            pressed_at: None,
+            dragged: None,
+            last_center: span.center,
+            shown: Duration::ZERO,
+        })
+    }
+
+    fn center(&self) -> f32 {
+        self.span.value()[0]
+    }
+
+    fn put(&mut self, span: Span) {
+        self.span = Animated::new(span.values());
+        self.last_center = span.center;
+    }
+
+    /// Slide to an item, or be there at once if that is far away.
+    fn go_to(&mut self, item: Span) {
+        if (self.center() - item.center).abs() > item.length * NEAR {
+            self.put(item);
+            self.stretch = ARRIVAL;
+        } else {
+            self.span
+                .retarget(item.values(), Some(Animation::spring(SLIDE, 0.9)));
+        }
+    }
+
+    fn follow(&mut self, elapsed: f32) {
+        let Some(dragged) = &mut self.dragged else {
+            return;
+        };
+        let rest = libm::expf(-elapsed / 0.035);
+        dragged.offset *= rest;
+        let target = dragged.target;
+        let mut length = target.length + (self.span.value()[1] - target.length) * rest;
+        if dragged.offset.abs() < 0.1 && (length - target.length).abs() < 0.1 {
+            dragged.offset = 0.0;
+            length = target.length;
+        }
+        self.span = Animated::new([target.center + dragged.offset, length]);
+    }
+
+    fn is_moving(&self) -> bool {
+        let is_behind = (self.dragged.as_ref())
+            .is_some_and(|dragged| dragged.target.values() != self.span.value());
+        is_behind
+            || self.center() != self.last_center
+            || self.span.is_active()
+            || self.lift.is_active()
+            || self.stretch != 0.0
+            || self.stretch_speed != 0.0
+            || !self.held
+    }
+
+    /// Follow the speed along the bar with a soft spring, which goes on a
+    /// little when the mark stops.
+    fn wobble(&mut self, speed: f32, elapsed: f32) {
+        const STIFFNESS: f32 = 420.0;
+        const DAMPING: f32 = 16.0;
+        const PARTS: usize = 4;
+        let target = (speed.abs() / 2400.0).min(0.4);
+        let step = elapsed / PARTS as f32;
+        for _ in 0..PARTS {
+            let pull = (target - self.stretch) * STIFFNESS - self.stretch_speed * DAMPING;
+            self.stretch_speed += pull * step;
+            self.stretch += self.stretch_speed * step;
+        }
+        if target < 0.004 && self.stretch.abs() < 0.004 && self.stretch_speed.abs() < 0.1 {
+            self.stretch = 0.0;
+            self.stretch_speed = 0.0;
+        }
+    }
+}
+
+impl Slide {
+    /// The selection changed from the item at `from` to the one at `to`.
+    pub(crate) fn start(&mut self, from: Span, to: Span) {
+        if current_transaction().disables_animations {
+            self.0 = None;
+        } else {
+            // At once, or the mark would be seen in its new place first.
+            let motion = self.0.get_or_insert_with(|| SlideMotion::at(from));
+            if !motion.held {
+                motion.go_to(to);
+            }
+            motion.is_shown = true;
+            motion.is_fresh = true;
+        }
+    }
+
+    /// Pick up the mark, which rests at `home`, at the item that was pressed.
+    /// `at` is where along the bar.
+    pub(crate) fn press(&mut self, home: Span, item: Span, at: f32) {
+        if current_transaction().disables_animations {
+            return;
+        }
+        let motion = self.0.get_or_insert_with(|| SlideMotion::at(home));
+        motion.held = true;
+        motion.dragged = None;
+        // The answer to a press is where that is, however far from home.
+        motion.put(item);
+        motion.pressed_at = Some(at);
+        motion.shown = Duration::ZERO;
+        motion
+            .lift
+            .retarget(1.0, Some(Animation::spring(ms(280), 0.72)));
+    }
+
+    /// Let the mark follow a pointer at `target`, which has the length of the
+    /// item there.
+    pub(crate) fn drag(&mut self, target: Span, at: f32) {
+        let Some(motion) = self.0.as_mut().filter(|motion| motion.held) else {
+            return;
+        };
+        if let Some(start) = motion.pressed_at {
+            if (at - start).abs() < DRAG_DISTANCE {
+                return;
+            }
+            motion.pressed_at = None;
+        }
+        let [center, length] = motion.span.value();
+        let offset =
+            (motion.dragged.as_ref()).map_or(center - target.center, |dragged| dragged.offset);
+        motion.dragged = Some(Dragged { target, offset });
+        // At once, as this is what the finger pushes.
+        motion.span = Animated::new([target.center + offset, length]);
+    }
+
+    /// Let the mark go to where the selection is.
+    pub(crate) fn release(&mut self) {
+        if let Some(motion) = &mut self.0 {
+            motion.held = false;
+            motion.dragged = None;
+        }
+    }
+
+    pub(crate) fn is_held(&self) -> bool {
+        self.0.as_ref().is_some_and(|motion| motion.held)
+    }
+
+    pub(crate) fn is_moving(&self) -> bool {
+        self.0.as_ref().is_some_and(|motion| motion.is_moving())
+    }
+
+    /// Return whether anything looks different. `home` is where the selected
+    /// item is now, which can change on the way.
+    pub(crate) fn advance(&mut self, mut elapsed: Duration, home: Span) -> bool {
+        // Building the newly selected page can take longer than the whole way.
+        if let Some(motion) = &mut self.0
+            && core::mem::take(&mut motion.is_fresh)
+        {
+            elapsed = elapsed.min(LONGEST_STEP);
+        }
+        in_steps(elapsed, |step| self.step(step, home))
+    }
+
+    fn step(&mut self, elapsed: Duration, home: Span) -> bool {
+        let Some(motion) = &mut self.0 else {
+            return false;
+        };
+        if !motion.is_moving() {
+            return false;
+        }
+        motion.is_shown = true;
+        motion.shown = motion.shown.saturating_add(elapsed);
+        if !motion.held {
+            motion.go_to(home);
+            // It stays a lens until it is nearly there.
+            if motion.shown >= SHORTEST_PRESS
+                && (motion.center() - home.center).abs() < home.length * 0.4
+            {
+                motion
+                    .lift
+                    .retarget(0.0, Some(Animation::spring(ms(320), 0.75)));
+            }
+        }
+        // What was put somewhere else did not travel there.
+        let before = motion.last_center;
+        let seconds = elapsed.as_secs_f32();
+        motion.follow(seconds);
+        motion.span.advance(elapsed);
+        motion.lift.advance(elapsed);
+        motion.last_center = motion.center();
+        let speed = (motion.last_center - before) / seconds;
+        motion.wobble(speed, seconds);
+        let rests = !motion.held
+            && !motion.span.is_active()
+            && !motion.lift.is_active()
+            && *motion.lift.target() == 0.0
+            && motion.stretch == 0.0;
+        if rests {
+            self.0 = None;
+        }
+        true
+    }
+
+    pub(crate) fn finish(&mut self) -> bool {
+        self.0.take().is_some()
+    }
+
+    /// What to draw instead of the resting mark.
+    pub(crate) fn mark(&self) -> Option<Mark> {
+        let motion = self.0.as_ref().filter(|motion| motion.is_shown)?;
+        let [center, length] = motion.span.value();
+        Some(Mark {
+            span: Span { center, length },
+            lift: motion.lift.value(),
+            stretch: motion.stretch,
+        })
+    }
+}
+
+/// Whether a label is all inside a mark, and must not be drawn below it as
+/// well: two copies look bold. The resting pill is a little smaller than its
+/// item.
+pub(crate) fn covers(mark: Rect, item: Rect) -> bool {
+    const MARGIN: f32 = 8.0;
+    mark.left() <= item.left() + MARGIN && mark.right() >= item.right() - MARGIN
+}
+
+/// How far the shadows of a lens go beyond it.
+pub(crate) const LENS_SHADOW: EdgeInsets = EdgeInsets {
+    left: 14.0,
+    top: 8.0,
+    right: 14.0,
+    bottom: 20.0,
+};
+
+/// What is below the labels in a lens that is `opacity` of the way there: its
+/// shadow, and the `bar` with the `mark` of the selection, so that the labels
+/// that the bar has there do not show twice.
+pub(crate) fn paint_lens_body(
+    ctx: &mut PaintContext<'_>,
+    rect: Rect,
+    opacity: f32,
+    mark: Color,
+    (bar, bar_radius, bar_color): (Rect, f32, Color),
+) {
+    let radius = style::radius_for(rect, f32::MAX);
+    let palette = ColorPalette::current();
+    let primary = palette.primary();
+    let is_drop = crate::glass::glass_lens() == GlassLens::Drop;
+    if opacity > 0.0 {
+        let mut shadow = |color: Color, alpha: f32, blur: f32, down: f32| {
+            let offset = Offset::new(0.0, down * opacity);
+            let color = color.with_opacity(alpha * opacity);
+            ctx.draw_rounded_rect_shadow(rect, radius, offset, blur, 0.0, color);
+        };
+        shadow(palette.shadow(), 0.06, 14.0, 6.0);
+        if is_drop {
+            // Light that went through the gel.
+            shadow(palette.shadow(), 0.03, 4.0, 3.0);
+            shadow(primary, 0.30, 10.0, 4.0);
+        }
+        ctx.push_rounded_clip(bar, bar_radius);
+        ctx.fill_rounded_rect(rect, radius, bar_color.with_opacity(opacity));
+        ctx.pop_clip();
+        if !is_drop && palette.scheme() == ColorScheme::Light {
+            ctx.fill_rounded_rect(rect, radius, Color::WHITE.with_opacity(0.5 * opacity));
+        }
+    }
+    // The color of the resting mark stays, and only gets denser.
+    ctx.fill_rounded_rect(rect, radius, mark);
+    if is_drop && opacity > 0.0 {
+        ctx.fill_rounded_rect(rect, radius, primary.with_opacity(0.16 * opacity));
+    }
+}
+
+/// The color of a label in a lens. It stands out from the denser gel too.
+pub(crate) fn lens_label(color: Color, opacity: f32) -> Color {
+    let palette = ColorPalette::current();
+    let share = match palette.scheme() {
+        ColorScheme::Light => 0.2,
+        ColorScheme::Dark => 0.45,
+    };
+    color.interpolate(&palette.text(), share * opacity)
+}
+
+/// How much larger things look through a lens.
+pub(crate) fn lens_scale(lift: f32) -> f32 {
+    1.0 + 0.06 * lift
+}
+
+/// The glass of a lens that is `opacity` of the way there, over all that shows
+/// in it. `reads_backdrop` must be true for whoever draws this.
+pub(crate) fn paint_lens(ctx: &mut PaintContext<'_>, rect: Rect, opacity: f32) {
+    if opacity > 0.04 && glass_quality() == GlassQuality::Refractive {
+        let radius = style::radius_for(rect, f32::MAX);
+        ctx.glass_lens_rounded_rect(rect, radius, crate::glass::glass_lens(), opacity);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FRAME: Duration = ms(16);
+    const HOME: Span = Span {
+        center: 50.0,
+        length: 80.0,
+    };
+    const OTHER: Span = Span {
+        center: 210.0,
+        length: 80.0,
+    };
+
+    #[test]
+    fn a_press_grows_overshoots_back_and_leaves_nothing() {
+        let rect = Rect::from_xywh(10.0, 10.0, 40.0, 40.0);
+        let mut press = Press::default();
+        assert!(!press.is_moving());
+        assert_eq!(press.grown(rect, 10.0), rect);
+        press.set(true);
+        assert_eq!(press.glow(), 1.0, "the light comes at once");
+        for _ in 0..40 {
+            press.advance(FRAME);
+        }
+        assert!(!press.is_moving(), "a held control needs no frames");
+        assert_eq!(press.grown(rect, 10.0).size, Size::new(50.0, 50.0));
+
+        press.set(false);
+        assert!(press.is_moving());
+        let (mut smallest, mut out_of_phase) = (f32::MAX, 0.0f32);
+        let mut frames = 0;
+        while press.is_moving() {
+            press.advance(FRAME);
+            let size = press.grown(rect, 10.0).size;
+            smallest = smallest.min(size.width);
+            out_of_phase = out_of_phase.max((size.width - size.height).abs());
+            frames += 1;
+            assert!(frames < 60, "it settles");
+        }
+        assert!(smallest < 39.0 && smallest > 35.0, "{smallest}");
+        assert!(out_of_phase > 0.5, "{out_of_phase}");
+        assert!(press.0.is_none());
+        assert_eq!(press.grown(rect, 10.0), rect);
+    }
+
+    #[test]
+    fn a_tap_shorter_than_a_frame_is_seen() {
+        let rect = Rect::from_xywh(0.0, 0.0, 40.0, 40.0);
+        let mut press = Press::default();
+        press.set(true);
+        press.set(false);
+        let mut largest = 0.0f32;
+        while press.is_moving() {
+            press.advance(FRAME);
+            largest = largest.max(press.grown(rect, 10.0).size.width);
+        }
+        assert!(largest > 44.0, "{largest}");
+    }
+
+    #[test]
+    fn without_animation_nothing_moves() {
+        crate::animation::without_animation(|| {
+            let mut press = Press::default();
+            press.set(true);
+            assert!(!press.is_moving());
+            let mut slide = Slide::default();
+            slide.press(HOME, OTHER, 210.0);
+            slide.start(HOME, OTHER);
+            assert!(!slide.is_moving());
+        });
+    }
+
+    #[test]
+    fn a_mark_appears_where_it_is_pressed_and_never_travels_far() {
+        const NEXT: Span = Span {
+            center: 130.0,
+            length: 80.0,
+        };
+        let mut slide = Slide::default();
+        slide.press(HOME, OTHER, 210.0);
+        slide.advance(FRAME, HOME);
+        assert_eq!(slide.mark().unwrap().span, OTHER);
+        slide.release();
+        slide.advance(FRAME, HOME);
+        assert_eq!(slide.mark().unwrap().span, HOME, "nor back");
+
+        let mut slide = Slide::default();
+        slide.start(HOME, OTHER);
+        assert_eq!(slide.mark().unwrap().span, OTHER);
+        assert!(slide.is_moving(), "but it is seen to arrive");
+
+        let mut slide = Slide::default();
+        slide.start(HOME, NEXT);
+        assert_eq!(slide.mark().unwrap().span, HOME);
+        let mut frames = 0;
+        while slide.is_moving() {
+            slide.advance(FRAME, NEXT);
+            let center = slide.mark().map_or(NEXT.center, |mark| mark.span.center);
+            assert!(center <= NEXT.center + 2.0, "{center}");
+            frames += 1;
+        }
+        assert!(frames < 50, "{frames}");
+    }
+
+    #[test]
+    fn a_dragged_mark_is_where_the_finger_is() {
+        let mut slide = Slide::default();
+        slide.press(HOME, HOME, 70.0);
+        slide.drag(HOME, 80.0);
+        for _ in 0..30 {
+            slide.advance(FRAME, HOME);
+        }
+        for step in 1..20 {
+            let center = 50.0 + step as f32 * 8.0;
+            slide.drag(Span { center, ..HOME }, center);
+            assert_eq!(slide.mark().unwrap().span.center, center, "before a frame");
+            slide.advance(FRAME, HOME);
+            assert_eq!(slide.mark().unwrap().span.center, center);
+        }
+    }
+
+    #[test]
+    fn a_mark_follows_stretches_and_settles_where_the_selection_is() {
+        let mut slide = Slide::default();
+        slide.press(HOME, HOME, 50.0);
+        slide.drag(OTHER, 52.0);
+        slide.advance(FRAME, HOME);
+        assert_eq!(slide.mark().unwrap().span, HOME, "too little for a drag");
+        slide.drag(OTHER, 210.0);
+        let mut stretch = 0.0f32;
+        let mut squash = 0.0f32;
+        for _ in 0..80 {
+            slide.advance(FRAME, HOME);
+            let mark = slide.mark().unwrap();
+            stretch = stretch.max(mark.stretch);
+            squash = squash.min(mark.stretch);
+        }
+        assert!(stretch > 0.1, "{stretch}");
+        assert!(squash < -0.02, "{squash}");
+        let mark = slide.mark().unwrap();
+        assert_eq!((mark.span, mark.lift), (OTHER, 1.0));
+        assert!(!slide.is_moving(), "a finger that rests needs no frames");
+
+        slide.release();
+        let mut frames = 0;
+        while slide.is_moving() {
+            slide.advance(FRAME, HOME);
+            frames += 1;
+            assert!(frames < 100, "it settles");
+        }
+        assert!(slide.mark().is_none());
+    }
+}
+
+#[cfg(test)]
+#[path = "reaction_tests.rs"]
+mod in_a_window;

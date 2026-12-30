@@ -121,6 +121,21 @@ header/titlebar backgrounds are uniform rather than faux-glass gradients. Main
 window bodies, text, tracks and semantic separators are not blurred merely for
 consistency. No refraction or desktop sampling is claimed.
 
+## The lens of a held tab
+
+The mark of the selection in a glass tab or navigation bar turns into a lens
+while it is held. `set_glass_lens` chooses which one for the whole application:
+
+- `GlassLens::Drop` (default): a drop of gel. It has the color of the resting
+  mark and only gets denser, so that the mark swells and melts back instead of
+  being replaced by something else.
+- `GlassLens::SoapBubble`: clear, with the colors of a soap film around it.
+
+A lens bends far more than a panel, most of all at its two ends, and parts the
+colors there. The shader and the CPU renderer draw the same. Renderers without
+shaders draw ordinary refractive glass on the same body, and in `Frosted` and
+`TintOnly` quality only the body with its shadow remains.
+
 ## Scene semantics
 
 The first-class `BackdropFilterRoundedRect` command samples only the preceding
@@ -150,14 +165,25 @@ full-resolution blur. Work exceeding these bounds uses opaque semantic tint for
 readability; explicit zero-radius material remains translucent. Both renderers
 expose a per-frame `backdrop_fallback_count()` diagnostic.
 
+Where the backdrop shows through a tint of more than half opacity, glass keeps
+more of its color than of its brightness, so that labels stay legible. The CPU and
+the shaders do this in `Frosted` and `Refractive` quality alike. Fixed-function
+blending cannot, so on SGFX backends without shaders glass is a plain tint over the
+blur and looks less colorful: over pure red by up to 32 of 255 levels in a menu.
+
 SGFX copies the expanded ROI at the command position, downsamples, performs
 separable weighted texture taps, and composites the rounded result. Windows,
-macOS, Linux and browsers do this with shaders at full resolution, and Scarlet
-does where its driver supports them. Portable fixed texture rendering remains for
+macOS, Linux and browsers do this with shaders, and Scarlet does where its driver
+supports them. The shaders work at full resolution for a blur of less than 16
+physical pixels, at half of it up to 32, and at a quarter from there on. Portable fixed texture rendering remains for
 other SGFX backends. Texture/work budgets, 64 filters per frame and a
 reconstruction-quality guard produce a solid semantic-tint fallback instead of
 silently broadening a tiny blur on a huge panel. `backdrop_fallback_count()`
 exposes that event. Backend resource failures still propagate normally.
+
+The finished pixels of glass are kept while nothing in or behind it changes, so
+content that scrolls on a panel does not blur it again. This starts with the
+second frame, or with the first one if the glass covers a third of the window.
 
 A standalone legacy popup window cannot see the parent app's pixels. Its Menu
 buffer remains opaque and readable rather than claiming cross-window blur.

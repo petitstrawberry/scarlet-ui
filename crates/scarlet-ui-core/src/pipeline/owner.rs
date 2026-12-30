@@ -561,6 +561,7 @@ impl PipelineOwner {
             element: &mut dyn Element,
             shown: &mut alloc::vec::Vec<(ElementId, crate::views::modal::Presentation)>,
             dismissed: &mut alloc::vec::Vec<alloc::rc::Rc<dyn Fn()>>,
+            owner: PipelineId,
         ) {
             if element.is_leaving() {
                 return;
@@ -570,12 +571,12 @@ impl PipelineOwner {
                 .render_object_mut()
                 .and_then(|object| object.as_any_mut().downcast_mut::<PresenterRenderObject>())
             {
-                let (presentation, on_dismiss) = presenter.sync();
+                let (presentation, on_dismiss) = presenter.sync(owner);
                 shown.extend(presentation.map(|presentation| (id, presentation)));
                 dismissed.extend(on_dismiss);
             }
             for child in element.children_mut() {
-                collect(child.as_mut(), shown, dismissed);
+                collect(child.as_mut(), shown, dismissed, owner);
             }
         }
 
@@ -605,7 +606,7 @@ impl PipelineOwner {
             };
             let mut shown = alloc::vec::Vec::new();
             let mut dismissed = alloc::vec::Vec::new();
-            collect(root.as_mut(), &mut shown, &mut dismissed);
+            collect(root.as_mut(), &mut shown, &mut dismissed, self.pipeline_id);
             if !shown.is_empty()
                 || !self.presented.is_empty()
                 || self.dragged.is_some()
@@ -618,7 +619,7 @@ impl PipelineOwner {
                         .position(|presented| presented == id)
                         .unwrap_or(usize::MAX)
                 };
-                shown.sort_by_key(|(id, _)| order(id));
+                shown.sort_by_key(|(id, shown)| (shown.is_on_top(), order(id)));
                 self.presented = shown.iter().map(|(id, _)| *id).collect();
                 self.anchors = shown
                     .iter()
@@ -1006,9 +1007,11 @@ impl PipelineOwner {
         element: &mut Box<dyn crate::element::Element>,
         since: Option<u32>,
     ) {
-        if since.is_some_and(|pass| {
-            crate::element::layout_state::unchanged_since(element.as_ref(), pass)
-        }) {
+        if element.has_plain_layout()
+            || since.is_some_and(|pass| {
+                crate::element::layout_state::unchanged_since(element.as_ref(), pass)
+            })
+        {
             return;
         }
         for child in element.visit_children_mut() {

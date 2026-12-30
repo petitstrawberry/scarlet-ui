@@ -3,9 +3,10 @@
 //! stages; those of one stage share theirs, see `stages`.
 //!
 //! One full-target snapshot is retained, but only the expanded source rectangle
-//! is copied. Frosted working images use 16..256 power-of-two size classes;
-//! refractive materials keep full-resolution scratch images. Both reuse their
-//! resources, and a frame copies at most 8 Mpixels.
+//! is copied. Without shaders, frosted working images use 16..256 power-of-two
+//! size classes. Refractive materials, and all on the per-pixel path, keep
+//! full-resolution scratch images, or smaller ones there for a wide blur. All
+//! reuse their resources, and a frame copies at most 8 Mpixels.
 //! Budget exhaustion or insufficient working resolution uses an explicit
 //! opaque-tint fallback, never a fake or silently over-broad blur.
 use super::*;
@@ -42,6 +43,11 @@ fn blur_kernel(radius: f32) -> Vec<(f32, f32)> {
             variance += weight / 256. * part * (1. - part);
         }
     }
+    gaussian_kernel(variance, support)
+}
+
+/// Taps for a Gaussian that ends this many texels from the middle.
+fn gaussian_kernel(variance: f32, support: usize) -> Vec<(f32, f32)> {
     let weight = |x: usize| libm::expf(-((x * x) as f32) / (2. * variance));
     let mut taps = Vec::with_capacity(MAX_BLUR_TAPS);
     taps.push((0., 1.));
@@ -163,8 +169,6 @@ pub(super) struct Resources {
 impl SgfxPaintEncoder {
     /// Enable per-pixel glass on backends supporting SGFX WGSL pipelines.
     /// Portable fixed-pipeline backends keep the mesh implementation by default.
-    /// The pinned SGFX WebGPU backend does not support programmable pipelines
-    /// on wasm32; Web callers must keep the default even when WebGPU is available.
     pub fn set_analytic_glass(&mut self, enabled: bool) {
         self.analytic_glass = enabled;
     }
@@ -215,6 +219,12 @@ impl SgfxPaintEncoder {
         {
             return Ok(());
         }
+        let lens = scarlet_ui_core::glass::decoded_lens(refraction);
+        let refraction = if self.analytic_glass && lens.is_some() && blur_radius > 0. {
+            refraction
+        } else {
+            scarlet_ui_core::glass::plain_refraction(rect, refraction)
+        };
         let radius = (blur_radius.max(0.) * scale).min(MAX_PHYSICAL_RADIUS);
         let Some(bounds) = source_bounds(physical, radius, self.width, self.height) else {
             return Ok(());
@@ -245,9 +255,17 @@ impl SgfxPaintEncoder {
             }
             return Ok(());
         }
+        // Shaders give frosted glass its color too, with a refraction of zero.
+        let analytic = self.analytic_glass;
+        let full_resolution = analytic || refraction > 0.0;
         // At full resolution, filter only what the visible part reads.
-        let bounds = if refraction > 0.0 {
-            let shift = 1.4 * 12.0 * scale + 1.0;
+        let bounds = if full_resolution {
+            // A lens brings what it shows from far inside.
+            let shift = if lens.is_some() {
+                0.5 * physical.width.min(physical.height) + 1.0
+            } else {
+                1.4 * 12.0 * scale + 1.0
+            };
             let samples = FloatRect::new(
                 visible.x as f32 - shift,
                 visible.y as f32 - shift,
@@ -267,8 +285,13 @@ impl SgfxPaintEncoder {
         if u64::from(self.width) * u64::from(self.height) > MAX_SNAPSHOT_PIXELS
             || self.backdrop_pixels.saturating_add(pixels) > MAX_FRAME_COPY_PIXELS
             || self.backdrop_filters >= MAX_FRAME_FILTERS
-            || (refraction <= 0.0 && !adequate_resolution(bounds, radius))
+            || (!full_resolution && !adequate_resolution(bounds, radius))
         {
+            // A lens has no color of its own, and its body is below it already.
+            if lens.is_some() {
+                self.backdrop_fallbacks = self.backdrop_fallbacks.saturating_add(1);
+                return Ok(());
+            }
             if let Some(geometry) = tessellator.fill_rounded_rect(rect, corner_radius)? {
                 self.backdrop_fallbacks = self.backdrop_fallbacks.saturating_add(1);
                 return push_draw(
@@ -283,10 +306,8 @@ impl SgfxPaintEncoder {
         }
         // Optical detail is optional under load. Keep room for clipping and
         // foreground geometry; degraded glass still uses the ordinary blur.
-        let full_resolution = refraction > 0.0;
-        let analytic = self.analytic_glass && full_resolution;
         let refraction = if analytic || self.has_room_for_optics(tessellator) {
-            refraction.clamp(0.0, 1.0)
+            refraction
         } else {
             0.0
         };
@@ -494,6 +515,9 @@ impl SgfxPaintEncoder {
                     self.sampler,
                 )?);
             }
+            if let Some(analytic) = &mut resources.analytic {
+                analytic.prepare(&self.table, self.width, self.height, self.sampler, radius)?;
+            }
             return Ok(None);
         }
         if let Some(index) = resources
@@ -588,7 +612,6 @@ impl SgfxPaintEncoder {
                 table,
                 &work.parameters,
                 resources.snapshot,
-                resources.full_resolution_work.ok_or(Error::InvalidFrame)?,
                 target,
                 &materials,
             )?;
@@ -717,7 +740,8 @@ impl SgfxPaintEncoder {
         let resources = self.backdrop.as_ref().ok_or(Error::InvalidFrame)?;
         if filter.is_analytic() {
             let analytic = resources.analytic.as_ref().ok_or(Error::InvalidFrame)?;
-            return analytic.composite(pass, table, self.vertex_buffer, draw, place, scissor);
+            let vertices = self.vertex_buffer;
+            return analytic.composite(pass, table, vertices, draw, filter, place, scissor);
         }
         let stage = |_| Error::sgfx(Stage::EncodeCommands);
         let blurred = self
@@ -1133,14 +1157,15 @@ mod tests {
         paint.draw_display_list(Point::new(20., 20.), local.into_display_list());
         let mut renderer = SgfxPaintEncoder::new(200, 120, false).unwrap();
         let mut executor = RecordingExecutor::default();
-        for _ in 0..2 {
+        // Another background each time, or the finished pixels would be kept.
+        for background in [UiColor::BLACK, UiColor::BLUE] {
             renderer
                 .encode_frame(
                     &mut executor,
                     0,
                     None,
                     &paint,
-                    UiColor::BLACK,
+                    background,
                     1000,
                     &[(0, 0, 200, 120)],
                 )
@@ -1235,6 +1260,30 @@ mod tests {
         );
         assert_eq!(renderer.backdrop_fallback_count(), 1);
         assert!(renderer.backdrop.is_none());
+    }
+
+    #[test]
+    fn a_lens_without_budget_leaves_what_is_below_it() {
+        use scarlet_ui_core::glass::GlassLens;
+        let full = PixelBounds {
+            x: 0,
+            y: 0,
+            width: 5000,
+            height: 5000,
+        };
+        for analytic in [false, true] {
+            let mut renderer = SgfxPaintEncoder::new(5000, 5000, false).unwrap();
+            renderer.set_analytic_glass(analytic);
+            let mut paint = PaintContext::new();
+            let rect = Rect::from_xywh(20., 20., 80., 40.);
+            paint.glass_lens_rounded_rect(rect, 20., GlassLens::Drop, 1.);
+            let frame = renderer.lower(&paint, 1000, full).unwrap();
+            assert!(
+                (frame.draws.iter()).all(|draw| matches!(draw.source, DrawSource::ClearOnly)),
+                "analytic={analytic}: nothing may cover the label"
+            );
+            assert_eq!(renderer.backdrop_fallback_count(), 1);
+        }
     }
 
     #[test]

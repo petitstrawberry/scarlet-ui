@@ -263,24 +263,19 @@ impl GlassMaterial {
     /// Reading surface for menus and selection lists. A denser neutral tint
     /// separates short labels from text and controls behind the popup.
     pub fn menu() -> Self {
+        let panel = Self::panel();
         Self {
-            blur_radius: 18.0,
-            tint: ColorPalette::current().surface().with_opacity(0.88),
+            tint: panel.tint.with_opacity(panel.tint.a + 0.06),
+            ..panel
         }
     }
 
-    /// Reading surface for alerts, sheets and popovers: what is behind shows as
-    /// soft colors, and text stays legible whatever they are.
+    /// Reading surface for alerts, sheets, popovers and toasts: what is behind
+    /// shows as soft shapes and colors.
     pub fn panel() -> Self {
-        let palette = ColorPalette::current();
-        // Something light shines through a dark tint more than the reverse.
-        let opacity = match palette.scheme() {
-            crate::color::ColorScheme::Light => 0.82,
-            crate::color::ColorScheme::Dark => 0.84,
-        };
         Self {
             blur_radius: 24.0,
-            tint: palette.surface().with_opacity(opacity),
+            tint: ColorPalette::current().surface().with_opacity(0.6),
         }
     }
 
@@ -377,7 +372,7 @@ pub(crate) fn paint_reading_material(
     radius: f32,
     material: GlassMaterial,
 ) {
-    paint_glass_material_with_blur(ctx, rect, radius, material, material.blur_radius * 0.5);
+    paint_glass_material_with_blur(ctx, rect, radius, material, material.blur_radius * 0.75);
 }
 
 fn paint_glass_material_with_blur(
@@ -669,6 +664,35 @@ pub(crate) fn elevation_shadow(
     });
 }
 
+/// The shadow of something that is seen through. Its middle would show as gray.
+pub(crate) fn glass_shadow(
+    ctx: &mut PaintContext<'_>,
+    rect: Rect,
+    radius: f32,
+    shadow: Color,
+    elevation: ElevationRole,
+) {
+    // The corners of the hole have to stay below the rounded ones.
+    let inset = radius_for(rect, radius) * 0.3 + 1.0;
+    let hole = rect.inset(EdgeInsets::all(inset));
+    if elevation == ElevationRole::Flat || hole.size.width <= 0.0 || hole.size.height <= 0.0 {
+        return elevation_shadow(ctx, rect, radius, shadow, elevation);
+    }
+    let outsets = elevation_outsets(elevation);
+    let (left, right) = (rect.left() - outsets.left, rect.right() + outsets.right);
+    let (top, bottom) = (rect.top() - outsets.top, rect.bottom() + outsets.bottom);
+    for (x, y, end_x, end_y) in [
+        (left, top, right, hole.top()),
+        (left, hole.top(), hole.left(), hole.bottom()),
+        (hole.right(), hole.top(), right, hole.bottom()),
+        (left, hole.bottom(), right, bottom),
+    ] {
+        ctx.push_clip(Rect::from_xywh(x, y, end_x - x, end_y - y));
+        elevation_shadow(ctx, rect, radius, shadow, elevation);
+        ctx.pop_clip();
+    }
+}
+
 pub(crate) fn cached_elevation_shadow(
     ctx: &mut PaintContext<'_>,
     rect: Rect,
@@ -758,7 +782,7 @@ fn for_each_elevation_shadow(
 }
 
 pub(crate) fn floating_shadow(ctx: &mut PaintContext<'_>, rect: Rect, radius: f32, shadow: Color) {
-    elevation_shadow(ctx, rect, radius, shadow, ElevationRole::Floating);
+    glass_shadow(ctx, rect, radius, shadow, ElevationRole::Floating);
 }
 
 pub(crate) fn popover_surface(

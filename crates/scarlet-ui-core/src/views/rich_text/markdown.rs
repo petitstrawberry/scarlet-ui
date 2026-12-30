@@ -1,6 +1,7 @@
 //! The inline part of Markdown, in time proportional to the text.
 
 use super::TextSpan;
+use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -110,11 +111,46 @@ fn autolink(text: &str) -> Option<(&str, &str)> {
     Some((address, rest.strip_prefix('>')?))
 }
 
-pub(super) fn parse(source: &str) -> Vec<TextSpan> {
+/// The addresses of `[label]: address`, by [`label_key`].
+pub(crate) type Addresses = BTreeMap<String, String>;
+
+/// Labels are the same in upper and lower case, and with any white space.
+pub(crate) fn label_key(label: &str) -> String {
+    let words: Vec<_> = label.split_whitespace().map(str::to_lowercase).collect();
+    words.join(" ")
+}
+
+/// The address that `[text][label]` or `[label]` names, given what follows
+/// the text, and what follows all of it.
+fn named<'a, 'b>(
+    text: &str,
+    after: &'a str,
+    addresses: &'b Addresses,
+) -> Option<(&'b str, &'a str)> {
+    if addresses.is_empty() {
+        return None;
+    }
+    let (label, after) = match after.strip_prefix('[') {
+        Some(inner) => {
+            let end = inner.char_indices().take(1000).find(|(_, c)| *c == ']')?.0;
+            let label = if end == 0 { text } else { &inner[..end] };
+            (label, &inner[end + 1..])
+        }
+        None => (text, after),
+    };
+    // Brackets in brackets would be read again and again.
+    if label.chars().nth(1000).is_some() {
+        return None;
+    }
+    Some((addresses.get(&label_key(label))?, after))
+}
+
+pub(crate) fn parse(source: &str, addresses: &Addresses) -> Vec<TextSpan> {
     let mut parser = Parser::default();
     // The pieces with markers that can still open a style, for each marker.
     let mut openers: [Vec<usize>; 3] = Default::default();
-    let mut brackets: Vec<usize> = Vec::new();
+    // The piece of each open bracket, and where its text starts.
+    let mut brackets: Vec<(usize, usize)> = Vec::new();
     // Lengths of backtick runs known not to appear in the rest.
     let mut unclosed_code = [false; 16];
     let mut previous = ' ';
@@ -221,7 +257,7 @@ pub(super) fn parse(source: &str) -> Vec<TextSpan> {
                 rest = &rest[run..];
             }
             '[' => {
-                brackets.push(parser.pieces.len());
+                brackets.push((parser.pieces.len(), source.len() - rest.len() + 1));
                 parser.pieces.push(Piece {
                     text: String::new(),
                     marker: Some(('[', 1)),
@@ -230,8 +266,12 @@ pub(super) fn parse(source: &str) -> Vec<TextSpan> {
             }
             ']' => {
                 let opening = brackets.pop();
-                match opening.zip(address(&rest[1..])) {
-                    Some((opening, (address, after))) => {
+                let target = opening.and_then(|(_, start)| {
+                    let label = &source[start..source.len() - rest.len()];
+                    address(&rest[1..]).or_else(|| named(label, &rest[1..], addresses))
+                });
+                match opening.zip(target) {
+                    Some(((opening, _), (address, after))) => {
                         parser.pieces[opening].marker = None;
                         let end = parser.boundary();
                         parser.links.push((opening..end, address.into()));

@@ -7,7 +7,9 @@
 mod drag;
 
 use crate::clock::Instant;
-use crate::element::{Element, ElementId, ElementTree, Space, is_hit, point_for_children};
+use crate::element::{
+    Element, ElementId, ElementTree, Space, children_at, is_hit, point_for_children,
+};
 use crate::event::{
     Event, GesturePhase, TouchArena, TouchChange, TouchDragAxis, TouchFrame, TouchGesture,
     TouchPhase,
@@ -238,7 +240,7 @@ impl EventDispatcher {
         if let Some(id) = self.pointer_drag_animation.take()
             && self.left_button_down
             && self.captured_id == Some(id)
-            && let Some(element) = element_tree.find_element_mut(id)
+            && let Some(element) = element_tree.find_event_target(id)
         {
             advanced |= element.advance_pointer_drag(elapsed);
             if element.pointer_drag_needs_animation() {
@@ -258,7 +260,7 @@ impl EventDispatcher {
             }
         }
         for target in repeat_targets {
-            let Some(element) = element_tree.find_element_mut(target) else {
+            let Some(element) = element_tree.find_event_target(target) else {
                 continue;
             };
             advanced |= element.invoke_press_repeat();
@@ -322,7 +324,7 @@ impl EventDispatcher {
         route: &MomentumRoute,
         phase: GesturePhase,
     ) {
-        if let Some(element) = element_tree.find_element_mut(route.target) {
+        if let Some(element) = element_tree.find_event_target(route.target) {
             element.handle_event(
                 &Event::TouchGesture(TouchGesture::ScrollMomentum {
                     id: route.id,
@@ -367,7 +369,7 @@ impl EventDispatcher {
             return;
         }
         for (id, shown) in [(previous, false), (target, true)] {
-            if let Some(element) = id.and_then(|id| element_tree.find_element_mut(id)) {
+            if let Some(element) = id.and_then(|id| element_tree.find_event_target(id)) {
                 element.show_focus_ring(shown);
             }
         }
@@ -437,7 +439,7 @@ impl EventDispatcher {
                 if let Some(path) = path {
                     for id in path.iter().take(path.len().saturating_sub(1)) {
                         if element_tree
-                            .find_element_mut(*id)
+                            .find_event_target(*id)
                             .is_some_and(|e| e.handle_event(event, Phase::Capture))
                         {
                             return true;
@@ -445,7 +447,7 @@ impl EventDispatcher {
                     }
                     if let Some(id) = path.last() {
                         if element_tree
-                            .find_element_mut(*id)
+                            .find_event_target(*id)
                             .is_some_and(|e| e.handle_event(event, Phase::Target))
                         {
                             return true;
@@ -453,7 +455,7 @@ impl EventDispatcher {
                     }
                     for id in path.iter().rev().skip(1) {
                         if element_tree
-                            .find_element_mut(*id)
+                            .find_event_target(*id)
                             .is_some_and(|e| e.handle_event(event, Phase::Bubble))
                         {
                             return true;
@@ -558,7 +560,7 @@ impl EventDispatcher {
                     continue;
                 };
                 let scrollable = path.iter().any(|id| {
-                    element_tree.find_element_mut(*id).is_some_and(|element| {
+                    element_tree.find_event_target(*id).is_some_and(|element| {
                         element
                             .render_object()
                             .is_some_and(|object| object.accepts_touch_scroll())
@@ -569,7 +571,7 @@ impl EventDispatcher {
                     let flat = space.flat_point(point);
                     let local = Point::new(flat.x - space.origin.x, flat.y - space.origin.y);
                     element_tree
-                        .find_element_mut(*id)
+                        .find_event_target(*id)
                         .and_then(|element| element.render_object())
                         .and_then(|object| object.touch_drag_axis(local))
                 });
@@ -580,7 +582,7 @@ impl EventDispatcher {
                 }
                 self.touch_routes.retain(|route| route.id != change.id);
                 let press_repeat = path.iter().rev().find_map(|id| {
-                    element_tree.find_element_mut(*id).and_then(|element| {
+                    element_tree.find_event_target(*id).and_then(|element| {
                         element
                             .press_repeat_timing()
                             .map(|(delay, interval)| PressRepeatRoute {
@@ -592,7 +594,7 @@ impl EventDispatcher {
                     })
                 });
                 let press_bounds = path.last().zip(spaces.last()).and_then(|(id, space)| {
-                    let element = element_tree.find_element_mut(*id)?;
+                    let element = element_tree.find_event_target(*id)?;
                     element
                         .render_object()?
                         .keeps_touch_press_within_bounds()
@@ -660,7 +662,7 @@ impl EventDispatcher {
                 && let Some(target) = self.touch_routes[route_index]
                     .press_repeat
                     .map(|repeat| repeat.target)
-                && let Some(element) = element_tree.find_element_mut(target)
+                && let Some(element) = element_tree.find_event_target(target)
             {
                 let activated = element.invoke_press_repeat();
                 self.touch_routes[route_index].press_activated = activated;
@@ -767,7 +769,7 @@ impl EventDispatcher {
                     && !consumers.is_empty()
                 {
                     for id in consumers {
-                        if let Some(element) = element_tree.find_element_mut(id) {
+                        if let Some(element) = element_tree.find_event_target(id) {
                             handled |=
                                 element.handle_event(&Event::TouchGesture(gesture), Phase::Target);
                             if let Some(action) = element.take_window_action() {
@@ -802,7 +804,7 @@ impl EventDispatcher {
                             .rev()
                             .copied()
                             .find(|id| {
-                                element_tree.find_element_mut(*id).is_some_and(|element| {
+                                element_tree.find_event_target(*id).is_some_and(|element| {
                                     element
                                         .render_object()
                                         .is_some_and(|object| object.accepts_touch_scroll())
@@ -838,7 +840,7 @@ impl EventDispatcher {
         vy: f32,
     ) -> bool {
         self.cancel_animations(element_tree);
-        let Some(element) = element_tree.find_element_mut(target) else {
+        let Some(element) = element_tree.find_event_target(target) else {
             return false;
         };
         let started = element.handle_event(
@@ -1187,7 +1189,7 @@ impl EventDispatcher {
                     path.len()
                 );
                 for (index, id) in path.iter().enumerate() {
-                    if let Some(element) = element_tree.find_element_mut(*id) {
+                    if let Some(element) = element_tree.find_event_target(*id) {
                         let bounds = element.bounds();
                         crate::logln!(
                             "[EventDispatcher] path[{}] id={:?} type={} bounds=({:.1},{:.1},{:.1},{:.1})",
@@ -1207,7 +1209,7 @@ impl EventDispatcher {
 
             if let crate::event::MouseEvent::ButtonPressed { .. } = event {
                 self.pointer_lock_candidate_id = path.iter().rev().copied().find(|id| {
-                    element_tree.find_element_mut(*id).is_some_and(|element| {
+                    element_tree.find_event_target(*id).is_some_and(|element| {
                         element.render_object().is_some_and(|render_object| {
                             render_object
                                 .as_any()
@@ -1458,21 +1460,21 @@ impl EventDispatcher {
 
         for id in path.iter().take(path.len().saturating_sub(1)) {
             if element_tree
-                .find_element_mut(*id)
+                .find_event_target(*id)
                 .is_some_and(|element| element.handle_event(&event, Phase::Capture))
             {
                 return true;
             }
         }
         if element_tree
-            .find_element_mut(target_id)
+            .find_event_target(target_id)
             .is_some_and(|target| target.handle_event(&event, Phase::Target))
         {
             return true;
         }
         for id in path.iter().rev().skip(1) {
             if element_tree
-                .find_element_mut(*id)
+                .find_event_target(*id)
                 .is_some_and(|element| element.handle_event(&event, Phase::Bubble))
             {
                 return true;
@@ -1553,7 +1555,7 @@ impl EventDispatcher {
         let mut handled = false;
 
         for id in path.iter().take(path.len().saturating_sub(1)) {
-            if let Some(element) = element_tree.find_element_mut(*id) {
+            if let Some(element) = element_tree.find_event_target(*id) {
                 if element.handle_event(&keyboard_event, Phase::Capture) {
                     handled = true;
                     break;
@@ -1585,7 +1587,7 @@ impl EventDispatcher {
             return false;
         }
         if !handled && !leave_to_modal {
-            if let Some(target) = element_tree.find_element_mut(target_id) {
+            if let Some(target) = element_tree.find_event_target(target_id) {
                 handled = target.handle_event(&keyboard_event, Phase::Target);
             }
         }
@@ -1595,7 +1597,7 @@ impl EventDispatcher {
                 if Self::has_modal_shortcut(element_tree, *id, event) {
                     return false;
                 }
-                if let Some(element) = element_tree.find_element_mut(*id) {
+                if let Some(element) = element_tree.find_event_target(*id) {
                     if element.handle_event(&keyboard_event, Phase::Bubble) {
                         handled = true;
                         break;
@@ -1746,7 +1748,7 @@ impl EventDispatcher {
         self.pending_text_input_reveal = None;
         let mut changed = false;
         for id in core::mem::take(&mut self.text_input_reveal_path) {
-            if let Some(element) = tree.find_element_mut(id) {
+            if let Some(element) = tree.find_event_target(id) {
                 changed |= element.reveal_text_input(None);
             }
         }
@@ -1781,7 +1783,7 @@ impl EventDispatcher {
         let mut changed = false;
         for id in &previous {
             if !path.contains(id)
-                && let Some(element) = tree.find_element_mut(*id)
+                && let Some(element) = tree.find_event_target(*id)
             {
                 changed |= element.reveal_text_input(None);
             }
@@ -1795,7 +1797,7 @@ impl EventDispatcher {
             let mut clipped = visible;
             for (ancestor, space) in path[..=index].iter().zip(&spaces) {
                 if let Some((clip, _)) = tree
-                    .find_element_mut(*ancestor)
+                    .find_event_target(*ancestor)
                     .and_then(|e| e.render_object())
                     .and_then(|r| r.clip_bounds(space.origin))
                 {
@@ -1811,7 +1813,7 @@ impl EventDispatcher {
                 }
             }
             let space = spaces[index];
-            let Some(element) = tree.find_element_mut(*id) else {
+            let Some(element) = tree.find_event_target(*id) else {
                 continue;
             };
             // An inner viewport can itself be below the keyboard. Reveal into
@@ -1849,7 +1851,7 @@ impl EventDispatcher {
             return false;
         };
         element_tree
-            .find_element_mut(target_id)
+            .find_event_target(target_id)
             .is_some_and(|target| target.handle_event(event, Phase::Target))
     }
 
@@ -1987,7 +1989,8 @@ impl EventDispatcher {
 
         path.push(element.id());
         let local_point = point_for_children(element, point);
-        for child in element.children().iter().rev() {
+        let near = children_at(element, local_point);
+        for child in element.children()[near].iter().rev() {
             if self.hit_test_recursive_ids_into(child.as_ref(), local_point, path) {
                 return true;
             }
@@ -2010,7 +2013,8 @@ impl EventDispatcher {
         }
 
         let local_point = point_for_children(element, point);
-        for child in element.children().iter().rev() {
+        let near = children_at(element, local_point);
+        for child in element.children()[near].iter().rev() {
             if let Some(mut path) = self.hit_test_recursive_ids(child.as_ref(), local_point) {
                 path.push(element.id());
                 return Some(path);
@@ -2029,7 +2033,7 @@ impl EventDispatcher {
         element: &'a dyn Element,
         point: Point,
     ) -> Option<(&'a dyn Element, Vec<&'a dyn Element>)> {
-        if element.is_leaving() {
+        if element.is_leaving() || !element.holds_select() {
             return None;
         }
         let local_point = point_for_children(element, point);
@@ -2055,7 +2059,7 @@ impl EventDispatcher {
         element: &dyn Element,
         point: Point,
     ) -> Option<Vec<ElementId>> {
-        if element.is_leaving() {
+        if element.is_leaving() || !element.holds_select() {
             return None;
         }
         let local_point = point_for_children(element, point);
@@ -2077,7 +2081,9 @@ impl EventDispatcher {
     }
 
     fn point_inside_element_clip(element: &dyn Element, point: Point) -> bool {
-        if element.is_leaving() {
+        if element.is_leaving()
+            || (!element.bounds().contains(point) && element.keeps_hits_inside())
+        {
             return false;
         }
         let Some(render_object) = element.render_object() else {
@@ -2104,7 +2110,7 @@ impl EventDispatcher {
         let spaces = Self::path_spaces(element_tree, hit_path);
         for index in (0..hit_path.len()).rev() {
             let localized = Self::localize_mouse_event(event, spaces[index]);
-            let Some(element) = element_tree.find_element_mut(hit_path[index]) else {
+            let Some(element) = element_tree.find_event_target(hit_path[index]) else {
                 continue;
             };
             if element
@@ -2212,7 +2218,7 @@ impl EventDispatcher {
     ) {
         for old_target_id in element_tree.keyboard_focus_claims() {
             if old_target_id != target_id
-                && let Some(old_target) = element_tree.find_element_mut(old_target_id)
+                && let Some(old_target) = element_tree.find_event_target(old_target_id)
             {
                 let _ = old_target
                     .handle_event(&Event::Focus(crate::event::FocusEvent::Lost), Phase::Target);
@@ -2222,7 +2228,7 @@ impl EventDispatcher {
         self.focused_id = Some(target_id);
         self.focused_path = path.to_vec();
         if !element_tree.element_wants_keyboard_focus(target_id)
-            && let Some(target) = element_tree.find_element_mut(target_id)
+            && let Some(target) = element_tree.find_event_target(target_id)
         {
             let _ = target.handle_event(
                 &Event::Focus(crate::event::FocusEvent::Gained),
@@ -2246,7 +2252,7 @@ impl EventDispatcher {
 
     fn clear_focused_element(&mut self, element_tree: &mut ElementTree) {
         for old_target_id in element_tree.keyboard_focus_claims() {
-            if let Some(old_target) = element_tree.find_element_mut(old_target_id) {
+            if let Some(old_target) = element_tree.find_event_target(old_target_id) {
                 let _ = old_target
                     .handle_event(&Event::Focus(crate::event::FocusEvent::Lost), Phase::Target);
             }
@@ -2278,7 +2284,7 @@ impl EventDispatcher {
                 let inside = element_tree
                     .find_path_ids(*id)
                     .is_some_and(|path| path.contains(&modal));
-                if !inside && let Some(element) = element_tree.find_element_mut(*id) {
+                if !inside && let Some(element) = element_tree.find_event_target(*id) {
                     element
                         .handle_event(&Event::Focus(crate::event::FocusEvent::Lost), Phase::Target);
                 }
@@ -2506,7 +2512,7 @@ impl EventDispatcher {
     ) {
         let spaces = Self::path_spaces(element_tree, path);
         for index in (start..path.len()).rev() {
-            let Some(element) = element_tree.find_element_mut(path[index]) else {
+            let Some(element) = element_tree.find_event_target(path[index]) else {
                 continue;
             };
             let phase = if index == path.len() - 1 {

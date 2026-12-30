@@ -16,7 +16,7 @@ use crate::event::{Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, Wh
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive, LayerPrimitiveKind};
 use crate::renderer::PaintContext;
-use crate::state::{Listenable, State};
+use crate::state::{Listenable, State, StateId};
 use crate::view::View;
 use crate::views::modifiers::RepaintBoundary;
 use crate::views::style;
@@ -31,6 +31,8 @@ const DEFAULT_AXIS_LOCK_RATIO: f32 = 1.35;
 const DEFAULT_AXIS_LOCK_MIN_DELTA: f32 = 2.0;
 const DEFAULT_EXCLUSIVE_AXIS_LOCK_RATIO: f32 = 4.0;
 const DEFAULT_EXCLUSIVE_AXIS_LOCK_MIN_DELTA: f32 = 1.0;
+/// What a wheel that turns in notches is multiplied by. Touchpads say how far to
+/// move, as do browsers, and move by just that unless a view chose otherwise.
 const DEFAULT_WHEEL_SENSITIVITY: f32 = 0.25;
 const AUTO_REPAINT_BOUNDARY_MAX_PIXELS: u64 = 8_000_000;
 
@@ -135,6 +137,8 @@ pub struct ScrollView<V: View> {
     content_size: Option<Size>,
     content_bottom_inset: f32,
     wheel_scale: f32,
+    /// The same for deltas that already are distances.
+    distance_scale: f32,
     horizontal_wheel_direction: ScrollWheelDirection,
     vertical_wheel_direction: ScrollWheelDirection,
     axis_lock_ratio: f32,
@@ -144,6 +148,8 @@ pub struct ScrollView<V: View> {
     scrollbar_visibility: ScrollbarVisibility,
     scrollbar_color: Option<AdaptiveColor>,
     selection_index_state: Option<State<Option<usize>>>,
+    /// A list with movable items, whose selection goes along with them.
+    movable_items: Option<StateId>,
     selection_range_state: Option<State<Option<(f32, f32)>>>,
     selection_item_extent: Option<f32>,
     selection_target: Option<SelectionScrollTarget>,
@@ -168,6 +174,7 @@ impl<V: View> ScrollView<V> {
             content_size: None,
             content_bottom_inset: 0.0,
             wheel_scale: DEFAULT_WHEEL_SENSITIVITY,
+            distance_scale: 1.0,
             horizontal_wheel_direction: ScrollWheelDirection::Normal,
             vertical_wheel_direction: ScrollWheelDirection::Normal,
             axis_lock_ratio: DEFAULT_AXIS_LOCK_RATIO,
@@ -177,6 +184,7 @@ impl<V: View> ScrollView<V> {
             scrollbar_visibility: ScrollbarVisibility::default(),
             scrollbar_color: None,
             selection_index_state: None,
+            movable_items: None,
             selection_range_state: None,
             selection_item_extent: None,
             selection_target: None,
@@ -264,7 +272,10 @@ impl<V: View> ScrollView<V> {
         self
     }
 
-    /// Set the multiplier applied to wheel deltas.
+    /// Set the multiplier applied to wheel deltas, those of touchpads included.
+    ///
+    /// Without it, content follows a touchpad exactly, and only a wheel that
+    /// turns in notches is scaled.
     ///
     /// # Arguments
     ///
@@ -275,6 +286,7 @@ impl<V: View> ScrollView<V> {
     /// Updated scroll view.
     pub fn wheel_scale(mut self, scale: f32) -> Self {
         self.wheel_scale = sanitize_non_negative(scale, DEFAULT_WHEEL_SENSITIVITY);
+        self.distance_scale = self.wheel_scale;
         self
     }
 
@@ -292,6 +304,7 @@ impl<V: View> ScrollView<V> {
     /// Updated scroll view.
     pub fn wheel_sensitivity(mut self, sensitivity: f32) -> Self {
         self.wheel_scale = sanitize_non_negative(sensitivity, DEFAULT_WHEEL_SENSITIVITY);
+        self.distance_scale = self.wheel_scale;
         self
     }
 
@@ -507,6 +520,11 @@ impl<V: View> ScrollView<V> {
         self
     }
 
+    pub(super) fn movable_items(mut self, items: Option<StateId>) -> Self {
+        self.movable_items = items;
+        self
+    }
+
     /// Bind a vertical reveal range without rebuilding the surrounding view.
     ///
     /// The range is in logical content coordinates. An unchanged range preserves
@@ -599,6 +617,8 @@ impl<V: View> ScrollView<V> {
     }
 
     /// Return the wheel delta scale.
+    ///
+    /// Unless one was set, it applies only to a wheel that turns in notches.
     ///
     /// # Returns
     ///
@@ -705,6 +725,8 @@ pub struct ScrollViewRenderObject<V: View> {
     overlay_bottom_inset: f32,
     keyboard_bottom_inset: f32,
     wheel_scale: f32,
+    /// The same for deltas that already are distances.
+    distance_scale: f32,
     horizontal_wheel_direction: ScrollWheelDirection,
     vertical_wheel_direction: ScrollWheelDirection,
     axis_lock_ratio: f32,
@@ -724,11 +746,29 @@ pub struct ScrollViewRenderObject<V: View> {
     selection_target: Option<SelectionScrollTarget>,
     selection_range_resolver: Option<SelectionRangeResolver>,
     selection_scroll_pending: bool,
-    anchor: Option<crate::element::ScrollAnchor>,
+    /// What stays in place when something above it changes, and what holds it.
+    anchor: Option<(crate::element::ElementId, crate::element::ScrollAnchor)>,
+    movable_items: Option<StateId>,
+    /// How often people had moved the items when the anchor was taken.
+    anchor_moves: usize,
     _marker: PhantomData<V>,
 }
 
 impl<V: View> ScrollViewRenderObject<V> {
+    fn moves(&self) -> usize {
+        self.movable_items.map_or(0, super::reorder::moves)
+    }
+
+    fn take_anchor(&mut self, child: &dyn Element) {
+        self.anchor = child.scroll_anchor_within(Rect::from_xywh(
+            self.offset_x - self.safe_area_insets.left,
+            self.offset_y - self.safe_area_insets.top,
+            self.viewport_size.width,
+            self.viewport_size.height,
+        ));
+        self.anchor_moves = self.moves();
+    }
+
     /// Create a new scroll render object.
     ///
     /// # Arguments
@@ -750,6 +790,7 @@ impl<V: View> ScrollViewRenderObject<V> {
             overlay_bottom_inset: 0.0,
             keyboard_bottom_inset: 0.0,
             wheel_scale,
+            distance_scale: wheel_scale,
             horizontal_wheel_direction: ScrollWheelDirection::Normal,
             vertical_wheel_direction: ScrollWheelDirection::Normal,
             axis_lock_ratio: DEFAULT_AXIS_LOCK_RATIO,
@@ -769,6 +810,8 @@ impl<V: View> ScrollViewRenderObject<V> {
             selection_range_resolver: None,
             selection_scroll_pending: false,
             anchor: None,
+            movable_items: None,
+            anchor_moves: 0,
             _marker: PhantomData,
         }
     }
@@ -788,6 +831,7 @@ impl<V: View> ScrollViewRenderObject<V> {
             view.configured_content_size(),
             view.wheel_scale_value(),
         );
+        render_object.distance_scale = view.distance_scale;
         (
             render_object.horizontal_wheel_direction,
             render_object.vertical_wheel_direction,
@@ -807,6 +851,7 @@ impl<V: View> ScrollViewRenderObject<V> {
         render_object.selection_range_resolver = view.selection_range_resolver.clone();
         render_object.selection_target = view.current_selection_target(Size::ZERO);
         render_object.selection_scroll_pending = render_object.selection_target.is_some();
+        render_object.movable_items = view.movable_items;
         render_object
     }
 
@@ -916,7 +961,7 @@ impl<V: View> ScrollViewRenderObject<V> {
         }
     }
 
-    fn normalized_wheel_delta(&self, delta_x: i32, delta_y: i32) -> (f32, f32) {
+    fn normalized_wheel_delta(&self, delta_x: i32, delta_y: i32, scale: f32) -> (f32, f32) {
         let raw_x = delta_x as f32 * self.horizontal_wheel_direction.multiplier();
         let raw_y = delta_y as f32 * self.vertical_wheel_direction.multiplier();
 
@@ -932,10 +977,7 @@ impl<V: View> ScrollViewRenderObject<V> {
                 {
                     x = 0.0;
                 }
-                (
-                    self.scale_wheel_axis_delta(x),
-                    self.scale_wheel_axis_delta(y),
-                )
+                (x * scale, y * scale)
             }
             ScrollAxis::Horizontal => {
                 let abs_x = raw_x.abs();
@@ -945,7 +987,7 @@ impl<V: View> ScrollViewRenderObject<V> {
                 {
                     return (0.0, 0.0);
                 }
-                (self.scale_wheel_axis_delta(raw_x), 0.0)
+                (raw_x * scale, 0.0)
             }
             ScrollAxis::Vertical => {
                 let abs_x = raw_x.abs();
@@ -955,12 +997,9 @@ impl<V: View> ScrollViewRenderObject<V> {
                 {
                     return (0.0, 0.0);
                 }
-                (0.0, self.scale_wheel_axis_delta(raw_y))
+                (0.0, raw_y * scale)
             }
-            ScrollAxis::Both => (
-                self.scale_wheel_axis_delta(raw_x),
-                self.scale_wheel_axis_delta(raw_y),
-            ),
+            ScrollAxis::Both => (raw_x * scale, raw_y * scale),
         }
     }
 
@@ -975,6 +1014,10 @@ impl<V: View> ScrollViewRenderObject<V> {
         else {
             return (0.0, 0.0);
         };
+        let scale = match source {
+            ScrollSource::Wheel => self.wheel_scale,
+            ScrollSource::Trackpad | ScrollSource::Unknown => self.distance_scale,
+        };
         // Axis discrimination chooses a scroller at gesture start. Once a
         // trackpad gesture is moving it, small diagonal jitter must not drop
         // subsequent samples and repeatedly release/reacquire the target.
@@ -986,27 +1029,19 @@ impl<V: View> ScrollViewRenderObject<V> {
                 ScrollAxis::Vertical => {
                     return (
                         0.0,
-                        self.scale_wheel_axis_delta(
-                            delta_y as f32 * self.vertical_wheel_direction.multiplier(),
-                        ),
+                        delta_y as f32 * self.vertical_wheel_direction.multiplier() * scale,
                     );
                 }
                 ScrollAxis::Horizontal => {
                     return (
-                        self.scale_wheel_axis_delta(
-                            delta_x as f32 * self.horizontal_wheel_direction.multiplier(),
-                        ),
+                        delta_x as f32 * self.horizontal_wheel_direction.multiplier() * scale,
                         0.0,
                     );
                 }
                 ScrollAxis::Both => {}
             }
         }
-        self.normalized_wheel_delta(delta_x, delta_y)
-    }
-
-    fn scale_wheel_axis_delta(&self, delta: f32) -> f32 {
-        delta * self.wheel_scale
+        self.normalized_wheel_delta(delta_x, delta_y, scale)
     }
 
     fn scrollbar_color(&self) -> Color {
@@ -1310,6 +1345,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
     ) -> Size {
         let viewport_width = finite_viewport_axis(constraints.min_width, constraints.max_width);
         let viewport_height = finite_viewport_axis(constraints.min_height, constraints.max_height);
+        // Without a limit across the scrolled direction, such as for a row of
+        // cards in a page that scrolls, there is as much room as they need.
+        let hugs_width = !self.axes.allows_x() && constraints.max_width == f32::INFINITY;
+        let hugs_height = !self.axes.allows_y() && constraints.max_height == f32::INFINITY;
         self.viewport_size = Size::new(viewport_width, viewport_height);
         if let Some(resolver) = &self.selection_range_resolver {
             let target = resolved_selection_range(resolver, self.viewport_size);
@@ -1333,12 +1372,16 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             // Content without a given size is as large as it needs to be along
             // the scrolled axes, and fills at least the viewport.
             let natural = LayoutConstraints {
-                max_width: if self.configured_content_size.is_none() && self.axes.allows_x() {
+                max_width: if self.configured_content_size.is_none()
+                    && (self.axes.allows_x() || hugs_width)
+                {
                     f32::INFINITY
                 } else {
                     content_width
                 },
-                max_height: if self.configured_content_size.is_none() && self.axes.allows_y() {
+                max_height: if self.configured_content_size.is_none()
+                    && (self.axes.allows_y() || hugs_height)
+                {
                     f32::INFINITY
                 } else {
                     content_height
@@ -1351,57 +1394,69 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 self.viewport_size.width,
                 self.viewport_size.height,
             ));
-            self.content_size = child.layout(natural);
-            if !(self.content_size.width.is_finite() && self.content_size.height.is_finite()) {
-                // A view that takes all it is offered has no size of its own.
-                self.content_size = child.layout(tight);
-            }
-            self.content_size.height = self.content_size.height.max(
-                self.configured_content_size
-                    .map(|size| size.height)
-                    .unwrap_or(0.0),
-            ) + self.content_bottom_inset
-                + self.overlay_bottom_inset
-                + insets.top
-                + insets.bottom;
-            if !self.selection_scroll_pending {
-                if let Some(anchor) = &self.anchor {
-                    if let Some(position) = child.resolve_scroll_anchor(&anchor.key) {
-                        if self.axes.allows_x() {
-                            self.offset_x += position.x - anchor.position.x;
-                        }
-                        if self.axes.allows_y() {
-                            self.offset_y += position.y - anchor.position.y;
+            // Items that come into view can turn out to be higher or lower than
+            // was assumed, which can bring others into view.
+            const PASSES: usize = 4;
+            for pass in 1..=PASSES {
+                self.content_size = child.layout(natural);
+                if !(self.content_size.width.is_finite() && self.content_size.height.is_finite()) {
+                    // A view that takes all it is offered has no size of its own.
+                    self.content_size = child.layout(tight);
+                }
+                self.content_size.height = self.content_size.height.max(
+                    self.configured_content_size
+                        .map(|size| size.height)
+                        .unwrap_or(0.0),
+                ) + self.content_bottom_inset
+                    + self.overlay_bottom_inset
+                    + insets.top
+                    + insets.bottom;
+                // An item that people move goes from its place, and not the others.
+                if !self.selection_scroll_pending && self.anchor_moves == self.moves() {
+                    if let Some((holder, anchor)) = &self.anchor {
+                        if let Some(position) =
+                            child.resolve_scroll_anchor_within(*holder, &anchor.key)
+                        {
+                            if self.axes.allows_x() {
+                                self.offset_x += position.x - anchor.position.x;
+                            }
+                            if self.axes.allows_y() {
+                                self.offset_y += position.y - anchor.position.y;
+                            }
                         }
                     }
                 }
-            }
-            self.content_size.width =
-                self.content_size.width.max(content_width) + insets.left + insets.right;
-            self.content_size.height = self.content_size.height.max(viewport_height);
-            self.clamp_offsets();
-            if self.selection_scroll_pending {
-                self.ensure_selection_visible();
-                self.selection_scroll_pending = false;
-                child.set_viewport_hint(Rect::from_xywh(
+                self.content_size.width =
+                    self.content_size.width.max(content_width) + insets.left + insets.right;
+                self.content_size.height = self.content_size.height.max(viewport_height);
+                if hugs_width {
+                    self.viewport_size.width = self.content_size.width;
+                }
+                if hugs_height {
+                    self.viewport_size.height = self.content_size.height;
+                }
+                self.clamp_offsets();
+                if self.selection_scroll_pending {
+                    self.ensure_selection_visible();
+                    self.selection_scroll_pending = false;
+                    child.set_viewport_hint(Rect::from_xywh(
+                        self.offset_x - self.safe_area_insets.left,
+                        self.offset_y - self.safe_area_insets.top,
+                        self.viewport_size.width,
+                        self.viewport_size.height,
+                    ));
+                }
+                let has_new_items = child.set_viewport_hint(Rect::from_xywh(
                     self.offset_x - self.safe_area_insets.left,
                     self.offset_y - self.safe_area_insets.top,
                     self.viewport_size.width,
                     self.viewport_size.height,
                 ));
+                self.take_anchor(child.as_ref());
+                if !has_new_items || pass == PASSES {
+                    break;
+                }
             }
-            child.set_viewport_hint(Rect::from_xywh(
-                self.offset_x - self.safe_area_insets.left,
-                self.offset_y - self.safe_area_insets.top,
-                self.viewport_size.width,
-                self.viewport_size.height,
-            ));
-            self.anchor = child.scroll_anchor(Rect::from_xywh(
-                self.offset_x - self.safe_area_insets.left,
-                self.offset_y - self.safe_area_insets.top,
-                self.viewport_size.width,
-                self.viewport_size.height,
-            ));
             child.set_position(Point::new(
                 self.safe_area_insets.left - self.offset_x,
                 self.safe_area_insets.top - self.offset_y,
@@ -1433,6 +1488,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         let old_content_size = self.configured_content_size;
         let old_bottom_inset = self.content_bottom_inset;
         let old_wheel_scale = self.wheel_scale;
+        let old_distance_scale = self.distance_scale;
         let old_horizontal_wheel_direction = self.horizontal_wheel_direction;
         let old_vertical_wheel_direction = self.vertical_wheel_direction;
         let old_axis_lock_ratio = self.axis_lock_ratio;
@@ -1449,6 +1505,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         self.configured_content_size = scroll_view.configured_content_size();
         self.content_bottom_inset = scroll_view.content_bottom_inset;
         self.wheel_scale = scroll_view.wheel_scale_value();
+        self.distance_scale = scroll_view.distance_scale;
         (
             self.horizontal_wheel_direction,
             self.vertical_wheel_direction,
@@ -1462,7 +1519,14 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         self.scrollbar_color = scroll_view.scrollbar_color_value();
         self.selection_range_resolver = scroll_view.selection_range_resolver.clone();
         self.selection_target = scroll_view.current_selection_target(self.viewport_size);
-        if (self.selection_target != old_selection_target
+        self.movable_items = scroll_view.movable_items;
+        let followed = scroll_view.movable_items.is_some_and(|items| {
+            super::reorder::selection_followed(
+                items,
+                self.selection_target.map(|target| target.index),
+            )
+        });
+        if ((self.selection_target != old_selection_target && !followed)
             || self.content_bottom_inset != old_bottom_inset)
             && self.selection_target.is_some()
         {
@@ -1478,6 +1542,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             || self.configured_content_size != old_content_size
             || self.content_bottom_inset != old_bottom_inset
             || (self.wheel_scale - old_wheel_scale).abs() > 0.001
+            || (self.distance_scale - old_distance_scale).abs() > 0.001
             || self.horizontal_wheel_direction != old_horizontal_wheel_direction
             || self.vertical_wheel_direction != old_vertical_wheel_direction
             || (self.axis_lock_ratio - old_axis_lock_ratio).abs() > 0.001
@@ -1740,12 +1805,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 self.viewport_size.width,
                 self.viewport_size.height,
             ));
-            self.anchor = child.scroll_anchor(Rect::from_xywh(
-                self.offset_x - self.safe_area_insets.left,
-                self.offset_y - self.safe_area_insets.top,
-                self.viewport_size.width,
-                self.viewport_size.height,
-            ));
+            self.take_anchor(child.as_ref());
             if materialized {
                 // Newly visible virtual rows have new paint content. Moving
                 // the old retained scene alone leaves those rows blank.
@@ -1951,6 +2011,42 @@ mod tests {
             &event(4, -8, WheelPhase::Moved, ScrollSource::Trackpad),
             Phase::Target
         ));
+    }
+
+    #[test]
+    fn content_follows_a_touchpad_exactly_unless_a_view_chose_otherwise() {
+        let moved = |view: ScrollView<Text>, source| {
+            let mut object = ScrollViewRenderObject::<Text>::from_view(&view);
+            object.layout(LayoutConstraints::tight(100.0, 100.0));
+            for phase in [WheelPhase::Started, WheelPhase::Moved] {
+                object.handle_event(
+                    &Event::Mouse(MouseEvent::Wheel {
+                        delta_x: 0,
+                        delta_y: -32,
+                        x: 10,
+                        y: 10,
+                        phase,
+                        source,
+                    }),
+                    Phase::Target,
+                );
+            }
+            object.offset().1
+        };
+        let view = ScrollView::new(Text::new("content"))
+            .vertical()
+            .content_size(100.0, 3000.0);
+        assert_eq!(moved(view.clone(), ScrollSource::Trackpad), 64.0);
+        // Browsers give distances for a wheel as well.
+        assert_eq!(moved(view.clone(), ScrollSource::Unknown), 64.0);
+        assert_eq!(moved(view.clone(), ScrollSource::Wheel), 16.0);
+        for source in [
+            ScrollSource::Trackpad,
+            ScrollSource::Unknown,
+            ScrollSource::Wheel,
+        ] {
+            assert_eq!(moved(view.clone().wheel_sensitivity(0.5), source), 32.0);
+        }
     }
 
     #[test]

@@ -93,7 +93,8 @@ fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Op
     let arc = |path: &mut Path, origin: Point, distance: f32, from: f32, turn: f32| {
         let count = steps(distance, turn);
         path.extend(
-            (0..=count).map(|step| point(origin, distance, from + turn * step as f32 / count as f32)),
+            (0..=count)
+                .map(|step| point(origin, distance, from + turn * step as f32 / count as f32)),
         );
     };
     let end = start + sweep;
@@ -119,8 +120,20 @@ fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Op
     arc(&mut path, first, half, back + reach, start - back - reach);
     let (bridge, inside) = (path[0], path.len());
     arc(&mut path, center, radius - half, end, -sweep);
-    arc(&mut path, first, half, start + PI, back - reach + TAU - start - PI);
-    arc(&mut path, last, half, toward + reach, end + PI - toward - reach);
+    arc(
+        &mut path,
+        first,
+        half,
+        start + PI,
+        back - reach + TAU - start - PI,
+    );
+    arc(
+        &mut path,
+        last,
+        half,
+        toward + reach,
+        end + PI - toward - reach,
+    );
     path.push(path[inside]);
     path.push(bridge);
     Some(path)
@@ -635,56 +648,69 @@ impl<'a> PaintContext<'a> {
         let mut self_contained = true;
         let mut restores_state = true;
         let mut opacity = 1.0;
+        let mut reads_backdrop = false;
+        let mut has_extensions = false;
+        let mut has_material = false;
+        let mut cached_descendants = false;
+        let mut nested = false;
+        let mut plain = true;
+        // A long list has very many children, so look at each only once.
         for command in &self.commands {
             match command {
-                PaintCommand::SetOpacity { opacity: value } => opacity = *value,
-                PaintCommand::PopClip => restores_state &= depth > 0,
-                // A stateful recording sets the opacity it was recorded for.
-                PaintCommand::DrawDisplayList { list, .. } if !list.self_contained => {
-                    restores_state &= list.restores_state && opacity == 1.0;
+                PaintCommand::SetOpacity { opacity: value } => {
+                    opacity = *value;
+                    self_contained = false;
+                    plain = false;
                 }
-                _ => {}
-            }
-            match command {
                 PaintCommand::PushClip { .. } => depth += 1,
                 PaintCommand::PopClip if depth > 0 => depth -= 1,
-                PaintCommand::PopClip | PaintCommand::SetOpacity { .. } => self_contained = false,
-                PaintCommand::DrawDisplayList { list, .. } if !list.is_self_contained() => {
-                    self_contained = false
+                PaintCommand::PopClip => {
+                    restores_state = false;
+                    self_contained = false;
+                }
+                PaintCommand::DrawDisplayList { list, .. } => {
+                    nested = true;
+                    plain &= list.plain;
+                    reads_backdrop |= list.reads_backdrop();
+                    has_extensions |= list.has_extensions();
+                    has_material |= list.has_material;
+                    cached_descendants |= list.raster_bounds.is_some() || list.cached_descendants;
+                    if !list.self_contained {
+                        // A stateful recording sets the opacity it was recorded for.
+                        restores_state &= list.restores_state && opacity == 1.0;
+                        self_contained = false;
+                    }
+                }
+                PaintCommand::DrawTransformed { list, .. } => {
+                    has_extensions |= list.has_extensions();
+                    plain &= !list.has_extensions();
+                }
+                PaintCommand::BackdropFilterRoundedRect { blur_radius, .. } => {
+                    reads_backdrop |= !blur_radius.is_finite() || *blur_radius > 0.;
+                    has_material = true;
+                    plain = false;
+                }
+                PaintCommand::Extension { .. } => {
+                    has_extensions = true;
+                    plain = false;
                 }
                 _ => {}
             }
         }
         Arc::new(DisplayList {
-            reads_backdrop: self.commands.iter().any(|c| match c {
-                PaintCommand::BackdropFilterRoundedRect { blur_radius, .. } => {
-                    !blur_radius.is_finite() || *blur_radius > 0.
-                }
-                PaintCommand::DrawDisplayList { list, .. } => list.reads_backdrop(),
-                _ => false,
-            }),
-            has_extensions: self.commands.iter().any(|c| match c {
-                PaintCommand::Extension { .. } => true,
-                PaintCommand::DrawDisplayList { list, .. }
-                | PaintCommand::DrawTransformed { list, .. } => list.has_extensions(),
-                _ => false,
-            }),
+            reads_backdrop,
+            has_extensions,
             pieces: core::cell::RefCell::new(None),
-            has_material: self.commands.iter().any(|c| match c {
-                PaintCommand::BackdropFilterRoundedRect { .. } => true,
-                PaintCommand::DrawDisplayList { list, .. } => list.has_material,
-                _ => false,
-            }),
-            plain: self.is_plain(),
-            cached_descendants: self.commands.iter().any(|c| matches!(c,
-                PaintCommand::DrawDisplayList { list, .. } if list.raster_bounds.is_some() || list.cached_descendants)),
+            has_material,
+            plain,
+            cached_descendants,
             write_bounds: core::cell::RefCell::new(Vec::new()),
             raster_bounds: None,
             self_contained: self_contained && depth == 0,
             restores_state: restores_state && depth == 0 && opacity == 1.0,
             identity: NEXT_LIST_ID.allocate(),
             cache_identity: 0,
-            nested: self.commands.iter().any(|c| matches!(c, PaintCommand::DrawDisplayList { .. })),
+            nested,
             replay_indices: core::cell::RefCell::new(Vec::new()),
             flat: core::cell::OnceCell::new(),
             footprints: core::cell::RefCell::new(Vec::new()),
@@ -713,8 +739,8 @@ impl<'a> PaintContext<'a> {
     pub fn into_cached_layer(self, bounds: Rect) -> Arc<DisplayList> {
         // Without a sampling command there is nothing to prove. Do not flatten
         // every unchanged descendant for each revision of an ordinary picture.
-        let isolated = self.is_plain() || self.flattened().backdrop_is_local();
         let mut list = self.into_display_list();
+        let isolated = list.plain || list.context.flattened().backdrop_is_local();
         Arc::get_mut(&mut list).unwrap().raster_bounds = isolated.then_some(bounds);
         list
     }
@@ -768,17 +794,6 @@ impl<'a> PaintContext<'a> {
                 })
                 .collect(),
         }
-    }
-
-    fn is_plain(&self) -> bool {
-        self.commands.iter().all(|command| match command {
-            PaintCommand::DrawDisplayList { list, .. } => list.plain,
-            PaintCommand::DrawTransformed { list, .. } => !list.has_extensions,
-            PaintCommand::BackdropFilterRoundedRect { .. }
-            | PaintCommand::Extension { .. }
-            | PaintCommand::SetOpacity { .. } => false,
-            _ => true,
-        })
     }
 
     // Prove that each filter reads only earlier opaque paint in this recording.
@@ -1203,6 +1218,25 @@ impl<'a> PaintContext<'a> {
         });
     }
 
+    /// A lens over the preceding scene, `amount` of the way there.
+    #[doc(hidden)]
+    pub fn glass_lens_rounded_rect(
+        &mut self,
+        rect: Rect,
+        corner_radius: f32,
+        lens: crate::glass::GlassLens,
+        amount: f32,
+    ) {
+        self.commands.push(PaintCommand::BackdropFilterRoundedRect {
+            rect,
+            corner_radius,
+            // It is clear, but without any blur renderers do not read the scene.
+            blur_radius: 0.4 * amount,
+            tint: Color::TRANSPARENT,
+            refraction: crate::glass::encoded_lens(lens, amount),
+        });
+    }
+
     /// Draw a soft rounded-rectangle drop shadow.
     pub fn draw_rounded_rect_shadow(
         &mut self,
@@ -1573,8 +1607,8 @@ impl<'a> PaintContext<'a> {
                         }
                         let pad = match command {
                             PaintCommand::StrokePath { stroke_width, .. } => {
-                    stroke_width.max(1.0) + 1.0 / scale
-                }
+                                stroke_width.max(1.0) + 1.0 / scale
+                            }
                             _ => 1.0 / scale,
                         };
                         include(Rect::from_xywh(
@@ -1720,7 +1754,8 @@ impl<'a> PaintContext<'a> {
         let mut part = PaintContext::new();
         for (index, command) in self.commands[..range.end].iter().enumerate() {
             if index == range.start {
-                part.commands.extend(clips.iter().map(|&clip| PaintCommand::clone(clip)));
+                part.commands
+                    .extend(clips.iter().map(|&clip| PaintCommand::clone(clip)));
                 part.commands.extend(opacity.cloned());
             }
             match command {
@@ -2703,6 +2738,7 @@ impl CpuPaintRenderer {
         {
             return;
         }
+        let lens = crate::glass::decoded_lens(refraction);
         let active = self.active_clip_rect();
         if !self.clip_stack.is_empty() && active.is_none() {
             return;
@@ -2722,10 +2758,15 @@ impl CpuPaintRenderer {
         }
         self.flush_backdrop_layers();
 
-        let sample_left = (left - support as i32).max(0);
-        let sample_top = (top - support as i32).max(0);
-        let sample_right = (right + support as i32).min(self.buffer.width() as i32);
-        let sample_bottom = (bottom + support as i32).min(self.buffer.height() as i32);
+        // A lens brings what it shows from far inside.
+        let read = match lens {
+            Some(_) => raster_bounds(&self.buffer, rect, None),
+            None => (left, top, right, bottom),
+        };
+        let sample_left = (read.0 - support as i32).max(0);
+        let sample_top = (read.1 - support as i32).max(0);
+        let sample_right = (read.2 + support as i32).min(self.buffer.width() as i32);
+        let sample_bottom = (read.3 + support as i32).min(self.buffer.height() as i32);
         let width = (sample_right - sample_left) as usize;
         let height = (sample_bottom - sample_top) as usize;
         let area = width.checked_mul(height).unwrap_or(usize::MAX);
@@ -2733,6 +2774,11 @@ impl CpuPaintRenderer {
         let blur = needs_blur
             && area <= MAX_BACKDROP_PIXELS
             && area <= MAX_BACKDROP_FRAME_PIXELS.saturating_sub(self.backdrop.frame_pixels);
+        // A lens has no color of its own, and its body is below it already.
+        if needs_blur && !blur && lens.is_some() {
+            self.backdrop.fallback_count += 1;
+            return;
+        }
         // Quality fallback keeps the material's semantic RGB, but removes
         // busy sharp background detail when there is no budget to soften it.
         // An explicit radius of zero is still an ordinary translucent tint.
@@ -2846,31 +2892,48 @@ impl CpuPaintRenderer {
                     self.backdrop.pixels
                         [(y - sample_top) as usize * width + (x - sample_left) as usize]
                 } else if blur {
+                    let source = &self.backdrop.pixels;
+                    let take = |p: Point| {
+                        let sx = (p.x - 0.5 - sample_left as f32).clamp(0.0, (width - 1) as f32);
+                        let sy = (p.y - 0.5 - sample_top as f32).clamp(0.0, (height - 1) as f32);
+                        let x0 = sx as usize;
+                        let y0 = sy as usize;
+                        let x1 = (x0 + 1).min(width - 1);
+                        let y1 = (y0 + 1).min(height - 1);
+                        let tx = sx - x0 as f32;
+                        let ty = sy - y0 as f32;
+                        let mut sample = [0.0; 4];
+                        for c in 0..4 {
+                            let a = source[y0 * width + x0][c] * (1.0 - tx)
+                                + source[y0 * width + x1][c] * tx;
+                            let b = source[y1 * width + x0][c] * (1.0 - tx)
+                                + source[y1 * width + x1][c] * tx;
+                            sample[c] = a * (1.0 - ty) + b * ty;
+                        }
+                        sample
+                    };
+                    let at = Point::new(x as f32 + 0.5, y as f32 + 0.5);
+                    if let Some(lens) = lens {
+                        // A pixel begins with its blue.
+                        let take = |p: Point| {
+                            let [b, g, r, a] = take(p).map(|value| value / 255.0);
+                            [r, g, b, a]
+                        };
+                        let [r, g, b, a] =
+                            crate::glass::lens_pixel(rect, radius, scale, at, lens, take);
+                        let color = [b, g, r, a];
+                        let output =
+                            core::array::from_fn(|c| old[c] + (color[c] * 255.0 - old[c]) * amount);
+                        pixels[index] = unpremultiply_pixel(output);
+                        continue;
+                    }
                     let p = crate::glass::glass_sample(
                         logical,
                         radius / scale,
-                        Point::new((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale),
+                        Point::new(at.x / scale, at.y / scale),
                         refraction,
                     );
-                    let sx =
-                        (p.x * scale - 0.5 - sample_left as f32).clamp(0.0, (width - 1) as f32);
-                    let sy =
-                        (p.y * scale - 0.5 - sample_top as f32).clamp(0.0, (height - 1) as f32);
-                    let x0 = sx as usize;
-                    let y0 = sy as usize;
-                    let x1 = (x0 + 1).min(width - 1);
-                    let y1 = (y0 + 1).min(height - 1);
-                    let tx = sx - x0 as f32;
-                    let ty = sy - y0 as f32;
-                    let mut sample = [0.0; 4];
-                    for c in 0..4 {
-                        let a = self.backdrop.pixels[y0 * width + x0][c] * (1.0 - tx)
-                            + self.backdrop.pixels[y0 * width + x1][c] * tx;
-                        let b = self.backdrop.pixels[y1 * width + x0][c] * (1.0 - tx)
-                            + self.backdrop.pixels[y1 * width + x1][c] * tx;
-                        sample[c] = a * (1.0 - ty) + b * ty;
-                    }
-                    sample
+                    take(Point::new(p.x * scale, p.y * scale))
                 } else {
                     old
                 };
@@ -2888,14 +2951,24 @@ impl CpuPaintRenderer {
                         bezel,
                         scale,
                     );
-                    let strength = refraction.clamp(0., 1.);
+                    let strength = crate::glass::plain_refraction(logical, refraction);
                     (light * strength, near * strength, line * strength)
                 } else {
                     (0.0, 0.0, 0.0)
                 };
                 let mut output = [0.0; 4];
+                // Without a blur this is only a wash.
+                let tinted = if blur {
+                    // A pixel begins with its blue.
+                    let rgba = |[b, g, r, a]: [f32; 4]| [r, g, b, a];
+                    let [r, g, b, a] =
+                        crate::glass::glass_material(rgba(tint), rgba(filtered), 255.0);
+                    [b, g, r, a]
+                } else {
+                    core::array::from_fn(|c| tint[c] + filtered[c] * (1.0 - tint_alpha))
+                };
                 for c in 0..4 {
-                    let mut material = tint[c] + filtered[c] * (1.0 - tint_alpha);
+                    let mut material = tinted[c];
                     let shadow_target = if c == 3 { 255. } else { 0. };
                     material += (shadow_target - material) * near;
                     material += (255. - material) * light;
@@ -4962,6 +5035,19 @@ mod tests {
             "fallback still respects rounded coverage"
         );
         assert_eq!(renderer.backdrop_fallback_count(), 1);
+    }
+
+    #[test]
+    fn a_lens_without_budget_leaves_what_is_below_it() {
+        let mut renderer = CpuPaintRenderer::new(Size::new(40.0, 40.0), 1000, Color::WHITE);
+        renderer.buffer.clear(Color::WHITE);
+        renderer.backdrop.frame_pixels = MAX_BACKDROP_FRAME_PIXELS;
+        let rect = Rect::from_xywh(4.0, 4.0, 32.0, 32.0);
+        let lens = crate::glass::encoded_lens(crate::glass::GlassLens::Drop, 1.0);
+        renderer.paint_backdrop(rect, 16.0, 0.4, Color::TRANSPARENT, 1.0, lens);
+        assert_eq!(renderer.backdrop_fallback_count(), 1);
+        let white = Color::WHITE.to_bgra();
+        assert!(renderer.buffer().as_slice().iter().all(|p| *p == white));
     }
 
     #[test]

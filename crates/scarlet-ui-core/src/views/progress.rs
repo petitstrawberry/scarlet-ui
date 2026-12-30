@@ -2,6 +2,7 @@
 //!
 //! ProgressView displays the progress of a long-running task.
 
+use crate::animation::{Animated, Animation};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, RenderElement};
@@ -9,9 +10,10 @@ use crate::geometry::{Point, Rect, Size};
 use crate::graphics;
 use crate::renderer::PaintContext;
 use crate::view::View;
-use crate::views::style;
+use crate::views::{motion, style};
 use alloc::boxed::Box;
 use core::any::Any;
+use core::time::Duration;
 
 /// ProgressView View - shows progress (0.0 to 1.0)
 #[derive(Clone)]
@@ -41,10 +43,9 @@ impl ProgressView {
 
 impl View for ProgressView {
     fn create_element(&self) -> Box<dyn Element> {
-        Box::new(RenderElement::new(
-            self.clone(),
-            ProgressViewRenderObject::new(self.value),
-        ))
+        let mut object = ProgressViewRenderObject::new(self.value);
+        object.animates = true;
+        Box::new(RenderElement::new(self.clone(), object))
     }
 
     fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
@@ -66,6 +67,10 @@ impl View for ProgressView {
 /// - Fully rounded
 pub struct ProgressViewRenderObject {
     value: f32,
+    /// The value that the bar shows on its way there.
+    shown: Animated<f32>,
+    /// Only a view is given time to move. Other users see each state at once.
+    animates: bool,
     size: Size,
     buffer: Option<Buffer>,
 }
@@ -75,6 +80,8 @@ impl ProgressViewRenderObject {
     pub fn new(value: f32) -> Self {
         Self {
             value: value.clamp(0.0, 1.0),
+            shown: Animated::new(value.clamp(0.0, 1.0)),
+            animates: false,
             size: Size::new(200.0, 4.0),
             buffer: None,
         }
@@ -88,6 +95,11 @@ impl ProgressViewRenderObject {
     /// Set value
     pub fn set_value(&mut self, value: f32) {
         self.value = value.clamp(0.0, 1.0);
+        let distance = (self.value - self.shown.value()) * self.size.width;
+        // Less than a pixel is not worth any frames.
+        let glide = (self.animates && distance.abs() >= 1.0)
+            .then(|| Animation::ease_out(Duration::from_millis(250)));
+        motion::move_to(&mut self.shown, self.value, glide);
     }
 
     // Layout allocation and visible track thickness are independent. A frame
@@ -128,7 +140,7 @@ impl ProgressViewRenderObject {
             canvas.fill_rect(
                 0,
                 y,
-                (self.value * rect.size.width) as u32,
+                (self.shown.value() * rect.size.width) as u32,
                 height,
                 palette.primary(),
             );
@@ -139,6 +151,18 @@ impl ProgressViewRenderObject {
 impl ElementRenderObject for ProgressViewRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
+    }
+
+    fn has_visual_animation(&self) -> bool {
+        self.shown.is_active()
+    }
+
+    fn advance_visual_animation(&mut self, elapsed: Duration) -> bool {
+        self.shown.advance(elapsed)
+    }
+
+    fn finish_visual_animation(&mut self) -> bool {
+        self.shown.finish()
     }
 
     fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
@@ -196,7 +220,7 @@ impl ElementRenderObject for ProgressViewRenderObject {
         let fill_color = palette.primary();
         let rect = self.track_rect(origin);
         style::track(ctx, rect, bg_color);
-        let fill_width = self.size.width * self.value;
+        let fill_width = self.size.width * self.shown.value();
         if fill_width > 0.0 {
             style::track(
                 ctx,
@@ -211,7 +235,7 @@ impl ElementRenderObject for ProgressViewRenderObject {
         if let Some(progress) = new_view.as_any().downcast_ref::<ProgressView>() {
             let new_value = progress.value.clamp(0.0, 1.0);
             if (self.value - new_value).abs() > 0.001 {
-                self.value = new_value;
+                self.set_value(new_value);
                 crate::element::UpdateResult::Updated
             } else {
                 crate::element::UpdateResult::NoChange

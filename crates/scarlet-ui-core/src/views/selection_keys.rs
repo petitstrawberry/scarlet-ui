@@ -70,6 +70,8 @@ pub(super) struct SelectionKeys<V: View + Clone + 'static> {
     selected: State<Option<usize>>,
     activate: Option<Rc<dyn Fn(usize)>>,
     layout: Rc<dyn Fn(Size) -> Layout>,
+    /// Moves an item itself, up or down.
+    move_item: Option<Rc<dyn Fn(usize, bool) -> bool>>,
     focused: Notify<bool>,
     viewport: Rc<Cell<Size>>,
 }
@@ -87,9 +89,15 @@ impl<V: View + Clone + 'static> SelectionKeys<V> {
             selected,
             activate,
             layout: Rc::new(layout),
+            move_item: None,
             focused: Notify(focused, InvalidationKind::Paint),
             viewport: Rc::default(),
         }
+    }
+
+    pub fn on_move(mut self, move_item: impl Fn(usize, bool) -> bool + 'static) -> Self {
+        self.move_item = Some(Rc::new(move_item));
+        self
     }
 
     fn handle(&self, event: KeyEvent) -> bool {
@@ -97,7 +105,23 @@ impl<V: View + Clone + 'static> SelectionKeys<V> {
             return false;
         };
         // Keys come here as well when nothing has the focus.
-        if modifiers != KeyModifiers::empty() || !self.focused.0.get() {
+        if !self.focused.0.get() {
+            return false;
+        }
+        let alt = KeyModifiers {
+            alt: true,
+            ..KeyModifiers::empty()
+        };
+        if modifiers == alt
+            && matches!(keycode, KeyCode::Up | KeyCode::Down)
+            && let Some(move_item) = &self.move_item
+        {
+            if let Some(index) = self.selected.get() {
+                move_item(index, keycode == KeyCode::Up);
+            }
+            return true;
+        }
+        if modifiers != KeyModifiers::empty() {
             return false;
         }
         let layout = (self.layout)(self.viewport.get());

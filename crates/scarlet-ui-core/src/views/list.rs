@@ -7,6 +7,7 @@
 use crate::element::{ComponentElement, Element};
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
+use crate::views::reorder::Reorder;
 use crate::views::selection_keys::{Layout, SelectionKeys};
 use crate::views::{LazyVStack, ScrollView, ScrollbarVisibility};
 use alloc::boxed::Box;
@@ -34,6 +35,8 @@ pub struct ListView<T: Clone + 'static> {
     footer: Option<super::list_end::Footer>,
     keyboard_selection: bool,
     activate: Option<Rc<dyn Fn(usize)>>,
+    reorderable: bool,
+    on_reorder: Option<Rc<dyn Fn(usize, usize)>>,
 }
 
 impl<T: Clone + 'static> ListView<T> {
@@ -71,6 +74,8 @@ impl<T: Clone + 'static> ListView<T> {
             footer: None,
             keyboard_selection: false,
             activate: None,
+            reorderable: false,
+            on_reorder: None,
         }
     }
 
@@ -141,6 +146,32 @@ impl<T: Clone + 'static> ListView<T> {
         self
     }
 
+    /// Let people move the items: by dragging a row, and with Alt and the up and
+    /// down arrow keys if there is [`Self::keyboard_selection`].
+    ///
+    /// The collection changes while a row is dragged, so that the others make
+    /// room. A drag that is cancelled puts the item back. The selection stays
+    /// with its item.
+    pub fn reorderable(mut self, enabled: bool) -> Self {
+        self.reorderable = enabled;
+        self
+    }
+
+    /// Call `moved` with the old and the new index of an item after people moved
+    /// it, for example to save the order.
+    pub fn on_reorder(mut self, moved: impl Fn(usize, usize) + 'static) -> Self {
+        self.on_reorder = Some(Rc::new(moved));
+        self
+    }
+
+    fn reorder(&self) -> Option<Reorder<T>> {
+        self.reorderable.then(|| Reorder {
+            items: self.items.clone(),
+            selected: self.selected.clone(),
+            on_reorder: self.on_reorder.clone(),
+        })
+    }
+
     /// Add scrollable space below the final item for floating controls.
     /// Unlike outer padding, this keeps the viewport behind the overlay.
     pub fn content_bottom_inset(mut self, inset: f32) -> Self {
@@ -170,12 +201,12 @@ impl<T: Clone + 'static> ListView<T> {
 
 /// Type-erased cloneable view used for dynamically built list rows.
 #[derive(Clone)]
-struct AnyView {
+pub(super) struct AnyView {
     view: Rc<Box<dyn View>>,
 }
 
 impl AnyView {
-    fn new(view: Box<dyn View>) -> Self {
+    pub(super) fn new(view: Box<dyn View>) -> Self {
         Self {
             view: Rc::new(view),
         }
@@ -211,6 +242,7 @@ struct ListContentView<T: Clone + 'static> {
     row_builder: RowBuilder<T>,
     item_key: Option<Rc<dyn Fn(&T) -> crate::view::ViewKey>>,
     reach_end: Option<super::list_end::ReachEnd>,
+    reorder: Option<Reorder<T>>,
 }
 
 fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn View> {
@@ -222,6 +254,7 @@ fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn 
     let row_builder = view.row_builder.clone();
     let row_height = view.row_height;
     let item_count = items.len();
+    let reorder = view.reorder.clone();
 
     let key_items = items.clone();
     let mut rows = LazyVStack::new(item_count, row_height, move |index| {
@@ -229,7 +262,11 @@ fn build_list_content<T: Clone + 'static>(view: &ListContentView<T>) -> Box<dyn 
             .get(index)
             .cloned()
             .expect("ListView row index must be within item count");
-        AnyView::new((row_builder)(index, item, selected.get()))
+        let row = AnyView::new((row_builder)(index, item, selected.get()));
+        match &reorder {
+            Some(reorder) => AnyView::new(reorder.row(index, row)),
+            None => row,
+        }
     })
     .selection(view.selected.clone())
     .reach_end(view.reach_end.clone());
@@ -265,20 +302,26 @@ fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
         row_builder: view.row_builder.clone(),
         item_key: view.item_key.clone(),
         reach_end: view.reach_end.clone(),
+        reorder: view.reorder(),
     };
     let content = super::list_end::WithFooter {
         items: content,
         footer: view.footer.clone(),
     };
+    let reorder = view.reorder();
     let scroll = ScrollView::new(content)
+        .movable_items(reorder.as_ref().map(|_| view.items.id()))
         .content_bottom_inset(view.content_bottom_inset)
         .scroll_to_index_state(view.selected.clone(), row_height)
         .scrollbar_visibility(ScrollbarVisibility::Automatic);
     if !view.keyboard_selection {
-        return Box::new(scroll);
+        return match &reorder {
+            Some(reorder) => Box::new(reorder.around(scroll)),
+            None => Box::new(scroll),
+        };
     }
     let items = view.items.clone();
-    Box::new(SelectionKeys::new(
+    let keys = SelectionKeys::new(
         scroll,
         view.selected.clone(),
         view.activate.clone(),
@@ -287,7 +330,15 @@ fn build_list_child<T: Clone + 'static>(view: &ListView<T>) -> Box<dyn View> {
             columns: 1,
             page: (viewport.height / row_height) as usize,
         },
-    ))
+    );
+    match reorder {
+        Some(reorder) => {
+            let step = reorder.clone();
+            let keys = keys.on_move(move |index, up| step.step(index, up));
+            Box::new(reorder.around(keys))
+        }
+        None => Box::new(keys),
+    }
 }
 
 impl<T: Clone + 'static> View for ListView<T> {
@@ -589,7 +640,7 @@ mod tests {
         pipeline.render();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
             delta_x: 0,
-            delta_y: -1600,
+            delta_y: -400,
             x: 100,
             y: 400,
             phase: WheelPhase::Moved,
@@ -640,7 +691,7 @@ mod tests {
         pipeline.render();
         let id = find_scroll_id(pipeline.element_tree().root().unwrap()).unwrap();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: -1600,
+            delta_x: -400,
             delta_y: 0,
             x: 400,
             y: 50,

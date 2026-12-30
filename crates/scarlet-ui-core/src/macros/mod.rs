@@ -2,6 +2,35 @@
 //!
 //! Provides syntax sugar for common UI patterns.
 
+/// A tuple of views, or a list of them if there are too many for one.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __views {
+    (
+        $v1:expr, $v2:expr, $v3:expr, $v4:expr, $v5:expr, $v6:expr, $v7:expr, $v8:expr, $v9:expr, $v10:expr, $v11:expr, $v12:expr,
+        $($rest:expr),+
+    ) => {
+        <$crate::__private::Vec<$crate::__private::Box<dyn $crate::View>>>::from([
+            $crate::__private::Box::new($v1) as $crate::__private::Box<dyn $crate::View>,
+            $crate::__private::Box::new($v2) as $crate::__private::Box<dyn $crate::View>,
+            $crate::__private::Box::new($v3) as $crate::__private::Box<dyn $crate::View>,
+            $crate::__private::Box::new($v4) as $crate::__private::Box<dyn $crate::View>,
+            $crate::__private::Box::new($v5) as $crate::__private::Box<dyn $crate::View>,
+            $crate::__private::Box::new($v6) as $crate::__private::Box<dyn $crate::View>,
+            $crate::__private::Box::new($v7) as $crate::__private::Box<dyn $crate::View>,
+            $crate::__private::Box::new($v8) as $crate::__private::Box<dyn $crate::View>,
+            $crate::__private::Box::new($v9) as $crate::__private::Box<dyn $crate::View>,
+            $crate::__private::Box::new($v10) as $crate::__private::Box<dyn $crate::View>,
+            $crate::__private::Box::new($v11) as $crate::__private::Box<dyn $crate::View>,
+            $crate::__private::Box::new($v12) as $crate::__private::Box<dyn $crate::View>,
+            $($crate::__private::Box::new($rest) as $crate::__private::Box<dyn $crate::View>),+
+        ])
+    };
+    ($($view:expr),+) => {
+        ($($view,)+)
+    };
+}
+
 /// Create a VStack with children
 ///
 /// # Examples
@@ -22,7 +51,7 @@ macro_rules! vstack {
         $crate::views::VStack::new(())
     }};
     ($($view:expr),+ $(,)?) => {{
-        $crate::views::VStack::new(($($view,)+))
+        $crate::views::VStack::new($crate::__views!($($view),+))
     }};
 }
 
@@ -46,7 +75,7 @@ macro_rules! hstack {
         $crate::views::HStack::new(())
     }};
     ($($view:expr),+ $(,)?) => {{
-        $crate::views::HStack::new(($($view,)+))
+        $crate::views::HStack::new($crate::__views!($($view),+))
     }};
 }
 
@@ -69,7 +98,7 @@ macro_rules! zstack {
         $crate::views::ZStack::new(())
     }};
     ($($view:expr),+ $(,)?) => {{
-        $crate::views::ZStack::new(($($view,)+))
+        $crate::views::ZStack::new($crate::__views!($($view),+))
     }};
 }
 
@@ -312,6 +341,50 @@ mod tests {
     fn test_vstack_macro() {
         // Test that the macro expands correctly
         let _stack = vstack!();
+    }
+
+    #[test]
+    fn stacks_take_any_number_of_views() {
+        use crate::views::containers::ViewTuple;
+        use crate::views::{Rectangle, Text};
+        let count = |stack: &dyn crate::view::View| {
+            let element = stack.create_element();
+            element.children().len()
+        };
+        let text = || Text::new("Text");
+        let twelve = vstack![
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            Rectangle::new(),
+        ];
+        assert_eq!(count(&twelve), 12);
+        let more = hstack![
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            text(),
+            Rectangle::new(),
+        ];
+        assert_eq!(count(&more.clone()), 14);
+        assert_eq!(crate::__views!(text(), text()).clone_views().len(), 2);
     }
 
     #[test]

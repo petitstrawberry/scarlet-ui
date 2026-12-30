@@ -29,6 +29,8 @@ use core::any::Any;
 const FOCUS: AccessibilityActions = AccessibilityActions::FOCUS;
 const ACTIVATE: AccessibilityActions = AccessibilityActions::ACTIVATE;
 
+/// The button in a search field.
+const CLEAR_TEXT: u32 = 1;
 /// Parts of a select: its list, then the options.
 const SELECT_LIST: u32 = 1;
 const SELECT_OPTIONS: u32 = 2;
@@ -138,16 +140,28 @@ pub(super) fn describe(view: &dyn Any, object: &dyn Any) -> Option<Accessibility
         object.downcast_ref::<TextFieldRenderObject>(),
     ) {
         let (document, selection, placeholder) = object.accessibility_text();
-        return Some(
+        let clear = field.clear_button(object).map(|(label, place)| {
+            let button = AccessibilityProperties::new(AccessibilityRole::Button)
+                .label(label)
+                .actions(ACTIVATE);
+            AccessibilityPart::new(CLEAR_TEXT, place, button)
+        });
+        let info = AccessibilityInfo::from(
             text_properties(
-                AccessibilityRole::TextField,
+                if field.is_secure() {
+                    AccessibilityRole::PasswordField
+                } else if field.is_search() {
+                    AccessibilityRole::SearchField
+                } else {
+                    AccessibilityRole::TextField
+                },
                 document,
                 selection,
                 placeholder,
             )
-            .disabled(!field.is_enabled())
-            .into(),
+            .disabled(!field.is_enabled()),
         );
+        return Some(info.parts(clear.into_iter().collect()));
     }
     if let (true, Some(object)) = (
         view.is::<TextView>(),
@@ -243,7 +257,7 @@ fn describe_select(select: &Select, object: &SelectRenderObject) -> Accessibilit
         info.parts.push(list);
         info.focused_part = Some(match object.hovered_index() {
             Some(index) => SELECT_OPTIONS + index as u32,
-            None if select.option_count() == 0 => 0,
+            None if select.option_count() == 0 || selected == usize::MAX => 0,
             None => SELECT_OPTIONS + selected.min(select.option_count() - 1) as u32,
         });
     }
@@ -363,6 +377,14 @@ pub(super) fn perform(
     if let Some(field) = view.downcast_ref::<TextField>()
         && let Some(object) = object.downcast_mut::<TextFieldRenderObject>()
     {
+        if part == CLEAR_TEXT && *action == Action::Activate {
+            let can_clear = field.clear_button(object).is_some();
+            if can_clear {
+                field.clear(object);
+                repaint();
+            }
+            return Some(can_clear);
+        }
         let (selection, text) = text_events(action, object.accessibility_text().0.len())?;
         let mut done = true;
         if let Some(selection) = selection {

@@ -275,6 +275,20 @@ impl ElementRenderObject for ChainRenderObject {
         true
     }
 
+    fn has_plain_layout(&self) -> bool {
+        true
+    }
+
+    fn keeps_hits_inside(&self) -> bool {
+        let bounds = Rect::new(Point::ZERO, self.size());
+        let mut origin = Point::ZERO;
+        self.steps.iter().all(|placed| {
+            let inside = bounds.encloses(&Rect::new(origin, placed.step.object().size()));
+            origin = Point::new(origin.x + placed.content.x, origin.y + placed.content.y);
+            inside
+        })
+    }
+
     fn hugs_content(&self, children: &[Box<dyn Element>]) -> (bool, bool) {
         hugs(&self.steps, children)
     }

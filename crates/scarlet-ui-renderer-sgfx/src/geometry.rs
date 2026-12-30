@@ -5,6 +5,7 @@ use alloc::{rc::Rc, vec::Vec};
 use scarlet_ui_core::geometry::{Affine, Point, Rect};
 
 use crate::error::{Error, Result};
+use crate::lowering::text_runs::Quad;
 
 mod outline;
 use outline::Station;
@@ -404,6 +405,39 @@ struct TessellationWork {
     band_edge_visits: usize,
 }
 
+const SHADOW_LAYER_COUNT: usize = 8;
+const SHADOW_LAYER_WEIGHTS: [f32; SHADOW_LAYER_COUNT] =
+    [0.02, 0.03, 0.05, 0.08, 0.12, 0.17, 0.23, 0.30];
+
+/// The shadow of a rounded rectangle, made of layers of different sizes.
+#[derive(Clone, Copy)]
+pub(crate) struct Shadow {
+    pub rect: Rect,
+    pub radius: f32,
+    pub blur: f32,
+    pub spread: f32,
+    pub alpha: f32,
+}
+
+impl Shadow {
+    /// The rounded rectangles it is made of, with their part of its opacity.
+    /// The first one is the largest.
+    pub(crate) fn layers(self) -> impl Iterator<Item = (Rect, f32, f32)> {
+        let blur = self.blur.max(0.0);
+        (SHADOW_LAYER_WEIGHTS.iter().enumerate()).map(move |(index, weight)| {
+            let last = SHADOW_LAYER_COUNT - 1;
+            let expansion = self.spread + blur * ((last - index) as f32 / last as f32);
+            let rect = Rect::from_xywh(
+                self.rect.origin.x - expansion,
+                self.rect.origin.y - expansion,
+                self.rect.size.width + expansion * 2.0,
+                self.rect.size.height + expansion * 2.0,
+            );
+            (rect, (self.radius + expansion).max(0.0), *weight)
+        })
+    }
+}
+
 /// Stateful tessellator for one paint list.
 // Local meshes survive frame lowering. Translation, color and clip are applied
 // on replay, so scrolling/hover does not rebuild identical shadow layers.
@@ -412,15 +446,17 @@ struct TessellationWork {
 // and regenerated every mesh on the next scroll frame. Memory remains bounded
 // by the existing frame geometry limit (6 MiB of Vertex data) and 64 entries.
 const MAX_SHAPE_CACHE_VERTICES: usize = MAX_FRAME_VERTICES;
+/// The kind of a shape, its size, radius and scale, and what else it depends on.
+type ShapeKey = [u32; 9];
 #[derive(Default)]
 pub(crate) struct ShapeCache {
-    entries: Vec<([u32; 6], Rc<Vec<Vertex>>)>,
+    entries: Vec<(ShapeKey, Rc<Vec<Vertex>>)>,
     vertices: usize,
     #[cfg(test)]
     hits: usize,
 }
 impl ShapeCache {
-    fn get(&mut self, key: [u32; 6]) -> Option<Rc<Vec<Vertex>>> {
+    fn get(&mut self, key: ShapeKey) -> Option<Rc<Vec<Vertex>>> {
         let index = self.entries.iter().position(|(k, _)| *k == key)?;
         let entry = self.entries.remove(index);
         let result = Rc::clone(&entry.1);
@@ -431,7 +467,7 @@ impl ShapeCache {
         }
         Some(result)
     }
-    fn insert(&mut self, key: [u32; 6], vertices: Rc<Vec<Vertex>>) {
+    fn insert(&mut self, key: ShapeKey, vertices: Rc<Vec<Vertex>>) {
         if vertices.len() > MAX_SHAPE_CACHE_VERTICES {
             return;
         }
@@ -488,6 +524,21 @@ pub(crate) struct Tessellator {
 }
 
 impl Tessellator {
+    /// Put the vertices into memory that an earlier frame used.
+    pub(crate) fn use_storage(&mut self, mut storage: Vec<Vertex>) {
+        storage.clear();
+        self.vertices = storage;
+    }
+
+    /// Make room for vertices at once instead of in steps.
+    pub(crate) fn reserve(&mut self, vertices: usize) {
+        self.vertices.reserve(vertices);
+    }
+
+    pub(crate) fn into_storage(self) -> Vec<Vertex> {
+        self.vertices
+    }
+
     pub(crate) fn new(
         scale_milli: u32,
         frame_width: u32,
@@ -995,6 +1046,9 @@ impl Tessellator {
             radius.to_bits(),
             strength.to_bits(),
             self.scale.to_bits(),
+            0,
+            0,
+            0,
         ];
         if let Some(vertices) = self.shape_cache.get(key) {
             return Ok(vertices);
@@ -1045,24 +1099,28 @@ impl Tessellator {
         let [left, top, right, bottom] =
             polygon_bounds(vertices.iter().map(|vertex| vertex.point()));
         let uncut = self.leaves_uncut([left + x, top + y, right + x, bottom + y]);
-        for triangle in vertices.chunks_exact(3) {
-            let mut transformed = [triangle[0], triangle[1], triangle[2]];
-            for v in &mut transformed {
-                v.position[0] += x;
-                v.position[1] += y;
-                v.color[3] *= opacity;
-                if let Some(source) = source {
-                    v.tex_coord[0] = (v.tex_coord[0] * rect.size.width * self.scale + x - source.x)
-                        / source.width;
-                    v.tex_coord[1] = (v.tex_coord[1] * rect.size.height * self.scale + y
-                        - source.y)
-                        / source.height;
+        let size = [rect.size.width * self.scale, rect.size.height * self.scale];
+        let place = |mut v: Vertex| {
+            v.position[0] += x;
+            v.position[1] += y;
+            v.color[3] *= opacity;
+            if let Some(source) = source {
+                v.tex_coord[0] = (v.tex_coord[0] * size[0] + x - source.x) / source.width;
+                v.tex_coord[1] = (v.tex_coord[1] * size[1] + y - source.y) / source.height;
+            }
+            v
+        };
+        if uncut {
+            self.reserve_vertices(vertices.len())?;
+            let placed = vertices.chunks_exact(3);
+            for triangle in placed.map(|t| [place(t[0]), place(t[1]), place(t[2])]) {
+                if triangle_has_area(&triangle) {
+                    self.vertices.extend_from_slice(&triangle);
                 }
             }
-            if uncut {
-                self.append_triangles([transformed].into_iter())?;
-            } else {
-                self.push_triangle(transformed)?;
+        } else {
+            for triangle in vertices.chunks_exact(3) {
+                self.push_triangle([place(triangle[0]), place(triangle[1]), place(triangle[2])])?;
             }
         }
         self.finish_range(start)
@@ -1113,6 +1171,146 @@ impl Tessellator {
         self.within_equal_clip(rect, radius, |this| {
             this.replay_shape(rect, &vertices, None, 1.0)
         })
+    }
+
+    /// Fill all layers of a shadow, which already has its offset, with black of
+    /// their own opacity.
+    pub(crate) fn fill_shadow(&mut self, shadow: Shadow) -> Result<Option<GeometryRange>> {
+        let Shadow {
+            rect,
+            radius,
+            blur,
+            spread,
+            alpha,
+        } = shadow;
+        let numbers = [
+            rect.origin.x,
+            rect.origin.y,
+            rect.size.width,
+            rect.size.height,
+            radius,
+            blur,
+            spread,
+            alpha,
+        ];
+        if !numbers.iter().all(|number| number.is_finite()) {
+            return Err(Error::InvalidFrame);
+        }
+        let reach = (spread + blur.max(0.)).max(spread);
+        let outer = Rect::from_xywh(
+            rect.left() - reach,
+            rect.top() - reach,
+            rect.size.width + reach * 2.,
+            rect.size.height + reach * 2.,
+        );
+        let bounds = FloatRect::from_logical(outer, self.scale);
+        if bounds.is_empty() {
+            return Ok(None);
+        }
+        // As for other shapes, skip those that cannot be seen.
+        let fringe = self.fringe.max(1.0);
+        let reached = FloatRect::new(
+            bounds.x - fringe,
+            bounds.y - fringe,
+            bounds.width + 2. * fringe,
+            bounds.height + 2. * fringe,
+        );
+        if (self.visible_bounds()).is_none_or(|clip| reached.intersect(clip).is_none()) {
+            return Ok(None);
+        }
+        let soft = if self.is_transformed() {
+            self.fringe
+        } else {
+            0.
+        };
+        let key = [
+            4,
+            rect.size.width.to_bits(),
+            rect.size.height.to_bits(),
+            radius.to_bits(),
+            alpha.to_bits(),
+            self.scale.to_bits(),
+            blur.to_bits(),
+            spread.to_bits(),
+            soft.to_bits(),
+        ];
+        let vertices = match self.shape_cache.get(key) {
+            Some(vertices) => vertices,
+            None => {
+                let area = FloatRect::new(0., 0., 1., 1.);
+                let mut local = Tessellator::new((self.scale * 1000.0) as u32, 1, 1, area)?;
+                let shadow = Shadow {
+                    rect: Rect::from_xywh(0., 0., rect.size.width, rect.size.height),
+                    ..shadow
+                };
+                local.shadow_raw(shadow, soft)?;
+                let vertices = Rc::new(local.vertices);
+                self.shape_cache.insert(key, Rc::clone(&vertices));
+                vertices
+            }
+        };
+        self.replay_shape(rect, &vertices, None, 1.0)
+    }
+
+    fn shadow_raw(&mut self, shadow: Shadow, soft: f32) -> Result<()> {
+        // All layers cover the middle. Filling that once instead of once for each
+        // of them matters for large shadows. It ends far enough inside to be
+        // under what casts the shadow, as one step of its color may differ, and
+        // to be within the round corners, which grow with the spread.
+        let corner = shadow.radius + shadow.spread.max(0.);
+        let inset = corner.max(shadow.blur).max(0.) + 1.;
+        let core = FloatRect::from_logical(
+            Rect::from_xywh(
+                shadow.rect.left() - shadow.spread + inset,
+                shadow.rect.top() - shadow.spread + inset,
+                shadow.rect.size.width + (shadow.spread - inset) * 2.,
+                shadow.rect.size.height + (shadow.spread - inset) * 2.,
+            ),
+            self.scale,
+        );
+        let hollow = core.width > 0. && core.height > 0.;
+        let mut through = 1.;
+        for (rect, radius, weight) in shadow.layers() {
+            let alpha = shadow.alpha * weight;
+            let color = [1., 1., 1., alpha];
+            if !hollow {
+                let layer = if soft > 0. {
+                    self.fill_soft_rect_raw(rect, radius, soft)?
+                } else {
+                    self.fill_rounded_rect_raw(rect, radius)?
+                };
+                if let Some(layer) = layer {
+                    self.color_geometry(layer, color)?;
+                }
+                continue;
+            }
+            through *= 1. - alpha;
+            let bounds = FloatRect::from_logical(rect, self.scale);
+            let radius = (radius.max(0.) * self.scale)
+                .min(bounds.width * 0.5)
+                .min(bounds.height * 0.5);
+            let fringe = if soft > 0. { soft } else { 0.5 };
+            let segments = curve_segments(radius);
+            let outer = rounded_inset_points(bounds, radius, -fringe, segments);
+            let inner = rounded_inset_points(bounds, radius, fringe, segments);
+            // Each corner of the core, for all points of the one around it.
+            let around = (rounded_rect_points(core, 0.).into_iter())
+                .flat_map(|corner| core::iter::repeat_n(corner, segments + 1))
+                .collect::<Vec<_>>();
+            self.coverage_band(&outer, 0., &inner, alpha)?;
+            self.coverage_band(&inner, alpha, &around, alpha)?;
+        }
+        if hollow {
+            let corners = rounded_rect_points(core, 0.);
+            for corner in [[0, 1, 2], [0, 2, 3]] {
+                self.push_triangle(corner.map(|index| {
+                    let mut vertex = Vertex::solid(corners[index]);
+                    vertex.color[3] = 1. - through;
+                    vertex
+                }))?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn refractive_rect(
@@ -2195,6 +2393,67 @@ impl Tessellator {
         self.push_triangle([Vertex::solid(a), Vertex::solid(c), Vertex::solid(d)])
     }
 
+    /// Whether all of these can be added with [`Self::push_quad`].
+    pub(crate) fn takes_quads(&self, mut rects: impl Iterator<Item = FloatRect>) -> bool {
+        let Some(first) = rects.next() else {
+            return false;
+        };
+        let bounds = [first.x, first.y, first.right(), first.bottom()];
+        !self.apart
+            && !self.is_transformed()
+            && self.leaves_uncut(rects.fold(bounds, |bounds, rect| {
+                [
+                    bounds[0].min(rect.x),
+                    bounds[1].min(rect.y),
+                    bounds[2].max(rect.right()),
+                    bounds[3].max(rect.bottom()),
+                ]
+            }))
+    }
+
+    /// Add a textured rectangle that no clip cuts. `near` and `far` are the
+    /// texture coordinates of its first and last corner.
+    pub(crate) fn push_quad(
+        &mut self,
+        rect: FloatRect,
+        near: [f32; 2],
+        far: [f32; 2],
+        color: [f32; 4],
+    ) -> Result<()> {
+        self.push_quads([0., 0.], &[Quad { rect, near, far }], color)
+    }
+
+    /// Add many of them, each relative to `origin`.
+    pub(crate) fn push_quads(
+        &mut self,
+        [x, y]: [f32; 2],
+        quads: &[Quad],
+        color: [f32; 4],
+    ) -> Result<()> {
+        self.reserve_vertices(quads.len() * 6)?;
+        for quad in quads {
+            let Quad { rect, near, far } = *quad;
+            let (left, top) = (rect.x + x, rect.y + y);
+            let (right, bottom) = (left + rect.width, top + rect.height);
+            let corner = |x, y, u, v| Vertex {
+                position: [x, y],
+                color,
+                tex_coord: [u, v],
+            };
+            let first = corner(left, top, near[0], near[1]);
+            let last = corner(right, bottom, far[0], far[1]);
+            self.vertices.extend_from_slice(&[
+                first,
+                corner(right, top, far[0], near[1]),
+                last,
+                first,
+                last,
+                corner(left, bottom, near[0], far[1]),
+            ]);
+        }
+        Ok(())
+    }
+
     /// Whether geometry within `bounds` (left, top, right, bottom) reaches the
     /// frame as it is, so that its triangles need no look at the clips.
     fn leaves_uncut(&self, [left, top, right, bottom]: [f32; 4]) -> bool {
@@ -2211,6 +2470,17 @@ impl Tessellator {
                         clip.contains_in_rounded_core(&corners.map(Vertex::solid))
                     }
             })
+    }
+
+    fn reserve_vertices(&mut self, count: usize) -> Result<()> {
+        let needed = self.vertices.len() + count;
+        if needed > MAX_FRAME_VERTICES {
+            self.vertices_needed = Some(needed);
+            return Err(Error::FrameTooComplex);
+        }
+        self.vertices
+            .try_reserve(count)
+            .map_err(|_| Error::FrameTooComplex)
     }
 
     fn push_triangle(&mut self, mut triangle: [Vertex; 3]) -> Result<()> {
@@ -2325,7 +2595,7 @@ impl Tessellator {
         Ok(())
     }
 
-    fn finish_range(&self, start: usize) -> Result<Option<GeometryRange>> {
+    pub(crate) fn finish_range(&self, start: usize) -> Result<Option<GeometryRange>> {
         let count = self.vertices.len().saturating_sub(start);
         if count == 0 {
             return Ok(None);
@@ -2432,29 +2702,35 @@ fn rounded_inset_points(rect: FloatRect, radius: f32, inset: f32, segments: usiz
     )
 }
 
+/// Arcs begin and end exactly beside, above or below their centers, and centers
+/// never pass each other. Otherwise the arcs of a capsule could meet with a tiny
+/// edge that goes backwards, and a clip has nothing inside of such an edge.
 fn rounded_rect_points_with_segments(rect: FloatRect, radius: f32, segments: usize) -> Vec<Point2> {
-    let centers = [
-        (rect.x + radius, rect.y + radius, core::f32::consts::PI),
-        (
-            rect.right() - radius,
-            rect.y + radius,
-            core::f32::consts::FRAC_PI_2 * 3.0,
-        ),
-        (rect.right() - radius, rect.bottom() - radius, 0.0),
-        (
-            rect.x + radius,
-            rect.bottom() - radius,
-            core::f32::consts::FRAC_PI_2,
-        ),
+    let (left, top) = (rect.x + radius, rect.y + radius);
+    let right = (rect.right() - radius).max(left);
+    let bottom = (rect.bottom() - radius).max(top);
+    // The center, and the directions to where the arc begins and ends.
+    let arcs = [
+        (left, top, [-1.0, 0.0], [0.0, -1.0]),
+        (right, top, [0.0, -1.0], [1.0, 0.0]),
+        (right, bottom, [1.0, 0.0], [0.0, 1.0]),
+        (left, bottom, [0.0, 1.0], [-1.0, 0.0]),
     ];
     let mut points = Vec::new();
     let _ = points.try_reserve(segments.saturating_add(1).saturating_mul(4));
-    for (center_x, center_y, start_angle) in centers {
+    for (center_x, center_y, start, end) in arcs {
         for index in 0..=segments {
-            let angle = start_angle + core::f32::consts::FRAC_PI_2 * index as f32 / segments as f32;
+            let (from, to) = if index == 0 {
+                (1.0, 0.0)
+            } else if index == segments {
+                (0.0, 1.0)
+            } else {
+                let angle = core::f32::consts::FRAC_PI_2 * index as f32 / segments as f32;
+                (cosine(angle), sine(angle))
+            };
             points.push(Point2::new(
-                center_x + radius * cosine(angle),
-                center_y + radius * sine(angle),
+                center_x + radius * (from * start[0] + to * end[0]),
+                center_y + radius * (from * start[1] + to * end[1]),
             ));
         }
     }
@@ -3219,6 +3495,104 @@ mod tests {
                 range.vertex_count >= 6,
                 "capsule must retain interior at {x}"
             );
+        }
+    }
+
+    #[test]
+    fn a_capsule_far_from_the_origin_keeps_what_is_in_its_halves() {
+        // One step of a coordinate beyond 1024 is larger than what counts as the
+        // same point near the origin.
+        let bounds = FloatRect::new(0.0, 0.0, 8192.0, 8192.0);
+        let mut lost = 0;
+        for step in 0..4000 {
+            let part = step as f32;
+            let (x, y) = (700.0 + part * 0.137, 500.0 + part * 0.731);
+            let (long, short) = (66.0 + part * 0.0031, 52.0 + part * 0.0017);
+            for (width, height) in [(long, short), (short, long), (short, short)] {
+                let mut tess = Tessellator::new(2000, 8192, 8192, bounds).unwrap();
+                tess.push_clip(Rect::from_xywh(x, y, width, height), 1000.0)
+                    .unwrap();
+                let middle = Point2::new(2.0 * x + width, 2.0 * y + height);
+                let along = if width > height {
+                    [30.0, 0.0]
+                } else {
+                    [0.0, 30.0]
+                };
+                for side in [-1.0, 1.0] {
+                    let glyph = FloatRect::new(
+                        middle.x + side * along[0] - 4.0,
+                        middle.y + side * along[1] - 4.0,
+                        8.0,
+                        8.0,
+                    );
+                    let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+                    lost += usize::from(tess.textured_rect(glyph, uv).unwrap().is_none());
+                }
+            }
+        }
+        assert_eq!(lost, 0);
+    }
+
+    #[test]
+    fn the_middle_of_a_shadow_is_filled_once_and_as_dark_as_its_layers() {
+        // What shows of white after all triangles that cover a point.
+        let through = |vertices: &[Vertex], x: f32, y: f32| {
+            vertices.chunks_exact(3).fold(1., |through, triangle| {
+                let side = |a: usize, b: usize| {
+                    let (a, b) = (triangle[a].position, triangle[b].position);
+                    (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])
+                };
+                let sides = [side(1, 2), side(2, 0), side(0, 1)];
+                let area = sides.iter().sum::<f32>();
+                if area == 0. || sides.iter().any(|side| side * area < 0.) {
+                    return through;
+                }
+                let alpha = (sides.iter().zip(triangle))
+                    .map(|(side, vertex)| side / area * vertex.color[3])
+                    .sum::<f32>();
+                through * (1. - alpha)
+            })
+        };
+        let area = |vertices: &[Vertex]| {
+            (vertices.chunks_exact(3))
+                .map(|triangle| {
+                    let [a, b, c] = [0, 1, 2].map(|index| triangle[index].position);
+                    ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.
+                })
+                .sum::<f32>()
+        };
+        for (scale, width, spread) in [(1000, 400., 0.), (1250, 400., 3.), (2000, 20., 0.)] {
+            let shadow = Shadow {
+                rect: Rect::from_xywh(60.25, 50.5, width, 300.),
+                radius: 10.,
+                blur: 24.,
+                spread,
+                alpha: 0.6,
+            };
+            let bounds = FloatRect::new(0., 0., 1200., 1200.);
+            let new = || Tessellator::new(scale, 1200, 1200, bounds).unwrap();
+            let mut filled = new();
+            filled.fill_shadow(shadow).unwrap().unwrap();
+            let mut layered = new();
+            for (rect, radius, weight) in shadow.layers() {
+                let layer = layered.fill_rounded_rect(rect, radius).unwrap().unwrap();
+                let color = [1., 1., 1., shadow.alpha * weight];
+                layered.color_geometry(layer, color).unwrap();
+            }
+            for step in 0..2000 {
+                // Points that no edge goes through.
+                let x = (step * 37 % 1000) as f32 + 0.3713;
+                let y = (step * 91 % 800) as f32 + 0.6337;
+                let filled = through(filled.vertices(), x, y);
+                let layered = through(layered.vertices(), x, y);
+                assert!(
+                    (filled - layered).abs() < 0.001,
+                    "{filled} for {layered} at {x}, {y}, scale {scale}"
+                );
+            }
+            if width > 100. {
+                assert!(area(filled.vertices()) * 2. < area(layered.vertices()));
+            }
         }
     }
 

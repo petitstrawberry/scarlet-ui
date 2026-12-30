@@ -431,7 +431,9 @@ mod tests {
         let id = toggle(scene.tree.root().unwrap()).unwrap();
         on.set(true);
         let changed = Toggle::new(on.clone());
-        scene.tree.find_element_mut(id).unwrap().update(&changed);
+        let element = scene.tree.find_element_mut(id).unwrap();
+        element.update(&changed);
+        element.finish_visual_animation();
         assert!(scene.paint.try_sync_branches(&scene.tree, &[id], &[]));
         assert_eq!(scene.ground(page()), Some(page()));
         assert!(scene.pixels(page()) == Scene::new(view).pixels(page()));

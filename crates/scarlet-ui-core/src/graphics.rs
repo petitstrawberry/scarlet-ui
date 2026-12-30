@@ -14,6 +14,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 mod shaping;
 #[path = "graphics/variants.rs"]
 mod variants;
+mod words;
 pub(crate) use variants::font_variant_stack;
 pub use variants::{FontVariant, FontWeight, set_default_font_variant};
 
@@ -90,8 +91,7 @@ pub fn text_origin_y_physical(
         Some(stack) => font_metrics_sized_with_font_stack(font_size * scale, stack),
         None => font_metrics_sized(font_size * scale),
     };
-    (libm::floorf(top * scale + metrics.ascent + 0.5)
-        - libm::floorf(metrics.ascent + 0.5)) as i32
+    (libm::floorf(top * scale + metrics.ascent + 0.5) - libm::floorf(metrics.ascent + 0.5)) as i32
 }
 
 #[cfg(all(test, feature = "std"))]
@@ -121,7 +121,7 @@ mod scale_context_tests {
 }
 
 /// Stable cache key for a rasterized glyph mask.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlyphRasterKey {
     /// Glyph selected by the font shaper (including substitutions).
     pub glyph_id: u16,
@@ -167,27 +167,42 @@ pub struct RasterizedGlyph {
 // Retain positioned text runs, not just isolated glyph masks. A visible page
 // can exceed the small glyph-cache capacity, especially with CJK text. Without
 // this cache the GPU atlas can be warm while every frame rerasterizes its text.
-const TEXT_RUN_CACHE_ENTRIES: usize = 512;
-const TEXT_RUN_CACHE_BYTES: usize = 4 * 1024 * 1024;
-struct TextRunEntry {
-    text: alloc::string::String,
+const TEXT_RUN_CACHE_ENTRIES: usize = 1024;
+const TEXT_RUN_CACHE_BYTES: usize = 8 * 1024 * 1024;
+#[derive(Clone, Hash, PartialEq, Eq)]
+struct TextRunKey {
+    text: Arc<str>,
     font_size_bits: u32,
     scale_milli: u32,
     font_stack_id: usize,
+}
+#[derive(Hash)]
+struct TextRunQuery<'a> {
+    text: &'a str,
+    font_size_bits: u32,
+    scale_milli: u32,
+    font_stack_id: usize,
+}
+impl hashbrown::Equivalent<TextRunKey> for TextRunQuery<'_> {
+    fn equivalent(&self, key: &TextRunKey) -> bool {
+        self.font_size_bits == key.font_size_bits
+            && self.scale_milli == key.scale_milli
+            && self.font_stack_id == key.font_stack_id
+            && *self.text == *key.text
+    }
+}
+struct TextRunEntry {
     glyphs: Arc<[RasterizedGlyph]>,
     bytes: usize,
 }
+#[derive(Default)]
 struct TextRunCache {
-    entries: Vec<TextRunEntry>,
+    entries: hashbrown::HashMap<TextRunKey, TextRunEntry>,
+    /// The keys, the oldest first.
+    order: alloc::collections::VecDeque<TextRunKey>,
     bytes: usize,
 }
 impl TextRunCache {
-    const fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-            bytes: 0,
-        }
-    }
     fn get(
         &self,
         text: &str,
@@ -195,14 +210,14 @@ impl TextRunCache {
         scale: u32,
         font_stack_id: usize,
     ) -> Option<Arc<[RasterizedGlyph]>> {
+        let query = TextRunQuery {
+            text,
+            font_size_bits: font_size.to_bits(),
+            scale_milli: scale.max(1),
+            font_stack_id,
+        };
         self.entries
-            .iter()
-            .find(|entry| {
-                entry.font_size_bits == font_size.to_bits()
-                    && entry.scale_milli == scale.max(1)
-                    && entry.font_stack_id == font_stack_id
-                    && entry.text == text
-            })
+            .get(&query)
             .map(|entry| Arc::clone(&entry.glyphs))
     }
     fn insert(
@@ -218,54 +233,82 @@ impl TextRunCache {
         let bytes = glyphs.iter().fold(
             text.len()
                 .saturating_add(core::mem::size_of::<TextRunEntry>())
+                .saturating_add(2 * core::mem::size_of::<TextRunKey>())
                 .saturating_add(core::mem::size_of_val(glyphs.as_ref())),
             |sum, glyph| sum.saturating_add(glyph.mask.len()),
         );
         if bytes > TEXT_RUN_CACHE_BYTES {
             return;
         }
-        while !self.entries.is_empty()
-            && (self.entries.len() >= TEXT_RUN_CACHE_ENTRIES
-                || self.bytes.saturating_add(bytes) > TEXT_RUN_CACHE_BYTES)
-        {
-            let old = self.entries.remove(0);
-            self.bytes -= old.bytes;
-        }
-        self.entries.push(TextRunEntry {
+        let key = TextRunKey {
             text: text.into(),
             font_size_bits: font_size.to_bits(),
             scale_milli: scale.max(1),
             font_stack_id,
-            glyphs,
-            bytes,
-        });
+        };
+        // Another thread may have been faster.
+        if self.entries.contains_key(&key) {
+            return;
+        }
+        while self.entries.len() >= TEXT_RUN_CACHE_ENTRIES
+            || self.bytes.saturating_add(bytes) > TEXT_RUN_CACHE_BYTES
+        {
+            let Some(old) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(entry) = self.entries.remove(&old) {
+                self.bytes -= entry.bytes;
+            }
+        }
+        self.order.push_back(key.clone());
+        self.entries.insert(key, TextRunEntry { glyphs, bytes });
         self.bytes += bytes;
     }
     fn clear(&mut self) {
         self.entries.clear();
+        self.order.clear();
         self.bytes = 0;
     }
 }
-static TEXT_RUN_CACHE: Mutex<TextRunCache> = Mutex::new(TextRunCache::new());
+static TEXT_RUN_CACHE: Mutex<Option<TextRunCache>> = Mutex::new(None);
 
 /// Glyph cache state
+#[derive(Default)]
 struct GlyphCacheState {
-    entries: Vec<GlyphMask>,
-    next_evict: usize,
+    entries: hashbrown::HashMap<GlyphRasterKey, GlyphMask>,
+    /// The keys, the oldest first.
+    order: alloc::collections::VecDeque<GlyphRasterKey>,
+    bytes: usize,
 }
 
 impl GlyphCacheState {
-    const fn new() -> Self {
-        Self {
-            entries: Vec::new(),
-            next_evict: 0,
+    fn insert(&mut self, mask: GlyphMask) {
+        let bytes = mask.mask.len();
+        while self.entries.len() >= GLYPH_CACHE_CAP
+            || !self.entries.is_empty() && self.bytes + bytes > GLYPH_CACHE_BYTES
+        {
+            let Some(old) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(old) = self.entries.remove(&old) {
+                self.bytes -= old.mask.len();
+            }
         }
+        self.bytes += bytes;
+        self.order.push_back(mask.key);
+        self.entries.insert(mask.key, mask);
+    }
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+        self.bytes = 0;
     }
 }
 
-const GLYPH_CACHE_CAP: usize = 256;
+const GLYPH_CACHE_CAP: usize = 2048;
+const GLYPH_CACHE_BYTES: usize = 2 * 1024 * 1024;
 
-static GLYPH_CACHE: Mutex<GlyphCacheState> = Mutex::new(GlyphCacheState::new());
+static GLYPH_CACHE: Mutex<Option<GlyphCacheState>> = Mutex::new(None);
 
 /// Text measurement cache key
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -388,13 +431,13 @@ fn glyph_cache_get_or_rasterize(
     };
 
     let mut cache = GLYPH_CACHE.lock();
-    if let Some(found) = cache.entries.iter().find(|e| e.key == key) {
+    let cache = cache.get_or_insert_default();
+    if let Some(found) = cache.entries.get(&key) {
         return Some(found.clone());
     }
 
-    let glyph: Glyph = glyph_id.with_scale_and_position(
-        scaled.scale, point(subpixel_x as f32 / 4.0, 0.0),
-    );
+    let glyph: Glyph =
+        glyph_id.with_scale_and_position(scaled.scale, point(subpixel_x as f32 / 4.0, 0.0));
     let mut outline = scaled.font.outline(glyph_id)?;
     synthesis.slant(&mut outline);
     let outlined = ab_glyph::OutlinedGlyph::new(glyph, outline, scaled.scale_factor());
@@ -433,13 +476,7 @@ fn glyph_cache_get_or_rasterize(
         mask: Arc::from(mask.into_boxed_slice()),
     };
 
-    if cache.entries.len() < GLYPH_CACHE_CAP {
-        cache.entries.push(entry.clone());
-    } else {
-        let idx = cache.next_evict % GLYPH_CACHE_CAP;
-        cache.next_evict = cache.next_evict.wrapping_add(1);
-        cache.entries[idx] = entry.clone();
-    }
+    cache.insert(entry.clone());
     Some(entry)
 }
 
@@ -467,6 +504,7 @@ struct FontFace {
     index: u32,
     id: usize,
     shaping: Arc<once_cell::race::OnceBox<shaping::OwnedFace>>,
+    facts: Arc<once_cell::race::OnceBox<shaping::FaceFacts>>,
     synthesis: variants::Synthesis,
     /// The installed font this is, to find others of its family.
     #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
@@ -474,7 +512,9 @@ struct FontFace {
 }
 impl core::ops::Deref for FontFace {
     type Target = FontArc;
-    fn deref(&self) -> &FontArc { &self.font }
+    fn deref(&self) -> &FontArc {
+        &self.font
+    }
 }
 impl FontFace {
     fn from_font(font: FontArc, index: u32) -> Self {
@@ -483,6 +523,7 @@ impl FontFace {
             index,
             id: next_font_stack_id(),
             shaping: Arc::new(once_cell::race::OnceBox::new()),
+            facts: Arc::new(once_cell::race::OnceBox::new()),
             synthesis: variants::Synthesis::default(),
             #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
             source: None,
@@ -496,7 +537,10 @@ impl FontFace {
     }
     #[cfg(all(feature = "std", not(target_arch = "wasm32")))]
     fn from_collection(bytes: Vec<u8>, index: u32) -> Result<Self, InvalidFont> {
-        Ok(Self::from_font(FontArc::new(FontVec::try_from_vec_and_index(bytes, index)?), index))
+        Ok(Self::from_font(
+            FontArc::new(FontVec::try_from_vec_and_index(bytes, index)?),
+            index,
+        ))
     }
 }
 
@@ -632,11 +676,13 @@ static DEFAULT_FONT: Mutex<DefaultFontState> = Mutex::new(DefaultFontState {
 });
 
 fn clear_text_caches() {
-    let mut glyph_cache = GLYPH_CACHE.lock();
-    glyph_cache.entries.clear();
-    glyph_cache.next_evict = 0;
+    if let Some(cache) = GLYPH_CACHE.lock().as_mut() {
+        cache.clear();
+    }
     TEXT_METRICS_CACHE.lock().entries.clear();
-    TEXT_RUN_CACHE.lock().clear();
+    if let Some(cache) = TEXT_RUN_CACHE.lock().as_mut() {
+        cache.clear();
+    }
 }
 
 /// Set the default UI font
@@ -863,14 +909,8 @@ fn ensure_default_font_coverage(text: &str) {
         .chars()
         .filter(|ch| !ch.is_control() && !is_zero_width_format(*ch))
     {
-        let covered = state
-            .font
-            .as_ref()
-            .is_some_and(|font| font.glyph_id(ch).0 != 0)
-            || state
-                .fallback_fonts
-                .iter()
-                .any(|font| font.glyph_id(ch).0 != 0);
+        let covered = state.font.as_ref().is_some_and(|font| font.has(ch))
+            || state.fallback_fonts.iter().any(|font| font.has(ch));
         if covered || state.fallback_fonts.len() >= u8::MAX as usize {
             continue;
         }
@@ -932,21 +972,21 @@ fn fullwidth_ascii_fallback(ch: char) -> Option<char> {
 }
 
 fn select_font_for_char(ch: char, font_stack: &FontStack) -> (&FontFace, u8, char) {
-    if font_stack.primary.glyph_id(ch).0 != 0 {
+    if font_stack.primary.has(ch) {
         return (&font_stack.primary, 0, ch);
     }
     for (index, font) in font_stack.fallbacks.iter().enumerate() {
-        if font.glyph_id(ch).0 != 0 {
+        if font.has(ch) {
             return (font, index.saturating_add(1) as u8, ch);
         }
     }
 
     if let Some(fallback_ch) = fullwidth_ascii_fallback(ch) {
-        if font_stack.primary.glyph_id(fallback_ch).0 != 0 {
+        if font_stack.primary.has(fallback_ch) {
             return (&font_stack.primary, 0, fallback_ch);
         }
         for (index, font) in font_stack.fallbacks.iter().enumerate() {
-            if font.glyph_id(fallback_ch).0 != 0 {
+            if font.has(fallback_ch) {
                 return (font, index.saturating_add(1) as u8, fallback_ch);
             }
         }
@@ -990,10 +1030,9 @@ pub fn rasterize_text_cached(
     scale_milli: u32,
 ) -> Arc<[RasterizedGlyph]> {
     let font_stack_id = DEFAULT_FONT.lock().cache_id;
-    if let Some(glyphs) = TEXT_RUN_CACHE
-        .lock()
-        .get(text, font_size_px, scale_milli, font_stack_id)
-    {
+    let cached = (TEXT_RUN_CACHE.lock().as_ref())
+        .and_then(|cache| cache.get(text, font_size_px, scale_milli, font_stack_id));
+    if let Some(glyphs) = cached {
         return glyphs;
     }
     let Some(font_stack) = default_font_stack_for_text(text) else {
@@ -1012,18 +1051,16 @@ pub fn rasterize_text_cached_with_font_stack(
     scale_milli: u32,
     font_stack: &FontStack,
 ) -> Arc<[RasterizedGlyph]> {
-    if let Some(glyphs) =
-        TEXT_RUN_CACHE
-            .lock()
-            .get(text, font_size_px, scale_milli, font_stack.cache_id())
-    {
+    let cached = (TEXT_RUN_CACHE.lock().as_ref())
+        .and_then(|cache| cache.get(text, font_size_px, scale_milli, font_stack.cache_id()));
+    if let Some(glyphs) = cached {
         return glyphs;
     }
     let glyphs: Arc<[RasterizedGlyph]> =
         rasterize_text_with_font_stack(text, font_size_px, scale_milli, font_stack).into();
     // The captured stack's identity remains valid if another thread changes
     // the default font while this run is being rasterized.
-    TEXT_RUN_CACHE.lock().insert(
+    TEXT_RUN_CACHE.lock().get_or_insert_default().insert(
         text,
         font_size_px,
         scale_milli,
@@ -1074,8 +1111,13 @@ pub fn rasterize_text_with_font_stack(
         let x = quarters.div_euclid(4);
         let phase = quarters.rem_euclid(4) as u8;
         if let Some(glyph) = glyph_cache_get_or_rasterize(
-            &scaled, ab_glyph::GlyphId(positioned.id), phase,
-            font_stack.cache_id(), positioned.font_slot, face.synthesis, physical_em,
+            &scaled,
+            ab_glyph::GlyphId(positioned.id),
+            phase,
+            font_stack.cache_id(),
+            positioned.font_slot,
+            face.synthesis,
+            physical_em,
         ) {
             glyphs.push(RasterizedGlyph {
                 key: glyph.key,
@@ -1199,7 +1241,9 @@ impl TextMeasure {
 
     pub(crate) fn prefix_widths(&self, text: &str) -> Vec<f32> {
         if let Some(stack) = self.stack() {
-            shaping::shape_text(text, self.font_size, stack).prefix_widths.clone()
+            shaping::shape_text(text, self.font_size, stack)
+                .prefix_widths
+                .clone()
         } else {
             let mut result = alloc::vec![0.0; text.len() + 1];
             let mut x = 0.0;
@@ -1383,7 +1427,10 @@ fn fallback_text_metrics(text: &str, font_size_px: f32) -> (u32, u32) {
 
 fn measure_text_uncached(text: &str, font_size_px: f32, font_stack: &FontStack) -> (u32, u32) {
     let layout = shaping::shape_text(text, font_size_px, font_stack);
-    (ceil_i32(layout.width).max(0) as u32, ceil_i32(layout.height).max(0) as u32)
+    (
+        ceil_i32(layout.width).max(0) as u32,
+        ceil_i32(layout.height).max(0) as u32,
+    )
 }
 
 /// Canvas for drawing operations
@@ -1940,7 +1987,7 @@ mod text_run_tests {
     }
     #[test]
     fn text_runs_share_positions_and_masks_and_distinguish_font_scale_size_and_text() {
-        let mut cache = TextRunCache::new();
+        let mut cache = TextRunCache::default();
         let original: Arc<[RasterizedGlyph]> = alloc::vec![glyph(20)].into();
         cache.insert("曲名", 13., 1000, 1, original.clone());
         let hit = cache.get("曲名", 13., 1000, 1).unwrap();
@@ -1960,8 +2007,8 @@ mod text_run_tests {
     }
     #[test]
     fn text_run_retention_is_bounded_and_oversized_runs_do_not_flush_visible_text() {
-        let mut cache = TextRunCache::new();
-        for i in 0..600 {
+        let mut cache = TextRunCache::default();
+        for i in 0..TEXT_RUN_CACHE_ENTRIES + 88 {
             cache.insert(
                 &alloc::format!("Track {i}"),
                 13.,
@@ -1981,7 +2028,7 @@ mod text_run_tests {
             alloc::vec![glyph(TEXT_RUN_CACHE_BYTES)].into(),
         );
         assert_eq!(cache.entries.len(), before);
-        for i in 0..8 {
+        for i in 0..16 {
             cache.insert(
                 &alloc::format!("Large {i}"),
                 13.,
@@ -1991,7 +2038,7 @@ mod text_run_tests {
             );
         }
         assert!(cache.bytes <= TEXT_RUN_CACHE_BYTES);
-        assert!(cache.entries.len() < 8);
+        assert!(cache.entries.len() < 16);
     }
     #[test]
     fn warm_text_runs_do_not_depend_on_individual_glyph_cache_retention() {
@@ -2000,7 +2047,7 @@ mod text_run_tests {
         if first.is_empty() {
             return;
         }
-        GLYPH_CACHE.lock().entries.clear();
+        GLYPH_CACHE.lock().get_or_insert_default().clear();
         let lookups_before = GLYPH_CACHE_LOOKUPS.with(core::cell::Cell::get);
         let second = rasterize_text_cached(text, 13., 1000);
         assert!(Arc::ptr_eq(&first, &second));

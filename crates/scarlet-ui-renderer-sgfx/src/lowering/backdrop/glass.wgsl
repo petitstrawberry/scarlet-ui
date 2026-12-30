@@ -22,20 +22,34 @@ fn clip_position(position: vec2<f32>) -> vec4<f32> {
 @vertex fn blur_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     let corners = array<vec2<f32>, 6>(vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0),
         vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
-    return clip_position(p.capture.xy + corners[index] * p.capture.zw);
+    // The scissor keeps what is needed, whatever the size of the image.
+    return vec4<f32>(corners[index] * 2.0 - 1.0, 0.0, 1.0);
 }
 @vertex fn glass_vertex(@location(0) position: vec4<f32>) -> @builtin(position) vec4<f32> {
     return clip_position(position.xy);
 }
 fn blur(position: vec2<f32>, axis: vec2<f32>) -> vec4<f32> {
     // Keep reciprocal work outside the tap loop on native shader backends.
-    let inverse_extent = 1.0 / p.extent.xy;
+    let inverse_extent = 1.0 / vec2<f32>(textureDimensions(source));
     var result = vec4<f32>(0.0);
     for (var i = 0u; i < u32(p.optics.w); i += 1u) {
         let sample_position = position + axis * p.kernel[i].x;
         result += textureSampleLevel(source, linear_sampler, sample_position * inverse_extent, 0.0) * p.kernel[i].y;
     }
     return result;
+}
+// The mean of the pixels that one of a smaller image stands for.
+@fragment fn reduce(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let inverse_extent = 1.0 / vec2<f32>(textureDimensions(source));
+    let reduction = p.optics.x;
+    let middle = position.xy * reduction;
+    let offset = reduction * 0.25;
+    var result = vec4<f32>(0.0);
+    for (var i = 0u; i < 4u; i += 1u) {
+        let side = vec2<f32>(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0;
+        result += textureSampleLevel(source, linear_sampler, (middle + side * offset) * inverse_extent, 0.0);
+    }
+    return result * 0.25;
 }
 @fragment fn horizontal(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     return blur(position.xy, vec2(1.0, 0.0));
@@ -69,7 +83,57 @@ fn specular_lobe(cosine: f32) -> f32 {
     let x8 = x4 * x4;
     return x8;
 }
+fn film(thickness: f32) -> vec3<f32> {
+    return 0.5 + 0.5 * cos(6.2831853 * (vec3(thickness) + vec3(0.0, 0.33, 0.67)));
+}
+fn behind(at: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(source, linear_sampler, at / (vec2<f32>(textureDimensions(source)) * p.optics.x), 0.0);
+}
+// The lens of a selection, matching core::lens_pixel.
+fn lens(position: vec2<f32>) -> vec4<f32> {
+    let is_drop = p.optics.y < 4.0;
+    let amount = min(p.optics.y - select(4.0, 2.0, is_drop), 1.0);
+    let e = edge(position);
+    let distance = max(e.x, 0.0);
+    let half_size = min(p.rect.z, p.rect.w) * 0.5;
+    let kind = select(vec3(0.85, 0.95, 0.14), vec3(0.95, 0.90, 0.05), is_drop);
+    let band = half_size * mix(0.36, kind.x, e.y * e.y);
+    let x = clamp(1.0 - distance / max(band, 0.0001), 0.0, 1.0);
+    let shift = e.yz * band * kind.y * x * x * amount;
+    let middle = behind(position + shift);
+    let alpha = middle.a;
+    var color = middle.rgb;
+    if (x > 0.0) {
+        color.r = behind(position + shift * (1.0 - kind.z)).r;
+        color.b = behind(position + shift * (1.0 + kind.z)).b;
+    }
+    let white = vec3(alpha);
+    let pale = clamp(dot(color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    let from_edge = distance / max(half_size, 0.0001);
+    let within = position - p.rect.xy;
+    if (is_drop) {
+        let t = clamp(1.0 - from_edge / 0.62, 0.0, 1.0);
+        let shade = 0.37 * t * t * (0.35 + 0.65 * clamp(e.z * 0.8 + 0.3, 0.0, 1.0));
+        color = mix(color, color * color * color, shade * amount);
+        let glow = mix(min(color * 2.2, white), white, pale);
+        color = mix(color, glow, 0.68 * t * smoothstep(0.1, 1.0, -e.z) * amount);
+        let spot = length((within - half_size * vec2(0.72, 0.42)) / (half_size * vec2(0.27, 0.1)));
+        color = mix(color, white, 0.71 * (1.0 - smoothstep(0.6, 1.1, spot)) * amount);
+        let line = clamp(0.5 * p.extent.z - distance + 0.5, 0.0, 1.0);
+        color = mix(color, vec3(0.0), 0.08 * line * amount);
+    } else {
+        let t = clamp(1.0 - from_edge / 0.55, 0.0, 1.0);
+        let along = dot(within / p.rect.zw, vec2(0.9, 0.6));
+        let tones = film(along + from_edge * 1.1);
+        let colored = min(color * (0.64 + 0.36 * tones) + 0.5 * tones * (1.0 - pale) * alpha, white);
+        color = mix(color, colored, 0.9 * t * t * amount);
+        let shine = clamp(1.0 - abs(distance - 2.2 * p.extent.z) / (1.4 * p.extent.z), 0.0, 1.0);
+        color = mix(color, white, 0.8 * shine * abs(e.z) * amount);
+    }
+    return vec4(color, alpha) * coverage(position);
+}
 @fragment fn glass(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    if (p.optics.y >= 2.0) { return lens(position.xy); }
     let e = edge(position.xy);
     let scale = p.extent.z;
     let bezel = max(0.0, min(clamp(p.extent.w * 1.5, 16.0 * scale, 24.0 * scale), min(p.rect.z, p.rect.w) * 0.35));
@@ -84,8 +148,14 @@ fn specular_lobe(cosine: f32) -> f32 {
         let thickness = min(bezel, 12.0 * scale);
         sample_position += e.yz * min(tangent * thickness * 1.65, thickness * 1.4) * p.optics.y;
     }
-    let background = textureSampleLevel(source, linear_sampler, sample_position / p.extent.xy, 0.0);
-    var material = vec4(p.tint.rgb * p.tint.a, p.tint.a) + background * (1.0 - p.tint.a);
+    let background = textureSampleLevel(source, linear_sampler, sample_position / (vec2<f32>(textureDimensions(source)) * p.optics.x), 0.0);
+    // Match core::glass_material: more of the color shows than of the shape.
+    let through = 1.0 - p.tint.a;
+    let vivid = max(through, min(0.5, 3.0 * through));
+    let gray = vec3(dot(background.rgb, vec3(0.2126, 0.7152, 0.0722)));
+    let alpha = p.tint.a + background.a * through;
+    let color = p.tint.rgb * p.tint.a + gray * through + (background.rgb - gray) * vivid;
+    var material = vec4(clamp(color, vec3(0.0), vec3(alpha)), alpha);
     let reflection_t = clamp(1.0 - max(e.x, 0.0) / max(bezel, 0.0001), 0.0, 1.0);
     let normal_xy = reflection_t * reflection_t;
     let normal_z = sqrt(max(1.0 - normal_xy * normal_xy, 0.0));

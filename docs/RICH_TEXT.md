@@ -38,9 +38,45 @@ let text = RichText::markdown(
 | `[text](address)`, `<https://…>` | a link |
 | `\*` | the character itself |
 
-These are the inline parts only. Headings, lists and tables stay as they were
-typed, and so do markers without a partner. Line breaks are kept. The text is
+These are the inline parts only. For headings, lists and tables, use a
+[`MarkdownView`](#documents); here they stay as they were typed, and so do markers
+without a partner. Line breaks are kept. The text is
 read each time the view is described, in time proportional to its length.
+
+## Documents
+
+`MarkdownView` shows a whole document. It does not scroll by itself:
+
+```rust
+let notes = ScrollView::new(MarkdownView::new(text).padding(20.0));
+```
+
+| | |
+| --- | --- |
+| `# Title` to `######`, underlined titles | headings, also for assistive technology |
+| `- item`, `1. item`, `- [x] done` | lists and tasks, inside of each other |
+| `> quote`, `> [!NOTE]` | quotes and the alerts of GitHub |
+| ` ```rust `, `~~~`, four spaces | code, colored for the common languages |
+| `\| a \| b \|` | tables, whose cells wrap |
+| `![text](file.png)` alone in a paragraph | an image |
+| `[text][name]` with `[name]: address` | a link given elsewhere |
+| `---` | a line |
+
+HTML, footnotes, diagrams and formulas stay as they were typed. Lines of a
+paragraph are joined, as usual in Markdown; end one in two spaces or `\` to break
+it.
+
+- Inside a `ScrollView`, a part is read when it comes near the visible region, so a
+  document can be long.
+- When the text changes, only the parts that differ are read and laid out again.
+  It can grow while it is shown, such as the answer of a chat.
+- `font_size` sets the size of ordinary text, and everything else follows it.
+- `on_link` decides what a link does, as below.
+- `image` says which picture an address stands for. Without it, the address is the
+  path of a file, and an address in the web shows the description as a link.
+- `highlight` colors code in another way.
+- With `text_selection(true)` around it, people can copy from it. A selection stays
+  within one paragraph.
 
 ## Links
 

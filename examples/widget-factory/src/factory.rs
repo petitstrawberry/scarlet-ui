@@ -712,7 +712,8 @@ impl Board {
                 let Some(from) = cards.iter().position(|card| card.title == title) else {
                     return;
                 };
-                let to = before.and_then(|before| cards.iter().position(|card| card.title == before));
+                let to =
+                    before.and_then(|before| cards.iter().position(|card| card.title == before));
                 let mut card = cards.remove(from);
                 card.column = column;
                 cards.insert(to.unwrap_or(cards.len()).min(cards.len()), card);
@@ -877,6 +878,79 @@ impl NotificationSettings {
     }
 }
 
+/// What an order form asks for.
+#[derive(Clone)]
+struct Order {
+    size: usize,
+    copies: u8,
+    due: Date,
+    receipt: bool,
+    more: bool,
+    note: String,
+    password: String,
+}
+
+#[derive(View, Clone)]
+#[view(body = content)]
+struct OrderForm {
+    #[view(untracked)]
+    order: State<Order>,
+    #[view(untracked)]
+    toasts: State<Vec<Toast>>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl OrderForm {
+    fn content(&self) -> impl View + Clone + use<> {
+        let copies = self.order.bind(|order| &mut order.copies);
+        let (order, toasts) = (self.order.clone(), self.toasts.clone());
+        let field_width = (self.width - 24.0).min(240.0);
+        vstack![
+            Picker::new(self.order.bind(|order| &mut order.size))
+                .options([(0, "Small"), (1, "Medium"), (2, "Large")])
+                .style(PickerStyle::Segmented)
+                .label("Size"),
+            hstack![
+                NumberField::new(copies.clone())
+                    .range(1..=99)
+                    .frame_width(56.0)
+                    .accessibility_label("Copies"),
+                Stepper::new(copies).range(1..=99),
+                DatePicker::new(self.order.bind(|order| &mut order.due)).label("Due"),
+            ]
+            .spacing(8.0),
+            Checkbox::new(
+                "Send a receipt",
+                self.order.bind(|order| &mut order.receipt)
+            ),
+            DisclosureGroup::new(
+                "More",
+                self.order.bind(|order| &mut order.more),
+                vstack![
+                    TextField::new(self.order.bind(|order| &mut order.note))
+                        .placeholder("Note")
+                        .frame_width(field_width),
+                    TextField::new(self.order.bind(|order| &mut order.password))
+                        .placeholder("Password")
+                        .secure(true)
+                        .frame_width(field_width),
+                ]
+                .spacing(8.0),
+            ),
+            Button::new("Order").on_click(move || {
+                let copies = order.get().copies;
+                toasts.update(|toasts| {
+                    toasts.push(Toast::success(format!("Ordered {copies}")));
+                });
+            }),
+        ]
+        .spacing(10.0)
+        .alignment(Alignment::Leading)
+        .toasts(self.toasts.clone())
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct WidgetFactory {
     viewport: State<Size>,
@@ -892,9 +966,15 @@ pub(crate) struct WidgetFactory {
     notifications: State<Notifications>,
     cards: State<Vec<Card>>,
     dragged_card: State<Option<&'static str>>,
+    order: State<Order>,
+    toasts: State<Vec<Toast>>,
+    query: State<String>,
+    songs: State<Vec<&'static str>>,
+    song: State<Option<usize>>,
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
+    glass_lens: State<usize>,
     study_disabled_text: State<String>,
     study_disabled_toggle: State<bool>,
     study_disabled_selected: State<usize>,
@@ -935,10 +1015,30 @@ impl WidgetFactory {
             ),
             cards: State::new(StateId::new(42), CARDS.to_vec()),
             dragged_card: State::new(StateId::new(43), None),
+            order: State::new(
+                StateId::new(44),
+                Order {
+                    size: 1,
+                    copies: 2,
+                    due: Date::new(2027, 3, 1).unwrap(),
+                    receipt: true,
+                    more: false,
+                    note: String::new(),
+                    password: String::new(),
+                },
+            ),
+            toasts: State::new(StateId::new(45), Vec::new()),
+            query: State::new(StateId::new(46), String::new()),
+            songs: State::new(
+                StateId::new(47),
+                vec!["Overture", "Nocturne", "Waltz", "Scherzo", "Finale"],
+            ),
+            song: State::new(StateId::new(48), Some(0)),
             text_value: State::new(StateId::new(22), String::from("Factory text field")),
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
             glass_quality: State::new(StateId::new(34), 2),
+            glass_lens: State::new(StateId::new(125), 0),
             study_disabled_text: State::new(StateId::new(31), String::from("Project name")),
             study_disabled_toggle: State::new(StateId::new(35), false),
             study_disabled_selected: State::new(StateId::new(32), 0),
@@ -1155,6 +1255,34 @@ impl WidgetFactory {
         .multiple_selection(self.planets_selected.clone())
         .accessibility_label("Planets")
         .frame(self.demo_width(420.0), 170.0)
+    }
+
+    fn song_list(&self) -> impl View + Clone + use<> {
+        let width = self.demo_width(240.0);
+        let choose = self.song.clone();
+        ListView::new(
+            self.songs.clone(),
+            self.song.clone(),
+            30.0,
+            move |index, song, selected| {
+                let choose = choose.clone();
+                let color = if selected == Some(index) {
+                    ColorPalette::current().primary().with_opacity(0.14)
+                } else {
+                    Color::TRANSPARENT
+                };
+                Text::new(song)
+                    .padding(6.0)
+                    .frame(width, 30.0)
+                    .content_alignment(Alignment::Leading)
+                    .background(color)
+                    .clip_radius(6.0)
+                    .on_click(move || choose.set(Some(index)))
+            },
+        )
+        .keyboard_selection(true)
+        .reorderable(true)
+        .frame(width, 150.0)
     }
 
     fn text_field(&self) -> impl View + Clone + use<> {
@@ -1401,9 +1529,7 @@ impl WidgetFactory {
         })
     }
 
-    fn navigation(
-        &self,
-    ) -> NavigationView<[NavigationLink; 5]> {
+    fn navigation(&self) -> NavigationView<[NavigationLink; 5]> {
         let overview = self.clone();
         let sgfx = self.clone();
         let controls = self.clone();
@@ -1542,6 +1668,19 @@ impl WidgetFactory {
                 })),
             ]
             .spacing(12.0),
+            hstack![
+                Text::new("Lens of a held tab").text_style(TextStyle::Callout),
+                Select::new(
+                    vec![String::from("Drop"), String::from("Soap bubble")],
+                    self.glass_lens.clone()
+                )
+                .width(160.0)
+                .on_change(|index| set_glass_lens(match index {
+                    0 => GlassLens::Drop,
+                    _ => GlassLens::SoapBubble,
+                })),
+            ]
+            .spacing(12.0),
             ZStack::new((
                 MaterialBackdrop {
                     phase: (self.study_count.get() % 3) as usize
@@ -1606,6 +1745,21 @@ impl WidgetFactory {
             self.row("Slider", self.slider()),
             self.row_top("TextView", self.text_view()),
             self.row_top("Table", self.table()),
+            self.row(
+                "SearchField",
+                SearchField::new(self.query.clone())
+                    .placeholder("Search")
+                    .frame_width(self.demo_width(320.0)),
+            ),
+            self.row_top(
+                "Form",
+                OrderForm {
+                    order: self.order.clone(),
+                    toasts: self.toasts.clone(),
+                    width: self.demo_width(320.0),
+                },
+            ),
+            self.row_top("Order of a list", self.song_list()),
             self.row("Sheet, alert, popover", self.modals()),
             self.row_top(
                 "Drag and drop",
@@ -1733,6 +1887,7 @@ impl WidgetFactory {
                 .alignment(Alignment::Leading),
             ),
             self.row_top("RichText", Self::rich_text()),
+            self.row_top("MarkdownView", MarkdownView::new(NOTES).frame_width(self.demo_width(420.0))),
             vstack![
                 self.row("Images", Self::pictures()),
                 self.row("Rectangle", self.rectangle()),
@@ -1754,6 +1909,25 @@ impl WidgetFactory {
     }
 }
 
+const NOTES: &str = "\
+### Release notes
+
+- **Faster** scrolling, also in *long* lists
+- [x] A `Calendar` and a date picker
+
+> [!TIP]
+> Select a row and press the arrow keys.
+
+| Control | Since |
+|:--|--:|
+| `Table` | 1.0 |
+| `MarkdownView` | 1.1 |
+
+```rust
+let view = MarkdownView::new(\"# Hello\"); // Any length
+```
+";
+
 impl View for WidgetFactory {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(scarlet_ui::ComponentElement::new(self.clone()))
@@ -1769,6 +1943,7 @@ impl View for WidgetFactory {
             &self.text_value,
             &self.study_count,
             &self.glass_quality,
+            &self.glass_lens,
             &self.study_disabled_text,
             &self.study_disabled_selected,
             &self.selected,
@@ -3487,6 +3662,67 @@ mod tests {
             original[0].0,
             "a changed backdrop must replace the cached recording"
         );
+    }
+    #[test]
+    fn showing_more_of_the_order_form_keeps_the_scroll_position() {
+        let _navigation_guard = NAVIGATION_TEST_LOCK.lock().unwrap();
+        use scarlet_ui::event::{Event, MouseEvent, ScrollSource, WheelPhase};
+        use scarlet_ui::{ComponentElement, RenderingPipeline, SceneBuilder};
+        // Where "More" is in the window.
+        fn label(element: &dyn Element, origin: Point) -> Option<f32> {
+            let position = element.position();
+            let origin = Point::new(origin.x + position.x, origin.y + position.y);
+            // The header of the group, which stays where it is.
+            if element.type_name_debug().contains("disclosure") {
+                return Some(origin.y);
+            }
+            (element.children().iter()).find_map(|child| label(child.as_ref(), origin))
+        }
+        let size = Size::new(860., 560.);
+        for scrolled in [500, 580] {
+            let app = WidgetFactory::new();
+            app.viewport.set(size);
+            app.navigation().selected_index_state().set(2);
+            let mut pipeline = RenderingPipeline::new();
+            pipeline.set_root(Box::new(ComponentElement::new_with_builder(
+                app.clone(),
+                |app| {
+                    let mut builder = SceneBuilder::new();
+                    app.scenes().build(&mut builder);
+                    builder.into_declarations().remove(0).view
+                },
+            )));
+            pipeline.resize(size);
+            pipeline.layout_initial();
+            pipeline.render_for_present().unwrap();
+            pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
+                x: size.width as i32 - 100,
+                y: 300,
+                delta_x: 0,
+                delta_y: -scrolled,
+                phase: WheelPhase::Moved,
+                source: ScrollSource::Trackpad,
+            }));
+            pipeline.render_for_present().unwrap();
+            let place = |pipeline: &RenderingPipeline| {
+                label(pipeline.element_tree().root().unwrap(), Point::ZERO).unwrap()
+            };
+            let before = place(&pipeline);
+            assert!((0.0..560.).contains(&before), "{before}");
+            for more in [true, false] {
+                scarlet_ui::animation::with_animation(
+                    scarlet_ui::animation::Animation::ease_out(std::time::Duration::from_millis(
+                        160,
+                    )),
+                    || app.order.update(|order| order.more = more),
+                );
+                for _ in 0..4 {
+                    pipeline.render_for_present().unwrap();
+                    assert_eq!(place(&pipeline), before, "{scrolled} {more}");
+                    pipeline.advance_animations(std::time::Duration::from_millis(60));
+                }
+            }
+        }
     }
     #[test]
     fn slider_notifications_preserve_unrelated_scroll_recordings_and_cache_lineage() {

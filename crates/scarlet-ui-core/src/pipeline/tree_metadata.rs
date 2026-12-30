@@ -37,7 +37,7 @@ impl Facts {
                 object.is_some_and(|r| r.depends_on_viewport()),
                 object.is_some_and(|r| r.owns_child_viewport()),
             ),
-            popup: select.is_some_and(|r| r.is_expanded()),
+            popup: select.is_some_and(|r| r.shows_popup()),
             select: select.is_some(),
             window: object.is_some_and(|r| r.as_any().is::<crate::views::WindowRenderObject>()),
         }
@@ -259,7 +259,7 @@ impl TreeMetadata {
         if below == Below::Changed
             && self.nodes.get(&id).is_some_and(|n| n.parent == parent)
             && !self.open.contains(&id)
-            && layout_state::unchanged_since(element, self.synced)
+            && layout_state::same_structure_since(element, self.synced)
         {
             return;
         }
@@ -288,7 +288,7 @@ impl TreeMetadata {
             if below == Below::Changed
                 && (index < before || index >= after)
                 && !self.open.contains(&child.id())
-                && layout_state::unchanged_since(child.as_ref(), self.synced)
+                && layout_state::same_structure_since(child.as_ref(), self.synced)
             {
                 continue;
             }

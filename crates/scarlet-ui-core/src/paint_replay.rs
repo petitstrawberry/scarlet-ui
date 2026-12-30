@@ -89,16 +89,23 @@ impl ReplayIndex {
 /// Collects hit leaves across nested recordings. A clip is identified by the
 /// visit that entered its recording, because one list can be drawn repeatedly.
 /// Clips are emitted only when a leaf needs them, never for a missed branch.
-struct Selection<'a> {
+struct Selection<'a, 'r> {
     region: Rect,
     key: ExtentKey,
-    result: PaintContext<'a>,
+    result: &'r mut PaintContext<'a>,
     visits: usize,
     enclosing: Vec<((usize, usize), PaintCommand)>,
     active: Vec<(usize, usize)>,
 }
-impl<'a> Selection<'a> {
+impl<'a> Selection<'a, '_> {
     fn visit(&mut self, list: &'a DisplayList, origin: Point) {
+        match list.cached_write_bounds(self.key).translated(origin) {
+            PaintRegion::Empty => return,
+            PaintRegion::Rect(rect) if self.contains(rect) => {
+                return self.append_whole(list, origin);
+            }
+            _ => {}
+        }
         let index = list.replay_index(self.key);
         let mut selected = Vec::new();
         index.query(
@@ -138,11 +145,32 @@ impl<'a> Selection<'a> {
                 self.visit(list, Point::new(origin.x + p.x, origin.y + p.y));
             } else {
                 self.activate_clips();
-                list.context
-                    .append_command_at(command, &mut self.result, origin);
+                list.context.append_command_at(command, self.result, origin);
             }
         }
         self.enclosing.truncate(inherited);
+    }
+
+    fn contains(&self, rect: Rect) -> bool {
+        rect.left() >= self.region.left()
+            && rect.top() >= self.region.top()
+            && rect.right() <= self.region.right()
+            && rect.bottom() <= self.region.bottom()
+    }
+
+    /// Append everything, without an index of what is where. Recordings are
+    /// often made anew for each frame, and most of them are not at an edge.
+    fn append_whole(&mut self, list: &'a DisplayList, origin: Point) {
+        self.activate_clips();
+        for command in &list.context.commands {
+            if let PaintCommand::DrawDisplayList { origin: p, list } = command {
+                // Of what a clip in here cuts, only a part may be of use.
+                self.visit(list, Point::new(origin.x + p.x, origin.y + p.y));
+                self.activate_clips();
+            } else {
+                list.context.append_command_at(command, self.result, origin);
+            }
+        }
     }
 
     fn activate_clips(&mut self) {
@@ -186,22 +214,47 @@ impl DisplayList {
     }
 
     fn select_region(&self, region: Rect, key: ExtentKey) -> PaintContext<'_> {
+        let mut result = PaintContext::new();
+        self.append_region(&mut result, Point::ZERO, region, key);
+        result
+    }
+
+    /// Append what [`Self::context_for_region`] selects, drawn at an origin. The
+    /// region is one of the result, not of this recording.
+    #[doc(hidden)]
+    pub fn append_region_at<'a>(
+        &'a self,
+        result: &mut PaintContext<'a>,
+        origin: Point,
+        region: Rect,
+        scale: u32,
+    ) {
+        self.append_region(result, origin, region, ExtentKey::current(scale));
+    }
+
+    fn append_region<'a>(
+        &'a self,
+        result: &mut PaintContext<'a>,
+        origin: Point,
+        region: Rect,
+        key: ExtentKey,
+    ) {
         if !self.self_contained {
-            return self.context.flattened();
+            self.context.append_flattened(result, origin);
+            return;
         }
         let mut selection = Selection {
             region,
             key,
-            result: PaintContext::new(),
+            result,
             visits: 0,
             enclosing: Vec::new(),
             active: Vec::new(),
         };
-        selection.visit(self, Point::ZERO);
-        for _ in &selection.active {
+        selection.visit(self, origin);
+        for _ in 0..selection.active.len() {
             selection.result.pop_clip();
         }
-        selection.result
     }
 }
 

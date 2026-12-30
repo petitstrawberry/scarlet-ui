@@ -392,8 +392,13 @@ try {
   assert.ok(hasTextOnWhite(counterInitial,countArea,20),'The initial numeric glyph must render above +1');
   await counterCanvas.click({position:increment});
   await page.mouse.move(0,0);
-  const counterClicked=await examplePixels('embedded-counter-clicked',frame=>
-    changedPixels(counterInitial,frame,countArea)>12&&hasTextOnWhite(frame,countArea,20));
+  // The button still moves for a moment after the press.
+  let previousFrame;
+  const counterClicked=await examplePixels('embedded-counter-clicked',frame=>{
+    const settled=previousFrame&&changedPixels(previousFrame,frame,whole(frame))===0;
+    previousFrame=frame;
+    return settled&&changedPixels(counterInitial,frame,countArea)>12&&hasTextOnWhite(frame,countArea,20);
+  });
   assert.equal(await page.evaluate(async()=>
     (await import('/counter/pkg/scarlet_ui_web_counter.js')).runtime_error()),undefined);
   await canvas.scrollIntoViewIfNeeded();

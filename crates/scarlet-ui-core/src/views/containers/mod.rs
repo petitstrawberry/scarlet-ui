@@ -10,6 +10,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Deref;
 
+mod flow;
 mod hstack;
 mod measured;
 mod vstack;
@@ -21,6 +22,7 @@ mod tests;
 #[cfg(test)]
 pub(crate) use {hstack::HStackRenderObject, vstack::VStackRenderObject};
 
+pub use flow::FlowStack;
 pub use hstack::HStack;
 pub use vstack::VStack;
 pub use zstack::{ZStack, ZStackRenderObject};
@@ -50,6 +52,9 @@ fn hugs_content(children: &[Box<dyn Element>]) -> (bool, bool) {
 ///     Text::new("World"),
 /// ));
 /// ```
+///
+/// A tuple can have up to twelve views, and a `Vec<Box<dyn View>>` any number.
+/// The macros such as [`vstack!`](crate::vstack) take any number, too.
 pub trait ViewTuple {
     /// Create Elements for all views in this tuple
     fn create_elements(&self) -> Vec<Box<dyn Element>>;
@@ -177,3 +182,5 @@ tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4, V6 5, V7 6);
 tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4, V6 5, V7 6, V8 7);
 tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4, V6 5, V7 6, V8 7, V9 8);
 tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4, V6 5, V7 6, V8 7, V9 8, V10 9);
+tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4, V6 5, V7 6, V8 7, V9 8, V10 9, V11 10);
+tuple_views!(V1 0, V2 1, V3 2, V4 3, V5 4, V6 5, V7 6, V8 7, V9 8, V10 9, V11 10, V12 11);

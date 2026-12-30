@@ -24,11 +24,20 @@ pub enum AccessibilityRole {
     Link,
     /// An on/off control.
     Switch,
+    /// Without `toggled`, only some of what it stands for is on.
     CheckBox,
+    /// The options of which one is chosen, and one of them.
+    RadioGroup,
+    RadioButton,
     Slider,
+    /// A number that changes in steps.
+    Stepper,
     ProgressIndicator,
     /// Single-line text entry.
     TextField,
+    /// Single-line text entry that shows dots.
+    PasswordField,
+    SearchField,
     /// Multi-line text entry.
     TextArea,
     /// A picture. It is left out of the tree unless it has a label or an action.

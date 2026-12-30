@@ -376,7 +376,8 @@ impl<V: View + Clone> Element for ComponentElement<V> {
             self.size = Size::ZERO;
         }
         if self.children().iter().all(|c| c.layout_pass().is_some()) {
-            self.layout_state.finish();
+            let is_plain = self.children().iter().all(|c| c.has_plain_layout());
+            self.layout_state.finish(is_plain);
         }
         self.size
     }
@@ -409,6 +410,19 @@ impl<V: View + Clone> Element for ComponentElement<V> {
         self.layout_state.valid_pass()
     }
 
+    fn has_plain_layout(&self) -> bool {
+        self.layout_state.is_plain()
+    }
+
+    fn keeps_hits_inside(&self) -> bool {
+        self.layout_state
+            .keeps_hits_inside(self.size, self.children())
+    }
+
+    fn reported_pass(&self) -> Option<u32> {
+        self.layout_state.reported_pass()
+    }
+
     fn was_offered_repeatedly(&self) -> bool {
         self.layout_state.was_offered_repeatedly()
     }
@@ -427,6 +441,14 @@ impl<V: View + Clone> Element for ComponentElement<V> {
 
     fn set_position(&mut self, position: Point) {
         self.position = position;
+    }
+
+    fn holds_select(&self) -> bool {
+        self.children().iter().any(|child| child.holds_select())
+    }
+
+    fn takes_viewport_hint(&self) -> bool {
+        (self.children().iter()).any(|child| child.takes_viewport_hint())
     }
 
     fn set_viewport_hint(&mut self, viewport: crate::geometry::Rect) -> bool {

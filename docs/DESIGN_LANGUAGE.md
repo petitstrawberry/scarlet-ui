@@ -147,6 +147,42 @@ layer.
 - Desktop toggles use a compact 36 x 20 px visual capsule and the primary
   accent. Touch and Hybrid environments use a larger 52 x 32 px target.
 
+## Motion
+
+A control answers in the first frame. Motion only shows what has already
+happened: state, input and accessibility change at once, and nothing waits for
+an animation. Before adding one, check these rules.
+
+- **What is used often moves little.** Hover, focus and highlighted rows change
+  at once. Menus, lists of options and popovers fade in where they are, without
+  growing or sliding, since people already look for an item in them.
+- **The answer is where the pointer is.** Pressing a tab shows the lens on that
+  tab. It does not come over from the selected one.
+- **Nothing travels far.** The mark of a selection slides to a neighbor, but
+  appears at a more distant item.
+- **What is dragged stays under the finger**, one to one. No spring in between.
+- **It can be changed at any time.** A new press or target takes over from what
+  is on the screen.
+- **Leaving is no slower than coming.**
+- **Bounce is for things that are touched**, and ends within one small swing.
+
+| What | About |
+| --- | --- |
+| Hover, highlight, text | at once |
+| Menu, list of options, popover | 80–110 ms fade |
+| Check mark, toggle, segment, tab mark | 200–280 ms spring |
+| Press and release of a control | 180–420 ms spring |
+| Sheet, alert, toast | up to 200 ms |
+
+These follow what published guidelines agree on:
+[Apple](https://developer.apple.com/design/human-interface-guidelines/motion)
+advises against motion for frequent interactions and against making people wait
+for it, [Nielsen Norman Group](https://www.nngroup.com/articles/animation-duration/)
+recommends 100–500 ms and less for what is frequent, and
+[Designing Fluid Interfaces](https://developer.apple.com/videos/play/wwdc2018/803/)
+asks for one-to-one tracking and for motion that can be interrupted. The exact
+times and distances above are our own.
+
 ## Surfaces and type
 
 - Base content and structural regions stay flat. Dividers are one-pixel

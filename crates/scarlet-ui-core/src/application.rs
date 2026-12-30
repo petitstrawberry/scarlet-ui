@@ -3324,6 +3324,8 @@ mod tests {
         idle.slots[0].animation_tick = long_ago;
         idle.cycle();
         assert!(idle.app.presses.get() > 1);
+        // The button has time to spring back.
+        idle.slots[0].visual_animation_tick = long_ago;
         idle.queue(touch(TouchPhase::Up));
         idle.settle();
     }

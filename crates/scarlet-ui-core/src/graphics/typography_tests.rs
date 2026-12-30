@@ -238,7 +238,10 @@ fn opentype_positions_and_carets_share_the_shaped_string() {
     let measure = TextMeasure::with_font_stack(20., &font);
     assert_eq!(measure.prefix_widths("AVfiA\u{301}"), layout.prefix_widths);
     assert_eq!(*layout.prefix_widths.last().unwrap(), layout.width);
-    assert_eq!(measure_text_sized_with_font_stack("AVfiA\u{301}", 20., &font).0, 50);
+    assert_eq!(
+        measure_text_sized_with_font_stack("AVfiA\u{301}", 20., &font).0,
+        50
+    );
 }
 
 #[test]
@@ -254,13 +257,18 @@ fn fractional_glyph_coverage_preserves_spacing_instead_of_truncating_each_origin
             for glyph in &layout.glyphs {
                 let x = libm::floorf(glyph.x * 4. + 0.5) / 4.;
                 let baseline = libm::floorf(scaled.ascent() + glyph.y + 0.5);
-                let outline = font.primary.outline_glyph(ab_glyph::GlyphId(glyph.id)
-                    .with_scale_and_position(scaled.scale, point(x, baseline)));
+                let outline = font.primary.outline_glyph(
+                    ab_glyph::GlyphId(glyph.id)
+                        .with_scale_and_position(scaled.scale, point(x, baseline)),
+                );
                 let Some(outline) = outline else { continue };
                 let bounds = outline.px_bounds();
                 let mask = &masks[index];
                 assert_eq!((mask.x, mask.y), (bounds.min.x as i32, bounds.min.y as i32));
-                assert_eq!((mask.width, mask.height), (bounds.width() as u32, bounds.height() as u32));
+                assert_eq!(
+                    (mask.width, mask.height),
+                    (bounds.width() as u32, bounds.height() as u32)
+                );
                 // Independent full-position outline vs cached fractional mask.
                 outline.draw(|px, py, coverage| {
                     let actual = mask.mask[(py * mask.width + px) as usize];
@@ -280,16 +288,24 @@ fn fractional_glyph_coverage_preserves_spacing_instead_of_truncating_each_origin
 #[test]
 fn shaping_uses_the_selected_collection_face() {
     let face = FontFace::from_collection(
-        include_bytes!("../testing/fonts/shaping-collection.ttc").to_vec(), 1,
-    ).unwrap();
-    let font = FontStack { primary: face, fallbacks: Vec::new(), cache_id: next_font_stack_id() };
+        include_bytes!("../testing/fonts/shaping-collection.ttc").to_vec(),
+        1,
+    )
+    .unwrap();
+    let font = FontStack {
+        primary: face,
+        fallbacks: Vec::new(),
+        cache_id: next_font_stack_id(),
+    };
     let expected = shaping::shape_text("AVfi", 20., &shaping_stack());
     let actual = shaping::shape_text("AVfi", 20., &font);
     assert_eq!(actual.width, expected.width);
     assert_eq!(actual.glyphs.len(), 3);
-    assert_eq!(rasterize_text_with_font_stack("AVfi", 20., 2000, &font).len(), 3);
+    assert_eq!(
+        rasterize_text_with_font_stack("AVfi", 20., 2000, &font).len(),
+        3
+    );
 }
-
 
 #[test]
 fn shaped_layout_cache_reuses_storage_and_separates_fonts_and_sizes() {
@@ -297,6 +313,69 @@ fn shaped_layout_cache_reuses_storage_and_separates_fonts_and_sizes() {
     let first = shaping::shape_text("AV fi", 13.25, &font);
     let second = shaping::shape_text("AV fi", 13.25, &font);
     assert!(Arc::ptr_eq(&first, &second));
-    assert!(!Arc::ptr_eq(&first, &shaping::shape_text("AV fi", 13.5, &font)));
-    assert!(!Arc::ptr_eq(&first, &shaping::shape_text("AV fi", 13.25, &stack())));
+    assert!(!Arc::ptr_eq(
+        &first,
+        &shaping::shape_text("AV fi", 13.5, &font)
+    ));
+    assert!(!Arc::ptr_eq(
+        &first,
+        &shaping::shape_text("AV fi", 13.25, &stack())
+    ));
+}
+
+#[test]
+fn text_made_of_shaped_words_matches_shaping_it_whole() {
+    // Kerned pairs, ligatures, digits, marks, several spaces and other scripts.
+    let texts = [
+        "Row 12: the quick brown fox jumps over the lazy dog 7",
+        "AV To Ta. Ty, office affine  f f i  -> != 1/2 ",
+        " LT Y. \"P A\" T T y f T V A W a - \u{2014} T",
+        "e\u{301} \u{301}e na\u{ef}ve \u{dc}ber Stra\u{df}e",
+        "\u{393}\u{3b5}\u{3b9}\u{3ac} \u{3c3}\u{3bf}\u{3c5} \u{41c}\u{438}\u{440} \u{422}\u{410} 5",
+        "\u{65e5}\u{672c}\u{8a9e} \u{304b}\u{306a} AV \u{30ab}\u{30ca}",
+    ];
+    let mut texts = texts.map(String::from).to_vec();
+    let mut state = 1u32;
+    let mut random = |count: usize| {
+        state = state.wrapping_mul(0x915f_77f5).wrapping_add(0x1234_5677);
+        (state >> 8) as usize % count
+    };
+    let letters = "  AVTYLPWfilxo.,:;-+=<>()[]*/!?\"'0123456789~|#&\u{d7}\u{2014}\u{e9}\u{416}";
+    let letters = letters.chars().collect::<Vec<_>>();
+    for _ in 0..200 {
+        let length = 4 + random(28);
+        texts.push(
+            (0..length)
+                .map(|_| match random(4) {
+                    0 => ' ',
+                    _ => letters[random(letters.len())],
+                })
+                .collect(),
+        );
+    }
+    let mut fonts = alloc::vec![shaping_stack(), stack()];
+    assert!(fonts.iter().all(|font| shaping::shape_whole(font, "a").1));
+    // Any others can be named to be checked, too.
+    #[cfg(feature = "std")]
+    if let Ok(paths) = std::env::var("SCARLET_TEST_FONTS") {
+        for path in paths.split(':') {
+            let bytes = std::fs::read(path).unwrap();
+            fonts.extend(FontStack::from_owned(bytes).ok());
+        }
+    }
+    for font in fonts {
+        let (whole, independent) = shaping::shape_whole(&font, "a");
+        assert!(!whole.glyphs.is_empty());
+        for text in &texts {
+            let composed = shaping::shape_text(text, 13., &font);
+            let (whole, _) = shaping::shape_whole(&font, text);
+            let glyphs = |shaped: &shaping::ShapedText| {
+                (shaped.glyphs.iter())
+                    .map(|g| (g.id, g.font_slot, g.x.to_bits(), g.y.to_bits()))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(glyphs(&composed), glyphs(&whole), "{text} {independent}");
+            assert_eq!(composed.prefix_widths, whole.prefix_widths, "{text}");
+        }
+    }
 }

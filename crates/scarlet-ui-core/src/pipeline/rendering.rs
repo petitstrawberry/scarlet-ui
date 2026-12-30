@@ -12,14 +12,14 @@ use crate::element::{
 };
 use crate::event::EventDispatcher;
 use crate::geometry::{Point, Rect, Size};
+use crate::pipeline::backing::Ground;
 use crate::pipeline::layers::{
     LayerChild, LayerClip, LayerId, LayerPrimitive, LayerPrimitiveKind, LayerStore, PictureChunk,
 };
-use crate::pipeline::backing::Ground;
 use crate::pipeline::{PipelineId, PipelineOwner, damage};
 use crate::renderer::{
-    BackendFrame, CpuPaintBackend, CpuPaintRenderer, CpuRenderer, FrameSize, PaintBackend,
-    PaintContext, PresentedFrame,
+    BackendFrame, CpuPaintBackend, CpuPaintRenderer, CpuRenderer, PaintBackend, PaintContext,
+    PresentedFrame,
 };
 use crate::views::{WindowBackdrop, WindowInfo, WindowRenderObject};
 use alloc::boxed::Box;
@@ -103,7 +103,9 @@ pub(crate) struct PaintTestCounters {
 pub struct RenderingPipeline {
     element_tree: ElementTree,
     pipeline_owner: PipelineOwner,
-    renderer: Option<Box<dyn crate::renderer::Renderer>>,
+    renderer: core::cell::OnceCell<Box<dyn crate::renderer::Renderer>>,
+    /// Since [`Self::layout_initial`], there is a size to draw at.
+    is_laid_out: bool,
     window_size: Size,
     scale_milli: u32,
     event_dispatcher: EventDispatcher,
@@ -111,6 +113,10 @@ pub struct RenderingPipeline {
     text_editing: text_editing::TextEditing,
     overlays: input_panel::OverlayState,
     context_menu: Option<context_menu::ContextMenuPopup>,
+    /// The menu that was closed last, while it fades.
+    leaving_context_menu: Option<context_menu::ContextMenuPopup>,
+    /// Where nothing but a menu moved since the last frame.
+    context_menu_damage: Vec<Rect>,
     context_menu_swallow_release: bool,
     /// The key that is held down, which repeats.
     held_key: Option<crate::event::KeyCode>,
@@ -161,7 +167,8 @@ impl RenderingPipeline {
         Self {
             element_tree: ElementTree::with_pipeline_id(pipeline_id),
             pipeline_owner: PipelineOwner::with_pipeline_id(pipeline_id),
-            renderer: None,
+            renderer: core::cell::OnceCell::new(),
+            is_laid_out: false,
             window_size: Size::new(800.0, 600.0),
             scale_milli: 1000,
             event_dispatcher: EventDispatcher::new(),
@@ -169,6 +176,8 @@ impl RenderingPipeline {
             text_editing: Default::default(),
             overlays: Default::default(),
             context_menu: None,
+            leaving_context_menu: None,
+            context_menu_damage: Vec::new(),
             context_menu_swallow_release: false,
             held_key: None,
             legacy_context_menu_was_visible: false,
@@ -268,7 +277,7 @@ impl RenderingPipeline {
     /// Unmount the element tree and discard pending global dirty work.
     pub fn teardown(&mut self) {
         self.set_text_clipboard(None);
-        self.context_menu = None;
+        self.drop_context_menus();
         self.context_menu_swallow_release = false;
         self.legacy_context_menu_was_visible = false;
         self.cancel_animations();
@@ -276,7 +285,8 @@ impl RenderingPipeline {
         self.element_tree.clear_root();
         self.scene_metadata.clear();
         crate::pipeline::clear_global_dirty(self.pipeline_id());
-        self.renderer = None;
+        self.renderer.take();
+        self.is_laid_out = false;
         self.paint_renderer = None;
         self.last_paint_bounds.clear();
         self.paint_damage = None;
@@ -297,13 +307,7 @@ impl RenderingPipeline {
         self.pipeline_owner.forget_layouts();
         self.scale_milli = scale_milli.max(1);
         crate::graphics::set_current_scale_milli(self.scale_milli);
-        if let Some(ref mut renderer) = self.renderer {
-            renderer.resize(FrameSize {
-                width: self.window_size.width,
-                height: self.window_size.height,
-                scale_milli: self.scale_milli,
-            });
-        }
+        self.renderer.take();
         if let Some(ref mut paint_renderer) = self.paint_renderer {
             paint_renderer.resize(self.window_size, self.scale_milli);
         }
@@ -358,7 +362,7 @@ impl RenderingPipeline {
     /// Set the root Element
     pub fn set_root(&mut self, root_element: Box<dyn Element>) {
         self.select_popup_input_synced = false;
-        self.context_menu = None;
+        self.drop_context_menus();
         self.context_menu_swallow_release = false;
         self.scene_metadata.clear();
         self.element_tree.set_root(root_element);
@@ -409,7 +413,7 @@ impl RenderingPipeline {
 
     /// Has any dirty elements?
     pub fn has_dirty(&self) -> bool {
-        self.pipeline_owner.has_dirty()
+        self.pipeline_owner.has_dirty() || !self.context_menu_damage.is_empty()
     }
 
     /// Present the retained scene again after its platform surface is exposed.
@@ -521,12 +525,9 @@ impl RenderingPipeline {
                 return Some((backdrop, absolute_origin));
             }
         }
-        element
-            .children()
-            .iter()
-            .find_map(|child| {
-                Self::find_deferred_window_backdrop(child.as_ref(), absolute_origin, windows)
-            })
+        element.children().iter().find_map(|child| {
+            Self::find_deferred_window_backdrop(child.as_ref(), absolute_origin, windows)
+        })
     }
 
     fn deferred_window_backdrop(&self) -> Option<(WindowBackdrop, Point)> {
@@ -658,11 +659,8 @@ impl RenderingPipeline {
 
         // Create renderer with the window size
         crate::graphics::set_current_scale_milli(self.scale_milli);
-        self.renderer = Some(Box::new(CpuRenderer::new(
-            window_size,
-            self.scale_milli,
-            window_info.surface_clear_color(),
-        )));
+        self.renderer.take();
+        self.is_laid_out = true;
         self.window_size = window_size;
         self.paint_backend.resize(window_size, self.scale_milli);
         self.paint_needs_full = true;
@@ -680,17 +678,11 @@ impl RenderingPipeline {
     pub fn resize(&mut self, new_size: Size) {
         self.select_popup_input_synced = false;
         if new_size != self.window_size {
-            self.context_menu = None;
+            self.drop_context_menus();
         }
         self.window_size = new_size;
         crate::graphics::set_current_scale_milli(self.scale_milli);
-        if let Some(ref mut renderer) = self.renderer {
-            renderer.resize(FrameSize {
-                width: new_size.width,
-                height: new_size.height,
-                scale_milli: self.scale_milli,
-            });
-        }
+        self.renderer.take();
         if let Some(ref mut paint_renderer) = self.paint_renderer {
             paint_renderer.resize(new_size, self.scale_milli);
         }
@@ -729,7 +721,7 @@ impl RenderingPipeline {
             legacy: bool,
             active: &mut bool,
         ) -> bool {
-            *active |= RenderingPipeline::is_expanded_select(element);
+            *active |= RenderingPipeline::shows_select_popup(element);
             let space = around.enter(element);
             let mut changed = false;
             if let Some(select) = element.render_object_mut().and_then(|ro| {
@@ -823,11 +815,13 @@ impl RenderingPipeline {
             };
         }
 
-        if let Some(ref mut renderer) = self.renderer {
+        self.legacy_renderer();
+        if let Some(renderer) = self.renderer.get_mut() {
             renderer.set_background_color(background_color);
             if let Some(root) = self.element_tree.root() {
                 let dirty_ids = if popup_geometry_changed
                     || self.context_menu.is_some()
+                    || self.leaving_context_menu.is_some()
                     || self.legacy_context_menu_was_visible
                 {
                     &[]
@@ -837,10 +831,13 @@ impl RenderingPipeline {
                 renderer.composite(root, dirty_ids);
             }
 
-            if let Some(popup) = self.context_menu.as_mut() {
+            let menus = [&mut self.leaving_context_menu, &mut self.context_menu];
+            for popup in menus.into_iter().flatten() {
                 popup.composite(renderer.buffer_mut());
             }
-            self.legacy_context_menu_was_visible = self.context_menu.is_some();
+            self.context_menu_damage.clear();
+            self.legacy_context_menu_was_visible =
+                self.leaving_context_menu.is_some() || self.context_menu.is_some();
             Some(renderer.buffer())
         } else {
             None
@@ -882,15 +879,22 @@ impl RenderingPipeline {
             .is_some_and(Self::subtree_has_select_overlay);
         #[cfg(test)]
         let dense_update = self.pipeline_owner.last_paint_ids().len() > MAX_PARTIAL_PAINT_IDS;
+        let menu_damage = core::mem::take(&mut self.context_menu_damage);
+        // Nothing but a menu moved, so only its place needs painting.
+        let only_menu = !menu_damage.is_empty()
+            && self.pipeline_owner.last_paint_ids().is_empty()
+            && self.pipeline_owner.last_composite_ids().is_empty();
         let mut force_full = self.paint_needs_full
-            || self.context_menu.is_some()
+            || (self.shows_context_menu() && !only_menu)
             || (has_select_overlay && !self.pipeline_owner.last_composite_ids().is_empty())
             || creating_renderer
             || self.paint_background_color != Some(background_color)
             || self.last_paint_ids_require_full_refresh();
 
+        // A menu that just went away leaves a place that did not scroll.
         if !has_paint_extensions
             && !force_full
+            && menu_damage.is_empty()
             && self.pipeline_owner.last_paint_ids().is_empty()
             && !self.pipeline_owner.last_composite_ids().is_empty()
         {
@@ -950,6 +954,7 @@ impl RenderingPipeline {
                 &mut self.dirty_scratch.path,
                 &mut self.dirty_scratch.rects,
             );
+            self.dirty_scratch.rects.extend_from_slice(&menu_damage);
             if window_backdrop_retained && let Some((backdrop, origin)) = deferred_window_backdrop {
                 let body = backdrop.window_geometry_rect(origin);
                 self.dirty_scratch.rects.retain_mut(|rect| {
@@ -1028,10 +1033,15 @@ impl RenderingPipeline {
             );
             let overlay_painted =
                 Self::paint_select_overlays(&mut ctx, root, Space::WINDOW, damage_clip);
-            if let Some(popup) = &self.context_menu {
+            let menus = [&self.leaving_context_menu, &self.context_menu];
+            for popup in menus.into_iter().flatten() {
                 popup.paint(&mut ctx);
             }
-            backdrop_painted || base_painted || overlay_painted || self.context_menu.is_some()
+            backdrop_painted
+                || base_painted
+                || overlay_painted
+                || !menu_damage.is_empty()
+                || self.context_menu.is_some()
         } else {
             false
         };
@@ -1199,7 +1209,12 @@ impl RenderingPipeline {
         let force_full = force_recording_rebuild;
         let rebuild_recordings = force_full
             && !(self.only_resized && self.paint_background_color == Some(background_color));
-        if !force_full && !self.direct_paint_deferred && self.dirty_scratch.ids.is_empty() {
+        let menu_damage = core::mem::take(&mut self.context_menu_damage);
+        if !force_full
+            && !self.direct_paint_deferred
+            && self.dirty_scratch.ids.is_empty()
+            && menu_damage.is_empty()
+        {
             return Ok(PresentedFrame::Idle);
         }
         if force_full {
@@ -1213,6 +1228,7 @@ impl RenderingPipeline {
                 &mut self.dirty_scratch.path,
                 &mut self.dirty_scratch.rects,
             );
+            self.dirty_scratch.rects.extend_from_slice(&menu_damage);
             Self::merge_overlapping_rects(&mut self.dirty_scratch.rects);
             let partial = Self::present_damage_rects_into(
                 &self.dirty_scratch.rects,
@@ -1247,13 +1263,11 @@ impl RenderingPipeline {
                         && !self.pipeline_owner.last_geometry_changed()
                         && self.pipeline_owner.last_children_ids().is_empty()
                         && self.pipeline_owner.last_composite_ids().is_empty()
-                        && self
-                            .retained_paint
-                            .try_sync_branches(
-                                &self.element_tree,
-                                &self.dirty_scratch.ids,
-                                self.pipeline_owner.last_self_paint_ids(),
-                            );
+                        && self.retained_paint.try_sync_branches(
+                            &self.element_tree,
+                            &self.dirty_scratch.ids,
+                            self.pipeline_owner.last_self_paint_ids(),
+                        );
                     window_may_have_changed =
                         !branches_synced || self.retained_paint.recorded_window();
                     if !branches_synced {
@@ -1346,22 +1360,22 @@ impl RenderingPipeline {
                 Self::paint_select_overlays(&mut ctx, root, Space::WINDOW, damage);
             }
         }
-        if let Some(popup) = &self.context_menu {
+        let menus = [&self.leaving_context_menu, &self.context_menu];
+        for popup in menus.into_iter().flatten() {
             popup.paint(&mut ctx);
         }
         let scene = ctx.into_display_list();
         let ctx = scene.context();
         if !force_full {
+            let viewport = Rect::new(Point::ZERO, self.window_size);
             let changes = if self.paint_backend.supports_retained_display_lists() {
                 self.last_direct_scene
                     .as_ref()
-                    .and_then(|old| scene.damage_since(old, self.scale_milli))
+                    .and_then(|old| scene.damage_since_within(old, self.scale_milli, viewport))
             } else {
                 Some(self.dirty_scratch.rects.clone())
             };
             if let Some(changes) = changes {
-                let viewport =
-                    Rect::from_xywh(0., 0., self.window_size.width, self.window_size.height);
                 self.paint_damage = Self::dependency_damage_rects(
                     ctx,
                     &changes,
@@ -3000,7 +3014,7 @@ impl RenderingPipeline {
         for child in element.children() {
             painted |= Self::paint_select_overlays(ctx, child.as_ref(), around, damage_rects);
         }
-        if Self::is_expanded_select(element)
+        if Self::shows_select_popup(element)
             && damage_rects.is_none_or(|rects| {
                 Self::overlaps_any(
                     space.paint_to_window(Self::element_paint_bounds(element, abs)),
@@ -3022,7 +3036,7 @@ impl RenderingPipeline {
     }
 
     fn subtree_has_select_overlay(element: &dyn Element) -> bool {
-        Self::is_expanded_select(element)
+        Self::shows_select_popup(element)
             || element
                 .children()
                 .iter()
@@ -3036,7 +3050,7 @@ impl RenderingPipeline {
     ) {
         let space = around.enter(element);
         let abs = space.origin;
-        if Self::is_expanded_select(element) {
+        if Self::shows_select_popup(element) {
             bounds.insert(
                 element.id(),
                 space.paint_to_window(Self::element_paint_bounds(element, abs)),
@@ -3054,7 +3068,7 @@ impl RenderingPipeline {
             .and_then(|render_object| render_object.clip_bounds(abs))
     }
 
-    fn is_expanded_select(element: &dyn Element) -> bool {
+    fn shows_select_popup(element: &dyn Element) -> bool {
         element
             .render_object()
             .and_then(|render_object| {
@@ -3062,7 +3076,7 @@ impl RenderingPipeline {
                     .as_any()
                     .downcast_ref::<crate::views::SelectRenderObject>()
             })
-            .is_some_and(|select| select.is_expanded())
+            .is_some_and(|select| select.shows_popup())
     }
 
     pub(super) fn paint_element_self<'a>(
@@ -3074,7 +3088,7 @@ impl RenderingPipeline {
             return false;
         };
 
-        if Self::is_expanded_select(element) {
+        if Self::shows_select_popup(element) {
             return false;
         }
         let before = ctx.commands().len();
@@ -3350,6 +3364,7 @@ impl RenderingPipeline {
             if !self_paint_only
                 && let Some(old_bounds) = last_paint_bounds.get(dirty_id)
                 && !Self::paint_bounds_is_empty(*old_bounds)
+                && current_bounds != Some(*old_bounds)
             {
                 rects.push(*old_bounds);
             }
@@ -3365,7 +3380,7 @@ impl RenderingPipeline {
         let space = around.enter(element);
         let abs = space.origin;
         let paint_bounds = space.paint_to_window(Self::element_paint_bounds(element, abs));
-        let active_clip = if Self::is_expanded_select(element) {
+        let active_clip = if Self::shows_select_popup(element) {
             None
         } else {
             active_clip
@@ -3410,7 +3425,7 @@ impl RenderingPipeline {
     ) {
         let space = around.enter(element);
         let abs = space.origin;
-        let active_clip = if Self::is_expanded_select(element) {
+        let active_clip = if Self::shows_select_popup(element) {
             None
         } else {
             active_clip
@@ -3477,7 +3492,7 @@ impl RenderingPipeline {
     ) -> Option<Rect> {
         let is_overlay = element_tree
             .find_element(*path.last()?)
-            .is_some_and(Self::is_expanded_select);
+            .is_some_and(Self::shows_select_popup);
         let mut element = element_tree.root()?;
         let mut around = Space::WINDOW;
         let mut active_clip = None;
@@ -3506,12 +3521,7 @@ impl RenderingPipeline {
                 active_clip?;
             }
             around = space.children_of(element);
-            let next_id = path[index + 1];
-            element = element
-                .children()
-                .iter()
-                .find(|child| child.id() == next_id)?
-                .as_ref();
+            element = element_tree.child_on_path(element, index, path[index + 1])?;
         }
         None
     }
@@ -3522,7 +3532,7 @@ impl RenderingPipeline {
     ) -> Option<Rect> {
         let is_overlay = element_tree
             .find_element(*path.last()?)
-            .is_some_and(Self::is_expanded_select);
+            .is_some_and(Self::shows_select_popup);
         let mut element = element_tree.root()?;
         let mut around = Space::WINDOW;
         let mut active_clip = None;
@@ -3554,12 +3564,7 @@ impl RenderingPipeline {
                 active_clip?;
             }
             around = space.children_of(element);
-            let next_id = path[index + 1];
-            element = element
-                .children()
-                .iter()
-                .find(|child| child.id() == next_id)?
-                .as_ref();
+            element = element_tree.child_on_path(element, index, path[index + 1])?;
         }
         None
     }
@@ -3622,22 +3627,37 @@ impl RenderingPipeline {
         // A bounding union can overlap an earlier rectangle that was skipped.
         // Repeat to a fixed point or alpha content is blended twice in that
         // overlap when the CPU backend replays each damage clip.
-        'merge: loop {
+        loop {
+            // From top to bottom, only what reaches down to a rectangle can
+            // overlap it.
+            rects.sort_unstable_by(|a, b| {
+                (a.top().total_cmp(&b.top())).then(a.left().total_cmp(&b.left()))
+            });
+            let mut first = 0;
+            let mut kept = 0;
+            let mut grown = false;
             for index in 0..rects.len() {
-                for other in index + 1..rects.len() {
-                    if !rects[index].overlaps(&rects[other]) {
-                        continue;
-                    }
-                    let left = rects[index].left().min(rects[other].left());
-                    let top = rects[index].top().min(rects[other].top());
-                    let right = rects[index].right().max(rects[other].right());
-                    let bottom = rects[index].bottom().max(rects[other].bottom());
-                    rects[index] = Rect::from_xywh(left, top, right - left, bottom - top);
-                    rects.remove(other);
-                    continue 'merge;
+                let rect = rects[index];
+                while first < kept && rects[first].bottom() <= rect.top() {
+                    first += 1;
+                }
+                if let Some(other) = (first..kept).find(|&other| rects[other].overlaps(&rect)) {
+                    let around = rects[other];
+                    let left = around.left().min(rect.left());
+                    let top = around.top().min(rect.top());
+                    let right = around.right().max(rect.right());
+                    let bottom = around.bottom().max(rect.bottom());
+                    rects[other] = Rect::from_xywh(left, top, right - left, bottom - top);
+                    grown |= rects[other] != around;
+                } else {
+                    rects[kept] = rect;
+                    kept += 1;
                 }
             }
-            break;
+            rects.truncate(kept);
+            if !grown {
+                break;
+            }
         }
     }
 
@@ -3807,7 +3827,7 @@ impl RenderingPipeline {
     pub fn render_for_present(&mut self) -> crate::error::Result<PresentedFrame<'_>> {
         if !self.paint_enabled {
             let _ = self.render();
-            let Some(renderer) = self.renderer.as_ref() else {
+            let Some(renderer) = self.legacy_renderer() else {
                 return Ok(PresentedFrame::Idle);
             };
             return Ok(PresentedFrame::Cpu {
@@ -3881,11 +3901,27 @@ impl RenderingPipeline {
     }
 
     pub fn window_buffer(&self) -> Option<&Buffer> {
-        self.renderer.as_ref().map(|r| r.buffer())
+        self.legacy_renderer().map(|r| r.buffer())
     }
 
     pub fn window_buffer_mut(&mut self) -> Option<&mut Buffer> {
-        self.renderer.as_mut().map(|r| r.buffer_mut())
+        self.legacy_renderer();
+        self.renderer.get_mut().map(|r| r.buffer_mut())
+    }
+
+    /// The renderer for elements that draw into buffers of their own. Its picture
+    /// takes as much memory as the window, so it is made when something asks for
+    /// it. Paint backends do not.
+    fn legacy_renderer(&self) -> Option<&dyn crate::renderer::Renderer> {
+        self.is_laid_out.then(|| {
+            &**self.renderer.get_or_init(|| {
+                Box::new(CpuRenderer::new(
+                    self.window_size,
+                    self.scale_milli,
+                    self.extract_background_color(),
+                ))
+            })
+        })
     }
 
     /// Get the current window size
@@ -3916,7 +3952,7 @@ impl RenderingPipeline {
         if let Some(popup) = self.context_menu.as_mut() {
             let (consume, dismiss) = popup.handle(_event);
             if dismiss {
-                self.context_menu = None;
+                self.close_context_menu();
                 self.context_menu_swallow_release = matches!(
                     _event,
                     crate::event::Event::Mouse(crate::event::MouseEvent::ButtonPressed { .. })
@@ -4055,12 +4091,48 @@ impl RenderingPipeline {
     /// Whether declarative presentation properties need a display frame.
     pub fn has_visual_animation(&self) -> bool {
         self.visual_animations.is_active(self.pipeline_id())
+            || self.leaving_context_menu.is_some()
+            || (self.context_menu.as_ref()).is_some_and(|menu| menu.is_moving())
     }
 
     /// Advance only declarative presentation properties, at most once per frame grant.
     pub fn advance_visual_animations(&mut self, elapsed: core::time::Duration) -> bool {
+        let menu_moved = self.advance_context_menus(Some(elapsed));
         self.visual_animations
             .advance(self.pipeline_id(), &mut self.element_tree, elapsed, false)
+            || menu_moved
+    }
+
+    fn advance_context_menus(&mut self, elapsed: Option<core::time::Duration>) -> bool {
+        let mut moved = false;
+        let menus = [&mut self.leaving_context_menu, &mut self.context_menu];
+        for menu in menus.into_iter().flatten() {
+            let rect = menu.advance(elapsed);
+            moved |= rect.is_some();
+            self.context_menu_damage.extend(rect);
+        }
+        if (self.leaving_context_menu.as_ref()).is_some_and(|menu| !menu.is_visible()) {
+            self.leaving_context_menu = None;
+        }
+        moved
+    }
+
+    fn shows_context_menu(&self) -> bool {
+        self.context_menu.is_some() || self.leaving_context_menu.is_some()
+    }
+
+    /// Give input back at once. Only the picture of the menu stays a moment.
+    fn close_context_menu(&mut self) {
+        if let Some(mut menu) = self.context_menu.take() {
+            menu.close();
+            self.leaving_context_menu = menu.is_visible().then_some(menu);
+        }
+    }
+
+    fn drop_context_menus(&mut self) {
+        self.context_menu = None;
+        self.leaving_context_menu = None;
+        self.context_menu_damage.clear();
     }
 
     /// Whether scrolling motion, a held button or a drag needs regular ticks.
@@ -4097,6 +4169,7 @@ impl RenderingPipeline {
         self.event_dispatcher
             .cancel_animations(&mut self.element_tree);
         self.event_dispatcher.cancel_drag(&mut self.element_tree);
+        self.advance_context_menus(None);
         self.visual_animations.advance(
             self.pipeline_id(),
             &mut self.element_tree,
@@ -4135,6 +4208,9 @@ mod rebuild_tests;
 #[path = "metadata_tests.rs"]
 mod metadata_tests;
 
+#[cfg(test)]
+#[path = "hit_tests.rs"]
+mod hit_tests;
 #[cfg(test)]
 #[path = "local_layout_tests.rs"]
 mod local_layout_tests;
@@ -7730,5 +7806,87 @@ mod tests {
             .expect("inner boundary should be retained");
         assert_eq!(outer.logical_size, Size::new(100.0, 100.0));
         assert_eq!(inner.logical_size, Size::new(100.0, 300.0));
+    }
+
+    #[test]
+    fn overlapping_rects_merge_until_none_overlap() {
+        let mut seed = 5u32;
+        let mut random = move |n: u32| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            ((seed >> 16) % n) as f32
+        };
+        for round in 0..200 {
+            let rects = (0..1 + round % 30)
+                .map(|_| Rect::from_xywh(random(200), random(200), 1. + random(30), random(30)))
+                .collect::<Vec<_>>();
+            // One pair after the other, from the start after each.
+            let mut expected = rects.clone();
+            while let Some((a, b)) = (0..expected.len())
+                .flat_map(|a| (a + 1..expected.len()).map(move |b| (a, b)))
+                .find(|(a, b)| expected[*a].overlaps(&expected[*b]))
+            {
+                let other = expected.remove(b);
+                let rect = &mut expected[a];
+                let (left, top) = (rect.left().min(other.left()), rect.top().min(other.top()));
+                let right = rect.right().max(other.right());
+                let bottom = rect.bottom().max(other.bottom());
+                *rect = Rect::from_xywh(left, top, right - left, bottom - top);
+            }
+            let mut merged = rects;
+            RenderingPipeline::merge_overlapping_rects(&mut merged);
+            let sorted = |mut rects: Vec<Rect>| {
+                rects.sort_by(|a, b| {
+                    let key = |r: &Rect| [r.top(), r.left(), r.size.width, r.size.height];
+                    key(a).partial_cmp(&key(b)).unwrap()
+                });
+                rects
+            };
+            assert_eq!(sorted(merged), sorted(expected), "round {round}");
+        }
+    }
+
+    #[test]
+    fn elements_are_found_from_wherever_the_last_one_was() {
+        use crate::{HStack, VStack, views::Spacer};
+        fn collect(
+            element: &dyn Element,
+            path: &mut Vec<ElementId>,
+            all: &mut Vec<Vec<ElementId>>,
+        ) {
+            path.push(element.id());
+            all.push(path.clone());
+            for child in element.children() {
+                collect(child.as_ref(), path, all);
+            }
+            path.pop();
+        }
+        let row = |i: usize| HStack::new((Text::new(alloc::format!("{i}")), Spacer::new()));
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_root(
+            VStack::new((
+                row(0),
+                VStack::new((row(1), row(2))),
+                Text::new("x"),
+                row(3),
+            ))
+            .create_element(),
+        );
+        pipeline.resize(Size::new(200., 200.));
+        let _ = pipeline.render_for_present();
+        let mut all = Vec::new();
+        let tree = pipeline.element_tree_mut();
+        collect(tree.root().unwrap(), &mut Vec::new(), &mut all);
+        assert!(all.len() > 12);
+        for from in &all {
+            for path in &all {
+                let id = *path.last().unwrap();
+                assert!(tree.find_element(*from.last().unwrap()).is_some());
+                assert_eq!(tree.find_element(id).map(|e| e.id()), Some(id));
+                assert!(tree.find_element(*from.last().unwrap()).is_some());
+                assert_eq!(tree.find_path_ids(id).as_ref(), Some(path));
+                assert!(tree.find_element_mut(ElementId::new(u32::MAX)).is_none());
+                assert_eq!(tree.find_element_mut(id).map(|e| e.id()), Some(id));
+            }
+        }
     }
 }

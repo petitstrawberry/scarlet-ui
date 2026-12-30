@@ -14,7 +14,7 @@ use crate::element::Element;
 ///
 /// Unkeyed children are reconciled by position. Keyed children can move among
 /// siblings without losing their existing Element and RenderObject state.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ViewKey {
     /// Numeric identity, commonly used for model identifiers.
     Value(u64),
@@ -402,6 +402,31 @@ pub trait ViewExt: View {
         Self: Sized + Clone,
     {
         crate::views::PresentationView::alert_item(self, item.into().into_state(), alert)
+    }
+
+    /// Show the messages in `toasts` above the bottom of the window, whatever
+    /// else is there. Each removes itself from the list when its time is over
+    /// or it was closed. The pointer on a toast makes it wait.
+    ///
+    /// Attach this once, for example to the content of the window, and add to
+    /// the list from anywhere:
+    ///
+    /// ```rust
+    /// # use scarlet_ui_core::prelude::*;
+    /// let toasts = State::new(StateId::new(1), Vec::new());
+    /// let messages = toasts.clone();
+    /// let view = Button::new("Save")
+    ///     .on_click(move || messages.update(|list| list.push(Toast::success("Saved"))))
+    ///     .toasts(toasts);
+    /// ```
+    fn toasts(
+        self,
+        toasts: impl Into<crate::state::Binding<alloc::vec::Vec<crate::views::Toast>>>,
+    ) -> crate::views::PresentationView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::PresentationView::toasts(self, toasts.into().into_state())
     }
 
     /// Apply a shared appearance to rectangular bounds without adding padding.

@@ -64,11 +64,11 @@ impl OverlayState {
 }
 
 fn apply_tablet(element: &mut dyn Element, active: bool) {
-    if element.get_window_info().is_some() {
+    if element.is_window() {
         element.handle_event(&Event::TabletPresentationChanged { active }, Phase::Target);
         return;
     }
-    for child in element.children_mut() {
+    for child in element.visit_children_mut() {
         apply_tablet(child.as_mut(), active);
     }
 }

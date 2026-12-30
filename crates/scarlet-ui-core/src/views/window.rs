@@ -2103,6 +2103,10 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
         Some(self.effective_window_info())
     }
 
+    fn is_window(&self) -> bool {
+        true
+    }
+
     fn get_window_size_limits(&self) -> Option<WindowSizeLimits> {
         Some(self.view.window_size_limits())
     }
