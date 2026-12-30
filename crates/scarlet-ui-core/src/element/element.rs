@@ -765,6 +765,11 @@ pub trait Element {
         None
     }
 
+    /// The key under which this window keeps its size and position.
+    fn remembered_frame(&self) -> Option<String> {
+        None
+    }
+
     /// Reveal a caret inside a visible local viewport, or restore with `None`.
     fn reveal_text_input(&mut self, _request: Option<(Rect, Rect)>) -> bool {
         false

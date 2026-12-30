@@ -5,7 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {PNG} from 'pngjs';
-import {browserEnvironment, localRequest, artifactPath, changedPixels, coloredPixels, red, dark, hasTextOnWhite, offscreenScrollTop, togglePixels, inputsGeometry} from './smoke-helpers.mjs';
+import {browserEnvironment, localRequest, artifactPath, changedPixels, coloredPixels, red, dark, hasTextOnWhite, offscreenScrollTop, togglePixels, inputsGeometry, standsStill} from './smoke-helpers.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(process.argv[2] ?? path.join(here, '../../target/web-samples'));
@@ -232,15 +232,6 @@ try {
     throw Error('Specimen pixel assertion timed out: '+name);
   }
   const whole=frame=>({x:4,y:4,width:frame.width-8,height:frame.height-8});
-  // A picture that later ones are compared with must not be of a running fade.
-  async function settledSpecimen(name,predicate) {
-    let last=await specimenPixels(name,predicate);
-    return specimenPixels(name,frame=> {
-      const still=frame.width===last.width&&frame.height===last.height&&frame.data.equals(last.data);
-      last=frame;
-      return still&&predicate(frame);
-    });
-  }
   const initial=await specimenPixels('specimen-initial',frame=>hasTextOnWhite(frame,whole(frame),100));
   // The paper is a real SGFX surface. Its overlay forwards pointer input only;
   // use ordinary world-coordinate mouse/touch input, never forced canvas clicks.
@@ -306,8 +297,9 @@ try {
       finally { await touch.detach(); }
     }
   }
-  const adjusted=await settledSpecimen('sketch-simulated-touch',frame=>
-    coloredPixels(frame,paper,green).count>100&&coloredPixels(frame,paper,blue).count>=thinBlue);
+  const sketchStill=standsStill();
+  const adjusted=await specimenPixels('sketch-simulated-touch',frame=>
+    sketchStill(frame)&&coloredPixels(frame,paper,green).count>100&&coloredPixels(frame,paper,blue).count>=thinBlue);
   await canvas.focus();
   await page.keyboard.press('Tab');
   assert.equal(await canvas.evaluate(element=>document.activeElement===element),false,'Tab must leave the embedded canvas');
@@ -402,11 +394,9 @@ try {
   await counterCanvas.click({position:increment});
   await page.mouse.move(0,0);
   // The button still moves for a moment after the press.
-  let previousFrame;
+  const counterStill=standsStill();
   const counterClicked=await examplePixels('embedded-counter-clicked',frame=>{
-    const settled=previousFrame&&changedPixels(previousFrame,frame,whole(frame))===0;
-    previousFrame=frame;
-    return settled&&changedPixels(counterInitial,frame,countArea)>12&&hasTextOnWhite(frame,countArea,20);
+    return counterStill(frame)&&changedPixels(counterInitial,frame,countArea)>12&&hasTextOnWhite(frame,countArea,20);
   });
   assert.equal(await page.evaluate(async()=>
     (await import('/counter/pkg/scarlet_ui_web_counter.js')).runtime_error()),undefined);
@@ -876,7 +866,10 @@ try {
         const overview=await untilPixels(`factory-hidpi-${dpr}-overview`,frame=>hasTextOnWhite(frame,heading,100));
         await page.mouse.click(width*.3,height-36);
         await page.mouse.move(width-2,30);
-        let controls=await untilPixels(`factory-hidpi-${dpr}-controls`,frame=>changedPixels(overview,frame,heading)>100);
+        // The glass of the pressed tab enlarges the bar for a moment.
+        const barStill=standsStill();
+        let controls=await untilPixels(`factory-hidpi-${dpr}-controls`,frame=>
+          barStill(frame)&&changedPixels(overview,frame,heading)>100);
         // The neutral, narrow side contour must survive the dense Controls
         // scene. A blur-only budget fallback has no dark line at this edge.
         // Navigation owns an 8px outer margin; sample its body outline, not the old 12px inset.
