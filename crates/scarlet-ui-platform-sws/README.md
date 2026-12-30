@@ -15,7 +15,7 @@ This crate implements `PlatformBackend` and `PlatformWindow` from
 through the `scarlet-ui` facade:
 
 ```toml
-scarlet-ui = { path = "../lib/scarlet-ui", default-features = false, features = ["legacy-scarlet-std", "platform-sws"] }
+scarlet-ui = { path = "../lib/scarlet-ui", default-features = false, features = ["std", "platform-sws"] }
 ```
 
 ## Renderer selection
