@@ -48,8 +48,10 @@ The closure of `content` gets a `ValueControlState` and returns any view:
 | `enabled` | Whether it can be changed |
 
 It runs again when one of these changes. With `Drawing::of` and only what you show,
-a change of anything else draws nothing. The content takes no input of its own, and
-screen readers do not hear of it: a button in it cannot be clicked.
+a change of anything else draws nothing.
+
+The content is only there to be looked at. Put no button or other control in it: that
+would take the press away from the control, and screen readers would not find it.
 
 The control is as large as its content. Without content it takes the space it is
 offered and draws nothing, so that it can lie over something else.
@@ -142,7 +144,7 @@ let control = ValueControl::new(frequency, 20.0..=20_480.0).scale(
 );
 ```
 
-Without a `step`, the keys then go a hundredth of the way.
+Without a `step`, the keys then go a hundredth of the way, but with integers still 1.
 
 ## Your model and undoing
 

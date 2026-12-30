@@ -224,6 +224,27 @@ fn a_press_that_does_not_move_writes_nothing() {
 }
 
 #[test]
+fn a_drag_does_not_go_back_to_a_value_that_the_range_does_not_allow() {
+    for (before, end) in [(3.7, "1.0"), (-2.0, "0.0"), (f64::NAN, "0.0")] {
+        let value = state(before);
+        let (control, log) = knob(&value, 0.0..=1.0);
+        let mut host = Host::new(control);
+        host.press(10.0, 30.0, 1);
+        // Beyond the end where it is shown, then away from there and back.
+        let away = if end == "1.0" { 1.0 } else { -1.0 };
+        host.move_to(10.0, 30.0 - away * 10.0);
+        log.expect(&["Started"]);
+        host.move_to(10.0, 30.0 + away * 100.0);
+        host.move_to(10.0, 30.0);
+        let other = if end == "1.0" { "0.0" } else { "1.0" };
+        log.expect(&[other, end]);
+        // What a cancelled drag brings back is what was there.
+        host.key(KeyCode::Escape);
+        assert!(value.get() == before || before.is_nan() && value.get().is_nan());
+    }
+}
+
+#[test]
 fn shift_makes_a_drag_ten_times_finer_from_where_the_pointer_is() {
     let value = state(0.0_f64);
     let (control, _) = knob(&value, 0.0..=1.0);
@@ -351,26 +372,49 @@ fn a_finger_drags_and_taps_twice_to_reset() {
 }
 
 #[test]
-fn a_list_scrolls_with_the_wheel_and_with_a_finger_that_moves_sideways_drags_nothing() {
+fn a_page_scrolls_with_the_wheel_and_with_a_finger_that_moves_the_other_way() {
     let value = state(0.4_f64);
     let (control, log) = knob(&value, 0.0..=1.0);
-    let content = VStack::new((control, Rectangle::new().frame(40.0, 900.0))).spacing(0.0);
-    let mut host = Host::new(ScrollView::new(content));
-    let top = host.slider().bounds.origin.y;
-    host.move_to(10.0, 10.0);
-    host.send(Event::Mouse(MouseEvent::Wheel {
+    let wide = Rectangle::new().frame(900.0, 900.0);
+    let content = VStack::new((control, wide)).spacing(0.0);
+    let content = content.alignment(Alignment::Leading);
+    let page = ScrollView::new(content).both_axes();
+    let mut host = Host::new(page);
+    let place = |host: &Host| host.slider().bounds.origin;
+    let wheel = Event::Mouse(MouseEvent::Wheel {
         delta_x: 0.0,
         delta_y: -1.0,
         x: 10.0,
         y: 10.0,
         phase: WheelPhase::Moved,
         source: ScrollSource::Trackpad,
-    }));
-    assert!(host.slider().bounds.origin.y < top);
-    host.touch(1, TouchPhase::Down, 10.0, 5.0);
-    host.touch(20, TouchPhase::Move, 35.0, 5.0);
-    host.touch(40, TouchPhase::Up, 35.0, 5.0);
+    });
+    assert_eq!(place(&host), Point::ZERO);
+    host.move_to(10.0, 10.0);
+    host.send(wheel.clone());
+    let scrolled = place(&host).y;
+    assert!(scrolled < 0.0);
+
+    // Also while the mouse holds the control, which counts on as before.
+    host.press(10.0, 10.0, 1);
+    host.move_to(10.0, 5.0);
+    host.send(wheel);
+    assert!(place(&host).y < scrolled);
+    host.move_to(10.0, 0.0);
+    host.release(10.0, 0.0);
+    log.expect(&["Started", "0.45", "0.5", "Ended"]);
+
+    let before = place(&host);
+    host.touch(1, TouchPhase::Down, 30.0, 15.0);
+    host.touch(20, TouchPhase::Move, 31.0, 5.0);
+    host.touch(40, TouchPhase::Up, 31.0, 5.0);
+    log.expect(&["Started", "0.6", "Ended"]);
+    assert_eq!(place(&host), before);
+    host.touch(1001, TouchPhase::Down, 35.0, 5.0);
+    host.touch(1020, TouchPhase::Move, 10.0, 6.0);
+    host.touch(1040, TouchPhase::Up, 10.0, 6.0);
     log.expect(&[]);
+    assert!(place(&host).x < before.x);
 }
 
 #[test]
@@ -615,6 +659,51 @@ fn a_scale_places_the_values() {
 }
 
 #[test]
+fn keys_do_not_get_stuck_between_steps_or_at_an_end_without_end() {
+    let value = state(20.0_f64);
+    let (control, _) = knob(&value, 20.0..=20_480.0);
+    let mut host = Host::new(control.snap(10.0).scale(
+        |value| (value / 20.0).log2() / 10.0,
+        |fraction| 20.0 * (fraction * 10.0).exp2(),
+    ));
+    host.key(KeyCode::Tab);
+    let mut seen = Vec::new();
+    for key in [KeyCode::Up, KeyCode::Up, KeyCode::Down, KeyCode::PageUp] {
+        host.key(key);
+        seen.push(value.get());
+    }
+    assert_eq!(seen, [30.0, 40.0, 30.0, 60.0]);
+    // From a value between two of them, more is not less.
+    value.set(21.0);
+    host.key(KeyCode::Up);
+    assert_eq!(value.get(), 30.0);
+    host.key(KeyCode::End);
+    host.key(KeyCode::Up);
+    assert_eq!(value.get(), 20_480.0);
+
+    // Silence at the lower end.
+    let value = state(f32::NEG_INFINITY);
+    let (control, log) = knob(&value, f32::NEG_INFINITY..=6.0);
+    let to_fraction = |level: f32| f64::from((level + 60.0) / 66.0).max(0.0);
+    let to_level = |fraction: f64| match fraction as f32 {
+        fraction if fraction <= 0.0 => f32::NEG_INFINITY,
+        fraction => fraction * 66.0 - 60.0,
+    };
+    let mut host = Host::new(control.step(1.0).scale(to_fraction, to_level));
+    assert_eq!(host.slider().properties.range.unwrap().step, 0.0);
+    host.key(KeyCode::Tab);
+    host.key(KeyCode::Up);
+    assert!((value.get() + 59.34).abs() < 1e-3, "{}", value.get());
+    host.key(KeyCode::Up);
+    assert!((value.get() + 58.34).abs() < 1e-3, "{}", value.get());
+    host.key(KeyCode::Home);
+    assert_eq!(value.get(), f32::NEG_INFINITY);
+    log.0.take();
+    host.key(KeyCode::Down);
+    log.expect(&[]);
+}
+
+#[test]
 fn a_model_can_make_something_else_of_the_value() {
     let value = state(0.0_f64);
     let (control, log) = knob(&value, 0.0..=1.0);
@@ -823,6 +912,11 @@ fn assistive_technology_reads_and_changes_one_slider() {
     assert!(host.act(AccessibilityAction::Decrement));
     log.expect(&["Started", "5.5", "Ended"]);
     assert_eq!(host.slider().properties.value, "5.5 dB");
+
+    let value = state(0.0_f64);
+    let mut host = Host::new(knob(&value, 0.0..=1.0).0);
+    assert!(host.act(AccessibilityAction::SetValue(0.3)));
+    assert_eq!(value.get(), 0.3);
 }
 
 #[test]
@@ -873,7 +967,7 @@ fn the_content_hears_of_the_pointer_and_the_focus() {
         .spacing(0.0)
     });
     let mut host = Host::new(control);
-    let mut expect = |expected: &[&str]| {
+    let expect = |expected: &[&str]| {
         let mut states = seen.take();
         states.dedup();
         assert_eq!(states, expected);

@@ -294,7 +294,8 @@ impl<T: StepValue> ValueControl<T> {
     /// `to_fraction` gives 0 to 1 and `to_value` undoes it. Both have to rise,
     /// or stay level, from one end to the other.
     ///
-    /// Without a [`step`](Self::step), keys then go a hundredth of the way.
+    /// Without a [`step`](Self::step), keys then go a hundredth of the way, but
+    /// with integers still 1.
     pub fn scale(
         self,
         to_fraction: impl Fn(T) -> f64 + 'static,
@@ -377,7 +378,11 @@ impl<T: StepValue> ValueControl<T> {
     }
 
     /// How the control looks. This is described again when something in the
-    /// state changes, and takes no input of its own.
+    /// state changes.
+    ///
+    /// It is only there to be looked at. A button or another control in it
+    /// would take the press away from this one, and assistive technology would
+    /// not find it.
     ///
     /// Without content, the control draws nothing and takes the space it is
     /// offered, so that it can lie over something else.
@@ -489,10 +494,18 @@ impl<T: StepValue> Config<T> {
                 Some(T::from_f64(width * part))
             }
         };
-        let Some(step) = step else {
+        // Nothing is a step away from an end without end, such as silence.
+        let Some(step) = step.filter(|_| value.to_f64().is_finite()) else {
             let part = f64::from(count) * if fine { 1e-3 } else { 1e-2 };
             let way = if up { part } else { -part };
-            return self.value_at((self.fraction_of(value) + way).clamp(0.0, 1.0));
+            let next = self.value_at((self.fraction_of(value) + way).clamp(0.0, 1.0))?;
+            return match self.snap {
+                // It has snapped back.
+                Some(snap) if next == value || (next > value) != up => {
+                    self.allowed(value.offset(snap, up))
+                }
+                _ => Some(next),
+            };
         };
         let step = match self.snap {
             Some(snap) if snap > step => snap,
@@ -673,9 +686,12 @@ impl<T: StepValue> ValueBehaviour<T> {
         let Some(fraction) = fraction else {
             return;
         };
-        // What is where the drag began is exactly the value from there.
-        let value = if fraction == config.fraction_of(dragging.before) {
-            Some(dragging.before)
+        let before = dragging.before;
+        // What is where the drag began is exactly the value from there. If the
+        // range does not allow that one, the drag does not go back to it.
+        let returns = !dragging.changed || config.clamped(before) == before;
+        let value = if returns && fraction == config.fraction_of(before) {
+            Some(before)
         } else {
             config.value_at(fraction)
         };
@@ -779,11 +795,13 @@ impl<T: StepValue> Behaviour for ValueBehaviour<T> {
         }
         let next = config.stepped(1, true, false).unwrap_or(value);
         let last = config.stepped(1, false, false).unwrap_or(value);
+        let step = (next.to_f32() - value.to_f32()).max(value.to_f32() - last.to_f32());
         properties.range = Some(AccessibilityRange {
             value: value.to_f32(),
             min: config.start.to_f32(),
             max: config.end.to_f32(),
-            step: (next.to_f32() - value.to_f32()).max(value.to_f32() - last.to_f32()),
+            // None is told next to an end without end.
+            step: if step.is_finite() { step } else { 0.0 },
         });
         properties
     }
@@ -796,7 +814,11 @@ impl<T: StepValue> Behaviour for ValueBehaviour<T> {
             AccessibilityAction::Increment => KeyCode::Up,
             AccessibilityAction::Decrement => KeyCode::Down,
             AccessibilityAction::SetValue(value) if value.is_finite() => {
-                let value = T::from_f64(f64::from(*value));
+                // 0.3 is 0.3 also with more digits.
+                let value = alloc::format!("{value}")
+                    .parse()
+                    .unwrap_or(f64::from(*value));
+                let value = T::from_f64(value);
                 self.config.choose(self.config.allowed(value));
                 return true;
             }
