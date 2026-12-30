@@ -69,6 +69,7 @@ mod native_menu;
 mod native_move;
 #[cfg(feature = "sgfx")]
 mod sgfx_renderer;
+mod system;
 mod tablet_mode;
 
 use tablet_mode::parse_tablet_mode_override;
@@ -848,6 +849,7 @@ struct WinitSharedState {
     native_loop_active: Cell<bool>,
     windows: RefCell<BTreeMap<WindowId, WinitWindowEntry>>,
     pointer_lock_owner: RefCell<Option<WindowId>>,
+    system: system::SystemWatch,
     #[cfg(target_os = "macos")]
     menus: RefCell<native_menu::NativeMenus>,
 }
@@ -860,6 +862,7 @@ impl WinitSharedState {
             native_loop_active: Cell::new(false),
             windows: RefCell::new(BTreeMap::new()),
             pointer_lock_owner: RefCell::new(None),
+            system: system::SystemWatch::new(),
             #[cfg(target_os = "macos")]
             menus: RefCell::new(native_menu::NativeMenus::default()),
         }
@@ -1143,7 +1146,9 @@ impl ApplicationHandler for WinitPumpHandler {
                 #[cfg(target_os = "macos")]
                 self.shared.menus.borrow_mut().refresh();
                 state.window_focused = focused;
-                if !focused {
+                if focused {
+                    self.shared.system.window_focused();
+                } else {
                     state.reconcile_pointer_buttons(0);
                     state.cancel_native_touches();
                     state.wheel_delta = WheelDeltaAccumulator::default();
@@ -1155,6 +1160,7 @@ impl ApplicationHandler for WinitPumpHandler {
                     state.discard_pending_empty_preedit();
                 }
             }
+            WindowEvent::ThemeChanged(theme) => system::window_theme(Some(theme)),
             WindowEvent::ModifiersChanged(modifiers) => {
                 state.push_modifiers(map_modifiers(modifiers.state()));
             }
@@ -1584,6 +1590,7 @@ impl WinitPlatformWindow {
             window.set_visible(true);
         }
         window.set_ime_allowed(false);
+        system::window_theme(window.theme());
         if matches!(
             placement,
             scarlet_ui_core::platform::WindowPlacement::Centered

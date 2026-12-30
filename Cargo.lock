@@ -2722,6 +2722,7 @@ dependencies = [
  "accesskit_windows",
  "arboard",
  "block2",
+ "libc",
  "objc2 0.5.2",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
@@ -2735,6 +2736,7 @@ dependencies = [
  "softbuffer",
  "unicode-segmentation",
  "winit",
+ "zbus",
 ]
 
 [[package]]
