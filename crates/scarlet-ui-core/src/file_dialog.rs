@@ -309,6 +309,12 @@ impl Drop for RunnerDialogGuard {
         for request in take_requests() {
             request.handle.complete(Err(FileDialogError::OwnerClosed));
         }
+        // Nor may another runner show what this one was asked for.
+        for (_, receipt) in crate::notification::take_requests() {
+            receipt.complete(Err(crate::notification::NotificationError::Platform(
+                "the application ended".into(),
+            )));
+        }
     }
 }
 

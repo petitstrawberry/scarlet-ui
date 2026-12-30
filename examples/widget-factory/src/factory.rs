@@ -798,6 +798,119 @@ impl Board {
     }
 }
 
+/// What was dropped, and whether more is above the place for it.
+#[derive(Clone, Default)]
+struct Dropped {
+    targeted: bool,
+    files: Vec<String>,
+}
+
+/// Takes files from the file manager, also in a browser.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct DropArea {
+    dropped: State<Dropped>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl DropArea {
+    const MOST_BYTES: u64 = 64 << 20;
+
+    fn read(dropped: &State<Dropped>, files: &DroppedFiles) {
+        dropped
+            .update(|dropped| dropped.files = vec![String::from("Reading"); files.files().len()]);
+        for (index, file) in files.files().iter().enumerate() {
+            let name = file.name().unwrap_or_default().to_owned();
+            let dropped = dropped.clone();
+            file.read_up_to(Self::MOST_BYTES, move |contents| {
+                let line = match contents {
+                    Ok(contents) => format!("{name}, {} bytes", contents.len()),
+                    Err(error) => format!("{name}: {error}"),
+                };
+                dropped.update(|dropped| {
+                    // Others may have been dropped since.
+                    if let Some(place) = dropped.files.get_mut(index) {
+                        *place = line;
+                    }
+                });
+            });
+        }
+    }
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let Dropped { targeted, files } = self.dropped.get();
+        let text = if files.is_empty() {
+            String::from("Drop files here")
+        } else {
+            files.join("\n")
+        };
+        let (dropped, highlighted) = (self.dropped.clone(), self.dropped.clone());
+        let border = if targeted {
+            SystemColor::Primary
+        } else {
+            SystemColor::Border
+        };
+        Surface::new(
+            Text::new(text)
+                .text_style(TextStyle::Callout)
+                .tone(TextTone::Secondary)
+                .padding(12.0)
+                .frame_width(self.width),
+            SurfaceRole::Section,
+        )
+        .corner_radius(10.0)
+        .border_rounded(border, if targeted { 2.0 } else { 1.0 }, 10.0)
+        .drop_destination(move |files: DroppedFiles, _| Self::read(&dropped, &files))
+        .on_targeted(move |on| highlighted.update(|dropped| dropped.targeted = on))
+    }
+}
+
+/// Asks the desktop or the browser for a notification and for attention.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct SystemServices {
+    notified: State<String>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl SystemServices {
+    fn content(&self) -> impl View + Clone + use<> {
+        let notified = self.notified.clone();
+        vstack![
+            hstack![
+                Button::new("Notify").on_click(move || {
+                    let notified = notified.clone();
+                    Notification::new("Widget Factory")
+                        .body("This came from a button.")
+                        .show()
+                        .on_complete(move |shown| {
+                            notified.set(match shown {
+                                Ok(()) => String::from("The notification was sent."),
+                                Err(error) => format!("Not shown: {error}"),
+                            });
+                        });
+                }),
+                Button::new("Ask for attention")
+                    .on_click(|| {
+                        after(Duration::from_secs(3), || request_attention("main")).detach()
+                    })
+                    .help("After three seconds, so that you can go elsewhere"),
+            ]
+            .spacing(8.0),
+            Text::new(self.notified.get())
+                .text_style(TextStyle::Callout)
+                .tone(TextTone::Secondary)
+                .line_limit(None)
+                .frame_width(self.width)
+                .content_alignment(Alignment::Leading),
+        ]
+        .spacing(6.0)
+        .alignment(Alignment::Leading)
+    }
+}
+
 /// All settings in one state; each control edits its part.
 #[derive(Clone)]
 struct Notifications {
@@ -966,6 +1079,8 @@ pub(crate) struct WidgetFactory {
     notifications: State<Notifications>,
     cards: State<Vec<Card>>,
     dragged_card: State<Option<&'static str>>,
+    dropped: State<Dropped>,
+    notified: State<String>,
     order: State<Order>,
     toasts: State<Vec<Toast>>,
     query: State<String>,
@@ -1015,6 +1130,8 @@ impl WidgetFactory {
             ),
             cards: State::new(StateId::new(42), CARDS.to_vec()),
             dragged_card: State::new(StateId::new(43), None),
+            dropped: State::new(StateId::new(49), Dropped::default()),
+            notified: State::new(StateId::new(50), String::new()),
             order: State::new(
                 StateId::new(44),
                 Order {
@@ -1783,6 +1900,20 @@ impl WidgetFactory {
                     width: self.demo_width(480.0),
                 },
             ),
+            self.row_top(
+                "Files from outside",
+                DropArea {
+                    dropped: self.dropped.clone(),
+                    width: self.demo_width(320.0),
+                },
+            ),
+            self.row_top(
+                "System",
+                SystemServices {
+                    notified: self.notified.clone(),
+                    width: self.demo_width(320.0),
+                },
+            ),
             self.row_top("Settings", NotificationSettings::new(&self.notifications)),
         }
         .spacing(16.0)
@@ -2045,6 +2176,8 @@ impl Application for WidgetFactory {
                     move |size| viewport.set(size),
                 ),
             )
+            .app_id("org.scarlet-os.widget-factory")
+            .remember_frame("main")
             .size(Size::new(860.0, 560.0))
             .content_safe_area(scarlet_ui::SafeAreaEdges::NONE)
             .menu_bar(self.menu_model()),
