@@ -130,7 +130,8 @@ impl Gauge {
     }
 
     fn color(&self, palette: &ColorPalette) -> Color {
-        let value = self.value;
+        // Beyond the range, the gauge shows its end.
+        let value = self.value.min(self.max).max(self.min);
         let found = (self.bands.iter()).find(|(from, to, _)| *from <= value && value <= *to);
         found.map_or_else(|| palette.primary(), |(_, _, color)| color.current())
     }
@@ -229,15 +230,16 @@ impl GaugeRenderObject {
         let height = self.natural_size().height;
         let top = bounds.top() + (bounds.size.height - height).max(0.0) / 2.0;
         if view.has_heading() {
-            let value_width = width_of(&view.text, LABEL_SIZE);
+            let text = fit(&view.text, LABEL_SIZE, bounds.size.width);
+            let value_width = width_of(&text, LABEL_SIZE);
             let x = bounds.right() - value_width;
-            let gap = if view.text.is_empty() { 0.0 } else { 8.0 };
+            let gap = if text.is_empty() { 0.0 } else { 8.0 };
             let label = fit(&view.label, LABEL_SIZE, x - gap - bounds.left());
             let y = top + style::control_text_y(LINE, LABEL_SIZE);
             let left = Point::new(bounds.left(), y);
             ctx.draw_text(left, label, palette.text_primary(), LABEL_SIZE);
             let color = palette.text_secondary();
-            ctx.draw_text(Point::new(x, y), view.text.as_str(), color, LABEL_SIZE);
+            ctx.draw_text(Point::new(x, y), text, color, LABEL_SIZE);
         }
         let width = bounds.size.width;
         let track = Rect::from_xywh(bounds.left(), top + height - TRACK, width, TRACK);

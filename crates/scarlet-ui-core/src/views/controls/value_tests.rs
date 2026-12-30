@@ -576,3 +576,34 @@ fn tab_enters_a_control_at_the_part_it_comes_to_first() {
     host.key(KeyCode::Right);
     assert_eq!((lower.get(), upper.get()), (10.0, 95.0));
 }
+
+#[test]
+fn a_gauge_beyond_its_range_has_the_color_of_the_end() {
+    let gauge = |value: f32| {
+        Host::new(
+            Gauge::new(value)
+                .range(0.0..=10.0)
+                .band(0.0..=5.0, Color::GREEN)
+                .band(5.0..=10.0, Color::RED),
+        )
+    };
+    assert!(gauge(12.0).screen == gauge(10.0).screen);
+}
+
+#[test]
+fn a_gauge_draws_its_text_within_its_bounds() {
+    let gauge = |text: &str| {
+        let gauge = Gauge::new(0.5).label("Disk").value_text(text);
+        Host::new(HStack::new((
+            Spacer::new().frame_width(150.0),
+            gauge.frame_width(60.0),
+        )))
+        .screen
+    };
+    let (short, long) = (gauge(""), gauge("512 of 1024 gigabytes"));
+    let width = 360;
+    for (index, (a, b)) in short.iter().zip(&long).enumerate() {
+        let x = index % width;
+        assert!(a == b || (165..=235).contains(&x), "at {x}");
+    }
+}
