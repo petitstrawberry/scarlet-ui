@@ -117,7 +117,7 @@ Shift+Tab always move on.
 - An object that stops accepting the focus, because it is disabled for example,
   has to say `false` in `has_focus` as well. `disabled` around the view does not
   do this for it: read `IsEnabled::current()` where the object is made and
-  updated.
+  updated. Forget the focus then, or it is back once the object is enabled.
 - Take a new description in `update`. An object that is made again instead gets
   the focus again, with `visible` as `false` if its element stays.
 - An object that is removed while it has the focus is only told if its removal is
