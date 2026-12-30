@@ -245,7 +245,7 @@ capabilities.
 - `Toggle`
 - `Slider`
 - `Select`
-- `CanvasView`
+- `Drawing`, `CanvasView`
 - `Image`
 - `Rectangle`
 - `Spacer`

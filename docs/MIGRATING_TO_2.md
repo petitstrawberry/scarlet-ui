@@ -82,3 +82,39 @@ What to look for besides the types:
 A platform of your own passes on the fractions it has, and leaves out what is
 not finite; a debug build panics on such an event. The C interface of
 `scarlet-ui-window-c` still takes whole pixels.
+
+## New paths for drawing and renderers
+
+The modules `drawing` and `backend` are new. For now these are second paths to the
+same items, so nothing has to change yet. The older paths go away before 2.0.
+
+| Items | Older path | New path |
+| --- | --- | --- |
+| `PaintContext`, `Path`, `path_rect`, `path_circle`, `path_triangle`, `path_rounded_rect` | `renderer` | `drawing` |
+| `PaintBackend`, `BackendFrame`, `CpuPaintBackend`, `CpuPaintRenderer`, `DisplayList`, `PaintCommand`, `PaintBuffer`, `BufferHandle`, `PaintExtension`, `PaintDependencies`, `PaintRegion` | `renderer` | `backend` |
+| `GlyphRasterKey`, `RasterizedGlyph`, `rasterize_text` and its variants | `graphics` | `backend` |
+| `IconMaskKey`, `RasterizedIcon`, `rasterize_icon` | `icon` | `backend` |
+| `ElementTree` | `element` | `backend` |
+| `EventDispatcher` | `event` | `backend` |
+| `TextViewLayout`, `VisualLine` | `views::text_view` | `backend::text` |
+| `PresentedFrame` | `renderer` | `pipeline` |
+| `DamageRect` | `compositor` | `platform` |
+| `RendererBackendKind`, `CompositorBackendKind` | `renderer` | `platform` |
+
+What moves to `backend` also leaves the root and the prelude. `RendererBackendKind`
+and `CompositorBackendKind` leave the prelude only. `PaintContext` stays in it.
+
+`backend` may change in any 2.x release. The [draft of the 2.0
+contract](2.0-contract.md) says what that means.
+
+The methods of `PaintContext` that draw stay as they are. Those that read or join
+recordings, such as `commands`, `buffers` and `append`, and those that draw a
+display list or an extension move to the trait `backend::RecordedPaint`. Import it
+where you call them:
+
+```rust
+use scarlet_ui::backend::RecordedPaint;
+```
+
+`PaintContext` still has these methods itself, so the compiler may call this
+import unused until they are gone.

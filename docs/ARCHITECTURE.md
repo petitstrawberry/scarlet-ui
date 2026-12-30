@@ -28,6 +28,7 @@ State notification
     -> build a fresh child View description
     -> reconcile it with the retained child Element
     -> layout, when structure or geometry changed
+    -> run what waited for that: on_appear, on_disappear, on_change_of
     -> paint
     -> composite/present
 ```

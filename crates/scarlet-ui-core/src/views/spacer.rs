@@ -9,6 +9,9 @@ use alloc::boxed::Box;
 use core::any::Any;
 
 /// Spacer View - creates empty space
+///
+/// In a stack, spacers share the space that the other views leave. Next to a
+/// view that fills the stack, such as a `ScrollView`, that is none.
 #[derive(Clone)]
 pub struct Spacer;
 

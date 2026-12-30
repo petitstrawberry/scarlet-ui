@@ -316,3 +316,75 @@ fn motion_draws_only_the_place_of_the_control() {
     let share = drawn_share(&mut host);
     assert!(share < 0.6, "{share}");
 }
+
+#[test]
+fn controls_change_at_once_where_motion_is_reduced() {
+    /// The change is there in one frame, and is the same as with motion.
+    fn check<V: View + Clone>(name: &str, view: impl Fn() -> V, change: impl Fn()) {
+        let mut host = Host::new(view());
+        change();
+        assert!(host.frame(), "{name}: it changes");
+        assert!(!host.pipeline.has_visual_animation(), "{name}: it moves");
+        assert!(Host::new(view()).screen == host.screen, "{name}");
+    }
+
+    crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
+    let on = state(false);
+    let turn_on = || on.set(!on.get());
+    check("toggle", || Toggle::new(on.clone()), turn_on);
+    check("checkbox", || Checkbox::new("Box", on.clone()), turn_on);
+    let value = state(0.2_f32);
+    check("slider", || Slider::new(value.clone()), || value.set(0.8));
+    let number = state(1);
+    for style in [PickerStyle::Segmented, PickerStyle::Radio] {
+        let picker = || {
+            let options = [(1, "One"), (2, "Two"), (3, "Three")];
+            Picker::new(number.clone()).options(options).style(style)
+        };
+        check("picker", picker, || number.set(number.get() % 3 + 1));
+    }
+
+    // The bar of a progress view tells something with its movement.
+    let shown = value.clone();
+    let mut host = Host::new(crate::views::rebuilt::Rebuilt::new(
+        value.clone(),
+        move |_| ProgressView::new(shown.get()),
+    ));
+    value.set(0.1);
+    host.frame();
+    assert!(host.pipeline.has_visual_animation());
+
+    // A part of the window can decide for itself, also when it gets an event
+    // and whatever changes the value.
+    for system in [false, true] {
+        crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(system));
+        for reduces in [true, false] {
+            let on = state(false);
+            let mut host = Host::new(Toggle::new(on.clone()).reduce_motion(reduces));
+            host.press_at(Point::new(30.0, 30.0));
+            assert_eq!(host.pipeline.has_visual_animation(), !reduces);
+            host.release_at(Point::new(30.0, 30.0));
+            host.tick(2000);
+            on.set(!on.get());
+            host.frame();
+            assert_eq!(host.pipeline.has_visual_animation(), !reduces);
+            host.tick(2000);
+
+            let number = state(1);
+            let options = [(1, "One"), (2, "Two"), (3, "Three")];
+            let picker = Picker::new(number.clone()).options(options);
+            let mut host = Host::new(picker.style(PickerStyle::Segmented).reduce_motion(reduces));
+            number.set(3);
+            host.frame();
+            assert_eq!(host.pipeline.has_visual_animation(), !reduces);
+            host.tick(2000);
+            let one = host
+                .find(AccessibilityRole::RadioButton, "One")
+                .bounds
+                .center();
+            host.press_at(one);
+            host.release_at(one);
+            assert_eq!(number.get(), 1);
+        }
+    }
+}

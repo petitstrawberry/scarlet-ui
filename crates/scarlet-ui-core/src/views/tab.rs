@@ -196,6 +196,52 @@ impl Default for TabStyle {
     }
 }
 
+impl TabStyle {
+    /// Background of the full tab bar.
+    pub const fn background(mut self, color: Color) -> Self {
+        self.background_color = color;
+        self
+    }
+
+    /// Background of the selected tab.
+    pub const fn selected(mut self, color: Color) -> Self {
+        self.selected_color = color;
+        self
+    }
+
+    /// Background of a hovered or pressed tab.
+    pub const fn hover(mut self, color: Color) -> Self {
+        self.hover_color = color;
+        self
+    }
+
+    /// Divider between the tab bar and its content.
+    pub const fn border(mut self, color: Color) -> Self {
+        self.border_color = color;
+        self
+    }
+
+    /// Label color of unselected tabs.
+    pub const fn text(mut self, color: Color) -> Self {
+        self.text_color = color;
+        self
+    }
+
+    /// Label color of the selected tab.
+    pub const fn selected_text(mut self, color: Color) -> Self {
+        self.selected_text_color = color;
+        self
+    }
+
+    /// Color and thickness in logical pixels of the selected-tab indicator.
+    /// Zero hides it.
+    pub const fn indicator(mut self, color: Color, height: f32) -> Self {
+        self.indicator_color = color;
+        self.indicator_height = height;
+        self
+    }
+}
+
 /// Tabbed content view.
 #[derive(Clone)]
 pub struct TabView {

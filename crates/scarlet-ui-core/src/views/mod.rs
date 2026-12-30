@@ -3,6 +3,7 @@
 //! This module provides common View implementations like Window, Text, Button, etc.
 
 mod adaptive;
+mod any_view;
 mod button;
 mod canvas;
 pub mod containers;
@@ -10,6 +11,7 @@ mod content_shell;
 pub(crate) mod controls;
 mod divider;
 pub(crate) mod drag_drop;
+mod drawing;
 mod editing;
 mod either;
 mod geometry_reader;
@@ -30,8 +32,8 @@ pub mod navigation;
 mod number_field;
 mod optional;
 mod press;
-mod reaction;
 mod progress;
+mod reaction;
 #[cfg(test)]
 pub(crate) mod rebuilt;
 mod rectangle;
@@ -61,6 +63,7 @@ mod toggle;
 mod window;
 
 pub use adaptive::{HorizontalSizeClass, VerticalSizeClass, WindowSizeClass};
+pub use any_view::AnyView;
 pub use button::{Button, ButtonCallback, ButtonRenderObject};
 pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, CanvasView};
 pub use content_shell::ContentShell;
@@ -70,6 +73,8 @@ pub use controls::{
 };
 pub use divider::{Divider, DividerOrientation, DividerRenderObject};
 pub use drag_drop::{DraggableView, DropDestinationView};
+pub use drawing::Drawing;
+pub(crate) use drawing::DrawingRenderObject;
 pub use either::{Either, Either3, Either4, Either5, Either6};
 pub use grid::GridView;
 pub use header::{HeaderBar, HeaderBarRenderObject};
@@ -129,11 +134,12 @@ pub use window::{
 
 // Re-export modifiers for convenience
 pub use modifiers::{
-    AlignmentFrame, AlignmentRenderObject, Background, BackgroundRenderObject, Border,
-    BorderRenderObject, ContextMenu, Focusable, FocusableRenderObject, Frame, FrameRenderObject,
-    OnGeometryChange, OnGeometryChangeRenderObject, OnKey, OnKeyRenderObject, Padding,
-    PaddingRenderObject, RepaintBoundary, RepaintBoundaryRenderObject, SafeArea,
-    SafeAreaRenderObject, SetSize, SizeRenderObject,
+    AlignmentFrame, AlignmentRenderObject, AspectRatio, AspectRatioRenderObject, Background,
+    BackgroundRenderObject, Border, BorderRenderObject, ContentMode, ContextMenu, Focusable,
+    FocusableRenderObject, Frame, FrameRenderObject, OnGeometryChange,
+    OnGeometryChangeRenderObject, OnKey, OnKeyRenderObject, Padding, PaddingRenderObject,
+    RepaintBoundary, RepaintBoundaryRenderObject, SafeArea, SafeAreaRenderObject, SetSize,
+    SizeRenderObject,
 };
 
 // Re-export containers for convenience

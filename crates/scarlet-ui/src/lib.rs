@@ -52,10 +52,10 @@ pub use scarlet_ui_core::*;
 
 #[cfg(all(feature = "platform-web", target_arch = "wasm32"))]
 pub use scarlet_ui_platform_web::{
-    SafeAreaMode, SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle,
-    SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxMesh, SgfxMeshHandle, SgfxTexture,
-    SgfxTextureHandle, WebApp, WebOptions, browser_safe_area_insets, run as run_web,
-    run_with_options as run_web_with_options,
+    ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SafeAreaMode, SgfxCanvas, SgfxCanvasDraw,
+    SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxFrameLease,
+    SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle, WebApp, WebOptions,
+    browser_safe_area_insets, run as run_web, run_with_options as run_web_with_options,
 };
 
 #[cfg(all(feature = "platform-sws", target_os = "scarlet"))]
@@ -131,15 +131,15 @@ pub mod prelude {
         ExternalGpuSurface, SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle,
         SgfxCanvasVertex, SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
     };
+    #[cfg(all(feature = "platform-web", target_arch = "wasm32"))]
+    pub use crate::{
+        ExternalGpuSurface, SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle,
+        SgfxCanvasVertex, SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
+    };
     #[cfg(all(feature = "platform-sws", target_os = "scarlet"))]
     pub use crate::{
         ExternalGpuSurface, SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle,
         SgfxCanvasVertex, SgfxMesh, SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
         SharedImageError, shared_bgra8_texture, shared_bgra8_texture_from_raw,
-    };
-    #[cfg(all(feature = "platform-web", target_arch = "wasm32"))]
-    pub use crate::{
-        SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasVertex, SgfxMesh,
-        SgfxMeshHandle, SgfxTexture, SgfxTextureHandle,
     };
 }

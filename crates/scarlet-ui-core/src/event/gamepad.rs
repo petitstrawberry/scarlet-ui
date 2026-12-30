@@ -44,6 +44,38 @@ pub struct GamepadEvent {
     pub reset: bool,
 }
 impl GamepadEvent {
+    /// One state of a gamepad. The arguments are the fields in order.
+    #[allow(clippy::too_many_arguments)]
+    pub const fn new(
+        device_id: u32,
+        time_ns: u64,
+        buttons: u32,
+        left_x: i16,
+        left_y: i16,
+        right_x: i16,
+        right_y: i16,
+        left_trigger: u16,
+        right_trigger: u16,
+        hat_x: i8,
+        hat_y: i8,
+        reset: bool,
+    ) -> Self {
+        Self {
+            device_id,
+            time_ns,
+            buttons,
+            left_x,
+            left_y,
+            right_x,
+            right_y,
+            left_trigger,
+            right_trigger,
+            hat_x,
+            hat_y,
+            reset,
+        }
+    }
+
     pub const fn pressed(self, button: GamepadButton) -> bool {
         !self.reset && self.buttons & (1 << button as u8) != 0
     }

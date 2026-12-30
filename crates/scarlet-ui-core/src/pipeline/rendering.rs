@@ -455,6 +455,14 @@ impl RenderingPipeline {
         }
     }
 
+    /// Describe everything anew after a change that no view can tell.
+    pub(crate) fn invalidate_descriptions(&mut self) {
+        if let Some(root) = self.element_tree.root() {
+            let id = root.id();
+            self.pipeline_owner.mark_needs_full_build(id);
+        }
+    }
+
     /// Extract window information from the element tree
     ///
     /// This searches the element tree for a Window View and extracts
@@ -655,7 +663,10 @@ impl RenderingPipeline {
 
         // Perform initial layout with tight constraints matching the window size
         let constraints = LayoutConstraints::tight(window_size.width, window_size.height);
-        let _layout_size = self.element_tree.layout(constraints);
+        // There may be no window yet, so what waits for the end of the layout
+        // runs in the first frame.
+        let pass = crate::element::layout_state::begin_pass();
+        self.element_tree.layout_reusing(constraints, false, pass);
 
         // Create renderer with the window size
         crate::graphics::set_current_scale_milli(self.scale_milli);
@@ -4039,6 +4050,20 @@ impl RenderingPipeline {
             );
         }
         handled
+    }
+
+    /// Handle files that another application drags over this window. Returns
+    /// whether a view would take or took them.
+    pub fn handle_file_drag(&mut self, drag: crate::file_drop::FileDrag) -> bool {
+        if self.context_menu.is_some() {
+            self.close_context_menu();
+            self.request_redraw();
+        }
+        let taken = self
+            .event_dispatcher
+            .drag_files(&mut self.element_tree, drag);
+        self.sync_drag_preview();
+        taken
     }
 
     /// Whether a shared popup currently owns keyboard and pointer input.

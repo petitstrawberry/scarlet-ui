@@ -89,6 +89,66 @@ impl TextGridCell {
     pub const fn blank(foreground: Color, background: Color) -> Self {
         Self::new(' ', foreground, background)
     }
+
+    /// Set the color of the character.
+    pub const fn foreground(mut self, foreground: Color) -> Self {
+        self.foreground = foreground;
+        self
+    }
+
+    /// Set the color of the cell.
+    pub const fn background(mut self, background: Color) -> Self {
+        self.background = background;
+        self
+    }
+
+    /// Set whether the character is bold.
+    pub const fn bold(mut self, bold: bool) -> Self {
+        self.bold = bold;
+        self
+    }
+
+    /// Set whether the character is faint.
+    pub const fn faint(mut self, faint: bool) -> Self {
+        self.faint = faint;
+        self
+    }
+
+    /// Set whether the character is italic.
+    pub const fn italic(mut self, italic: bool) -> Self {
+        self.italic = italic;
+        self
+    }
+
+    /// Set whether the cell has an underline.
+    pub const fn underline(mut self, underline: bool) -> Self {
+        self.underline = underline;
+        self
+    }
+
+    /// Set the color of the underline. `None` takes that of the character.
+    pub const fn underline_color(mut self, underline_color: Option<Color>) -> Self {
+        self.underline_color = underline_color;
+        self
+    }
+
+    /// Set the least thickness of the underline in pixels.
+    pub const fn underline_thickness(mut self, underline_thickness: u8) -> Self {
+        self.underline_thickness = underline_thickness;
+        self
+    }
+
+    /// Set whether the two colors are swapped.
+    pub const fn inverse(mut self, inverse: bool) -> Self {
+        self.inverse = inverse;
+        self
+    }
+
+    /// Set whether the character is struck through.
+    pub const fn strikethrough(mut self, strikethrough: bool) -> Self {
+        self.strikethrough = strikethrough;
+        self
+    }
 }
 
 impl Default for TextGridCell {
@@ -365,6 +425,12 @@ impl TextGridCursor {
             row,
             visible: true,
         }
+    }
+
+    /// Set whether the cursor is visible.
+    pub const fn visible(mut self, visible: bool) -> Self {
+        self.visible = visible;
+        self
     }
 }
 

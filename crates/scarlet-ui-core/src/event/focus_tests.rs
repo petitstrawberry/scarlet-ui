@@ -916,3 +916,269 @@ fn only_focus_from_the_keyboard_has_a_ring() {
     click(&mut pipeline);
     assert_eq!(rings(&pipeline), 0);
 }
+
+/// A render object that takes the focus with the hooks alone.
+mod custom_objects {
+    use super::*;
+    use crate::element::{ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult};
+    use core::cell::RefCell;
+
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    #[derive(Clone)]
+    struct Pad {
+        log: Log,
+        enabled: State<bool>,
+        /// Whether its picture shows the focus.
+        shows_focus: bool,
+    }
+
+    impl Pad {
+        fn new(shows_focus: bool) -> Self {
+            Self {
+                log: Log::default(),
+                enabled: state(true),
+                shows_focus,
+            }
+        }
+
+        #[track_caller]
+        fn expect(&self, expected: &[&str]) {
+            assert_eq!(self.log.take(), expected);
+        }
+    }
+
+    impl View for Pad {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(RenderElement::new(
+                self.clone(),
+                PadObject {
+                    pad: self.clone(),
+                    focused: false,
+                    size: Size::ZERO,
+                },
+            ))
+        }
+        fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+            vec![&self.enabled]
+        }
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+    }
+
+    struct PadObject {
+        pad: Pad,
+        focused: bool,
+        size: Size,
+    }
+
+    impl PadObject {
+        fn note(&self, text: String) {
+            self.pad.log.borrow_mut().push(text);
+        }
+    }
+
+    impl ElementRenderObject for PadObject {
+        fn accepts_focus(&self) -> bool {
+            self.pad.enabled.get()
+        }
+        fn has_focus(&self) -> bool {
+            self.focused
+        }
+        fn focus_changed(&mut self, focused: bool, visible: bool) -> bool {
+            self.focused = focused;
+            self.note(alloc::format!("focus {focused} {visible}"));
+            self.pad.shows_focus
+        }
+        fn handle_event(&mut self, event: &Event, phase: Phase) -> bool {
+            let Event::Keyboard(key) = event else {
+                return false;
+            };
+            self.note(alloc::format!("{key:?} {phase:?}"));
+            matches!(key, KeyEvent::Char { c: 'x' })
+        }
+        fn update(&mut self, _view: &dyn View) -> UpdateResult {
+            if !self.accepts_focus() {
+                self.focused = false;
+            }
+            UpdateResult::Updated
+        }
+        fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+            self.size = constraints.constrain(Size::new(50.0, 40.0));
+            self.size
+        }
+        fn size(&self) -> Size {
+            self.size
+        }
+        fn render(&mut self) {}
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn core::any::Any {
+            self
+        }
+    }
+
+    fn press(pipeline: &mut RenderingPipeline, x: i32, y: i32) {
+        use crate::event::{MouseButton, MouseEvent};
+        let button = MouseButton::Left;
+        for event in [
+            MouseEvent::ButtonPressed {
+                button,
+                x: x as f32,
+                y: y as f32,
+                click_count: 1,
+            },
+            MouseEvent::ButtonReleased {
+                button,
+                x: x as f32,
+                y: y as f32,
+                click_count: 1,
+            },
+        ] {
+            pipeline.handle_event(&Event::Mouse(event));
+        }
+    }
+
+    fn char(pipeline: &mut RenderingPipeline, c: char) -> bool {
+        pipeline.handle_event(&Event::Keyboard(KeyEvent::Char { c }))
+    }
+
+    #[test]
+    fn it_gets_tab_a_press_keys_and_the_loss() {
+        // One that draws nothing differently has the focus all the same.
+        for shows_focus in [false, true] {
+            let pad = Pad::new(shows_focus);
+            let around = Rc::new(Cell::new(0));
+            let count = around.clone();
+            let keyed = pad.clone().on_key(move |_| {
+                count.set(count.get() + 1);
+                true
+            });
+            let row = HStack::new((keyed, Toggle::new(state(false)))).spacing(0.0);
+            let mut pipeline =
+                pipeline(VStack::new((row, Spacer::new())).alignment(crate::Alignment::Leading));
+            pipeline.render_for_present().unwrap();
+            let order = pipeline.element_tree().keyboard_focus_candidates();
+            assert_eq!(order.len(), 2);
+            char(&mut pipeline, 'x');
+            pad.expect(&[]);
+            around.set(0);
+
+            assert!(tab(&mut pipeline, false));
+            assert_eq!(focused(&pipeline), Some(order[0]));
+            pad.expect(&["focus true false", "focus true true"]);
+            pipeline.render_for_present().unwrap();
+            assert_eq!(focused(&pipeline), Some(order[0]));
+
+            assert!(char(&mut pipeline, 'x'));
+            assert_eq!(around.get(), 0);
+            pad.expect(&["Char { c: 'x' } Target"]);
+            // What it leaves goes on to the views around it.
+            assert!(char(&mut pipeline, 'y'));
+            assert_eq!(around.get(), 1);
+            pad.expect(&["Char { c: 'y' } Target"]);
+
+            assert!(tab(&mut pipeline, false));
+            assert_eq!(focused(&pipeline), Some(order[1]));
+            pad.expect(&["focus false false"]);
+            pipeline.render_for_present().unwrap();
+            assert_eq!(focused(&pipeline), Some(order[1]));
+
+            press(&mut pipeline, 20, 20);
+            assert_eq!(focused(&pipeline), Some(order[0]));
+            pad.expect(&["focus true false"]);
+            pipeline.render_for_present().unwrap();
+            assert!(char(&mut pipeline, 'x'));
+            pad.expect(&["Char { c: 'x' } Target"]);
+
+            // A press beside it takes the focus away.
+            press(&mut pipeline, 300, 300);
+            pipeline.render_for_present().unwrap();
+            assert_eq!(focused(&pipeline), None);
+            pad.expect(&["focus false false"]);
+        }
+    }
+
+    #[test]
+    fn one_that_stops_accepting_the_focus_is_passed_over() {
+        let pad = Pad::new(true);
+        let mut pipeline = pipeline(HStack::new((pad.clone(), Toggle::new(state(false)))));
+        assert!(tab(&mut pipeline, false));
+        pad.log.take();
+        pad.enabled.set(false);
+        pipeline.render_for_present().unwrap();
+        assert_eq!(focused(&pipeline), None);
+        assert_eq!(pipeline.element_tree().keyboard_focus_candidates().len(), 1);
+        char(&mut pipeline, 'x');
+        pad.expect(&[]);
+    }
+
+    /// Its object is made again for each description.
+    #[derive(Clone)]
+    struct Remade(Pad);
+
+    impl View for Remade {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(RenderElement::new_with_builder(self.clone(), |view| {
+                RemadeObject(PadObject {
+                    pad: view.0.clone(),
+                    focused: false,
+                    size: Size::ZERO,
+                })
+            }))
+        }
+        fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+            vec![&self.0.enabled]
+        }
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+    }
+
+    struct RemadeObject(PadObject);
+
+    impl ElementRenderObject for RemadeObject {
+        fn accepts_focus(&self) -> bool {
+            self.0.accepts_focus()
+        }
+        fn has_focus(&self) -> bool {
+            self.0.has_focus()
+        }
+        fn focus_changed(&mut self, focused: bool, visible: bool) -> bool {
+            self.0.focus_changed(focused, visible)
+        }
+        fn layout(&mut self, constraints: LayoutConstraints) -> Size {
+            self.0.layout(constraints)
+        }
+        fn size(&self) -> Size {
+            self.0.size()
+        }
+        fn render(&mut self) {}
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn core::any::Any {
+            self
+        }
+    }
+
+    #[test]
+    fn an_object_that_is_made_again_keeps_the_focus() {
+        let pad = Pad::new(true);
+        let mut pipeline = pipeline(VStack::new((Remade(pad.clone()), Spacer::new())));
+        assert!(tab(&mut pipeline, false));
+        pipeline.render_for_present().unwrap();
+        pad.expect(&["focus true false", "focus true true"]);
+        pad.enabled.set(true);
+        pipeline.render_for_present().unwrap();
+        assert!(focused(&pipeline).is_some());
+        pad.expect(&["focus true false"]);
+        // Nor does one get it that no longer wants it.
+        pad.enabled.set(false);
+        pipeline.render_for_present().unwrap();
+        assert_eq!(focused(&pipeline), None);
+        pad.expect(&[]);
+    }
+}

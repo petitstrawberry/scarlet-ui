@@ -148,7 +148,7 @@ that delivers the result, and code that compared times into a timer.
 - `Text`, [`RichText`, `MarkdownView`](RICH_TEXT.md)
 - `Button`
 - `Toggle`, `Slider`, `Select`, and the other [controls for forms](CONTROLS.md)
-- `CanvasView`
+- [`Drawing`](DRAWING.md), `CanvasView`
 - [`ScrollView`](SCROLLING.md)
 - [`ListView`, `GridView`, `LazyVStack`](LISTS.md), [`Table`](TABLES.md)
 - [`Image`](IMAGES.md)
@@ -159,3 +159,54 @@ that delivers the result, and code that compared times into a timer.
 - `VStack`, `HStack`, `ZStack`, and `FlowStack`, which begins a new line where the first is full
 - `GeometryReader`, whose content depends on the room there is
 - `NavigationView`, `NavigationLink`
+
+### Sharing space in stacks
+
+A `VStack` or an `HStack` divides its height or width in this order:
+
+1. Views with a size of their own, such as a `Text` or a view with a fixed
+   `frame`, get what they need.
+2. Views that fill the space share the rest equally: a `ScrollView`, a
+   `ListView`, a `Table`, a `TextView`, a `GeometryReader`, and a view with a
+   `frame` of `f32::INFINITY`. If there is a `Spacer` as well, a frame with
+   `max_height` or `max_width` around such a view limits its share, and the
+   others get what it leaves. A frame that is `f32::INFINITY` along the stack
+   ignores a limit of its own.
+3. Each `Spacer` gets an equal part of what is left then. That can be nothing.
+
+```rust
+vstack![
+    ScrollView::new(messages), // all the height above the button
+    Spacer::new(),             // nothing
+    Button::new("Send"),
+]
+```
+
+So a `Spacer` is of use between views with a size of their own. For a gap next to
+a view that fills the space, use `spacing`, `padding`, or
+`Spacer::new().frame_height(12.0)`.
+
+### Different views in one place
+
+`AnyView` holds a view of any type, for an `if` with two kinds of content or a
+function that returns one of several panels:
+
+```rust
+use scarlet_ui_core::prelude::*;
+
+fn tracks(names: &[&str]) -> AnyView {
+    if names.is_empty() {
+        AnyView::new(Text::new("No tracks").tone(TextTone::Secondary))
+    } else {
+        let rows: Vec<_> = names.iter().map(|name| Text::new(*name).key(*name)).collect();
+        AnyView::new(VStack::new(rows))
+    }
+}
+```
+
+It adds nothing to the tree. When the type of the content changes, the content is
+replaced and its state is gone. A stack also takes a `Vec<Box<dyn View>>`, a list of
+views of different types.
+
+An application that has an `AnyView` of its own and imports it with `*` next to
+the prelude gets the error E0659. Import it by name, or use this one.

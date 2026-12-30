@@ -19,6 +19,10 @@ env:
   CARGO_TERM_COLOR: always
   # Use system Git for pinned dependencies; libgit2 TLS is unreliable on runners.
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  # Every run compiles these sources once: no debugger reads the result, and
+  # nothing is compiled a second time.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
   # Match SGFX CI: adjacent Scarlet TLS-ownership fix, unchanged public ABI.
   SCARLET_TOOLCHAIN: github:petitstrawberry/scarlet-rust-nix/2e7661dd631ff2bad8226f58624d3c85b698569a#scarlet-rust-toolchain
 
@@ -60,6 +64,12 @@ jobs:
       run: |
         rustc -vV
         rustc --print sysroot
+    # Dependencies only. Saved on main, so that pull requests start from them.
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: ". -> target/${{ matrix.toolchain }}-host"
+        key: ${{ matrix.toolchain }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
     - name: Check SGFX core source identity
       # An ambiguous sgfx-core package means that its IR types are duplicated.
       run: cargo tree --locked -p scarlet-ui --no-default-features --features std,platform-winit --invert sgfx-core
@@ -102,6 +112,10 @@ jobs:
         run: |
           rustc -vV
           rustc --print sysroot
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target/native"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check SGFX core source identity
         run: cargo tree --locked -p scarlet-ui --no-default-features --features std,platform-winit --invert sgfx-core
       - name: Build native winit integration
@@ -114,9 +128,13 @@ jobs:
           cargo test --locked --verbose
           -p scarlet-ui-core -p scarlet-scroll-motion
           -p scarlet-ui-icons-tabler -p scarlet-ui-macros -p scarlet-ui
-          -p scarlet-ui-platform-winit -p scarlet-ui-renderer-sgfx
+          -p scarlet-ui-platform-winit
           -p scarlet-ui-renderer-wgpu -p scarlet-ui-widget-factory
           --features scarlet-ui/preview
+      - name: Run renderer tests
+        # One GPU fixture after the other, as on Linux above. Each opens its own
+        # device, and drivers can crash when several do that at once.
+        run: cargo test --locked --verbose -p scarlet-ui-renderer-sgfx -- --test-threads=1
       - name: Test preview macro registration examples
         run: cargo test --locked -p scarlet-ui-macros --features preview --doc
 
@@ -139,6 +157,11 @@ jobs:
             extra-trusted-public-keys = scarlet-rust-toolchain.cachix.org-1:p+coBExi0nNTIvWF/oM9H9/1/GhwFtqGZ2Vs+4pYl6o=
       - name: Install the pinned Scarlet Rust toolchain
         run: bash tools/ci/install-scarlet-toolchain.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target/scarlet-${{ matrix.target }}"
+          key: ${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check SGFX core source identity
         run: cargo tree --locked -p scarlet-ui --no-default-features --features std,platform-sws --target '${{ matrix.target }}' --invert sgfx-core
       - name: Check std-enabled SWS integration
@@ -162,6 +185,10 @@ jobs:
         run: |
           rustc -vV
           rustc --print sysroot
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target/wasm"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install host dependencies for pure Web-platform tests
         run: |
           sudo apt-get update
