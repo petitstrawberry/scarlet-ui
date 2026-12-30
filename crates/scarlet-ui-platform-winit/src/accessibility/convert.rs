@@ -26,6 +26,7 @@ fn role(role: AccessibilityRole) -> Role {
         AccessibilityRole::Slider => Role::Slider,
         AccessibilityRole::Stepper => Role::SpinButton,
         AccessibilityRole::ProgressIndicator => Role::ProgressIndicator,
+        AccessibilityRole::Meter => Role::Meter,
         AccessibilityRole::TextField => Role::TextInput,
         AccessibilityRole::PasswordField => Role::PasswordInput,
         AccessibilityRole::SearchField => Role::SearchInput,

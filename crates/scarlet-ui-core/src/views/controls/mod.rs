@@ -5,6 +5,7 @@ mod calendar;
 mod checkbox;
 mod date;
 mod disclosure;
+mod gauge;
 #[cfg(test)]
 mod motion_tests;
 mod picker;
@@ -18,6 +19,7 @@ pub use calendar::{Calendar, DatePicker};
 pub use checkbox::Checkbox;
 pub use date::{CalendarFormat, Date};
 pub use disclosure::DisclosureGroup;
+pub use gauge::{Gauge, GaugeStyle};
 pub use picker::{Picker, PickerStyle};
 pub use range_slider::RangeSlider;
 pub use spinner::Spinner;

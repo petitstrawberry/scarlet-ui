@@ -202,8 +202,8 @@ pub use views::{
     WindowShadow, ZStack,
 };
 pub use views::{
-    Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, NumberField, Picker,
-    PickerStyle, RangeSlider, SearchField, Spinner, StepValue, Stepper,
+    Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, Gauge, GaugeStyle,
+    NumberField, Picker, PickerStyle, RangeSlider, SearchField, Spinner, StepValue, Stepper,
 };
 pub use views::{DraggableView, DropDestinationView};
 pub use views::{
@@ -296,8 +296,8 @@ pub mod prelude {
         TextTone, VStack, Window, WindowContentLayout, WindowShadow, ZStack,
     };
     pub use crate::views::{
-        Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, NumberField, Picker,
-        PickerStyle, RangeSlider, SearchField, Spinner, Stepper,
+        Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, Gauge, GaugeStyle,
+        NumberField, Picker, PickerStyle, RangeSlider, SearchField, Spinner, Stepper,
     };
     pub use crate::views::{
         EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,

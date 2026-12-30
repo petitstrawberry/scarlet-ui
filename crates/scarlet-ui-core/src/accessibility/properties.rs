@@ -33,6 +33,8 @@ pub enum AccessibilityRole {
     /// A number that changes in steps.
     Stepper,
     ProgressIndicator,
+    /// Where a value is within a range, for something other than progress.
+    Meter,
     /// Single-line text entry.
     TextField,
     /// Single-line text entry that shows dots.

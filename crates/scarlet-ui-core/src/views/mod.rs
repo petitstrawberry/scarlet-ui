@@ -65,8 +65,8 @@ pub use button::{Button, ButtonCallback, ButtonRenderObject};
 pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, CanvasView};
 pub use content_shell::ContentShell;
 pub use controls::{
-    Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, Picker, PickerStyle,
-    RangeSlider, Spinner, StepValue, Stepper,
+    Calendar, CalendarFormat, Checkbox, Date, DatePicker, DisclosureGroup, Gauge, GaugeStyle,
+    Picker, PickerStyle, RangeSlider, Spinner, StepValue, Stepper,
 };
 pub use divider::{Divider, DividerOrientation, DividerRenderObject};
 pub use drag_drop::{DraggableView, DropDestinationView};
