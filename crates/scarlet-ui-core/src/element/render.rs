@@ -756,6 +756,19 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// The gestures that this takes part in.
+    #[doc(hidden)]
+    fn gestures(&self) -> &[crate::event::GestureSpec] {
+        &[]
+    }
+
+    /// A gesture was recognized. Its points are in the coordinates of this
+    /// object. Returns whether it was used.
+    #[doc(hidden)]
+    fn handle_gesture(&mut self, _gesture: &crate::event::GestureInput) -> bool {
+        false
+    }
+
     /// The element has left the tree for good.
     #[doc(hidden)]
     fn unmounted(&mut self) {}
@@ -2707,6 +2720,16 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         drop(scope);
         // What it did may have set something in motion.
         self.sync_visual_animation();
+        handled
+    }
+
+    fn handle_gesture(&mut self, gesture: &crate::event::GestureInput) -> bool {
+        let scope = self.environment.enter_for_motion();
+        let handled = self.render_object.handle_gesture(gesture);
+        drop(scope);
+        if handled {
+            self.sync_visual_animation();
+        }
         handled
     }
 

@@ -1189,6 +1189,48 @@ pub trait ViewExt: View {
         })
     }
 
+    /// Follow a drag that begins in this view, with a mouse or a finger.
+    ///
+    /// `action` gets [`GesturePhase::Started`], any number of `Moved`, and then
+    /// exactly one of `Ended` and `Cancelled`. Cancelled means that the drag did
+    /// not happen: set back what it changed. That is so when Escape is pressed,
+    /// the window loses the focus, a second finger comes down, or this view is
+    /// disabled or removed.
+    ///
+    /// Buttons in this view can still be clicked, and sliders, text fields and
+    /// other controls that are dragged themselves keep their own drag. To carry
+    /// a value to another view, use [`draggable`](Self::draggable). A drag
+    /// cannot be made with the keyboard or a screen reader, so offer the same in
+    /// another way as well.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let width = State::new(StateId::new(1), 200.0_f32);
+    /// let before = State::new(StateId::new(2), 200.0_f32);
+    /// let handle = Rectangle::new().frame(6.0, 40.0).on_drag_gesture(
+    ///     DragGesture::new().axis(TouchDragAxis::Horizontal),
+    ///     move |drag| match drag.phase {
+    ///         GesturePhase::Started => before.set(width.get()),
+    ///         GesturePhase::Moved => width.set(before.get() + drag.translation.dx),
+    ///         GesturePhase::Cancelled => width.set(before.get()),
+    ///         GesturePhase::Ended => {}
+    ///     },
+    /// );
+    /// ```
+    ///
+    /// [`GesturePhase::Started`]: crate::event::GesturePhase::Started
+    fn on_drag_gesture(
+        self,
+        gesture: crate::event::DragGesture,
+        action: impl Fn(crate::event::DragEvent) + 'static,
+    ) -> crate::views::modifiers::GestureView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::GestureView::drag(self, gesture, action)
+    }
+
     /// Let the user drag this view onto a
     /// [`drop_destination`](Self::drop_destination) for values of type `T` in
     /// the same window, which gets a clone of `payload`.

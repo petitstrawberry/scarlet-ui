@@ -5,6 +5,10 @@
 
 #[path = "drag.rs"]
 mod drag;
+#[path = "gestures.rs"]
+mod gestures;
+
+pub use gestures::{DragEvent, DragGesture, GestureInput, GestureSpec, PointerKind};
 
 use crate::clock::Instant;
 use crate::element::{
@@ -137,6 +141,7 @@ pub struct EventDispatcher {
     ignored_choice: Option<crate::event::KeyCode>,
     tooltip: Option<Tooltip>,
     drags: drag::Drags,
+    gestures: gestures::Gestures,
 }
 
 struct TouchRoute {
@@ -144,6 +149,8 @@ struct TouchRoute {
     path: Vec<ElementId>,
     scrollable: bool,
     drag_axis: Option<TouchDragAxis>,
+    /// Whether a drag of this contact is one of [`gestures`].
+    drags_gesture: bool,
     press_bounds: Option<Rect>,
     scroll_target: Option<ElementId>,
     scroll_last_consumer: Option<ElementId>,
@@ -204,6 +211,7 @@ impl EventDispatcher {
             ignored_choice: None,
             tooltip: None,
             drags: drag::Drags::default(),
+            gestures: gestures::Gestures::default(),
         }
     }
 
@@ -219,6 +227,7 @@ impl EventDispatcher {
         self.modals.clear();
         self.tooltip = None;
         self.drags = drag::Drags::default();
+        self.gestures = gestures::Gestures::default();
     }
 
     /// Whether this window has scrolling motion or held-button repeats to advance.
@@ -386,7 +395,7 @@ impl EventDispatcher {
         if crate::debug::is_enabled() {
             crate::logln!("[EventDispatcher] dispatch: {:?}", event);
         }
-        if self.dispatch_drag(element_tree, event) {
+        if self.dispatch_drag(element_tree, event) || self.dispatch_gesture(element_tree, event) {
             return true;
         }
         if matches!(
@@ -526,6 +535,7 @@ impl EventDispatcher {
         if matches!(event, Event::Mouse(crate::event::MouseEvent::Wheel { .. })) {
             self.retarget_drag(element_tree);
         }
+        self.finish_gesture(element_tree, event);
         self.pointer_drag_animation = self.captured_id.filter(|id| {
             self.left_button_down
                 && element_tree
@@ -561,6 +571,7 @@ impl EventDispatcher {
     fn dispatch_touch_frame(&mut self, element_tree: &mut ElementTree, frame: &TouchFrame) -> bool {
         let mut handled = false;
         for &change in &frame.changes {
+            self.follow_touch(element_tree, change);
             if change.phase == TouchPhase::Down {
                 let point = Point::new(change.x, change.y);
                 let Some(path) = self.hit_test_with_path_ids(element_tree, point) else {
@@ -575,6 +586,7 @@ impl EventDispatcher {
                 });
                 let spaces = Self::path_spaces(element_tree, &path);
                 let (mut scrolls_sideways, mut is_swipe) = (false, false);
+                let (mut scrolls, mut dragged) = (false, None);
                 let drag_axis = path.iter().zip(&spaces).rev().find_map(|(id, space)| {
                     let object = element_tree.find_event_target(*id)?.render_object()?;
                     if object.can_be_swiped() && scrolls_sideways {
@@ -583,8 +595,17 @@ impl EventDispatcher {
                     scrolls_sideways |= object.scrolls_sideways();
                     let flat = space.flat_point(point);
                     let local = Point::new(flat.x - space.origin.x, flat.y - space.origin.y);
+                    let scrolls_inside = scrolls;
+                    scrolls |= object.accepts_touch_scroll();
                     let axis = object.touch_drag_axis(local)?;
                     is_swipe = object.can_be_swiped();
+                    if gestures::takes_drags(object) {
+                        // A list in a view that can be dragged still scrolls.
+                        if scrolls_inside && axis == TouchDragAxis::Both {
+                            return None;
+                        }
+                        dragged = Some(*id);
+                    }
                     Some(axis)
                 });
                 self.close_swiped(element_tree, Some(&path));
@@ -614,14 +635,28 @@ impl EventDispatcher {
                         .then(|| space.to_window(Rect::new(space.origin, element.bounds().size)))
                 });
                 // A finger that rests on a row can still move it.
-                if (drag_axis.is_none() || is_swipe) && press_repeat.is_none() {
+                if (drag_axis.is_none() || is_swipe || dragged.is_some()) && press_repeat.is_none()
+                {
                     self.arm_drag(element_tree, &path, None, point, Some(change));
+                }
+                if self.touch_routes.is_empty() {
+                    self.arm_gestures(
+                        element_tree,
+                        &path,
+                        &spaces,
+                        None,
+                        dragged,
+                        point,
+                        Some(change),
+                        1,
+                    );
                 }
                 self.touch_routes.push(TouchRoute {
                     id: change.id,
                     path,
                     scrollable,
                     drag_axis,
+                    drags_gesture: dragged.is_some(),
                     press_bounds,
                     scroll_target: None,
                     scroll_last_consumer: None,
@@ -705,6 +740,16 @@ impl EventDispatcher {
                         .find(|route| route.id == primary_id)
                         .is_some_and(|route| route.press_activated)
                 {
+                    continue;
+                }
+                if let TouchGesture::Drag { phase, x, y, .. } = gesture
+                    && self
+                        .touch_routes
+                        .iter()
+                        .any(|route| route.id == primary_id && route.drags_gesture)
+                {
+                    self.drag_with_touch(element_tree, primary_id, phase, Point::new(x, y));
+                    handled = true;
                     continue;
                 }
                 completed_scroll |= matches!(
@@ -1368,6 +1413,12 @@ impl EventDispatcher {
                 }
             ) && !handled_in_capture
                 && let Some(id) = handled_id
+                // A gesture gets the pointer from here once it begins. Until
+                // then the release is for what was pressed.
+                && !element_tree
+                    .find_element(id)
+                    .and_then(|element| element.render_object())
+                    .is_some_and(gestures::takes_drags)
                 && let Some(handler_path) = element_tree.find_path_ids(id)
             {
                 self.captured_id = Some(id);
@@ -1375,15 +1426,24 @@ impl EventDispatcher {
                 self.captured_point = Some(point);
             }
 
-            if matches!(
-                event,
-                crate::event::MouseEvent::ButtonPressed {
-                    button: crate::event::MouseButton::Left,
-                    ..
-                }
-            ) && !handled_in_capture
+            if let crate::event::MouseEvent::ButtonPressed {
+                button: crate::event::MouseButton::Left,
+                click_count,
+                ..
+            } = event
+                && !handled_in_capture
             {
                 self.arm_drag(element_tree, &path, handled_id, point, None);
+                self.arm_gestures(
+                    element_tree,
+                    &path,
+                    &path_spaces,
+                    handled_id,
+                    None,
+                    point,
+                    None,
+                    *click_count,
+                );
             }
 
             // Lock the wheel gesture onto the element that actually handled

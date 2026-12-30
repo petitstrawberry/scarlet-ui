@@ -6,16 +6,14 @@ use alloc::vec::Vec;
 
 mod dispatcher;
 mod gamepad;
-mod gesture;
 mod shortcut;
 mod touch;
 pub use gamepad::{GamepadButton, GamepadEvent};
 
+pub use dispatcher::{DragEvent, DragGesture, PointerKind};
 pub use dispatcher::{EventDispatcher, HitResult, Phase};
-pub use gesture::{
-    DragGestureRecognizer, Gesture, GestureManager, GestureRecognizer, LongPressGestureRecognizer,
-    TapGestureRecognizer,
-};
+#[doc(hidden)]
+pub use dispatcher::{GestureInput, GestureSpec};
 pub(crate) use shortcut::Registration;
 pub use shortcut::{Shortcut, shortcut_is_registered};
 pub use touch::{

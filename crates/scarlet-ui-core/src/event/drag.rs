@@ -71,7 +71,7 @@ struct Returning {
     elapsed: Duration,
 }
 
-fn draggable(element: &dyn Element) -> Option<&DraggableRenderObject> {
+pub(super) fn draggable(element: &dyn Element) -> Option<&DraggableRenderObject> {
     element
         .render_object()?
         .as_any()
@@ -81,7 +81,7 @@ fn draggable(element: &dyn Element) -> Option<&DraggableRenderObject> {
 
 /// Whether an element that took a press only waits for its release, so that a
 /// drag may take over. Sliders, editors and scrollbars drag for themselves.
-fn only_clicks(element: &dyn Element) -> bool {
+pub(super) fn only_clicks(element: &dyn Element) -> bool {
     element.render_object().is_some_and(|object| {
         let object = object.as_any();
         object.is::<crate::views::ButtonRenderObject>()
@@ -94,7 +94,7 @@ fn only_clicks(element: &dyn Element) -> bool {
     })
 }
 
-fn distance(a: Point, b: Point) -> f32 {
+pub(super) fn distance(a: Point, b: Point) -> f32 {
     libm::hypotf(a.x - b.x, a.y - b.y)
 }
 
@@ -154,9 +154,13 @@ impl EventDispatcher {
                 source = Some(*id);
                 blocked = false;
             } else if Some(*id) == handler {
-                blocked = !only_clicks(current);
+                blocked |= !only_clicks(current);
                 // One around the draggable view does not matter.
             }
+            // A drag gesture closer to the pointer goes first.
+            blocked |= current
+                .render_object()
+                .is_some_and(super::gestures::takes_drags);
             element = path.get(depth + 1).and_then(|next| {
                 current
                     .children()
@@ -172,6 +176,11 @@ impl EventDispatcher {
                 contact: contact.map(|contact| (contact, Duration::ZERO)),
             });
         }
+    }
+
+    /// The press has become something else.
+    pub(super) fn disarm_drag(&mut self) {
+        self.drags.armed = None;
     }
 
     /// Give a drag, or a press that can become one, the event before anything
@@ -326,6 +335,7 @@ impl EventDispatcher {
         else {
             return;
         };
+        self.disarm_gestures();
         // What was pressed must neither act on the release nor look pressed.
         match armed.contact {
             None => {
