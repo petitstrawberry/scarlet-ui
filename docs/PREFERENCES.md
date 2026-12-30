@@ -171,6 +171,11 @@ let diagram = HStack::new((node(1, "Source"), node(2, "Result")))
   bounds, a `Layout` only with its children. Use `background_preference` for a
   marker behind something that can be clicked.
 - For a turned view, the rectangle is the one around it.
+- `anchor_preference` tells where the view it is called on is. Call it before
+  `offset`, `scale_effect` or `rotation_effect` on the same view, or it tells the
+  place without them.
+- Put a `transition` outside of the reader, so that what is shown fades or slides
+  with the content. One inside of it moves only the content.
 
 ## What it costs
 
