@@ -1604,6 +1604,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn begin_insertion(&mut self) {
+        let _environment = self.environment.enter_for_motion();
         if let Some(transition) = self.transition_mut() {
             transition.begin_insertion();
             self.sync_visual_animation();
@@ -1615,6 +1616,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn begin_removal(&mut self) -> bool {
+        let _environment = self.environment.enter_for_motion();
         if let Some(transition) = self.transition_mut() {
             let leaving = transition.begin_removal();
             self.sync_visual_animation();
@@ -1628,6 +1630,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn cancel_removal(&mut self) {
+        let _environment = self.environment.enter_for_motion();
         if let Some(transition) = self.transition_mut() {
             transition.cancel_removal();
             self.sync_visual_animation();
@@ -2047,7 +2050,11 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         }
         let animation = (self.mounted && self.render_object.animates_child_positions())
             .then(|| crate::animation::layout_animation(self.pipeline_id))
-            .flatten();
+            .flatten()
+            .filter(|_| {
+                let _environment = self.environment.enter_for_motion();
+                !<crate::ReduceMotion as crate::EnvironmentKey>::current()
+            });
         let previous: Vec<Option<Point>> = if animation.is_some() {
             self.children
                 .iter()
@@ -2535,7 +2542,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     }
 
     fn handle_event(&mut self, event: &crate::event::Event, phase: crate::event::Phase) -> bool {
+        let scope = self.environment.enter_for_motion();
         let handled = self.take_event(event, phase);
+        drop(scope);
         // What it did may have set something in motion.
         self.sync_visual_animation();
         handled

@@ -316,3 +316,49 @@ fn motion_draws_only_the_place_of_the_control() {
     let share = drawn_share(&mut host);
     assert!(share < 0.6, "{share}");
 }
+
+#[test]
+fn controls_change_at_once_where_motion_is_reduced() {
+    /// The change is there in one frame, and is the same as with motion.
+    fn check<V: View + Clone>(name: &str, view: impl Fn() -> V, change: impl Fn()) {
+        let mut host = Host::new(view());
+        change();
+        assert!(host.frame(), "{name}: it changes");
+        assert!(!host.pipeline.has_visual_animation(), "{name}: it moves");
+        assert!(Host::new(view()).screen == host.screen, "{name}");
+    }
+
+    crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
+    let on = state(false);
+    let turn_on = || on.set(!on.get());
+    check("toggle", || Toggle::new(on.clone()), turn_on);
+    check("checkbox", || Checkbox::new("Box", on.clone()), turn_on);
+    let value = state(0.2_f32);
+    check("slider", || Slider::new(value.clone()), || value.set(0.8));
+    let number = state(1);
+    for style in [PickerStyle::Segmented, PickerStyle::Radio] {
+        let picker = || {
+            let options = [(1, "One"), (2, "Two"), (3, "Three")];
+            Picker::new(number.clone()).options(options).style(style)
+        };
+        check("picker", picker, || number.set(number.get() % 3 + 1));
+    }
+
+    // The bar of a progress view tells something with its movement.
+    let shown = value.clone();
+    let mut host = Host::new(crate::views::rebuilt::Rebuilt::new(
+        value.clone(),
+        move |_| ProgressView::new(shown.get()),
+    ));
+    value.set(0.1);
+    host.frame();
+    assert!(host.pipeline.has_visual_animation());
+
+    // A part of the window can decide for itself, also when it gets an event.
+    for reduces in [true, false] {
+        let toggle = Toggle::new(state(false)).reduce_motion(reduces);
+        let mut host = Host::new(toggle);
+        host.press_at(Point::new(30.0, 30.0));
+        assert_eq!(host.pipeline.has_visual_animation(), !reduces);
+    }
+}

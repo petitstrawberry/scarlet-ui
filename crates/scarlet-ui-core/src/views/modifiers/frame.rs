@@ -156,7 +156,10 @@ impl<V: View> Frame<V> {
     fn update_render_object(&self, render: &mut FrameRenderObject) -> UpdateResult {
         let alignment_changed = render.content_alignment != self.content_alignment;
         render.content_alignment = self.content_alignment;
-        let result = render.update_frame(self, current_transaction().effective_animation());
+        let result = render.update_frame(
+            self,
+            crate::views::motion::movement(current_transaction().effective_animation()),
+        );
         if alignment_changed {
             UpdateResult::Updated
         } else {

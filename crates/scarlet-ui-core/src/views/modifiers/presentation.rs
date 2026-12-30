@@ -69,7 +69,10 @@ impl<V: View + Clone> View for OffsetView<V> {
             self.clone(),
             |view| OffsetRenderObject::new(view.offset.x, view.offset.y),
             |render, view| {
-                render.update_offset(view.offset, current_transaction().effective_animation())
+                render.update_offset(
+                    view.offset,
+                    crate::views::motion::movement(current_transaction().effective_animation()),
+                )
             },
             |view| &view.inner,
         ))
@@ -414,7 +417,8 @@ impl<V: View + Clone> View for TransformView<V> {
                 size: Size::ZERO,
             },
             |render, view| {
-                let animation = current_transaction().effective_animation();
+                let animation =
+                    crate::views::motion::movement(current_transaction().effective_animation());
                 if render.transform.retarget(view.transform, animation) {
                     UpdateResult::Updated
                 } else {

@@ -465,3 +465,102 @@ fn transitions_combine_and_split_by_direction() {
     assert_eq!(split.insertion.hidden, super::transition::IDENTITY);
     assert_eq!(split.removal.hidden[0], 0.0);
 }
+
+/// A view that comes with every kind of movement and a fade.
+fn arriving(show: bool) -> Box<dyn View> {
+    let transition = Transition::push(Edge::Leading)
+        .combined(Transition::scale(0.5))
+        .combined(Transition::rotation(45.0))
+        .animation(Animation::spring(MS(400), 0.5));
+    stack(vec![
+        Box::new(show.then(|| block(Color::GREEN).transition(transition))),
+        Box::new(block(Color::BLUE)),
+    ])
+}
+
+fn arriving_with_motion(show: bool) -> Box<dyn View> {
+    Box::new(VStack::new(vec![arriving(show)]).reduce_motion(false))
+}
+
+#[test]
+fn a_transition_only_fades_where_motion_is_reduced() {
+    crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
+    let (show, mut pipeline) = start(false, false, arriving);
+    with_animation(linear(1000), || show.set(true));
+    frame(&mut pipeline);
+    let pixels = tick(&mut pipeline, 50);
+    // It has its place and size, and is on its way there only in opacity.
+    let [(_, top, opacity)] = transitions(&pipeline)[..] else {
+        panic!("one transition");
+    };
+    assert_eq!(top, 0.0);
+    assert!(opacity > 0.0 && opacity < 1.0);
+    assert_ne!(at(&pixels, 41, 1), Color::BLACK.to_bgra());
+    assert_eq!(at(&pixels, 41, 1), at(&pixels, 60, 10));
+    assert_eq!(at(&pixels, 60, 35), Color::BLUE.to_bgra(), "at once");
+    tick(&mut pipeline, 150);
+    assert!(!pipeline.has_visual_animation(), "a short fade");
+    show.set(false);
+    frame(&mut pipeline);
+    tick(&mut pipeline, 50);
+    assert!(pipeline.has_visual_animation());
+    tick(&mut pipeline, 150);
+    assert!(!pipeline.has_visual_animation() && transitions(&pipeline).is_empty());
+    // It still needs a reason to be animated.
+    without_animation(|| show.set(true));
+    frame(&mut pipeline);
+    assert!(!pipeline.has_visual_animation());
+
+    // Movement can be kept where it matters.
+    let (show, mut pipeline) = start(false, false, arriving_with_motion);
+    with_animation(linear(1000), || show.set(true));
+    frame(&mut pipeline);
+    tick(&mut pipeline, 200);
+    assert!(pipeline.has_visual_animation(), "it has all of its time");
+}
+
+fn moved(on: bool) -> Box<dyn View> {
+    Box::new(
+        block(Color::RED)
+            .scale_effect(if on { 2.0 } else { 1.0 })
+            .offset(if on { 30.0 } else { 0.0 }, 0.0)
+            .frame_width(if on { 100.0 } else { 50.0 }),
+    )
+}
+
+fn faded(on: bool) -> Box<dyn View> {
+    Box::new(block(if on { Color::RED } else { Color::BLUE }).opacity(if on { 1.0 } else { 0.5 }))
+}
+
+#[test]
+fn modifiers_that_move_arrive_at_once_and_colors_still_fade() {
+    crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
+    let (on, mut pipeline) = start(false, false, moved);
+    with_animation(linear(500), || on.set(true));
+    let pixels = frame(&mut pipeline);
+    assert!(!pipeline.has_visual_animation());
+    assert!(pixels == frame(&mut start(true, false, moved).1));
+
+    let (on, mut pipeline) = start(false, false, faded);
+    with_animation(linear(500), || on.set(true));
+    frame(&mut pipeline);
+    assert!(pipeline.has_visual_animation());
+}
+
+#[test]
+fn motion_that_never_ends_stops_when_the_system_asks_for_less() {
+    let (on, mut pipeline) = start(false, false, moved);
+    with_animation(linear(500).repeat_forever(true), || on.set(true));
+    frame(&mut pipeline);
+    tick(&mut pipeline, 700);
+    assert!(pipeline.has_visual_animation());
+    crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
+    // The scene of an application is described anew. Here it is the window.
+    let root = pipeline.element_tree().root().unwrap().children()[0].id();
+    without_animation(|| {
+        crate::pipeline::mark_element_dirty(pipeline.element_tree().pipeline_id(), root)
+    });
+    let pixels = frame(&mut pipeline);
+    assert!(!pipeline.has_visual_animation());
+    assert!(pixels == frame(&mut start(true, false, moved).1));
+}
