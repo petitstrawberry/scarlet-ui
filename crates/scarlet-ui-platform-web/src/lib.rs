@@ -20,7 +20,7 @@ use scarlet_ui_core::{
     Application, ApplicationRunner, Buffer, Error, Result, View,
     event::{
         Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, ScrollSource,
-        WheelPhase, shortcut_is_registered,
+        shortcut_is_registered,
     },
     geometry::{EdgeInsets, Point, Size},
     platform::{

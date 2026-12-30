@@ -709,8 +709,6 @@ impl SgfxPaintEncoder {
         activity.direct
     }
 
-    /// The plan for a layer. Look it up each time, as rendering layers inside of
-    /// it can insert and retire plans.
     /// How far a layer moved since the frame before, in pixels of the output.
     fn moved(
         &mut self,
@@ -746,6 +744,8 @@ impl SgfxPaintEncoder {
         [0.; 2]
     }
 
+    /// The plan for a layer. Look it up each time, as rendering layers inside of
+    /// it can insert and retire plans.
     fn layer_plan(&mut self, list: &Arc<DisplayList>, scale: u32) -> &mut LayerPlan {
         let plans = &mut self.raster_layer_plans;
         let source = Arc::downgrade(list);
