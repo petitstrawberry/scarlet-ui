@@ -593,7 +593,7 @@ impl BarControl {
 
     fn choose_at(&self, at: Point) {
         // The thumb stays within the bar.
-        self.choose((at.x - BAR / 2.0) / (self.size.width - BAR).max(1.0));
+        self.choose((at.x - THUMB / 2.0) / (self.size.width - THUMB).max(1.0));
     }
 }
 
@@ -611,8 +611,8 @@ impl Control for BarControl {
             bounds.size.width,
             BAR,
         );
-        let room = bar.size.width - BAR;
-        let middle = Rect::from_xywh(bar.left() + BAR / 2.0, bar.top(), room, BAR);
+        let room = bar.size.width - THUMB;
+        let middle = Rect::from_xywh(bar.left() + THUMB / 2.0, bar.top(), room, BAR);
         ctx.push_rounded_clip(bar, BAR / 2.0);
         let thumb = match self.view.channel {
             Channel::Hue => {
@@ -624,7 +624,7 @@ impl Control for BarControl {
             Channel::Opacity => {
                 let color = self.hsv.color().with_opacity(1.0);
                 paint_checkers(ctx, bar);
-                let end = Rect::from_xywh(middle.right(), bar.top(), BAR / 2.0, BAR);
+                let end = Rect::from_xywh(middle.right(), bar.top(), THUMB / 2.0, BAR);
                 ctx.fill_rect(end, color);
                 paint_across(ctx, middle, &[color.with_opacity(0.0), color]);
                 let below = Color::gray(1.0 - 0.1);
@@ -997,12 +997,13 @@ fn paint_turned(ctx: &mut PaintContext, rect: Rect, colors: &[Color], degrees: f
     let strip = |top: f32, height: f32| {
         Rect::from_xywh(rect.left(), rect.top() + top, rect.size.width, height)
     };
+    // Below soft edges that meet, nothing else should show through. These come
+    // first, so that they are not seen themselves.
+    for (index, color) in colors.iter().enumerate().skip(1).take(colors.len() - 2) {
+        turned.fill_rect(strip(index as f32 * part - 1.0, 2.0), *color);
+    }
     for (index, pair) in colors.windows(2).enumerate() {
         let top = index as f32 * part;
-        if index > 0 {
-            // Below soft edges that meet, nothing else should show through.
-            turned.fill_rect(strip(top - 1.0, 2.0), pair[0]);
-        }
         turned.fill_vertical_gradient_rounded_rect(strip(top, part), 0.0, pair[0], pair[1]);
     }
     let turn = Affine::scale_rotate(1.0, 1.0, degrees, rect.center());

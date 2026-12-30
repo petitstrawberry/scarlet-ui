@@ -3,7 +3,7 @@
 use super::{Interaction, draw_label, fitting, label_width};
 use crate::color::{Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, LayoutConstraints, UpdateResult};
-use crate::geometry::{Point, Rect, Size};
+use crate::geometry::{Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::State;
 use crate::views::style;

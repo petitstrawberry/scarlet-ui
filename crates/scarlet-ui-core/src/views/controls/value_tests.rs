@@ -774,3 +774,30 @@ fn the_colors_of_a_gauge_touch_each_other() {
 fn channels(pixel: u32) -> [i32; 3] {
     [16, 8, 0].map(|shift| (pixel >> shift & 0xFF) as i32)
 }
+
+#[test]
+fn a_bar_of_colors_has_no_lines_and_keeps_its_thumb_inside() {
+    let color = state(Color::RED);
+    let mut host = open_colors(ColorPicker::new(color.clone()).opacity(true));
+    let bar = host.find(Slider, "Hue").bounds;
+    let row = bar.center().y as usize * 360;
+    let at = |host: &Host, x: usize| channels(host.screen[row + x]);
+    let (left, right) = (bar.left() as usize, bar.right() as usize);
+    // The thumb touches the end.
+    assert_eq!(at(&host, left + 9), [255, 0, 0]);
+    assert_eq!(at(&host, left + 1), [255; 3]);
+    assert_eq!(at(&host, left + 16), [255; 3]);
+    for x in left + 20..right - 10 {
+        let (a, b) = (at(&host, x), at(&host, x + 1));
+        let step: i32 = (0..3).map(|at| (a[at] - b[at]).abs()).sum();
+        assert!((5..=10).contains(&step), "{a:?} {b:?} at {}", x - left);
+    }
+    host.click_at(Point::new(bar.right() - 9.0, bar.center().y));
+    assert_eq!(host.find(Slider, "Hue").properties.value, "360°");
+    assert_eq!(at(&host, right - 2), [255; 3]);
+    let opacity = host.find(Slider, "Opacity").bounds;
+    host.click_at(Point::new(opacity.left() + 9.0, opacity.center().y));
+    assert_eq!(color.get().a, 0.0);
+    host.click_at(Point::new(opacity.right() - 9.0, opacity.center().y));
+    assert_eq!(color.get().a, 1.0);
+}
