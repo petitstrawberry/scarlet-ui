@@ -341,6 +341,38 @@ mod tests {
     }
 
     #[test]
+    fn a_scroller_next_to_a_spacer_keeps_its_position() {
+        use crate::element::Element;
+        use crate::event::{Event, MouseEvent, Phase, ScrollSource, WheelPhase};
+        use crate::views::{ScrollView, ScrollViewRenderObject, Spacer};
+        fn offset<V: View + Clone + 'static>(_: &ScrollView<V>, element: &dyn Element) -> f32 {
+            let object = element.render_object().unwrap().as_any();
+            let object = object.downcast_ref::<ScrollViewRenderObject<V>>();
+            object.unwrap().offset().1
+        }
+        let view = scroller();
+        let limited = scroller().frame_width(40.0).max_height(60.0);
+        let mut stack = VStack::new((limited, view.clone(), Spacer::new(), fixed(20.0)))
+            .spacing(0.0)
+            .create_element();
+        let constraints = LayoutConstraints::tight(300.0, 200.0);
+        stack.layout(constraints);
+        let wheel = Event::Mouse(MouseEvent::Wheel {
+            delta_x: 0,
+            delta_y: -100_000,
+            x: 10,
+            y: 10,
+            phase: WheelPhase::Moved,
+            source: ScrollSource::Trackpad,
+        });
+        assert!(stack.children_mut()[1].handle_event(&wheel, Phase::Target));
+        // At the end: 900 of content in a viewport of 120.
+        assert_eq!(offset(&view, stack.children()[1].as_ref()), 780.0);
+        stack.layout(constraints);
+        assert_eq!(offset(&view, stack.children()[1].as_ref()), 780.0);
+    }
+
+    #[test]
     fn a_filling_view_next_to_a_spacer_is_laid_out_for_its_place_only() {
         use crate::element::{Element, RenderElement};
         use crate::geometry::Alignment;

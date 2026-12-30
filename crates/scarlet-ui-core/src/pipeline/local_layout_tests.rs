@@ -265,6 +265,31 @@ fn changes_in_aligned_and_layered_stacks_end_like_a_fresh_layout() {
     });
 }
 
+/// Next to a spacer, views that fill can be asked several times.
+#[test]
+fn changes_among_filling_views_and_spacers_end_like_a_fresh_layout() {
+    check("fillers", |cells| {
+        let limited = ScrollView::new(cell(&cells[0]))
+            .vertical()
+            .frame_width(40.0)
+            .max_height(24.0);
+        let filling = ScrollView::new(row(&cells[1..])).vertical();
+        let line = HStack::new((
+            cell(&cells[4]),
+            ScrollView::new(cell(&cells[5])).horizontal(),
+            Spacer::new(),
+            ScrollView::new(cell(&cells[6]))
+                .horizontal()
+                .frame_height(20.0)
+                .max_width(30.0),
+            cell(&cells[7]),
+        ))
+        .frame_height(40.0);
+        let column = (limited, cell(&cells[8]), filling, Spacer::new(), line);
+        Box::new(VStack::new(column).spacing(2.0))
+    });
+}
+
 /// What wraps a view answers for it, also where a change stays inside.
 #[test]
 fn changes_in_wrapped_views_end_like_a_fresh_layout() {
