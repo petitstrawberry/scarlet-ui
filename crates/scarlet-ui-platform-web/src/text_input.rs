@@ -814,6 +814,8 @@ mod tests {
             crate::WebWindow {
                 canvas: self.bridge.canvas.clone(),
                 size: crate::canvas_size(&self.bridge.canvas),
+                file_drops: Default::default(),
+                attention: Default::default(),
                 scale: crate::scale_milli(),
                 events: self.bridge.events.clone(),
                 pacing: self._runner.borrow().pacing.clone(),
@@ -1453,6 +1455,8 @@ mod tests {
         let mut window = crate::WebWindow {
             canvas: field.bridge.canvas.clone(),
             size: Size::new(300.0, 200.0),
+            file_drops: Default::default(),
+            attention: Default::default(),
             scale: 1000,
             events: field.bridge.events.clone(),
             pacing: field._runner.borrow().pacing.clone(),
@@ -1501,6 +1505,8 @@ mod tests {
         let mut window = crate::WebWindow {
             canvas: field.bridge.canvas.clone(),
             size: Size::new(300.0, 200.0),
+            file_drops: Default::default(),
+            attention: Default::default(),
             scale: 1000,
             events: field.bridge.events.clone(),
             pacing: field._runner.borrow().pacing.clone(),

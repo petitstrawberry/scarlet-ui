@@ -3,9 +3,11 @@
 
 mod clicks;
 mod damage;
+mod file_drop;
 mod frame_pacing;
 mod glyphs;
 mod menu;
+mod notification;
 mod paint;
 mod safe_area;
 pub use safe_area::{SafeAreaMode, browser_safe_area_insets};
@@ -251,6 +253,13 @@ pub async fn run_with_options<A: Application + View>(
 fn js_error(error: Error) -> JsValue {
     JsValue::from_str(&error.to_string())
 }
+/// What went wrong, as the browser puts it.
+fn describe(error: &JsValue) -> String {
+    match error.dyn_ref::<js_sys::Error>() {
+        Some(error) => error.message().into(),
+        None => format!("{error:?}"),
+    }
+}
 fn scale_milli() -> u32 {
     (web_sys::window().unwrap().device_pixel_ratio() * 1000.0)
         .round()
@@ -286,12 +295,26 @@ impl PlatformBackend for WebBackend {
             .map(|w| Box::new(w) as Box<dyn PlatformWindow>)
             .ok_or(Error::WindowCreationFailed)
     }
+    fn show_notification(
+        &mut self,
+        notification: scarlet_ui_core::notification::Notification,
+        receipt: scarlet_ui_core::notification::NotificationHandle,
+    ) {
+        notification::show(notification, receipt);
+    }
 }
+
+/// Marks the title of a page that asks for attention.
+const ATTENTION: &str = "\u{25cf} ";
+
 struct WebWindow {
     canvas: HtmlCanvasElement,
     size: Size,
     scale: u32,
     events: Rc<RefCell<VecDeque<Event>>>,
+    file_drops: file_drop::FileDrops,
+    /// Whether the title is marked. The application may use the same mark.
+    attention: Rc<Cell<bool>>,
     pacing: Rc<frame_pacing::FramePacing>,
     paint: Option<Box<dyn PaintBackend>>,
     listeners: Vec<(&'static str, Closure<dyn FnMut(PointerEvent)>)>,
@@ -332,6 +355,8 @@ impl WebWindow {
             size,
             scale,
             events,
+            file_drops: file_drop::FileDrops::default(),
+            attention: Rc::default(),
             pacing,
             text_input,
             paint: Some(paint),
@@ -527,7 +552,22 @@ impl WebWindow {
                 events.borrow_mut().push_back(Event::TouchFrame(frame));
             }
         })?;
+        for kind in file_drop::EVENTS {
+            let (drops, canvas) = (window.file_drops.clone(), window.canvas.clone());
+            window.listen(kind, move |event| {
+                file_drop::handle(&drops, &canvas, kind, &event)
+            })?;
+        }
         if let Some(browser) = web_sys::window() {
+            for kind in ["dragover", "drop"] {
+                window.listen_lifecycle(browser.clone().into(), kind, |event| {
+                    file_drop::keep_page(&event)
+                })?;
+            }
+            let attention = window.attention.clone();
+            window.listen_lifecycle(browser.clone().into(), "focus", move |_| {
+                clear_attention(&attention)
+            })?;
             for kind in ["resize", "orientationchange"] {
                 let safe_area = window.safe_area.clone();
                 window.listen_lifecycle(browser.clone().into(), kind, move |_| {
@@ -558,10 +598,14 @@ impl WebWindow {
             }
             if let Some(document) = browser.document() {
                 let events = window.events.clone();
+                let attention = window.attention.clone();
                 window.listen_lifecycle(
                     document.clone().into(),
                     "visibilitychange",
                     move |event| {
+                        if !document.hidden() {
+                            clear_attention(&attention);
+                        }
                         if document.hidden() {
                             if let Some(frame) = touches.borrow_mut().cancel_all(event.time_stamp())
                             {
@@ -828,8 +872,21 @@ fn map_key(key: &str) -> KeyCode {
     }
 }
 
+fn clear_attention(marked: &Cell<bool>) {
+    if !marked.take() {
+        return;
+    }
+    let document = web_sys::window().and_then(|window| window.document());
+    if let Some(document) = document
+        && let Some(title) = document.title().strip_prefix(ATTENTION)
+    {
+        document.set_title(title);
+    }
+}
+
 impl Drop for WebWindow {
     fn drop(&mut self) {
+        clear_attention(&self.attention);
         for (target, kind, listener) in &self.lifecycle_listeners {
             let _ =
                 target.remove_event_listener_with_callback(kind, listener.as_ref().unchecked_ref());
@@ -987,8 +1044,30 @@ impl PlatformWindow for WebWindow {
     }
     fn set_title(&mut self, title: &str) {
         if let Some(doc) = self.canvas.owner_document() {
-            doc.set_title(title);
+            // Keep the mark until the page is looked at.
+            if self.attention.get() {
+                doc.set_title(&format!("{ATTENTION}{title}"));
+            } else {
+                doc.set_title(title);
+            }
         }
+    }
+    fn request_attention(&mut self) -> bool {
+        let Some(document) = self.canvas.owner_document() else {
+            return false;
+        };
+        if !document.has_focus().unwrap_or(false) && !self.attention.replace(true) {
+            document.set_title(&format!("{ATTENTION}{}", document.title()));
+        }
+        true
+    }
+    fn poll_file_drag(&mut self) -> Option<scarlet_ui_core::file_drop::FileDrag> {
+        use scarlet_ui_core::file_drop::FileDrag;
+        let mut drag = self.file_drops.borrow_mut().pop_front()?;
+        if let FileDrag::Moved { at, .. } | FileDrag::Dropped { at, .. } = &mut drag {
+            at.y -= self.menus.borrow().height();
+        }
+        Some(drag)
     }
     fn size(&self) -> Size {
         self.menus.borrow().content_size(self.size)
