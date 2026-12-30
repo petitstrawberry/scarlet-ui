@@ -1,5 +1,6 @@
 //! Rows of a collection in columns that can be sorted and resized.
 
+use super::selection::{Notify, RowSelection, Rows, Selection, Selector, is_command};
 use super::style;
 use super::text_fit::shorten;
 use super::{LazyVStack, ScrollView, ScrollbarVisibility, Text, TextStyle, Truncation};
@@ -11,15 +12,14 @@ use crate::color::ColorPalette;
 use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
+use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
     Event, GesturePhase, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase,
     TouchDragAxis, TouchGesture,
 };
 use crate::geometry::{Alignment, Point, Rect, Size};
 use crate::renderer::PaintContext;
-use crate::state::{
-    Binding, InvalidationKind, Listenable, State, SubscriptionId, generate_state_id,
-};
+use crate::state::{Binding, InvalidationKind, Listenable, State, generate_state_id};
 use crate::view::{View, ViewExt};
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
@@ -165,94 +165,21 @@ impl TableSort {
     }
 }
 
-enum Selection<K> {
-    None,
-    One(State<Option<K>>),
-    Many(State<BTreeSet<K>>),
-}
-
-impl<K: Clone> Clone for Selection<K> {
-    fn clone(&self) -> Self {
-        match self {
-            Self::None => Self::None,
-            Self::One(state) => Self::One(state.clone()),
-            Self::Many(state) => Self::Many(state.clone()),
-        }
-    }
-}
-
-impl<K: Ord + Clone + Send + 'static> Selection<K> {
-    fn contains(&self, key: &K) -> bool {
-        match self {
-            Self::None => false,
-            Self::One(state) => state.with(|selected| selected.as_ref() == Some(key)),
-            Self::Many(state) => state.with(|selected| selected.contains(key)),
-        }
-    }
-
-    fn set(&self, keys: impl IntoIterator<Item = K>) {
-        let mut keys = keys.into_iter();
-        match self {
-            Self::None => {}
-            Self::One(state) => {
-                let next = keys.next();
-                if state.with(|selected| *selected != next) {
-                    state.set(next);
-                }
-            }
-            Self::Many(state) => {
-                let next = keys.collect();
-                if state.with(|selected| *selected != next) {
-                    state.set(next);
-                }
-            }
-        }
-    }
-
-    fn toggle(&self, key: &K) {
-        if let Self::Many(state) = self {
-            state.update(|selected| {
-                if !selected.remove(key) {
-                    selected.insert(key.clone());
-                }
-            });
-        } else if self.contains(key) {
-            self.set(None);
-        } else {
-            self.set(Some(key.clone()));
-        }
-    }
-}
-
-/// A state that asks for less than a rebuild when it changes.
-#[derive(Clone)]
-pub(super) struct Notify<T>(pub(super) State<T>, pub(super) InvalidationKind);
-
-impl<T: 'static> Listenable for Notify<T> {
-    fn subscribe_any(&self, callback: Arc<dyn Fn() + Send + Sync>) -> SubscriptionId {
-        self.0.subscribe_any(callback)
-    }
-
-    fn unsubscribe(&self, id: SubscriptionId) -> bool {
-        self.0.unsubscribe(id)
-    }
-
-    fn invalidation_kind(&self) -> InvalidationKind {
-        self.1
-    }
-}
-
 /// The items as they are shown.
-struct Rows<T, K> {
+struct Items<T, K> {
     items: Vec<T>,
     keys: Vec<K>,
     /// Indices into `items`, from the top row down.
     order: Vec<usize>,
 }
 
-impl<T, K: PartialEq> Rows<T, K> {
-    fn key(&self, row: usize) -> &K {
-        &self.keys[self.order[row]]
+impl<T, K: PartialEq + Clone> Rows<K> for Items<T, K> {
+    fn count(&self) -> usize {
+        self.order.len()
+    }
+
+    fn key(&self, row: usize) -> K {
+        self.keys[self.order[row]].clone()
     }
 
     fn row_of(&self, key: &K) -> Option<usize> {
@@ -260,10 +187,18 @@ impl<T, K: PartialEq> Rows<T, K> {
     }
 }
 
+/// How people use the rows.
+struct Options<K> {
+    selection: Selection<K>,
+    selecting: Option<State<bool>>,
+    activate: Option<Rc<dyn Fn(&K)>>,
+    row_height: f32,
+}
+
 /// What a mounted table remembers and its parts have in common.
 struct Shared<T, K> {
-    rows: RefCell<Rc<Rows<T, K>>>,
-    selection: Selection<K>,
+    rows: RefCell<Rc<Items<T, K>>>,
+    selector: Selector<K>,
     activate: Option<Rc<dyn Fn(&K)>>,
     row_height: f32,
     /// Used while the application does not keep the order.
@@ -274,9 +209,6 @@ struct Shared<T, K> {
     /// Widths chosen by dragging, by column.
     chosen: RefCell<Vec<Option<f32>>>,
     widths: RefCell<Vec<f32>>,
-    /// Where the arrow keys go on from, and the other end of a range.
-    cursor: RefCell<Option<K>>,
-    anchor: RefCell<Option<K>>,
 }
 
 fn state<T>(value: T) -> State<T> {
@@ -284,24 +216,22 @@ fn state<T>(value: T) -> State<T> {
 }
 
 impl<T, K: Ord + Clone + Send + 'static> Shared<T, K> {
-    fn new(selection: Selection<K>, activate: Option<Rc<dyn Fn(&K)>>, row_height: f32) -> Self {
+    fn new(options: Options<K>) -> Self {
         Self {
-            rows: RefCell::new(Rc::new(Rows {
+            rows: RefCell::new(Rc::new(Items {
                 items: Vec::new(),
                 keys: Vec::new(),
                 order: Vec::new(),
             })),
-            selection,
-            activate,
-            row_height,
+            selector: Selector::new(options.selection, options.selecting),
+            activate: options.activate,
+            row_height: options.row_height,
             sort: state(None),
             focused: Notify(state(false), InvalidationKind::Paint),
             scroll_x: Notify(state(0.0), InvalidationKind::SelfPaint),
             reveal: state(None),
             chosen: RefCell::default(),
             widths: RefCell::default(),
-            cursor: RefCell::default(),
-            anchor: RefCell::default(),
         }
     }
 
@@ -313,54 +243,47 @@ impl<T, K: Ord + Clone + Send + 'static> Shared<T, K> {
         self.reveal.set(old.reveal.get());
         self.chosen.replace(old.chosen.take());
         self.widths.replace(old.widths.take());
-        self.cursor.replace(old.cursor.take());
-        self.anchor.replace(old.anchor.take());
+        self.selector.adopt(&old.selector);
+    }
+
+    fn options(&self) -> Options<K> {
+        Options {
+            selection: self.selector.selection.clone(),
+            selecting: self.selector.selecting.clone(),
+            activate: self.activate.clone(),
+            row_height: self.row_height,
+        }
     }
 
     fn total_width(&self) -> f32 {
         self.widths.borrow().iter().sum()
     }
 
-    fn select(&self, row: usize, modifiers: KeyModifiers) {
-        let rows = self.rows.borrow().clone();
-        let key = rows.key(row);
-        let many = matches!(self.selection, Selection::Many(_));
-        let anchor = (many && modifiers.shift)
-            .then(|| {
-                self.anchor
-                    .borrow()
-                    .as_ref()
-                    .and_then(|key| rows.row_of(key))
-            })
-            .flatten();
-        if let Some(anchor) = anchor {
-            let range = anchor.min(row)..=anchor.max(row);
-            self.selection.set(range.map(|row| rows.key(row).clone()));
-        } else {
-            self.anchor.replace(Some(key.clone()));
-            if modifiers.control || modifiers.super_key {
-                self.selection.toggle(key);
-            } else {
-                self.selection.set(Some(key.clone()));
-            }
-        }
-        self.cursor.replace(Some(key.clone()));
+    /// The row at a height among the rows.
+    fn row_at(&self, y: f32) -> Option<usize> {
+        let row = (y / self.row_height) as usize;
+        (y >= 0.0 && row < self.rows.borrow().count()).then_some(row)
     }
 
     fn press(&self, y: f32, modifiers: KeyModifiers, clicks: u8) -> bool {
-        if matches!(self.selection, Selection::None) && self.activate.is_none() {
+        if self.selector.selection.is_none() && self.activate.is_none() {
             return false;
         }
         let rows = self.rows.borrow().clone();
-        let row = (y / self.row_height) as usize;
-        if row >= rows.order.len() {
-            self.selection.set(None);
-        } else if clicks == 2 && self.activate.is_some() {
-            self.activate(rows.key(row));
-        } else {
-            self.select(row, modifiers);
+        match self.row_at(y) {
+            Some(row)
+                if clicks == 2 && self.activate.is_some() && !self.selector.is_selecting() =>
+            {
+                self.activate(&rows.key(row));
+            }
+            row => self.selector.press(&*rows, row, modifiers),
         }
         true
+    }
+
+    fn release(&self, cancelled: bool) -> bool {
+        let rows = self.rows.borrow().clone();
+        self.selector.release(&*rows, cancelled)
     }
 
     fn activate(&self, key: &K) {
@@ -373,47 +296,35 @@ impl<T, K: Ord + Clone + Send + 'static> Shared<T, K> {
         let KeyEvent::Pressed { keycode, modifiers } = event else {
             return false;
         };
-        if matches!(self.selection, Selection::None) {
+        if self.selector.selection.is_none() {
             return false;
         }
         let rows = self.rows.borrow().clone();
-        let Some(last) = rows.order.len().checked_sub(1) else {
+        let Some(last) = rows.count().checked_sub(1) else {
             return false;
         };
-        // Only as long as it is selected does the cursor mean anything to users.
-        let cursor = || {
-            let cursor = self.cursor.borrow();
-            let selected = cursor.as_ref().filter(|key| self.selection.contains(key));
-            selected
-                .and_then(|key| rows.row_of(key))
-                .or_else(|| (0..=last).find(|row| self.selection.contains(rows.key(*row))))
-        };
-        let command = modifiers.control || modifiers.super_key;
+        let cursor = || self.selector.current(&*rows);
         match keycode {
-            KeyCode::Up | KeyCode::Down if !command && !modifiers.alt => {
+            KeyCode::Up | KeyCode::Down if !is_command(modifiers) && !modifiers.alt => {
                 let row = match (cursor(), keycode) {
                     (None, KeyCode::Down) => 0,
                     (None, _) => last,
                     (Some(row), KeyCode::Down) => (row + 1).min(last),
                     (Some(row), _) => row.saturating_sub(1),
                 };
-                self.select(row, modifiers);
+                self.selector.go_to(&*rows, row, modifiers.shift);
                 let top = row as f32 * self.row_height;
                 self.reveal.set(Some((top, top + self.row_height)));
-                true
-            }
-            KeyCode::Char('a' | 'A') if command && matches!(self.selection, Selection::Many(_)) => {
-                self.selection.set(rows.keys.iter().cloned());
                 true
             }
             KeyCode::Enter if self.activate.is_some() => {
                 let Some(row) = cursor() else {
                     return false;
                 };
-                self.activate(rows.key(row));
+                self.activate(&rows.key(row));
                 true
             }
-            _ => false,
+            _ => self.selector.key(&*rows, keycode, modifiers),
         }
     }
 }
@@ -456,6 +367,7 @@ pub struct Table<T: Clone + 'static, K: Ord + Clone + Send + 'static> {
     columns: Rc<[TableColumn<T>]>,
     sort: Option<State<Option<TableSort>>>,
     reach_end: Option<super::list_end::ReachEnd>,
+    refresh: Option<super::refresh::Refresh>,
     shared: Rc<Shared<T, K>>,
 }
 
@@ -463,18 +375,14 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Clone for Table<T, K> 
     /// Another description. Each mounted table has its own scroll position,
     /// column widths and order.
     fn clone(&self) -> Self {
-        let shared = &self.shared;
         Self {
             items: self.items.clone(),
             key: self.key.clone(),
             columns: self.columns.clone(),
             sort: self.sort.clone(),
             reach_end: self.reach_end.clone(),
-            shared: Rc::new(Shared::new(
-                shared.selection.clone(),
-                shared.activate.clone(),
-                shared.row_height,
-            )),
+            refresh: self.refresh.clone(),
+            shared: Rc::new(Shared::new(self.shared.options())),
         }
     }
 }
@@ -492,44 +400,53 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
             columns: columns.into().into(),
             sort: None,
             reach_end: None,
-            shared: Rc::new(Shared::new(Selection::None, None, ROW_HEIGHT)),
+            refresh: None,
+            shared: Rc::new(Shared::new(Options {
+                selection: Selection::None,
+                selecting: None,
+                activate: None,
+                row_height: ROW_HEIGHT,
+            })),
         }
     }
 
-    fn with_shared(
-        mut self,
-        change: impl FnOnce(&mut Selection<K>, &mut Option<Rc<dyn Fn(&K)>>, &mut f32),
-    ) -> Self {
-        let mut selection = self.shared.selection.clone();
-        let mut activate = self.shared.activate.clone();
-        let mut row_height = self.shared.row_height;
-        change(&mut selection, &mut activate, &mut row_height);
-        self.shared = Rc::new(Shared::new(selection, activate, row_height));
+    fn with(mut self, change: impl FnOnce(&mut Options<K>)) -> Self {
+        let mut options = self.shared.options();
+        change(&mut options);
+        self.shared = Rc::new(Shared::new(options));
         self
     }
 
     /// Let people select one row. The state holds its key.
     pub fn selection(self, selected: impl Into<Binding<Option<K>>>) -> Self {
         let selected = selected.into().into_state();
-        self.with_shared(|selection, _, _| *selection = Selection::One(selected))
+        self.with(|options| options.selection = Selection::One(selected))
     }
 
     /// Let people select any number of rows. The state holds their keys.
     pub fn multiple_selection(self, selected: impl Into<Binding<BTreeSet<K>>>) -> Self {
         let selected = selected.into().into_state();
-        self.with_shared(|selection, _, _| *selection = Selection::Many(selected))
+        self.with(|options| options.selection = Selection::Many(selected))
+    }
+
+    /// While the state is true, a click or a tap adds a row to those selected
+    /// with [`Self::multiple_selection`] or removes it, without a modifier key.
+    /// A finger has no other way to select several.
+    pub fn selecting(self, selecting: impl Into<Binding<bool>>) -> Self {
+        let selecting = selecting.into().into_state();
+        self.with(|options| options.selecting = Some(selecting))
     }
 
     /// Open an item on a double click on its row, and on Enter when selected.
     pub fn on_activate(self, activate: impl Fn(&K) + 'static) -> Self {
-        self.with_shared(|_, callback, _| *callback = Some(Rc::new(activate)))
+        self.with(|options| options.activate = Some(Rc::new(activate)))
     }
 
     /// Set the height of every row. The default is 28.
     pub fn row_height(self, height: f32) -> Self {
-        self.with_shared(|_, _, value| {
+        self.with(|options| {
             if height.is_finite() {
-                *value = height.max(1.0);
+                options.row_height = height.max(1.0);
             }
         })
     }
@@ -576,6 +493,17 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
         self
     }
 
+    /// Let people refresh the items by pulling the table down from its top, as with
+    /// [`ScrollView::refreshable`](super::ScrollView::refreshable).
+    pub fn refreshable(
+        mut self,
+        refreshing: impl Into<Binding<bool>>,
+        action: impl Fn() + 'static,
+    ) -> Self {
+        self.refresh = Some(super::refresh::Refresh::new(refreshing, action));
+        self
+    }
+
     fn sort_state(&self) -> &State<Option<TableSort>> {
         self.sort.as_ref().unwrap_or(&self.shared.sort)
     }
@@ -599,7 +527,7 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
                 }
             });
         }
-        self.shared.rows.replace(Rc::new(Rows {
+        self.shared.rows.replace(Rc::new(Items {
             keys: items.iter().map(|item| (self.key)(item)).collect(),
             items,
             order,
@@ -609,17 +537,20 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> Table<T, K> {
     fn body(&self) -> Box<dyn View> {
         let content = Content {
             shared: self.shared.clone(),
+            rows: self.shared.rows.borrow().clone(),
             columns: self.columns.clone(),
             reach_end: self.reach_end.clone(),
         };
         let keys = self.shared.clone();
-        Box::new(
-            ScrollView::new(content.focusable(self.shared.focused.0.clone()))
+        super::refresh::around(self.refresh.as_ref(), |scrolled| {
+            let rows = ScrollView::new(content.focusable(self.shared.focused.0.clone()))
                 .both_axes()
                 .scroll_to_vertical_range_state(self.shared.reveal.clone())
                 .scrollbar_visibility(ScrollbarVisibility::Automatic)
-                .on_key(move |event| keys.key(event)),
-        )
+                .report_scrolled(scrolled)
+                .on_key(move |event| keys.key(event));
+            Box::new(rows)
+        })
     }
 }
 
@@ -1152,6 +1083,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TableR
 /// The rows, at least as large as the visible region.
 struct Content<T: 'static, K> {
     shared: Rc<Shared<T, K>>,
+    rows: Rc<Items<T, K>>,
     columns: Rc<[TableColumn<T>]>,
     reach_end: Option<super::list_end::ReachEnd>,
 }
@@ -1160,6 +1092,7 @@ impl<T, K> Clone for Content<T, K> {
     fn clone(&self) -> Self {
         Self {
             shared: self.shared.clone(),
+            rows: self.rows.clone(),
             columns: self.columns.clone(),
             reach_end: self.reach_end.clone(),
         }
@@ -1172,22 +1105,28 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Content<T, K> {
             self.clone(),
             |view| ContentRenderObject {
                 shared: view.shared.clone(),
+                enabled: IsEnabled::current(),
                 modifiers: KeyModifiers::empty(),
                 size: Size::ZERO,
             },
             |object, view| {
+                object.enabled = IsEnabled::current();
                 object.shared = view.shared.clone();
                 UpdateResult::NoChange
             },
             |view| {
                 let shared = view.shared.clone();
                 let columns = view.columns.clone();
-                let rows = shared.rows.borrow().clone();
+                let rows = view.rows.clone();
                 let count = rows.order.len();
                 let mut list = LazyVStack::new(count, shared.row_height, {
                     let (shared, rows) = (shared.clone(), rows.clone());
                     move |row| Row {
-                        selected: RowSelection::new(&shared.selection, rows.key(row)),
+                        selected: RowSelection::new(
+                            &shared.selector.selection,
+                            &rows.key(row),
+                            InvalidationKind::SelfPaint,
+                        ),
                         shared: shared.clone(),
                         rows: rows.clone(),
                         columns: columns.clone(),
@@ -1196,12 +1135,23 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Content<T, K> {
                 })
                 .item_role(AccessibilityRole::Row)
                 .reach_end(view.reach_end.clone());
-                if !matches!(shared.selection, Selection::None) {
-                    list = list.selected_items(move |row| shared.selection.contains(rows.key(row)));
+                if !shared.selector.selection.is_none() {
+                    list = (list.item_actions(AccessibilityActions::ACTIVATE)).selected_items(
+                        move |row| shared.selector.selection.contains(&rows.key(row)),
+                    );
                 }
                 vec![Box::new(list)]
             },
         ))
+    }
+
+    /// Scrolling to a row or having the focus does not concern the rows.
+    fn is_unchanged_from(&self, previous: &dyn View) -> bool {
+        (previous.as_any().downcast_ref::<Self>()).is_some_and(|previous| {
+            Rc::ptr_eq(&self.shared, &previous.shared)
+                && Rc::ptr_eq(&self.rows, &previous.rows)
+                && Rc::ptr_eq(&self.columns, &previous.columns)
+        })
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1211,6 +1161,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Content<T, K> {
 
 struct ContentRenderObject<T, K> {
     shared: Rc<Shared<T, K>>,
+    enabled: bool,
     modifiers: KeyModifiers,
     size: Size,
 }
@@ -1269,7 +1220,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject
     }
 
     fn handle_event(&mut self, event: &Event, phase: Phase) -> bool {
-        if !matches!(phase, Phase::Target | Phase::Bubble) {
+        if !self.enabled || !matches!(phase, Phase::Target | Phase::Bubble) {
             return false;
         }
         match event {
@@ -1280,9 +1231,24 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject
                 ..
             }) => self.shared.press(*y as f32, self.modifiers, *click_count),
             Event::TouchGesture(TouchGesture::Tap { y, .. }) => {
-                self.shared.press(*y as f32, KeyModifiers::empty(), 1)
+                self.shared.press(*y as f32, KeyModifiers::empty(), 1) && {
+                    self.shared.release(false);
+                    true
+                }
             }
+            Event::Mouse(MouseEvent::ButtonReleased {
+                button: MouseButton::Left,
+                ..
+            }) => self.shared.release(false),
+            Event::Mouse(MouseEvent::ButtonCancelled { .. }) => self.shared.release(true),
             _ => false,
+        }
+    }
+
+    fn context_menu_opens(&self, point: Point) {
+        if let Some(row) = self.shared.row_at(point.y).filter(|_| self.enabled) {
+            let rows = self.shared.rows.borrow().clone();
+            self.shared.selector.prepare_menu(&*rows, row);
         }
     }
 
@@ -1302,77 +1268,9 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject
     fn render(&mut self) {}
 }
 
-/// Whether one row is selected. Reports changes to that alone, so a selection
-/// repaints the rows it changes and no others.
-#[derive(Clone)]
-struct RowSelection<K> {
-    selection: Selection<K>,
-    key: K,
-    selected: Arc<AtomicBool>,
-}
-
-impl<K: Ord + Clone + Send + 'static> RowSelection<K> {
-    fn new(selection: &Selection<K>, key: &K) -> Self {
-        Self {
-            selection: selection.clone(),
-            key: key.clone(),
-            selected: Arc::new(AtomicBool::new(selection.contains(key))),
-        }
-    }
-}
-
-impl<K: Ord + Clone + Send + 'static> Listenable for RowSelection<K> {
-    fn subscribe_any(&self, callback: Arc<dyn Fn() + Send + Sync>) -> SubscriptionId {
-        let changed = {
-            let selected = self.selected.clone();
-            move |now: bool| {
-                if selected.swap(now, Ordering::Relaxed) != now {
-                    callback();
-                }
-            }
-        };
-        let key = self.key.clone();
-        // The key is only read, in a callback that one thread at a time runs.
-        let key = crate::os::Mutex::new(key);
-        match &self.selection {
-            Selection::None => crate::state::generate_subscription_id(),
-            Selection::One(state) => {
-                let read = state.downgrade();
-                state.subscribe_any(Arc::new(move || {
-                    let key = key.lock();
-                    if let Some(now) = read.with(|selected| selected.as_ref() == Some(&*key)) {
-                        changed(now);
-                    }
-                }))
-            }
-            Selection::Many(state) => {
-                let read = state.downgrade();
-                state.subscribe_any(Arc::new(move || {
-                    let key = key.lock();
-                    if let Some(now) = read.with(|selected| selected.contains(&*key)) {
-                        changed(now);
-                    }
-                }))
-            }
-        }
-    }
-
-    fn unsubscribe(&self, id: SubscriptionId) -> bool {
-        match &self.selection {
-            Selection::None => false,
-            Selection::One(state) => state.unsubscribe(id),
-            Selection::Many(state) => state.unsubscribe(id),
-        }
-    }
-
-    fn invalidation_kind(&self) -> InvalidationKind {
-        InvalidationKind::SelfPaint
-    }
-}
-
 struct Row<T: 'static, K> {
     shared: Rc<Shared<T, K>>,
-    rows: Rc<Rows<T, K>>,
+    rows: Rc<Items<T, K>>,
     columns: Rc<[TableColumn<T>]>,
     row: usize,
     selected: RowSelection<K>,
@@ -1498,6 +1396,8 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for RowRen
             role: AccessibilityRole::Cell,
             actions: AccessibilityActions::NONE,
             selected: None,
+            disabled: false,
+            describe: None,
         });
         Some(info)
     }
@@ -1505,7 +1405,10 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for RowRen
     fn perform_accessibility_action(&mut self, _: u32, action: &AccessibilityAction) -> bool {
         let activate = *action == AccessibilityAction::Activate;
         if activate {
-            self.shared.select(self.row, KeyModifiers::empty());
+            let rows = self.shared.rows.borrow().clone();
+            self.shared
+                .selector
+                .choose(&*rows, self.row, KeyModifiers::empty());
         }
         activate
     }
@@ -1521,7 +1424,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for RowRen
                 (self.size.width - 6.0).max(0.0),
                 (self.size.height - 2.0).max(0.0),
             );
-            let color = style::selected_item_surface(palette.primary(), palette.background());
+            let color = style::selected_item_tint(palette.primary());
             style::item_highlight(ctx, rect, color);
         }
         true

@@ -174,6 +174,7 @@ pub use state::{
 pub use system_preferences::{ReduceMotion, SystemPreferences, update_system_preferences};
 pub use view::{View, ViewExt, ViewKey};
 pub use views::AnyView;
+pub use views::Refreshable;
 pub use views::modifiers::{
     AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, AspectRatio,
     Background, Border, Clip, ContentMode, Focusable, Frame, OffsetView, OnKey, OnMouseButton,
@@ -184,7 +185,7 @@ pub use views::{
     Drawing, GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource,
     ListView, ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility,
     Select, SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle,
-    TabView, Table, TableColumn, TableSort, Toast, ToastTone, Toggle, VectorImageData,
+    TabView, Table, TableColumn, TableSort, Toast, ToastTone, Toggle, TreeView, VectorImageData,
     VectorTriangle, VerticalSizeClass, WindowSizeClass,
 };
 pub use views::{
@@ -209,6 +210,7 @@ pub use views::{
 };
 pub use views::{ImageError, ImagePhase, ImagePhases};
 pub use views::{Markdown, MarkdownView, RichText, TextAlignment, TextSelectionEnabled, TextSpan};
+pub use views::{SwipeAction, SwipeActions, SwipeActionsView};
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
 
 pub use scarlet_ui_macros::preview;
@@ -283,8 +285,8 @@ pub mod prelude {
         HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
         ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select,
         SelectStyle, Slider, TabBarPlacement, TabBarPosition, TabItem, TabPane, TabStyle, TabView,
-        Table, TableColumn, TableSort, Toggle, VectorImageData, VectorTriangle, VerticalSizeClass,
-        WindowSizeClass,
+        Table, TableColumn, TableSort, Toggle, TreeView, VectorImageData, VectorTriangle,
+        VerticalSizeClass, WindowSizeClass,
     };
     pub use crate::views::{
         Button, ChromeStyle, Either, Either3, Either4, Either5, Either6, ElevationRole, FlowStack,
@@ -303,6 +305,7 @@ pub mod prelude {
         WrapMode,
     };
     pub use crate::views::{Menu, MenuAction, MenuBar, MenuItem, MenuItemContent};
+    pub use crate::views::{SwipeAction, SwipeActions};
     pub use crate::views::{
         TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width,
     };

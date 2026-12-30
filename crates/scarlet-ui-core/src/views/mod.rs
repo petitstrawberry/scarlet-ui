@@ -23,6 +23,8 @@ mod keyed;
 mod lazy_vstack;
 mod list;
 mod list_end;
+#[cfg(test)]
+mod list_host;
 mod markdown;
 pub mod menu;
 pub(crate) mod modal;
@@ -37,17 +39,22 @@ mod reaction;
 #[cfg(test)]
 pub(crate) mod rebuilt;
 mod rectangle;
+mod refresh;
 mod reorder;
 mod rich_text;
 mod scroll;
 mod search_field;
+pub(crate) mod section_headers;
 mod select;
+mod selection;
 mod selection_keys;
+mod several;
 mod slider;
 mod spacer;
 mod split;
 pub(crate) mod style;
 pub(crate) mod surface;
+mod swipe;
 mod tab;
 mod tab_pane;
 mod table;
@@ -60,6 +67,7 @@ mod text_selection;
 pub mod text_view;
 mod toast;
 mod toggle;
+mod tree;
 mod window;
 
 pub use adaptive::{HorizontalSizeClass, VerticalSizeClass, WindowSizeClass};
@@ -96,6 +104,7 @@ pub use navigation::{
 pub use number_field::NumberField;
 pub use progress::{ProgressView, ProgressViewRenderObject};
 pub use rectangle::{Rectangle, RectangleRenderObject};
+pub use refresh::Refreshable;
 pub(crate) use rich_text::{LinkRenderObject, RichTextRenderObject};
 pub use rich_text::{RichText, TextAlignment, TextSpan};
 pub use scroll::{
@@ -107,6 +116,7 @@ pub use slider::{Slider, SliderRenderObject};
 pub use spacer::{Spacer, SpacerRenderObject};
 pub use split::{SplitAxis, SplitAxisPolicy, SplitView, SplitViewRenderObject};
 pub use surface::{ChromeStyle, ElevationRole, GlassMaterial, Surface, SurfaceRole, SurfaceStyle};
+pub use swipe::{SwipeAction, SwipeActions, SwipeActionsView};
 pub use tab::{TabBarPlacement, TabBarPosition, TabItem, TabStyle, TabView, TabViewRenderObject};
 pub use tab_pane::TabPane;
 pub use table::{Table, TableColumn, TableSort};
@@ -126,6 +136,7 @@ pub use text_view::{
 };
 pub use toast::{Toast, ToastTone};
 pub use toggle::{Toggle, ToggleRenderObject};
+pub use tree::TreeView;
 pub(crate) use window::WindowBackdrop;
 pub use window::window_type;
 pub use window::{

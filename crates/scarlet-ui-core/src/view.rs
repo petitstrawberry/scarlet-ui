@@ -270,6 +270,19 @@ pub trait ViewExt: View {
         crate::views::modifiers::TransitionView::new(self, transition)
     }
 
+    /// Have commands beside a row that appear when a finger or two on a trackpad
+    /// push it aside. A right-click menu offers the same commands, and so does
+    /// assistive technology.
+    fn swipe_actions(
+        self,
+        actions: crate::views::SwipeActions,
+    ) -> crate::views::SwipeActionsView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        crate::views::SwipeActionsView::new(self, actions)
+    }
+
     /// Attach a right-click menu, preserving the wrapped view's layout and focus.
     /// Commands use the same callbacks, enabled states and separators as [`crate::views::Menu`].
     fn context_menu(self, menu: crate::views::Menu) -> crate::views::modifiers::ContextMenu<Self>

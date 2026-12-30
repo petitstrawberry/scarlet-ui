@@ -492,6 +492,28 @@ mod integration_tests {
         assert!(!pipeline.context_menu_swallow_release);
     }
 
+    #[test]
+    fn the_closest_menu_opens() {
+        let menu = |title| Menu::new(vec![MenuItemContent::new(title)]);
+        let inner = Rectangle::new().fill(Color::BLUE).frame(100., 100.);
+        let view = inner.context_menu(menu("Inner")).padding(50.0);
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_root(view.context_menu(menu("Outer")).create_element());
+        pipeline.layout_initial();
+        for (at, title) in [(60, "Inner"), (10, "Outer")] {
+            pipeline.handle_event(&Event::Mouse(MouseEvent::ButtonPressed {
+                button: MouseButton::Right,
+                x: at,
+                y: at,
+                click_count: 1,
+            }));
+            assert!(pipeline.context_menu_is_open());
+            let nodes = pipeline.accessibility_tree().nodes;
+            assert!(nodes.iter().any(|node| node.properties.label == title));
+            pipeline.close_context_menu();
+        }
+    }
+
     fn window() -> RenderingPipeline {
         let mut pipeline = RenderingPipeline::new();
         let blue = Rectangle::new().fill(Color::BLUE);
