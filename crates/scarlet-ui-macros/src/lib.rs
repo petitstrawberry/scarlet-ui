@@ -39,7 +39,7 @@ use syn::{
 ///
 /// This macro generates:
 /// - `impl View for CounterApp` - collects listenables and creates ComponentElement when a body is specified
-/// - `impl Default for CounterApp` - auto-initializes State fields with auto-generated StateId,
+/// - `impl Default for CounterApp` - gives every State the default value and an id of its own,
 ///   if every field is a State
 ///
 /// A component can also take values from its parent, including a `Binding` to a
@@ -213,7 +213,7 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
             Err(error) => return error.into_compile_error().into(),
         }
     }
-    let (state_fields, state_indices) = extract_state_fields_with_indices(fields);
+    let state_fields = extract_state_fields(fields);
 
     // Generate code to collect State and Binding fields
     let collect_state_fields: std::vec::Vec<proc_macro2::TokenStream> = listenable_fields
@@ -226,18 +226,12 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
         })
         .collect();
 
-    // Generate Default implementation that initializes State fields with auto-generated StateId
-    let default_init: std::vec::Vec<proc_macro2::TokenStream> = state_indices
+    // Every value gets states of its own, with new ids
+    let default_init: std::vec::Vec<proc_macro2::TokenStream> = state_fields
         .iter()
-        .zip(state_fields.iter())
-        .map(|(idx, field_name)| {
-            let field_ident = quote::format_ident!("{}", field_name);
-            let idx_as_u32 = *idx as u32;
-            // Use State::initial for types with Default (State<T> inner type)
+        .map(|field_name| {
             quote! {
-                #field_ident: ::scarlet_ui::state::State::initial(
-                    ::scarlet_ui::state::StateId::new(#idx_as_u32)
-                ),
+                #field_name: ::core::default::Default::default(),
             }
         })
         .collect();
@@ -489,15 +483,6 @@ fn extract_state_fields(fields: &Fields) -> Punctuated<syn::Ident, syn::token::C
     }
 
     state_fields
-}
-
-/// Extract field names and indices for State<T> fields (with auto-incrementing IDs)
-fn extract_state_fields_with_indices(
-    fields: &Fields,
-) -> (Punctuated<syn::Ident, syn::token::Comma>, Vec<usize>) {
-    let state_fields = extract_state_fields(fields);
-    let state_indices = (0..state_fields.len()).collect();
-    (state_fields, state_indices)
 }
 
 /// Check if a type has one of the names, whether or not it is written with its
