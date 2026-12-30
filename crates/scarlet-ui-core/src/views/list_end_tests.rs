@@ -73,8 +73,7 @@ impl Host {
     fn scroll(&mut self, by: i32) {
         self.0.handle_event(&Event::Mouse(MouseEvent::Wheel {
             delta_x: 0,
-            // Four counts of a trackpad are one pixel.
-            delta_y: -4 * by,
+            delta_y: -by,
             x: 20,
             // Below the titles of a table.
             y: 50,

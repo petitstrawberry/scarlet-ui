@@ -640,7 +640,7 @@ mod tests {
         pipeline.render();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
             delta_x: 0,
-            delta_y: -1600,
+            delta_y: -400,
             x: 100,
             y: 400,
             phase: WheelPhase::Moved,
@@ -691,7 +691,7 @@ mod tests {
         pipeline.render();
         let id = find_scroll_id(pipeline.element_tree().root().unwrap()).unwrap();
         pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            delta_x: -1600,
+            delta_x: -400,
             delta_y: 0,
             x: 400,
             y: 50,
