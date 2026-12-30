@@ -894,6 +894,60 @@ impl DropArea {
     }
 }
 
+/// A square that is dragged about. Holding it changes its color, and clicking
+/// it twice puts it back.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct MovableSquare {
+    at: State<Offset>,
+    before: State<Offset>,
+    marked: State<bool>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl MovableSquare {
+    const SIDE: f32 = 64.0;
+    const HEIGHT: f32 = 140.0;
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let (at, before) = (self.at.clone(), self.before.clone());
+        let (home, marked) = (self.at.clone(), self.marked.clone());
+        let most = Offset::new(self.width - Self::SIDE, Self::HEIGHT - Self::SIDE);
+        let color = if marked.get() {
+            SystemColor::Success
+        } else {
+            SystemColor::Primary
+        };
+        Surface::new(
+            Rectangle::new()
+                .fill(color)
+                .corner_radius(12.0)
+                .frame(Self::SIDE, Self::SIDE)
+                .on_drag_gesture(DragGesture::new(), move |drag| match drag.phase {
+                    GesturePhase::Started => before.set(at.get()),
+                    GesturePhase::Cancelled => at.set(before.get()),
+                    _ => {
+                        let (from, by) = (before.get(), drag.translation);
+                        at.set(Offset::new(
+                            (from.dx + by.dx).clamp(0.0, most.dx),
+                            (from.dy + by.dy).clamp(0.0, most.dy),
+                        ));
+                    }
+                })
+                .on_tap_gesture(2, move |_| home.set(Offset::new(0.0, 0.0)))
+                .on_long_press_gesture(LongPressGesture::new(), move |_| {
+                    marked.update(|marked| *marked = !*marked);
+                })
+                .offset(self.at.get().dx, self.at.get().dy)
+                .frame(self.width, Self::HEIGHT)
+                .content_alignment(Alignment::TopLeading),
+            SurfaceRole::Section,
+        )
+        .corner_radius(12.0)
+    }
+}
+
 /// Asks the desktop or the browser for a notification and for attention.
 #[derive(View, Clone)]
 #[view(body = content)]
@@ -1222,6 +1276,9 @@ pub(crate) struct WidgetFactory {
     cards: State<Vec<Card>>,
     dragged_card: State<Option<&'static str>>,
     dropped: State<Dropped>,
+    square_at: State<Offset>,
+    square_before: State<Offset>,
+    square_marked: State<bool>,
     notified: State<String>,
     order: State<Order>,
     toasts: State<Vec<Toast>>,
@@ -1280,6 +1337,9 @@ impl WidgetFactory {
             cards: State::new(StateId::new(42), CARDS.to_vec()),
             dragged_card: State::new(StateId::new(43), None),
             dropped: State::new(StateId::new(49), Dropped::default()),
+            square_at: State::new(StateId::new(126), Offset::new(0.0, 0.0)),
+            square_before: State::new(StateId::new(127), Offset::new(0.0, 0.0)),
+            square_marked: State::new(StateId::new(128), false),
             notified: State::new(StateId::new(50), String::new()),
             order: State::new(
                 StateId::new(44),
@@ -2086,6 +2146,15 @@ impl WidgetFactory {
                     cards: self.cards.clone(),
                     dragged: self.dragged_card.clone(),
                     width: self.demo_width(480.0),
+                },
+            ),
+            self.row_top(
+                "Gestures",
+                MovableSquare {
+                    at: self.square_at.clone(),
+                    before: self.square_before.clone(),
+                    marked: self.square_marked.clone(),
+                    width: self.demo_width(320.0),
                 },
             ),
             self.row_top(
