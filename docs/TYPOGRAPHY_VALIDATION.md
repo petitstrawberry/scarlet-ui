@@ -53,6 +53,13 @@ Initial font discovery publishes the font and its completed-attempt flag under
 one lock, so concurrent layout cannot cache temporary no-font metrics while
 the primary font is still loading.
 
+A font that discovery finds is used where it is mapped into memory, without a
+copy. Only the parts that are used are read, and a font that is removed, or
+replaced by a new file of the same name, goes on being drawn as it was. A font
+file must not be written over in place while an application uses it: glyphs can
+come out wrong, and the process can end if the file gets shorter. Scarlet's fonts
+are read into memory once, and nothing that happens to the file later matters.
+
 ## Measured result
 
 With Mplus 1 as primary and Noto Sans CJK JP, Noto Sans Symbols 2 and

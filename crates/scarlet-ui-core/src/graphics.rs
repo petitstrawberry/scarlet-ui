@@ -18,14 +18,13 @@ pub use variants::{FontVariant, FontWeight, set_default_font_variant};
 
 use ab_glyph::{Font, FontArc, Glyph, InvalidFont, PxScale, PxScaleFont, ScaleFont, point};
 
-#[cfg(not(target_arch = "wasm32"))]
-use ab_glyph::FontVec;
-
 use crate::buffer::Buffer;
 use crate::color::Color;
 use crate::geometry::Rect;
 use crate::os::Mutex;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod font_data;
 #[cfg(not(target_arch = "wasm32"))]
 mod font_discovery;
 
@@ -573,11 +572,12 @@ impl FontFace {
         Ok(Self::from_font(FontArc::try_from_vec(bytes)?, 0))
     }
     #[cfg(not(target_arch = "wasm32"))]
-    fn from_collection(bytes: Vec<u8>, index: u32) -> Result<Self, InvalidFont> {
-        Ok(Self::from_font(
-            FontArc::new(FontVec::try_from_vec_and_index(bytes, index)?),
-            index,
-        ))
+    fn from_collection(
+        data: impl Into<fontique::Blob<u8>>,
+        index: u32,
+    ) -> Result<Self, InvalidFont> {
+        let font = font_data::font_from_blob(data.into(), index)?;
+        Ok(Self::from_font(font, index))
     }
 }
 
@@ -643,6 +643,9 @@ impl FontStack {
 
     /// Resolve an installed family into an independent stack. Does not change UI fonts.
     /// Font discovery performs I/O; call this outside the rendering/event thread.
+    ///
+    /// The font is read from its file as it is used, so the file must not be
+    /// written over in place meanwhile. Removing or replacing it does no harm.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_system_family(family: &str) -> Result<Option<Self>, InvalidFont> {
         FontDiscovery::new()
@@ -871,7 +874,7 @@ fn load_fonts_from_rootfs() {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn discovered_font_ref(font: DiscoveredFont) -> Result<FontFace, InvalidFont> {
-    let mut face = FontFace::from_collection(font.bytes, font.index)?;
+    let mut face = FontFace::from_collection(font.data, font.index)?;
     face.source = Some(font.source);
     Ok(face)
 }

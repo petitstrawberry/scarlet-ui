@@ -8,10 +8,8 @@ use alloc::vec::Vec;
 use std::path::Path;
 use std::path::PathBuf;
 
-#[cfg(target_os = "scarlet")]
-use fontique::Blob;
 use fontique::{
-    Attributes, Collection, CollectionOptions, FallbackKey, FamilyId, FontStyle, FontWeight,
+    Attributes, Blob, Collection, CollectionOptions, FallbackKey, FamilyId, FontStyle, FontWeight,
     FontWidth, GenericFamily, QueryStatus, Script, SourceCache,
 };
 use unicode_script::UnicodeScript;
@@ -19,9 +17,9 @@ use unicode_script::UnicodeScript;
 /// An installed font: its family and its place in it.
 pub(super) type FontSource = (FamilyId, usize);
 
-/// Owned font data selected for a character.
+/// Font data selected for a character, shared with the font library.
 pub(super) struct DiscoveredFont {
-    pub(super) bytes: Vec<u8>,
+    pub(super) data: Blob<u8>,
     pub(super) index: u32,
     pub(super) source: FontSource,
     pub(super) is_bold: bool,
@@ -72,7 +70,7 @@ impl FontDiscovery {
                 return QueryStatus::Continue;
             }
             selected = Some(DiscoveredFont {
-                bytes: font.blob.as_ref().to_vec(),
+                data: font.blob.clone(),
                 index: font.index,
                 source: font.family,
                 is_bold: false,
@@ -120,17 +118,17 @@ impl FontDiscovery {
             if source.is_none() && !has_drawable_glyph(font.blob.as_ref(), font.index, 'M') {
                 return QueryStatus::Continue;
             }
-            selected = Some((font.family, font.blob.as_ref().to_vec(), font.index));
+            selected = Some((font.family, font.blob.clone(), font.index));
             QueryStatus::Stop
         });
         drop(query);
-        let (source, bytes, index) = selected?;
+        let (source, data, index) = selected?;
         // Outlines are drawn without variations, so what counts is the face
         // as it is, not what its axes could make of it.
         let family = self.collection.family(source.0)?;
         let info = family.fonts().get(source.1)?;
         Some(DiscoveredFont {
-            bytes,
+            data,
             index,
             source,
             is_bold: info.weight().value() >= 600.0,
@@ -138,7 +136,7 @@ impl FontDiscovery {
         })
     }
 
-    /// Select and own a font face that contains `ch`.
+    /// Select a font face that contains `ch`.
     pub(super) fn font_for_char(&mut self, ch: char) -> Option<DiscoveredFont> {
         if self.unresolved_chars.contains(&ch) {
             return None;
@@ -168,18 +166,18 @@ impl FontDiscovery {
                 {
                     return QueryStatus::Continue;
                 }
-                selected = Some((font.family, font.blob.as_ref().to_vec(), font.index));
+                selected = Some((font.family, font.blob.clone(), font.index));
                 QueryStatus::Stop
             });
         }
 
-        let Some((source, bytes, index)) = selected else {
+        let Some((source, data, index)) = selected else {
             self.unresolved_chars.push(ch);
             return None;
         };
         self.loaded_faces.push(source);
         Some(DiscoveredFont {
-            bytes,
+            data,
             index,
             source,
             is_bold: false,
@@ -324,6 +322,103 @@ fn register_scarlet_generic_families(collection: &mut Collection) {
     }
 }
 
+#[cfg(all(test, unix, not(target_os = "scarlet")))]
+mod mapped_font_tests {
+    use ab_glyph::Font as _;
+
+    use super::super::{FontStack, FontVariant, discovered_font_ref, next_font_stack_id};
+    use super::*;
+
+    /// A copy of a fixture in a directory of its own, removed at the end.
+    struct Installed(PathBuf);
+    impl Installed {
+        fn new(name: &str) -> Self {
+            let directory =
+                std::env::temp_dir().join(format!("scarlet-ui-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&directory).unwrap();
+            let bytes = include_bytes!("../testing/fonts/metrics-primary.ttf");
+            std::fs::write(directory.join("font.ttf"), bytes).unwrap();
+            Self(directory)
+        }
+        fn file(&self) -> PathBuf {
+            self.0.join("font.ttf")
+        }
+        /// Discovery that knows this font alone.
+        fn discovery(&self) -> FontDiscovery {
+            let mut collection = Collection::new(CollectionOptions {
+                shared: false,
+                system_fonts: false,
+            });
+            collection.load_fonts_from_paths([self.file()]);
+            let family = collection.family_id("metrics-primary").unwrap();
+            collection.append_generic_families(GenericFamily::SansSerif, [family].into_iter());
+            FontDiscovery {
+                collection,
+                source_cache: SourceCache::default(),
+                loaded_faces: Vec::new(),
+                unresolved_chars: Vec::new(),
+            }
+        }
+    }
+    impl Drop for Installed {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn stack(font: DiscoveredFont) -> FontStack {
+        FontStack {
+            primary: discovered_font_ref(font).unwrap(),
+            fallbacks: Vec::new(),
+            variant: FontVariant::default(),
+            cache_id: next_font_stack_id(),
+        }
+    }
+
+    #[test]
+    fn a_font_that_is_found_is_used_where_it_is_mapped() {
+        let installed = Installed::new("mapped");
+        let mut discovery = installed.discovery();
+        // Discovery has the file mapped once, whatever a font is found for.
+        let found = discovery.font_for_char('A').unwrap();
+        let address = found.data.as_ref().as_ptr();
+        let map = found.data.downgrade();
+        // As if another face of the family asked for the closest one.
+        let other = Some((found.source.0, found.source.1 + 1));
+        let by_char = stack(found);
+        let variant = stack(discovery.font_for_variant(other, 400, false).unwrap());
+        for stack in [&by_char, &variant] {
+            assert_eq!(stack.primary.font_data().as_ptr(), address);
+        }
+        drop((discovery, by_char));
+        assert!(map.upgrade().is_some());
+        drop(variant);
+        assert!(map.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_font_that_is_replaced_or_removed_is_drawn_as_it_was() {
+        let installed = Installed::new("replaced");
+        let bytes = include_bytes!("../testing/fonts/metrics-primary.ttf");
+        let expected = FontStack::new(bytes).unwrap();
+        let draw = |stack: &FontStack, text| {
+            super::super::rasterize_text_with_font_stack(text, 20., 1000, stack)
+                .into_iter()
+                .map(|glyph| (glyph.x, glyph.y, glyph.mask))
+                .collect::<Vec<_>>()
+        };
+        let stack = stack(installed.discovery().font_for_char('A').unwrap());
+
+        let next = installed.0.join("next.ttf");
+        std::fs::write(&next, [0; 16]).unwrap();
+        std::fs::rename(next, installed.file()).unwrap();
+        assert_eq!(draw(&stack, "AV"), draw(&expected, "AV"));
+
+        std::fs::remove_file(installed.file()).unwrap();
+        assert_eq!(draw(&stack, "日W"), draw(&expected, "日W"));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ab_glyph::{Font as _, FontRef};
@@ -337,7 +432,7 @@ mod tests {
         let font = discovery
             .font_for_char('日')
             .expect("macOS should expose a Japanese system fallback font");
-        let font = FontRef::try_from_slice_and_index(&font.bytes, font.index)
+        let font = FontRef::try_from_slice_and_index(font.data.as_ref(), font.index)
             .expect("the discovered system font should be valid");
         assert_ne!(font.glyph_id('日').0, 0);
     }
