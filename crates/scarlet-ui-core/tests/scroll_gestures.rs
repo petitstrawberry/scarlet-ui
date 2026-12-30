@@ -254,3 +254,16 @@ fn content_is_shown_on_whole_pixels_and_no_distance_gets_lost() {
         }
     }
 }
+
+#[test]
+fn a_view_does_not_keep_a_gesture_whose_end_got_lost() {
+    let (list, content) = list_in_a_page();
+    let page = ScrollView::new(content);
+    let mut pipeline = pipeline(page.clone());
+    let source = ScrollSource::Trackpad;
+    pipeline.handle_event(&wheel((0.0, 0.0), 80.0, WheelPhase::Started, source));
+    pipeline.handle_event(&wheel((0.0, -200.0), 80.0, WheelPhase::Moved, source));
+    assert_eq!(offset(&pipeline, &list).1, 140.0);
+    swipe(&mut pipeline, 80.0, &[-10.0; 2]);
+    assert_eq!(offset(&pipeline, &page).1, 20.0);
+}

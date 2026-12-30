@@ -1086,7 +1086,8 @@ impl EventDispatcher {
             }
         }
         let handled = self.dispatch_mouse(element_tree, &part);
-        if self.wheel_target.is_some() {
+        // Those who take events on the way to the target are no target themselves.
+        if handled || self.wheel_target.is_some() {
             self.wheel_untaken = [0.0; 2];
         }
         self.wheel_last_event = (!finished).then(|| (Instant::now(), place));
@@ -1491,12 +1492,14 @@ impl EventDispatcher {
                     crate::logln!("[Wheel] lock target={:?}", id);
                 }
             }
-            // At its end a view keeps the gesture, unless the pointer has left it.
+            // At its end a view keeps the gesture, unless the pointer has left it. Not
+            // the next one as well, if the end of this one got lost.
             if uses_wheel_capture
                 && wheel_target_reused
                 && !handled
-                && !(self.hit_test_with_path_ids(element_tree, point))
-                    .is_some_and(|hit_path| hit_path.contains(&target_id))
+                && (Self::wheel_phase_started(event)
+                    || !(self.hit_test_with_path_ids(element_tree, point))
+                        .is_some_and(|hit_path| hit_path.contains(&target_id)))
             {
                 if crate::debug::wheel_log_enabled() {
                     crate::logln!("[Wheel] release stale-unhandled target={:?}", target_id);
@@ -2332,6 +2335,16 @@ impl EventDispatcher {
             event,
             crate::event::MouseEvent::Wheel {
                 phase: crate::event::WheelPhase::Ended | crate::event::WheelPhase::Cancelled,
+                ..
+            }
+        )
+    }
+
+    fn wheel_phase_started(event: &crate::event::MouseEvent) -> bool {
+        matches!(
+            event,
+            crate::event::MouseEvent::Wheel {
+                phase: crate::event::WheelPhase::Started,
                 ..
             }
         )
