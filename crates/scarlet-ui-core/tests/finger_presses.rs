@@ -324,3 +324,37 @@ fn a_title_and_an_edge_of_a_column() {
         looks_like_the_mouse(view(), &held, at);
     }
 }
+
+#[test]
+fn a_button_of_a_swiped_row() {
+    let ran = state(0);
+    let row = Rectangle::new().fill(Color::rgb(40, 120, 200));
+    let action = SwipeAction::new("Move", {
+        let ran = ran.clone();
+        move || ran.set(ran.get() + 1)
+    });
+    let view = (row.swipe_actions(SwipeActions::new().trailing([action]))).frame(260.0, 40.0);
+    let at = Point::new(260.0, 40.0);
+    let mut host = Host::new(view);
+    let shut = host.rest();
+    host.touch(TouchPhase::Down, Point::new(200.0, 40.0));
+    for step in 1..=5 {
+        let to = Point::new(200.0 - 14.0 * step as f32, 40.0);
+        host.touch(TouchPhase::Move, to);
+    }
+    let open = host.finger(TouchPhase::Up, Point::new(130.0, 40.0));
+    assert!(difference(&open, &shut).is_some());
+
+    let held = host.finger(TouchPhase::Down, at);
+    assert!(difference(&held, &open).is_some(), "a finger shows");
+    let cancelled = host.finger(TouchPhase::Cancel, at);
+    assert_eq!(difference(&cancelled, &open), None);
+    // The same as with the mouse, which moves on to end it without a click.
+    assert_eq!(difference(&host.press_mouse(at), &held), None);
+    host.release_mouse(AWAY);
+    host.move_mouse(AWAY);
+    assert_eq!(ran.get(), 0);
+    let tapped = host.tap(at);
+    assert_eq!(ran.get(), 1);
+    assert_eq!(difference(&tapped, &shut), None);
+}

@@ -11,7 +11,7 @@ use crate::element::{
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
     Event, GesturePhase, MouseButton, MouseEvent, Phase, ScrollSource, TouchDragAxis, TouchGesture,
-    WheelPhase,
+    TouchPhase, WheelPhase,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -154,11 +154,16 @@ impl<V: View + Clone> View for SwipeActionsView<V> {
                 offset: AnimatedValue::new(0.0),
                 gesture: None,
                 pressed: None,
+                touched: None,
                 size: Size::ZERO,
             },
             |object, view| {
                 object.actions = view.actions.clone();
                 object.enabled = IsEnabled::current();
+                if !object.enabled {
+                    // Nobody will hear of the release.
+                    object.let_go();
+                }
                 if !object.enabled {
                     object.settle(0.0);
                 } else if let Some(open) = object.moved_open_offset() {
@@ -206,6 +211,8 @@ pub(crate) struct SwipeRenderObject {
     gesture: Option<Gesture>,
     /// The button under a mouse button that is held.
     pressed: Option<usize>,
+    /// The button under a finger.
+    touched: Option<(u64, usize)>,
     size: Size,
 }
 
@@ -248,15 +255,20 @@ impl SwipeRenderObject {
         self.offset.value() == 0.0 && !self.is_open()
     }
 
+    fn let_go(&mut self) {
+        self.pressed = None;
+        self.touched = None;
+    }
+
     fn settle(&mut self, target: f32) {
         self.gesture = None;
-        self.pressed = None;
+        self.let_go();
         motion::move_to(&mut self.offset, target, Some(SETTLE));
     }
 
     fn begin(&mut self, by: Pusher) {
         let offset = self.offset.value();
-        self.pressed = None;
+        self.let_go();
         self.gesture = Some(Gesture {
             by,
             offset,
@@ -319,7 +331,7 @@ impl SwipeRenderObject {
         if action.destructive {
             // Another item is probably going to take this place.
             self.gesture = None;
-            self.pressed = None;
+            self.let_go();
             self.offset = AnimatedValue::new(0.0);
         } else {
             self.settle(0.0);
@@ -516,7 +528,22 @@ impl ElementRenderObject for SwipeRenderObject {
             }
             // The row has nothing to do with the rest while it is aside.
             _ if !is_open || phase == Phase::Bubble => false,
-            Event::Touch(_) => true,
+            Event::Touch(change) => {
+                match change.phase {
+                    TouchPhase::Down if self.touched.is_none() => {
+                        let button = self.button_at(change.x, change.y);
+                        self.touched = button.map(|button| (change.id, button));
+                    }
+                    TouchPhase::Up | TouchPhase::Cancel => {
+                        self.touched.take_if(|(id, _)| *id == change.id);
+                    }
+                    _ => {}
+                }
+                true
+            }
+            Event::TouchGesture(TouchGesture::CancelPress { id }) => {
+                self.touched.take_if(|(by, _)| by == id).is_some()
+            }
             Event::TouchGesture(TouchGesture::Tap { x, y, .. }) => {
                 self.click(self.button_at(*x, *y));
                 true
@@ -589,7 +616,8 @@ impl ElementRenderObject for SwipeRenderObject {
             let radius = style::radius_for(rect, style::metrics().control_radius);
             ctx.fill_rounded_rect(rect, radius, fill);
             let label = legible_on(fill);
-            if self.pressed == Some(index) {
+            let is_touched = self.touched.is_some_and(|(_, button)| button == index);
+            if is_touched || self.pressed == Some(index) {
                 ctx.fill_rounded_rect(rect, radius, label.with_opacity(0.18));
             }
             // It is uncovered with its button.
