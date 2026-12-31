@@ -868,6 +868,7 @@ impl RenderingPipeline {
         }
         let size = self.window_size;
         let scale = self.scale_milli;
+        let window = Space::of_pictures(scale);
         let creating_renderer = self.paint_renderer.is_none();
         let has_paint_extensions = self.scene_has_extensions;
         let deferred_window_backdrop = self.deferred_window_backdrop();
@@ -958,6 +959,7 @@ impl RenderingPipeline {
         let mut has_dirty_rects = !force_full;
         if has_dirty_rects {
             Self::paint_dirty_rects_into(
+                window,
                 &self.element_tree,
                 &self.last_paint_bounds,
                 &self.dirty_scratch.ids,
@@ -1089,7 +1091,7 @@ impl RenderingPipeline {
         self.paint_background_color = Some(background_color);
         self.last_paint_bounds.clear();
         if let Some(root) = self.element_tree.root() {
-            Self::collect_paint_bounds(root, Space::WINDOW, None, &mut self.last_paint_bounds);
+            Self::collect_paint_bounds(root, window, None, &mut self.last_paint_bounds);
         }
 
         // Rebuilt/clipped views can paint commands while dirtying no visible
@@ -1226,6 +1228,7 @@ impl RenderingPipeline {
             self.paint_damage = None;
         } else {
             Self::paint_dirty_rects_into(
+                Space::WINDOW,
                 &self.element_tree,
                 &self.last_paint_bounds,
                 &self.dirty_scratch.ids,
@@ -1536,6 +1539,7 @@ impl RenderingPipeline {
             }
             return false;
         };
+        let window = Space::of_pictures(self.scale_milli);
         self.dirty_scratch.rects.clear();
         for index in 0..self.dirty_scratch.ids.len() {
             self.dirty_scratch.path.clear();
@@ -1565,9 +1569,11 @@ impl RenderingPipeline {
                 }
                 return false;
             }
-            if let Some(current_bounds) =
-                Self::element_paint_bounds_for_path(&self.element_tree, &self.dirty_scratch.path)
-            {
+            if let Some(current_bounds) = Self::element_paint_bounds_for_path(
+                window,
+                &self.element_tree,
+                &self.dirty_scratch.path,
+            ) {
                 self.dirty_scratch.rects.push(current_bounds);
             }
             if let Some(old_bounds) = self.last_paint_bounds.get(&dirty_id)
@@ -1670,6 +1676,7 @@ impl RenderingPipeline {
         self.only_resized = false;
         self.paint_background_color = Some(background_color);
         Self::update_paint_bounds_for_ids(
+            window,
             &self.element_tree,
             &self.dirty_scratch.ids,
             &mut self.dirty_scratch.path,
@@ -3329,6 +3336,7 @@ impl RenderingPipeline {
     }
 
     fn paint_dirty_rects_into(
+        window: Space,
         element_tree: &crate::element::ElementTree,
         last_paint_bounds: &BTreeMap<ElementId, Rect>,
         dirty_ids: &[ElementId],
@@ -3347,7 +3355,7 @@ impl RenderingPipeline {
             if let Some(root) = element_tree.root() {
                 Self::collect_dirty_paint_rects(
                     root,
-                    Space::WINDOW,
+                    window,
                     None,
                     dirty_ids,
                     self_paint_ids,
@@ -3369,9 +3377,9 @@ impl RenderingPipeline {
                     .element_and_absolute_origin_for_path(path_scratch)
                     .is_some_and(|(element, _)| Self::has_self_paint_bounds(element));
             let current_bounds = if self_paint_only {
-                Self::element_self_paint_bounds_for_path(element_tree, path_scratch)
+                Self::element_self_paint_bounds_for_path(window, element_tree, path_scratch)
             } else {
-                Self::element_paint_bounds_for_path(element_tree, path_scratch)
+                Self::element_paint_bounds_for_path(window, element_tree, path_scratch)
             };
             if let Some(current_bounds) = current_bounds {
                 rects.push(current_bounds);
@@ -3516,6 +3524,7 @@ impl RenderingPipeline {
     }
 
     fn element_paint_bounds_for_path(
+        window: Space,
         element_tree: &crate::element::ElementTree,
         path: &[ElementId],
     ) -> Option<Rect> {
@@ -3523,7 +3532,7 @@ impl RenderingPipeline {
             .find_element(*path.last()?)
             .is_some_and(Self::shows_select_popup);
         let mut element = element_tree.root()?;
-        let mut around = Space::WINDOW;
+        let mut around = window;
         let mut active_clip = None;
 
         for (index, id) in path.iter().copied().enumerate() {
@@ -3556,6 +3565,7 @@ impl RenderingPipeline {
     }
 
     fn element_self_paint_bounds_for_path(
+        window: Space,
         element_tree: &crate::element::ElementTree,
         path: &[ElementId],
     ) -> Option<Rect> {
@@ -3563,7 +3573,7 @@ impl RenderingPipeline {
             .find_element(*path.last()?)
             .is_some_and(Self::shows_select_popup);
         let mut element = element_tree.root()?;
-        let mut around = Space::WINDOW;
+        let mut around = window;
         let mut active_clip = None;
 
         for (index, id) in path.iter().copied().enumerate() {
@@ -3625,6 +3635,7 @@ impl RenderingPipeline {
     }
 
     fn update_paint_bounds_for_ids(
+        window: Space,
         element_tree: &crate::element::ElementTree,
         ids: &[ElementId],
         path_scratch: &mut Vec<ElementId>,
@@ -3635,12 +3646,14 @@ impl RenderingPipeline {
             if !element_tree.find_path_ids_into(*id, path_scratch) {
                 continue;
             }
-            let visible_bounds = Self::element_paint_bounds_for_path(element_tree, path_scratch)
-                .or_else(|| {
-                    element_tree
-                        .element_and_absolute_origin_for_path(path_scratch)
-                        .map(|(_, origin)| Rect::from_xywh(origin.x, origin.y, 0.0, 0.0))
-                });
+            let visible_bounds =
+                Self::element_paint_bounds_for_path(window, element_tree, path_scratch).or_else(
+                    || {
+                        element_tree
+                            .element_and_absolute_origin_for_path(path_scratch)
+                            .map(|(_, origin)| Rect::from_xywh(origin.x, origin.y, 0.0, 0.0))
+                    },
+                );
             if let Some(visible_bounds) = visible_bounds {
                 bounds.insert(*id, visible_bounds);
             }
@@ -5192,6 +5205,7 @@ mod tests {
         let mut dense = Vec::new();
         let mut path = Vec::new();
         RenderingPipeline::paint_dirty_rects_into(
+            Space::WINDOW,
             &pipeline.element_tree,
             &old,
             &ids,
@@ -5203,6 +5217,7 @@ mod tests {
         for id in &ids {
             let mut one = Vec::new();
             RenderingPipeline::paint_dirty_rects_into(
+                Space::WINDOW,
                 &pipeline.element_tree,
                 &old,
                 &[*id],
@@ -7514,6 +7529,7 @@ mod tests {
         pipeline.dirty_scratch.ids.clear();
         pipeline.dirty_scratch.ids.push(dirty_id);
         RenderingPipeline::paint_dirty_rects_into(
+            Space::WINDOW,
             &pipeline.element_tree,
             &pipeline.last_paint_bounds,
             &pipeline.dirty_scratch.ids,
@@ -7524,6 +7540,7 @@ mod tests {
 
         let snapshot = measure_allocations(|| {
             RenderingPipeline::paint_dirty_rects_into(
+                Space::WINDOW,
                 &pipeline.element_tree,
                 &pipeline.last_paint_bounds,
                 &pipeline.dirty_scratch.ids,
@@ -7591,9 +7608,12 @@ mod tests {
                 .element_tree
                 .find_path_ids_into(boundary_id, &mut path)
         );
-        let bounds =
-            RenderingPipeline::element_paint_bounds_for_path(&pipeline.element_tree, &path)
-                .expect("scroll content should intersect its viewport");
+        let bounds = RenderingPipeline::element_paint_bounds_for_path(
+            Space::WINDOW,
+            &pipeline.element_tree,
+            &path,
+        )
+        .expect("scroll content should intersect its viewport");
 
         assert_eq!(bounds, Rect::from_xywh(300.0, 40.0, 200.0, 150.0));
     }
