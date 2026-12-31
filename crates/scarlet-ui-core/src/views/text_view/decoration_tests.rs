@@ -396,4 +396,9 @@ fn virtual_labels_are_removed_on_edit_and_toggle_reflows() {
     super::super::editing::handle_text_view_text_input(&view, &mut object, &Event::TextInputCommit { context_id: 1, serial: 1, text: "x".into() });
     assert!(object.inlay_hints.is_empty());
     assert_eq!(object.text_document.as_str(), "let valuex = 1;");
+    // The application describes them again for the new text.
+    let label = TextInlayHint::new(10, ": i32", red());
+    let again = view.inlay_hints(vec![label]);
+    assert!(matches!(object.update(&again), crate::element::UpdateResult::Updated));
+    assert!(text_commands(&object).iter().any(|(_, color, _)| *color == red()));
 }

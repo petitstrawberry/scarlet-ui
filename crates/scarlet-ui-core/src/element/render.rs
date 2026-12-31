@@ -1680,7 +1680,10 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         if !changed || !self.mounted {
             return changed;
         }
-        if self.render_object.update_needs_layout() {
+        if self.render_object.owns_child_viewport() {
+            // Only the content of a scroll view moved.
+            self.show_scroll_offset();
+        } else if self.render_object.update_needs_layout() {
             crate::pipeline::mark_element_needs_layout(self.pipeline_id, self.id);
         } else {
             match self

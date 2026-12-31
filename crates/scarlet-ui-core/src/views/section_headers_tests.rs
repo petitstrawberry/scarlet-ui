@@ -421,7 +421,9 @@ fn the_caret_comes_out_from_below_a_header() {
             occlusion: Some(Rect::from_xywh(0.0, 200.0, 300.0, 100.0)),
         });
     host.frame();
-    assert_eq!(caret(&host).top(), 30.0);
+    // All of it, and as content is on whole pixels, up to one more.
+    let top = caret(&host).top();
+    assert!((30.0..31.0).contains(&top), "{top}");
 }
 
 #[test]

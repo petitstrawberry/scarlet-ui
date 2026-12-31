@@ -1,4 +1,5 @@
-use super::{Control, ControlView, Interaction, draw_label, fitting, label_width};
+use super::steady::{self, Room, widest};
+use super::{Control, ControlView, Interaction};
 use crate::accessibility::{
     AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityProperties,
     AccessibilityRange, AccessibilityRole,
@@ -186,6 +187,35 @@ impl<T: StepValue> Stepper<T> {
         (if up { next > value } else { next < value }).then_some(next)
     }
 
+    /// The width of the label with the values that the range allows, or the first
+    /// of them and the last one if there are many.
+    fn widest_label(&self, width: &dyn Fn(&str) -> f32) -> f32 {
+        const MOST: usize = 64;
+        let (Some(label), Some((start, end))) = (&self.label, self.range) else {
+            return 0.0;
+        };
+        let mut next = Some(start);
+        let steps = core::iter::from_fn(|| {
+            let value = next.take()?;
+            let after = value.stepped(self.step, Some(start), true);
+            next = (after > value && after < end).then_some(after);
+            Some(value)
+        });
+        let values = steps.take(MOST).chain([end]);
+        widest(values, |value| label(value), width).map_or(0.0, |(_, room)| room)
+    }
+
+    /// Whether both write the same after a number.
+    fn writes_as(&self, other: &Self, value: T, text: &str) -> bool {
+        self.range == other.range
+            && self.step == other.step
+            && match (&self.label, &other.label) {
+                (None, None) => true,
+                (Some(own), Some(other)) => Rc::ptr_eq(own, other) || other(value) == text,
+                _ => false,
+            }
+    }
+
     pub(super) fn step_to(&self, up: bool) -> bool {
         let Some(value) = self.next(up) else {
             return false;
@@ -223,6 +253,8 @@ impl<T: StepValue> ControlView for Stepper<T> {
             can_step: [self.next(false).is_some(), self.next(true).is_some()],
             view: self.clone(),
             width: 0.0,
+            room: Room::default(),
+            most: (0, 0.0),
         }
     }
 
@@ -238,11 +270,26 @@ pub(crate) struct StepperControl<T: StepValue> {
     /// Down and up.
     can_step: [bool; 2],
     width: f32,
+    /// For the widest label.
+    room: Room,
+    /// The widest label so far, for a stepper without a range, and the fonts it
+    /// was measured with.
+    most: (usize, f32),
 }
 
 impl<T: StepValue> Control for StepperControl<T> {
     fn measure(&mut self, constraints: LayoutConstraints) -> Size {
-        let label = label_width(&self.label);
+        let view = &self.view;
+        let room = self.room.in_control(|width| view.widest_label(width));
+        let own = steady::width(&self.label, style::CONTROL_FONT_SIZE);
+        let fonts = crate::graphics::text_font_revision();
+        let most = if self.most.0 == fonts {
+            self.most.1
+        } else {
+            0.0
+        };
+        self.most = (fonts, own.max(most));
+        let label = room.max(self.most.1);
         let gap = if label > 0.0 { style::CONTROL_GAP } else { 0.0 };
         let buttons = 2.0 * HALF;
         // The buttons stay at the end of a row that is wider.
@@ -255,16 +302,11 @@ impl<T: StepValue> Control for StepperControl<T> {
     fn paint(&self, ctx: &mut PaintContext, bounds: Rect, state: &Interaction) {
         let palette = ColorPalette::current();
         let left = bounds.right() - 2.0 * HALF;
-        let label = fitting(&self.label, left - style::CONTROL_GAP - bounds.left());
+        let size = style::CONTROL_FONT_SIZE;
+        let label = steady::fitting(&self.label, size, left - style::CONTROL_GAP - bounds.left());
+        let y = bounds.top() + style::control_text_y(bounds.size.height, size);
         let color = state.text_color(&palette);
-        draw_label(
-            ctx,
-            bounds.left(),
-            bounds.top(),
-            bounds.size.height,
-            &label,
-            color,
-        );
+        steady::draw(ctx, Point::new(bounds.left(), y), &label, color, size);
 
         let top = bounds.top() + (bounds.size.height - HEIGHT) / 2.0;
         let whole = Rect::from_xywh(left, top, 2.0 * HALF, HEIGHT);
@@ -355,11 +397,16 @@ impl<T: StepValue> Control for StepperControl<T> {
     }
 
     fn replace(&mut self, new: Self) -> bool {
-        let changed =
+        let mut changed =
             self.value != new.value || self.label != new.label || self.can_step != new.can_step;
-        let width = self.width;
-        *self = new;
-        self.width = width;
+        let same = self.view.writes_as(&new.view, self.value, &self.label);
+        let old = core::mem::replace(self, new);
+        self.width = old.width;
+        if same {
+            (self.room, self.most) = (old.room, old.most);
+        } else {
+            changed = true;
+        }
         changed
     }
 }

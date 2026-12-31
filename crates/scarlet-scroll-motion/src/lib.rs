@@ -13,10 +13,27 @@ const RELEASE_IDLE_NS: u64 = 80_000_000;
 const MIN_SAMPLE_SPAN_NS: u64 = 8_000_000;
 const MIN_FLING_SPEED: f32 = 80.0;
 const MAX_FLING_SPEED: f32 = 4_500.0;
-const STOP_SPEED: f32 = 12.0;
+/// Motion is in whole pixels. Any slower, it would stand still in some of the
+/// frames of a display with 60 frames per second.
+const STOP_SPEED: f32 = 60.0;
 const DECAY_SECONDS: f32 = 0.34;
 const MAX_FLING_SECONDS: f32 = 2.0;
 const SAMPLE_CAPACITY: usize = 8;
+
+// How the notches of a wheel feel.
+
+/// How long the content is on its way after the last notch.
+const GLIDE_TIME: Duration = Duration::from_millis(200);
+/// How far into that time a notch begins, so that the frame that answers it shows
+/// some of the way already. The time since the frame before mostly counts too.
+const GLIDE_HEAD_START: Duration = Duration::from_millis(8);
+/// How early most of the way is behind. What is left of it is what is left of the
+/// time to the power of this: 1 is an even speed, and more is a faster start.
+const GLIDE_POWER: f32 = 3.0;
+/// How much may be left of the way for a notch the other way to go back from
+/// where the way ends, as a part of that notch. If more is left, the content turns
+/// around where it is. One notch and one back always end where they began.
+const GLIDE_TURN: f32 = 0.9;
 
 #[derive(Clone, Copy, Default)]
 struct Sample {
@@ -142,6 +159,67 @@ impl ScrollMomentum {
     }
 }
 
+/// The way that content has left to where the notches of a wheel sent it.
+///
+/// The caller moves its target by whole notches at once and shows the content this
+/// far before it, so no notch gets lost or waits for another.
+#[derive(Clone, Copy, Default)]
+pub struct WheelGlide {
+    /// What was left at the last notch.
+    way: [f32; 2],
+    elapsed: Duration,
+}
+
+impl WheelGlide {
+    /// Whether any of the way is left.
+    pub fn is_active(&self) -> bool {
+        self.way != [0.0; 2]
+    }
+
+    /// The way that is left on both axes.
+    pub fn left(&self) -> [f32; 2] {
+        if !self.is_active() {
+            return [0.0; 2];
+        }
+        let time = 1.0 - self.elapsed.as_secs_f32() / GLIDE_TIME.as_secs_f32();
+        let part = libm::powf(time.max(0.0), GLIDE_POWER);
+        self.way.map(|way| way * part)
+    }
+
+    /// What to leave out of the way for this notch. One the other way must not wait
+    /// until all before it have been shown.
+    pub fn cut_for(&self, notch: [f32; 2]) -> [f32; 2] {
+        let left = self.left();
+        core::array::from_fn(|axis| {
+            let turns = left[axis] * notch[axis] < 0.0;
+            if turns && left[axis].abs() > notch[axis].abs() * GLIDE_TURN {
+                left[axis]
+            } else {
+                0.0
+            }
+        })
+    }
+
+    /// Begin at a notch, with all that is left of the way now.
+    pub fn start(&mut self, left: [f32; 2]) {
+        self.way = left;
+        self.elapsed = GLIDE_HEAD_START;
+    }
+
+    /// Go on by the time since the frame before.
+    pub fn advance(&mut self, elapsed: Duration) {
+        self.elapsed = self.elapsed.saturating_add(elapsed);
+        if self.elapsed >= GLIDE_TIME {
+            self.stop();
+        }
+    }
+
+    /// Be there.
+    pub fn stop(&mut self) {
+        self.way = [0.0; 2];
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,5 +240,70 @@ mod tests {
         let (second_x, second_y, _) = split.advance(Duration::from_millis(16));
         assert!((whole_x - first_x - second_x).abs() <= 1);
         assert!((whole_y - first_y - second_y).abs() <= 1);
+    }
+
+    #[test]
+    fn a_fling_moves_in_every_frame_until_it_stops() {
+        let mut fling = ScrollMomentum::new(0.0, 1_200.0);
+        let mut distance = 0;
+        loop {
+            let (_, step, is_active) = fling.advance(Duration::from_micros(16_667));
+            distance += step;
+            if !is_active {
+                break;
+            }
+            assert!(step > 0, "still after {distance}");
+        }
+        assert!((380..=408).contains(&distance), "{distance}");
+    }
+
+    const FRAME: Duration = Duration::from_micros(16_667);
+
+    #[test]
+    fn a_notch_shows_at_once_and_is_soon_there() {
+        let mut glide = WheelGlide::default();
+        assert!(!glide.is_active());
+        glide.start([0.0, 120.0]);
+        let mut left = glide.left()[1];
+        assert!((80.0..115.0).contains(&left), "{left} in the first frame");
+        let mut frames = 1;
+        while glide.is_active() {
+            glide.advance(FRAME);
+            assert!(glide.left()[1] < left, "it never stands still");
+            left = glide.left()[1];
+            frames += 1;
+            if frames == 6 {
+                assert!(left < 24.0, "{left} after 100 ms");
+            }
+        }
+        assert!(frames <= 13, "{frames} frames");
+        assert_eq!(glide.left(), [0.0; 2]);
+    }
+
+    #[test]
+    fn a_glide_is_the_same_at_any_frame_rate() {
+        let (mut one, mut split) = (WheelGlide::default(), WheelGlide::default());
+        one.start([0.0, 120.0]);
+        split.start([0.0, 120.0]);
+        one.advance(Duration::from_millis(48));
+        for _ in 0..12 {
+            split.advance(Duration::from_millis(4));
+        }
+        assert!((one.left()[1] - split.left()[1]).abs() < 0.001);
+    }
+
+    #[test]
+    fn a_notch_the_other_way_turns_around_and_keeps_the_distance_if_it_can() {
+        let mut glide = WheelGlide::default();
+        // One and one back is nothing, however soon.
+        glide.start([0.0, 120.0]);
+        assert_eq!(glide.cut_for([0.0, -120.0]), [0.0; 2]);
+        assert!(glide.left()[1] < 120.0, "it turns around still");
+        assert_eq!(glide.cut_for([-120.0, 120.0]), [0.0; 2]);
+        // After many quick ones it goes back from where it is.
+        glide.start([0.0, 600.0]);
+        assert_eq!(glide.cut_for([0.0, -120.0]), glide.left());
+        glide.stop();
+        assert_eq!(glide.cut_for([0.0, -120.0]), [0.0; 2]);
     }
 }

@@ -3947,6 +3947,7 @@ impl RenderingPipeline {
     /// In a full implementation, this would route events through the
     /// EventDispatcher to the target elements.
     pub fn handle_event(&mut self, _event: &crate::event::Event) -> bool {
+        crate::graphics::set_current_scale_milli(self.scale_milli);
         self.invalidate_text_clipboard_for_event(_event);
         let key_repeats = self.track_held_key(_event);
         if self.context_menu_swallow_release
@@ -4144,10 +4145,15 @@ impl RenderingPipeline {
 
     /// Advance only declarative presentation properties, at most once per frame grant.
     pub fn advance_visual_animations(&mut self, elapsed: core::time::Duration) -> bool {
+        crate::graphics::set_current_scale_milli(self.scale_milli);
         let menu_moved = self.advance_context_menus(Some(elapsed));
-        self.visual_animations
-            .advance(self.pipeline_id(), &mut self.element_tree, elapsed, false)
-            || menu_moved
+        let id = self.pipeline_id();
+        let moved = (self.visual_animations).advance(id, &mut self.element_tree, elapsed, false);
+        if moved {
+            // What is dragged may be over something else now.
+            self.event_dispatcher.retarget_drag(&mut self.element_tree);
+        }
+        moved || menu_moved
     }
 
     fn advance_context_menus(&mut self, elapsed: Option<core::time::Duration>) -> bool {
@@ -4207,6 +4213,7 @@ impl RenderingPipeline {
 
     /// Advance animations using elapsed monotonic time from the application loop.
     pub fn advance_animations(&mut self, elapsed: core::time::Duration) -> bool {
+        crate::graphics::set_current_scale_milli(self.scale_milli);
         let interaction = self.advance_interaction_animations(elapsed);
         self.advance_visual_animations(elapsed) || interaction
     }

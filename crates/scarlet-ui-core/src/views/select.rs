@@ -244,6 +244,9 @@ pub struct SelectRenderObject {
     options: Vec<String>,
     selected_index: usize,
     expanded: bool,
+    /// The option that was chosen when the list was opened, which a menu stays
+    /// in place for.
+    placed_for: Option<usize>,
     /// The selection and the state that `expanded` follows, if it was made for a
     /// view.
     followed: Option<(State<usize>, State<bool>)>,
@@ -298,6 +301,7 @@ impl SelectRenderObject {
             options,
             selected_index,
             expanded,
+            placed_for: None,
             followed: None,
             width,
             row_height: Some(row_height),
@@ -382,6 +386,7 @@ impl SelectRenderObject {
         }
         // What is chosen from now on must not change what only fades away.
         self.leaving = (!open).then(|| self.popup_face());
+        self.placed_for = open.then(|| self.clamped_selected_index());
         self.expanded = open;
         self.wheel_rest = 0.0;
         self.reveal.set_open(open, self.animates);
@@ -600,6 +605,12 @@ impl SelectRenderObject {
         Some(self.clamped_selected_index()).filter(|index| *index < self.options.len())
     }
 
+    /// The option that the place of a menu depends on.
+    fn place_index(&self) -> usize {
+        self.placed_for
+            .unwrap_or_else(|| self.clamped_selected_index())
+    }
+
     /// The row that the keyboard goes on from, if there is one.
     pub(crate) fn active_index(&self) -> Option<usize> {
         self.hovered_index.or(self.chosen())
@@ -631,7 +642,8 @@ impl SelectRenderObject {
     fn menu_placement(&self) -> (usize, usize, f32) {
         let count = self.options.len();
         let wanted = count.min(self.max_visible_rows).max(1);
-        let selected = self.chosen().unwrap_or(0);
+        let selected = self.place_index();
+        let selected = if selected < count { selected } else { 0 };
         let center = self.effective_row_height() * 0.5;
         let (above_capacity, below_capacity) = if let Some(viewport) = self.popup_viewport {
             (
@@ -693,7 +705,7 @@ impl SelectRenderObject {
             SelectStyle::Menu => {
                 let label = self
                     .options
-                    .get(self.clamped_selected_index())
+                    .get(self.place_index())
                     .map_or(self.placeholder.as_str(), String::as_str);
                 let label_width =
                     crate::graphics::measure_text_sized(label, style::CONTROL_FONT_SIZE).0 as f32;
@@ -1241,6 +1253,22 @@ mod tests {
                 260.0
             );
         }
+    }
+
+    #[test]
+    fn an_open_menu_stays_in_place_when_another_option_is_chosen() {
+        let options = ["One", "Two words", "A longer third one"].map(String::from);
+        let mut select =
+            SelectRenderObject::new(options.to_vec(), 0, false, 260.0, 32.0, String::new(), 6);
+        select.select_style = SelectStyle::Menu;
+        select.layout(LayoutConstraints::loose(260.0, 100.0));
+        select.set_expanded(true);
+        let place = select.popup_rect();
+        select.selected_index = 2;
+        assert_eq!(select.popup_rect(), place);
+        select.set_expanded(false);
+        select.set_expanded(true);
+        assert_ne!(select.popup_rect(), place, "opened at the new option");
     }
 
     #[test]

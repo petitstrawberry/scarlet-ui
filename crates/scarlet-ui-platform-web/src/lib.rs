@@ -15,11 +15,12 @@ pub use safe_area::{SafeAreaMode, browser_safe_area_insets};
 mod text_edit;
 mod text_input;
 mod touch;
+mod wheel;
 use scarlet_ui_core::{
     Application, ApplicationRunner, Buffer, Error, Result, View,
     event::{
         Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, ScrollSource,
-        WheelPhase, shortcut_is_registered,
+        shortcut_is_registered,
     },
     geometry::{EdgeInsets, Point, Size},
     platform::{
@@ -781,6 +782,7 @@ impl WebWindow {
         }
         let events = self.events.clone();
         let canvas = self.canvas.clone();
+        let mut gestures = wheel::WheelGestures::default();
         self.listen("wheel", move |event| {
             let Some(wheel) = event.dyn_ref::<WheelEvent>() else {
                 return;
@@ -817,6 +819,21 @@ impl WebWindow {
             let Some((x, y)) = place_in_canvas(&canvas, wheel) else {
                 return;
             };
+            // The time of the event, as this can be called late.
+            let phase = gestures.phase(x, y, wheel.time_stamp());
+            let turned = wheel.unchecked_ref::<TurnedWheelEvent>();
+            let source = if mode != WheelEvent::DOM_DELTA_PIXEL {
+                ScrollSource::Wheel
+            } else if gestures.is_notched(
+                [wheel.delta_x(), wheel.delta_y()],
+                [turned.turned_x(), turned.turned_y()],
+            ) {
+                ScrollSource::Notches
+            } else {
+                // Browser wheel events do not reliably identify a trackpad or
+                // expose gesture boundaries; do not invent captured gestures.
+                ScrollSource::Unknown
+            };
             events
                 .borrow_mut()
                 .push_back(Event::Mouse(MouseEvent::Wheel {
@@ -824,14 +841,8 @@ impl WebWindow {
                     delta_y: logical[1],
                     x,
                     y,
-                    phase: WheelPhase::Moved,
-                    // Browser wheel events do not reliably identify a trackpad or
-                    // expose gesture boundaries; do not invent captured gestures.
-                    source: if mode == WheelEvent::DOM_DELTA_PIXEL {
-                        ScrollSource::Unknown
-                    } else {
-                        ScrollSource::Wheel
-                    },
+                    phase,
+                    source,
                 }));
         })?;
         Ok(())
@@ -849,6 +860,17 @@ extern "C" {
 
     #[wasm_bindgen(method, getter, structural, js_name = clientY)]
     fn place_y(this: &PlacedMouseEvent) -> f64;
+
+    /// A wheel event with how far the wheel turned, which `web_sys` leaves out. It
+    /// is NaN where a browser does not have it.
+    #[wasm_bindgen(extends = WheelEvent)]
+    type TurnedWheelEvent;
+
+    #[wasm_bindgen(method, getter, structural, js_name = wheelDeltaX)]
+    fn turned_x(this: &TurnedWheelEvent) -> f64;
+
+    #[wasm_bindgen(method, getter, structural, js_name = wheelDeltaY)]
+    fn turned_y(this: &TurnedWheelEvent) -> f64;
 }
 
 /// Where a mouse event is in the canvas, in logical pixels, if it is anywhere.

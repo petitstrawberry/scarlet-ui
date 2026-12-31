@@ -182,19 +182,22 @@ fn vertical_pages_accept_browser_wheel_samples_with_diagonal_jitter() {
                 "page {selected} dropped vertical wheel ({dx}, {dy})"
             );
         }
-        // A genuinely horizontal sample still belongs to a horizontal child
-        // or ancestor; loosening the page must not capture a guessed gesture.
-        let before = page_bounds(&pipeline).top();
-        pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
-            x: 500.0,
-            y: 350.0,
-            delta_x: -20.0,
-            delta_y: -4.0,
-            phase: WheelPhase::Moved,
-            source: ScrollSource::Unknown,
-        }));
-        pipeline.render_for_present().unwrap();
-        assert_eq!(page_bounds(&pipeline).top(), before);
+        // The page keeps the gesture it has taken, and follows the vertical part of it.
+        // A new gesture that is horizontal still belongs to a horizontal child or
+        // ancestor; loosening the page must not capture a guessed gesture.
+        for (phase, moved) in [(WheelPhase::Moved, -4.0), (WheelPhase::Started, 0.0)] {
+            let before = page_bounds(&pipeline).top();
+            pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
+                x: 500.0,
+                y: 350.0,
+                delta_x: -20.0,
+                delta_y: -4.0,
+                phase,
+                source: ScrollSource::Unknown,
+            }));
+            pipeline.render_for_present().unwrap();
+            assert_eq!(page_bounds(&pipeline).top(), before + moved);
+        }
     }
 }
 
