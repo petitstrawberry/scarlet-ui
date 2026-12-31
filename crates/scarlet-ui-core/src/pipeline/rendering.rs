@@ -909,6 +909,7 @@ impl RenderingPipeline {
             && menu_damage.is_empty()
             && self.pipeline_owner.last_paint_ids().is_empty()
             && !self.pipeline_owner.last_composite_ids().is_empty()
+            && self.only_pictures_moved()
         {
             if crate::debug::repaint_boundary_log_enabled() {
                 crate::logln!(
@@ -1720,6 +1721,25 @@ impl RenderingPipeline {
             BackendFrame::External => PresentedFrame::External,
         };
         Ok(frame)
+    }
+
+    /// Whether what moved is drawn from pictures of its own. Otherwise it is part
+    /// of the picture around it, which shows it at its old place.
+    fn only_pictures_moved(&self) -> bool {
+        fn is_picture(element: &dyn Element) -> bool {
+            match element.render_object() {
+                Some(object) => object.repaint_boundary_size().is_some(),
+                None => element.children().iter().all(|child| is_picture(&**child)),
+            }
+        }
+        let mut only_pictures = true;
+        self.element_tree.visit_elements(
+            self.pipeline_owner.last_composite_ids(),
+            &mut |element| {
+                only_pictures &= element.children().iter().all(|child| is_picture(&**child));
+            },
+        );
+        only_pictures
     }
 
     fn last_paint_ids_require_full_refresh(&self) -> bool {
@@ -2703,20 +2723,14 @@ impl RenderingPipeline {
         }
 
         for child in element.children() {
-            if child
-                .render_object()
-                .and_then(|render_object| render_object.repaint_boundary_size())
-                .is_some()
-            {
-                if !Self::sync_retained_boundary_child(
-                    child.as_ref(),
-                    abs,
-                    child_clip,
-                    parent_container,
-                    layer_store,
-                ) {
-                    return false;
-                }
+            if !Self::sync_retained_boundary_child(
+                child.as_ref(),
+                abs,
+                child_clip,
+                parent_container,
+                layer_store,
+            ) {
+                return false;
             }
         }
         Self::sync_retained_overlay_primitives(
@@ -2802,18 +2816,13 @@ impl RenderingPipeline {
 
             if path_index + 1 == path.len() {
                 for child in element.children() {
-                    if child
-                        .render_object()
-                        .and_then(|render_object| render_object.repaint_boundary_size())
-                        .is_some()
-                        && !Self::sync_retained_boundary_child(
-                            child.as_ref(),
-                            abs,
-                            child_clip,
-                            parent_container,
-                            layer_store,
-                        )
-                    {
+                    if !Self::sync_retained_boundary_child(
+                        child.as_ref(),
+                        abs,
+                        child_clip,
+                        parent_container,
+                        layer_store,
+                    ) {
                         return false;
                     }
                 }
@@ -2890,6 +2899,20 @@ impl RenderingPipeline {
             origin.x + element.position().x,
             origin.y + element.position().y,
         );
+        let Some(object) = element.render_object() else {
+            return element.children().iter().all(|child| {
+                Self::sync_retained_boundary_child(
+                    child.as_ref(),
+                    offset,
+                    active_clip,
+                    parent_container,
+                    layer_store,
+                )
+            });
+        };
+        if object.repaint_boundary_size().is_none() {
+            return true;
+        }
         Self::sync_retained_boundary_ref(
             element.id(),
             offset,
