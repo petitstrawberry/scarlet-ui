@@ -293,6 +293,7 @@ impl PlatformBackend for WinitBackend {
         self.shared.is_driven.set(true);
         let result = loop {
             self.shared.has_news.set(false);
+            self.shared.wake.received();
             match tick(self) {
                 Ok(Some(delay)) => {
                     if let Err(error) = self.shared.wait(delay) {
@@ -1273,6 +1274,7 @@ impl WinitNativeHandler<'_> {
         if self.exited {
             return;
         }
+        self.pump.shared.wake.received();
         let mut backend = WinitCallbackBackend {
             shared: self.pump.shared.clone(),
             event_loop,

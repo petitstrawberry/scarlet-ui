@@ -37,7 +37,8 @@ impl Wake {
         }
     }
 
-    /// The loop got a wake. What comes up from now on sends another one.
+    /// The loop got a wake, or begins a cycle that sees what led to one. What
+    /// comes up from now on sends another one, also if the system lost the last.
     pub(crate) fn received(&self) {
         self.is_sent.store(false, Ordering::SeqCst);
     }
