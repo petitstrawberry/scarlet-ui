@@ -822,6 +822,29 @@ mod press {
     }
 
     #[test]
+    fn the_faint_light_leaves_nothing_between_pixels() {
+        let surface = crate::views::Surface::new(
+            Text::new("Card").frame(130.3, 38.0),
+            crate::views::SurfaceRole::Canvas,
+        )
+        .corner_radius(8.0)
+        .fill(Color::WHITE);
+        let mut host = Host::new(column(vec![Box::new(
+            surface
+                .draggable(1_u32)
+                .reduce_motion(true)
+                .padding_insets(EdgeInsets::new(9.7, 9.0, 9.0, 9.0)),
+        )]));
+        host.press(36.0, 36.0);
+        // Every frame is compared with a whole one.
+        for step in 1..40 {
+            host.move_to(36.0 + step as f32, 36.0 + (step * 2) as f32);
+        }
+        host.release(75.0, 114.0);
+        settle(&mut host);
+    }
+
+    #[test]
     fn a_button_in_a_card_answers_alone() {
         let clicks = Rc::new(Cell::new(0));
         for finger in [false, true] {

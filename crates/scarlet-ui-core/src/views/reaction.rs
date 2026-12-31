@@ -473,10 +473,13 @@ impl Swell {
         if color.a <= 0.0 {
             return;
         }
-        let bounds = Rect::new(Point::ZERO, size);
+        let Some(map) = self.transform(size) else {
+            // In the same whole pixels as the view.
+            ctx.fill_rounded_rect(Rect::new(origin, size), radius, color);
+            return;
+        };
         let mut light = PaintContext::new();
-        light.fill_rounded_rect(bounds, radius, color);
-        let map = self.transform(size).unwrap_or(Affine::IDENTITY);
+        light.fill_rounded_rect(Rect::new(Point::ZERO, size), radius, color);
         ctx.draw_transformed(map.placed_at(origin), light.into_display_list());
     }
 }
