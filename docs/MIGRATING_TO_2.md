@@ -99,6 +99,35 @@ A platform of your own passes on the fractions it has, and leaves out what is
 not finite; a debug build panics on such an event. The C interface of
 `scarlet-ui-window-c` still takes whole pixels.
 
+## The distance of a wheel
+
+On the desktop, one notch of a mouse wheel scrolls by 60 pixels. It was 8 in a
+`ScrollView`, a list or a table, and 32 in a `TextView`. In a browser, the browser
+says how far to go, as before. Only if it counts in lines, each is 20 pixels in all
+views, where it was 8 or 32.
+
+The events of `ScrollSource::Wheel` have 60 for a notch instead of 32, and
+`ScrollView` multiplies them by 1 instead of 0.25 unless told otherwise. So where an
+application sets `wheel_sensitivity` or `wheel_scale`, the same number goes almost
+twice as far with a wheel. Touchpads and distances in pixels from browsers move by
+the same as before. Only X11 and Windows do not tell touchpads from wheels, so there
+touchpads go further as well.
+
+- If it was there to make the wheel faster, remove it.
+- If the wheel is to move as far as before, multiply it by 32 / 60. This makes
+  touchpads and browsers slower as well.
+- `wheel_scale_value()` returns 1 if nothing was set.
+
+Code that handles `MouseEvent::Wheel` gets the larger distances too. If it counts
+lines of 32, it has to count 60 for a notch now.
+
+A `Select` scrolls by as many rows as the distance has, and not by one for each
+event. The columns of a time go on by one value for each notch, also if a finer wheel
+reports it in parts.
+
+Turning a wheel up over the options of a `Select` now brings the rows above, as in
+every other view that scrolls.
+
 ## Controls that keep their width
 
 Date, time and stepper controls take the width of the widest text that they can show,
@@ -164,3 +193,13 @@ focus on a view, disable only what is inside it:
 ```rust
 content.disabled(true).focusable(focused)
 ```
+
+## Pages of tabs and navigation
+
+Two pages of a `TabView` or a `NavigationView` are always different views, even
+when they have the same type. A page that is opened starts at its top, and none of
+its controls has the keyboard focus. Before, a page of the same type kept the
+scroll position of the page before it, and a control could get the focus because
+one at the same place of the other page had it. An application that gave its pages
+a `key` for this no longer needs it. What a page has to remember belongs into the
+state of the application, as before.

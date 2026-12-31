@@ -15,12 +15,13 @@ pub use safe_area::{SafeAreaMode, browser_safe_area_insets};
 mod text_edit;
 mod text_input;
 mod touch;
+mod wake;
 mod wheel;
 use scarlet_ui_core::{
     Application, ApplicationRunner, Buffer, Error, Result, View,
     event::{
         Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, ScrollSource,
-        shortcut_is_registered,
+        WHEEL_LINE, shortcut_is_registered,
     },
     geometry::{EdgeInsets, Point, Size},
     platform::{
@@ -69,6 +70,10 @@ impl WebOptions {
 struct FrameLoop {
     tick: Option<Tick>,
     frame: Option<gloo_render::AnimationFrame>,
+    /// Ends the rest of the page when the next timer is due.
+    alarm: Option<wake::Alarm>,
+    /// Something came up during the tick, which cannot have seen it.
+    woken: bool,
     error: Option<String>,
     pacing: Rc<frame_pacing::FramePacing>,
     text_input: std::rc::Weak<text_input::TextInput>,
@@ -119,6 +124,7 @@ impl WebApp {
         let mut state = self.state.borrow_mut();
         state.pacing.pause();
         state.frame.take();
+        state.alarm.take();
     }
 
     /// Resume a paused application. Repeated calls do not create extra RAF loops.
@@ -126,7 +132,7 @@ impl WebApp {
     pub fn resume(&self) {
         let restart = {
             let state = self.state.borrow();
-            let restart = state.pacing.is_paused() && state.tick.is_some();
+            let restart = state.pacing.is_paused();
             state.pacing.resume();
             restart
         };
@@ -147,10 +153,12 @@ impl WebApp {
 
 fn schedule_frame(state: &Rc<RefCell<FrameLoop>>) {
     {
-        let state = state.borrow();
+        let mut state = state.borrow_mut();
+        state.woken |= state.tick.is_none();
         if state.pacing.is_paused() || state.tick.is_none() || state.frame.is_some() {
             return;
         }
+        state.alarm.take();
     }
     let weak = Rc::downgrade(state);
     let frame = gloo_render::request_animation_frame(move |timestamp_ms| {
@@ -170,6 +178,26 @@ fn schedule_frame(state: &Rc<RefCell<FrameLoop>>) {
     state.borrow_mut().frame = Some(frame);
 }
 
+/// Rest for as long as the runner has nothing to do. Whatever comes up before
+/// that asks for a frame, see [`wake`].
+fn schedule_rest(state: &Rc<RefCell<FrameLoop>>, wait: std::time::Duration) {
+    let woken = std::mem::take(&mut state.borrow_mut().woken);
+    if woken || wait < wake::SHORTEST_REST {
+        return schedule_frame(state);
+    }
+    let mut alarm = None;
+    if wait != std::time::Duration::MAX {
+        alarm = wake::Alarm::after(wait, Rc::downgrade(state));
+        if alarm.is_none() {
+            return schedule_frame(state);
+        }
+    }
+    let mut state = state.borrow_mut();
+    if !state.pacing.is_paused() && state.frame.is_none() {
+        state.alarm = alarm;
+    }
+}
+
 // Pointer and DOM editing callbacks also drain the runner synchronously. Taking
 // the callback out prevents reentrant focus/select events from borrowing it.
 fn tick_now(state: &Rc<RefCell<FrameLoop>>) {
@@ -180,26 +208,30 @@ fn tick_now(state: &Rc<RefCell<FrameLoop>>) {
         return;
     };
     match tick() {
-        Ok(Some(_)) => {
+        Ok(Some(wait)) => {
             state.borrow_mut().tick = Some(tick);
             // A synchronous pause/resume may have cancelled rAF while the
             // callback was taken. Rearm after restoring it; the scheduling
-            // guard preserves one loop, including idle hooks without demand.
-            schedule_frame(state);
+            // guard preserves one loop.
+            schedule_rest(state, wait);
         }
         Ok(None) => {
-            state.borrow_mut().frame.take();
+            let mut state = state.borrow_mut();
+            state.frame.take();
+            state.alarm.take();
         }
         Err(error) => {
             web_sys::console::error_1(&JsValue::from_str(&error.to_string()));
             let mut state = state.borrow_mut();
             state.error = Some(error.to_string());
             state.frame.take();
+            state.alarm.take();
         }
     }
 }
 
-/// Initialize WebGPU asynchronously, then run one application cycle per animation frame.
+/// Initialize WebGPU asynchronously, then run one application cycle per animation
+/// frame while something changes. A page where nothing does asks for no frames.
 /// Supply an explicitly CSS-sized canvas and install an embedded font before calling.
 /// Characters that the font does not have are drawn with the fonts of the browser.
 /// Additional native windows, popups and file dialogs are not supported yet.
@@ -241,10 +273,14 @@ pub async fn run_with_options<A: Application + View>(
     let state = Rc::new(RefCell::new(FrameLoop {
         tick: None,
         frame: None,
+        alarm: None,
+        woken: false,
         error: None,
         pacing: pacing.clone(),
         text_input: std::rc::Weak::new(),
     }));
+    let waking = Rc::downgrade(&state);
+    safe_area.on_change(move || wake::wake(&waking));
     let window = WebWindow::new_canvas(
         canvas,
         size,
@@ -285,9 +321,12 @@ fn canvas_size(canvas: &HtmlCanvasElement) -> Size {
         canvas.client_height().max(1) as f32,
     )
 }
+fn backing_size(size: Size, scale: u32) -> (u32, u32) {
+    let physical = |length: f32| (length * scale as f32 / 1000.0).ceil().max(1.0) as u32;
+    (physical(size.width), physical(size.height))
+}
 fn update_backing(canvas: &HtmlCanvasElement, size: Size, scale: u32) {
-    let w = (size.width * scale as f32 / 1000.0).ceil().max(1.0) as u32;
-    let h = (size.height * scale as f32 / 1000.0).ceil().max(1.0) as u32;
+    let (w, h) = backing_size(size, scale);
     if canvas.width() != w {
         canvas.set_width(w);
     }
@@ -347,6 +386,7 @@ struct WebWindow {
     text_input: Rc<text_input::TextInput>,
     safe_area: Rc<safe_area::SafeArea>,
     applied_safe_area: EdgeInsets,
+    watch: wake::CanvasWatch,
 }
 impl WebWindow {
     fn new_canvas(
@@ -364,6 +404,7 @@ impl WebWindow {
         let events = Rc::default();
         let text_input =
             text_input::TextInput::new(canvas.clone(), Rc::clone(&events), runner.clone())?;
+        let watch = wake::CanvasWatch::new(&canvas, runner.clone())?;
         let mut window = Self {
             canvas,
             size,
@@ -385,6 +426,7 @@ impl WebWindow {
             menu_touch: touch::MenuTouchRouting::default(),
             applied_safe_area: safe_area.insets(),
             safe_area,
+            watch,
         };
         let pressed = Rc::new(Cell::new(None));
         let clicks = Rc::new(Cell::new(clicks::Clicks::default()));
@@ -408,7 +450,8 @@ impl WebWindow {
             let tap = tap.clone();
             let menus = window.menus.clone();
             let context_menu_open = window.context_menu_open.clone();
-            let callback = Closure::wrap(Box::new(move |e: PointerEvent| {
+            let waking = runner.clone();
+            let handle = move |e: PointerEvent| {
                 if e.pointer_type() != "touch" && !e.is_primary() {
                     return;
                 }
@@ -523,6 +566,10 @@ impl WebWindow {
                     }
                 }
                 finish_tap();
+            };
+            let callback = Closure::wrap(Box::new(move |e| {
+                handle(e);
+                wake::wake(&waking);
             }) as Box<dyn FnMut(PointerEvent)>);
             window
                 .canvas
@@ -639,10 +686,22 @@ impl WebWindow {
         kind: &'static str,
         callback: impl FnMut(web_sys::Event) + 'static,
     ) -> std::result::Result<(), JsValue> {
-        let callback = Closure::wrap(Box::new(callback) as Box<dyn FnMut(web_sys::Event)>);
+        let callback = self.waking(callback);
         target.add_event_listener_with_callback(kind, callback.as_ref().unchecked_ref())?;
         self.lifecycle_listeners.push((target, kind, callback));
         Ok(())
+    }
+
+    /// Every listener wakes the page, as each may leave work for the runner.
+    fn waking(
+        &self,
+        mut callback: impl FnMut(web_sys::Event) + 'static,
+    ) -> Closure<dyn FnMut(web_sys::Event)> {
+        let runner = self.watch.runner.clone();
+        Closure::wrap(Box::new(move |event| {
+            callback(event);
+            wake::wake(&runner);
+        }) as Box<dyn FnMut(web_sys::Event)>)
     }
 
     fn listen(
@@ -650,7 +709,7 @@ impl WebWindow {
         kind: &'static str,
         callback: impl FnMut(web_sys::Event) + 'static,
     ) -> std::result::Result<(), JsValue> {
-        let callback = Closure::wrap(Box::new(callback) as Box<dyn FnMut(web_sys::Event)>);
+        let callback = self.waking(callback);
         let options = AddEventListenerOptions::new();
         // Wheel listeners must be non-passive for canvas-local scroll handling.
         options.set_passive(false);
@@ -793,7 +852,9 @@ impl WebWindow {
             }
             let mode = wheel.delta_mode();
             let unit = match mode {
-                WheelEvent::DOM_DELTA_LINE => [32.0, 32.0],
+                // Lines of text. The browsers that count in them have three for a
+                // notch by default, which is as far as one goes everywhere else.
+                WheelEvent::DOM_DELTA_LINE => [f64::from(WHEEL_LINE / 3.0); 2],
                 WheelEvent::DOM_DELTA_PAGE => [
                     canvas.client_width().max(1) as f64,
                     canvas.client_height().max(1) as f64,
@@ -981,6 +1042,9 @@ impl PlatformWindow for WebWindow {
                 .push_front(Event::SafeAreaChanged { insets });
         }
         if changed {
+            if scale != self.scale {
+                self.watch.watch_scale();
+            }
             self.size = canvas_size;
             self.scale = scale;
             update_backing(&self.canvas, canvas_size, scale);
@@ -1069,6 +1133,17 @@ impl PlatformWindow for WebWindow {
         }
     }
     fn wait_for_event(&mut self, _: std::time::Duration) {}
+    fn waker(&self) -> Option<scarlet_ui_core::ApplicationWaker> {
+        wake::waker(&self.watch.runner)
+    }
+    /// What came up after the runner asked for events, such as by a change of
+    /// the DOM focus or a new menu bar.
+    fn has_pending_work(&self) -> bool {
+        !self.events.borrow().is_empty()
+            || !self.file_drops.borrow().is_empty()
+            || self.menus.borrow().is_dirty()
+            || self.safe_area.is_pending()
+    }
     fn frame_callbacks_supported(&self) -> bool {
         true
     }

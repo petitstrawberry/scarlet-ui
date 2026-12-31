@@ -10,7 +10,7 @@ use crate::accessibility::{
 use crate::animation::{Animated, Animation};
 use crate::color::{Color, ColorPalette};
 use crate::element::{ComponentElement, Element, LayoutConstraints, RenderElement};
-use crate::event::{GesturePhase, KeyCode, TouchDragAxis};
+use crate::event::{GesturePhase, KeyCode, TouchDragAxis, WHEEL_LINE};
 use crate::geometry::{Alignment, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State, generate_state_id};
@@ -358,8 +358,8 @@ struct ColumnsControl {
     /// The first digit of a number that can still get another one.
     typed: Option<u8>,
     hold: Option<Hold>,
-    /// Parts of a row that a touchpad has moved.
-    scrolled: f32,
+    /// The column that a wheel or a touchpad moved, and how far since the last row.
+    scrolled: (usize, f32),
 }
 
 impl ColumnsControl {
@@ -390,7 +390,7 @@ impl ColumnsControl {
             active: 0,
             typed: None,
             hold: None,
-            scrolled: 0.0,
+            scrolled: (0, 0.0),
             view,
         }
     }
@@ -746,14 +746,15 @@ impl Control for ColumnsControl {
     fn wheel(&mut self, at: Point, delta: f32, in_steps: bool) -> bool {
         let column = self.column_at(at.x);
         // As everywhere else, up brings what is above.
-        let rows = if in_steps {
-            0.0_f32.partial_cmp(&delta).map_or(0, |order| order as i32)
-        } else {
-            self.scrolled -= delta / row_height();
-            let rows = libm::truncf(self.scrolled);
-            self.scrolled -= rows;
-            rows as i32
+        let row = if in_steps { WHEEL_LINE } else { row_height() };
+        // What is left of a row is not for another column, nor for the way back.
+        let far = match self.scrolled {
+            (last, rest) if last == column && rest * delta <= 0.0 => rest - delta,
+            _ => -delta,
         };
+        let rows = libm::truncf(far / row);
+        self.scrolled = (column, far - rows * row);
+        let rows = rows as i32;
         if rows != 0 {
             self.activate_column(column);
             self.step_by(column, rows);

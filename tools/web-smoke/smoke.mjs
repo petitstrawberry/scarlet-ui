@@ -64,6 +64,24 @@ async function ready(route,module) {
   // Read the public diagnostic export, not a test-only state injection.
   assert.equal(await page.evaluate(async module => (await import(`./pkg/${module}.js`)).runtime_error(),module),undefined);
 }
+// A page where nothing changes asks for no frames and starts no timers.
+async function untilStill(name) {
+  const wakes=()=>page.evaluate(async()=>{
+    let count=0;
+    const {requestAnimationFrame:frame,setTimeout:timer}=globalThis;
+    globalThis.requestAnimationFrame=callback=>{count++;return frame(callback);};
+    globalThis.setTimeout=(callback,...rest)=>{count++;return timer(callback,...rest);};
+    await new Promise(resolve=>timer(resolve,1000));
+    globalThis.requestAnimationFrame=frame;globalThis.setTimeout=timer;
+    return count;
+  });
+  const counts=[];
+  for(let attempt=0;attempt<8;attempt++) {
+    counts.push(await wakes());
+    if(counts.at(-1)===0) return;
+  }
+  throw Error(`${name} never rests: ${counts.join(', ')} wakes in a second`);
+}
 const titleRegion={x:25,y:20,width:270,height:45};
 const countRegion={x:80,y:70,width:150,height:45};
 const sidebarRegion={x:0,y:28,width:190,height:225};
@@ -541,10 +559,12 @@ try {
   await page.mouse.click(150,135);await page.mouse.move(500,500);
   const incremented=await untilPixels('counter-1',img=>hasTextOnWhite(img,countRegion,50) && changedPixels(initial,img,countRegion)>12);
   assert(hasTextOnWhite(incremented,titleRegion,150),'Counter title lost during partial repaint');
+  setPhase('counter at rest');
+  await untilStill('The counter');
   setPhase('counter click');
   await page.mouse.click(150,135);await page.mouse.move(500,500);
   await untilPixels('counter-2',img=>hasTextOnWhite(img,countRegion,50) && changedPixels(incremented,img,countRegion)>12);
-  report.checks.push('two Counter clicks change rendered count glyphs');
+  report.checks.push('two Counter clicks change rendered count glyphs, the second after a rest without frames or timers');
 
   await page.setViewportSize({width:1280,height:900});
   await ready('/animation-lab/','scarlet_ui_animation_lab');

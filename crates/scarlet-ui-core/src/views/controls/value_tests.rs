@@ -423,18 +423,32 @@ fn a_time_is_clicked_dragged_and_turned() {
     assert_eq!(at.get(), time(23, 28), "around midnight");
     host.release_at(beside(hours, 0.0, 330.0));
     assert_eq!(at.get(), time(23, 28));
-    let (x, y) = (minutes.x as i32, minutes.y as i32);
-    host.mouse(MouseEvent::Wheel {
-        delta_x: 0.0,
-        delta_y: -40.0,
-        x: x as f32,
-        y: y as f32,
-        source: ScrollSource::Wheel,
-        phase: crate::event::WheelPhase::Moved,
-    });
-    host.tick(1000);
-    assert_eq!(at.get(), time(23, 29));
+    let mut turn_at = |place: Point, notches: f32| {
+        let (x, y) = (place.x as i32, place.y as i32);
+        host.mouse(MouseEvent::Wheel {
+            delta_x: 0.0,
+            delta_y: notches * -crate::event::WHEEL_LINE,
+            x: x as f32,
+            y: y as f32,
+            source: ScrollSource::Wheel,
+            phase: crate::event::WheelPhase::Moved,
+        });
+        host.tick(1000);
+        at.get()
+    };
+    let mut turn = |notches: f32| turn_at(minutes, notches);
+    assert_eq!(turn(1.0), time(23, 29));
     assert_eq!(calls.borrow().len(), 5);
+    // Parts of a notch add up to one.
+    for _ in 0..7 {
+        assert_eq!(turn(0.125), time(23, 29));
+    }
+    assert_eq!(turn(0.125), time(23, 30));
+    // But not for the way back, nor for another column.
+    assert_eq!(turn(0.875), time(23, 30));
+    assert_eq!(turn(-1.0), time(23, 29));
+    assert_eq!(turn(0.875), time(23, 29));
+    assert_eq!(turn_at(hours, 0.125), time(23, 29));
 }
 
 #[test]

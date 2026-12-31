@@ -85,6 +85,9 @@ jobs:
         WGPU_BACKEND: vulkan
         SCARLET_REQUIRE_GPU_TESTS: "1"
       run: |
+        # The library tests of the core need most of the memory of the runner to
+        # compile. Build them before the examples and the other tests.
+        cargo test --locked --verbose --workspace --exclude scarlet-ui-platform-sws --exclude scarlet-ui-renderer-sgfx --lib --no-run --jobs 2
         cargo test --locked --verbose --workspace --exclude scarlet-ui-platform-sws --exclude scarlet-ui-renderer-sgfx
         # Each GPU fixture creates its own device and LLVM-backed software
         # renderer. Keep those fixtures sequential on the shared CPU runner.

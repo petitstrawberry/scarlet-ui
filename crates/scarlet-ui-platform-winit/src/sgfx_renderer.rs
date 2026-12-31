@@ -1,6 +1,8 @@
 //! Winit-owned presentation policy for the selected SGFX backend.
 
+use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Instant;
 
 use scarlet_ui_core::color::Color;
 use scarlet_ui_core::compositor::DamageRect;
@@ -25,6 +27,8 @@ pub(crate) struct SgfxWindowPaintBackend {
     scale_milli: u32,
     next_slot: usize,
     last_slot: Option<usize>,
+    /// Told of each frame, if the event loop wants to know.
+    presented: Option<Rc<Cell<Option<Instant>>>>,
 }
 
 impl SgfxWindowPaintBackend {
@@ -35,6 +39,9 @@ impl SgfxWindowPaintBackend {
     /// * `window` - SGFX frontend context selected for the native window.
     /// * `width` - Initial physical width in pixels.
     /// * `height` - Initial physical height in pixels.
+    /// * `transparent` - Whether the content of the window lets others through.
+    /// * `presented` - Where to put the time of each frame, if anywhere.
+    ///
     /// # Returns
     ///
     /// A configured platform renderer, or a rendering error.
@@ -44,6 +51,7 @@ impl SgfxWindowPaintBackend {
         width: u32,
         height: u32,
         transparent: bool,
+        presented: Option<Rc<Cell<Option<Instant>>>>,
     ) -> Result<Self> {
         let width = width.max(1);
         let height = height.max(1);
@@ -69,6 +77,7 @@ impl SgfxWindowPaintBackend {
             scale_milli: 1_000,
             next_slot: 0,
             last_slot: None,
+            presented,
         })
     }
 
@@ -107,9 +116,11 @@ impl SgfxWindowPaintBackend {
             .encoder
             .target_texture(slot)
             .ok_or(Error::RenderError)?;
-        self.window
-            .present(&self.session, target)
-            .map_err(|_| Error::RenderError)
+        let result = self.window.present(&self.session, target);
+        if let Some(presented) = &self.presented {
+            presented.set(Some(Instant::now()));
+        }
+        result.map_err(|_| Error::RenderError)
     }
 
     fn render_areas(&self, physical_damage: Option<&[DamageRect]>) -> Result<Vec<DamageRect>> {
