@@ -350,12 +350,22 @@ fn every_line_leaves_its_cell_as_its_name_says() {
         };
         let samples = [sample("─", "│"), sample("━", "┃"), sample("═", "║")];
         let width = runs(&samples[0][0][0])[0];
-        for (sides, expected) in samples
-            .iter()
-            .zip([vec![width], vec![2 * width], vec![width; 3]])
+        let side = (width / 2).max(1);
+        for (sides, expected) in
+            samples
+                .iter()
+                .zip([vec![width], vec![width + 2 * side], vec![width; 3]])
         {
             assert_eq!(runs(&sides[0][0]), expected, "{cell:?} {scale}");
             assert_eq!(runs(&sides[1][1]), expected, "{cell:?} {scale}");
+        }
+        // A light line is in the middle of a heavy one.
+        for (direction, edge) in [(0, 0), (1, 1)] {
+            let first = |line: usize| {
+                let edge: &[bool] = &samples[line][direction][edge];
+                edge.iter().position(|ink| *ink).unwrap()
+            };
+            assert_eq!(first(1) + side, first(0), "{cell:?} {scale}");
         }
         for named in &all {
             let picture = picture(&[named.ch.encode_utf8(&mut [0; 4])], cell, scale);

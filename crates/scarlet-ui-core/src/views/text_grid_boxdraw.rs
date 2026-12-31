@@ -91,7 +91,9 @@ impl Pen<'_, '_> {
 fn band(from: i32, to: i32, stroke: i32, line: u8) -> (i32, i32) {
     let start = from + (to - from - stroke) / 2;
     if line == HEAVY {
-        (start - stroke / 2, start - stroke / 2 + 2 * stroke)
+        // As much on both sides, or the two would not be in line.
+        let side = (stroke / 2).max(1);
+        (start - side, start + stroke + side)
     } else {
         (start, start + stroke)
     }
@@ -232,31 +234,42 @@ fn paint_dashes(pen: &mut Pen, cell: CellPixels, arms: [u8; 4], count: i32) {
     }
 }
 
-/// One corner of a rounded frame that is cut off at the edges of the cell. The
-/// ends of a filled path would be soft there, and show between two cells.
+/// The bend is one corner of a rounded frame, cut out of it. The ends are
+/// rectangles, as other lines are, and so are on the same pixels as those.
 fn paint_rounded_corner(pen: &mut Pen, cell: CellPixels, [left, up, ..]: [u8; 4]) {
     let columns = band(cell.left, cell.right, cell.stroke, LIGHT);
     let rows = band(cell.top, cell.bottom, cell.stroke, LIGHT);
     // The same for all four corners.
-    let inside = (columns.0 - cell.left)
+    let radius = (columns.0 - cell.left)
         .min(cell.right - columns.1)
         .min(rows.0 - cell.top)
         .min(cell.bottom - rows.1)
-        .max(0);
-    let radius = inside + cell.stroke;
-    // Large enough that its other corners are outside of the cell.
-    let width = cell.right - cell.left + 2 * radius;
-    let height = cell.bottom - cell.top + 2 * radius;
-    let x = if left == NONE {
-        columns.0
+        .max(0)
+        + cell.stroke;
+    // The frame reaches far enough to have its other corners elsewhere.
+    let size = 3 * radius;
+    let (x, frame_x) = if left == NONE {
+        let bend = columns.0 + radius;
+        pen.rect(bend, rows.0, cell.right, rows.1);
+        ((columns.0, bend), columns.0)
     } else {
-        columns.1 - width
+        let bend = columns.1 - radius;
+        pen.rect(cell.left, rows.0, bend, rows.1);
+        ((bend, columns.1), columns.1 - size)
     };
-    let y = if up == NONE { rows.0 } else { rows.1 - height };
-    let clip = pen.logical(cell.left, cell.top, cell.right, cell.bottom);
-    let frame = pen.logical(x, y, x + width, y + height);
+    let (y, frame_y) = if up == NONE {
+        let bend = rows.0 + radius;
+        pen.rect(columns.0, bend, columns.1, cell.bottom);
+        ((rows.0, bend), rows.0)
+    } else {
+        let bend = rows.1 - radius;
+        pen.rect(columns.0, cell.top, columns.1, bend);
+        ((bend, rows.1), rows.1 - size)
+    };
+    let bend = pen.logical(x.0, y.0, x.1, y.1);
+    let frame = pen.logical(frame_x, frame_y, frame_x + size, frame_y + size);
     let [radius, stroke] = [radius, cell.stroke].map(|length| length as f32 / pen.scale);
-    pen.ctx.push_clip(clip);
+    pen.ctx.push_clip(bend);
     pen.ctx
         .stroke_rounded_rect(frame, radius, stroke, pen.color);
     pen.ctx.pop_clip();
