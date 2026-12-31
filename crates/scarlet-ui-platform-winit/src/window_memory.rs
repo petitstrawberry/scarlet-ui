@@ -267,8 +267,9 @@ impl WindowMemory {
         self.changed = Some(Instant::now());
     }
 
-    pub(crate) fn is_waiting(&self) -> bool {
-        self.changed.is_some()
+    /// When [`save_settled`](Self::save_settled) will have something to write.
+    pub(crate) fn settles_at(&self) -> Option<Instant> {
+        self.changed.map(|changed| changed + SETTLE)
     }
 
     /// Write the frame once the window has been resting for a while.

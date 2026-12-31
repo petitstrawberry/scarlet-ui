@@ -55,6 +55,11 @@ impl FileDrops {
         !self.hovered.is_empty()
     }
 
+    /// Whether [`poll`](Self::poll) can tell more without asking for the place.
+    pub(crate) fn has_news(&self) -> bool {
+        self.left || !self.dropped.is_empty()
+    }
+
     pub(crate) fn poll(&mut self, pointer: impl FnOnce() -> Option<Point>) -> Option<FileDrag> {
         if core::mem::take(&mut self.left) {
             return Some(FileDrag::Left);
