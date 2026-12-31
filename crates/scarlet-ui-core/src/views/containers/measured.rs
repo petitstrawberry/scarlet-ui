@@ -22,12 +22,24 @@ impl Traits {
     }
 }
 
-struct Child {
+pub(super) struct Child {
     traits: Traits,
     /// The offers of the last layout with the sizes chosen, in order.
     offers: [Option<(LayoutConstraints, Size)>; 2],
     /// Whether there were more, or something else about the child mattered.
     opaque: bool,
+}
+
+impl Child {
+    /// Lay out this child and remember the outcome.
+    pub fn layout(&mut self, child: &mut dyn Element, constraints: LayoutConstraints) -> Size {
+        let size = child.layout(constraints);
+        match self.offers.iter_mut().find(|offer| offer.is_none()) {
+            Some(offer) => *offer = Some((constraints, size)),
+            None => self.opaque = true,
+        }
+        size
+    }
 }
 
 /// The children of a stack as its last layout saw them.
@@ -51,13 +63,12 @@ impl Measured {
         child: &mut dyn Element,
         constraints: LayoutConstraints,
     ) -> Size {
-        let size = child.layout(constraints);
-        let record = &mut self.0[index];
-        match record.offers.iter_mut().find(|offer| offer.is_none()) {
-            Some(offer) => *offer = Some((constraints, size)),
-            None => record.opaque = true,
-        }
-        size
+        self.0[index].layout(child, constraints)
+    }
+
+    /// What is remembered of each child, in order.
+    pub fn records(&mut self) -> &mut [Child] {
+        &mut self.0
     }
 
     /// The sizes do not tell all that this layout depended on.

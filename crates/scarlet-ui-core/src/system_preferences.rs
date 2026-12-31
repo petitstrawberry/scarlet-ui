@@ -87,7 +87,8 @@ impl SystemPreferences {
 ///
 /// It follows the system unless [`ViewExt::reduce_motion`] decides for a view
 /// and everything inside it. Then what would move, turn or change its size is
-/// there at once or fades. Fades, spinners, progress and scrolling stay.
+/// there at once or fades. Fades, spinners, progress and scrolling stay, but the
+/// notches of a wheel jump.
 ///
 /// The modifiers, transitions and controls of this library follow it by
 /// themselves. A component that moves something else reads it with

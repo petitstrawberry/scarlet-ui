@@ -636,7 +636,7 @@ fn a_date_picker_opens_a_calendar_until_a_day_is_chosen() {
         .bounds
         .size
         .width;
-    assert!(wide > narrow, "there is room for longer dates");
+    assert_eq!(wide, narrow, "it had room for this from the start");
     date.set(day(2028, 2, 10));
     host.tick(16);
     host.key(KeyCode::Up);
@@ -653,7 +653,9 @@ fn a_control_grows_with_its_label() {
     count.set(1_000_000);
     host.frame();
     assert!(next(&host) > before);
+    // It does not shrink again, as it can come back while one goes on.
+    let most = next(&host);
     count.set(1);
     host.frame();
-    assert_eq!(next(&host), before);
+    assert_eq!(next(&host), most);
 }

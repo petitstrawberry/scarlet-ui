@@ -549,6 +549,29 @@ fn drawn_title_bar_buttons_control_the_window() {
 }
 
 #[test]
+fn a_disabled_focusable_offers_no_focus() {
+    for disabled in [false, true] {
+        let focused = state(false);
+        let mut pipeline = window(
+            Rectangle::new()
+                .fill(Color::BLACK)
+                .frame(50., 50.)
+                .accessibility_label("Board")
+                .focusable(focused.clone())
+                .disabled(disabled),
+        );
+        let board = find(&tree(&pipeline), AccessibilityRole::Image, "Board");
+        let offered = board
+            .properties
+            .actions
+            .contains(AccessibilityActions::FOCUS);
+        assert_eq!(offered, !disabled);
+        perform(&mut pipeline, board.id, AccessibilityAction::Focus);
+        assert_eq!(focused.get(), !disabled);
+    }
+}
+
+#[test]
 fn focusable_wrappers_lend_focus_to_their_content() {
     let focused = state(false);
     let mut pipeline = window(

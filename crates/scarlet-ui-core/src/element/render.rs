@@ -796,6 +796,20 @@ pub trait RenderObject: Any {
         None
     }
 
+    /// Whether the last layout took more of what is below than sizes, so that it
+    /// has to run again after any layout there.
+    #[doc(hidden)]
+    fn watches_layout_below(&self) -> bool {
+        false
+    }
+
+    /// Whether layout values below are for this, also if it has one child, and
+    /// not for a layout around it.
+    #[doc(hidden)]
+    fn takes_layout_values(&self) -> bool {
+        self.keeps_leaving_children() || self.owns_child_viewport()
+    }
+
     /// Opt-in caret reveal. Rectangles are local to this render object.
     /// `None` removes temporary platform occlusion allowances.
     fn reveal_text_input(&mut self, _request: Option<(Rect, Rect)>) -> bool {
@@ -1607,7 +1621,10 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         if !changed || !self.mounted {
             return changed;
         }
-        if self.render_object.update_needs_layout() {
+        if self.render_object.owns_child_viewport() {
+            // Only the content of a scroll view moved.
+            self.show_scroll_offset();
+        } else if self.render_object.update_needs_layout() {
             crate::pipeline::mark_element_needs_layout(self.pipeline_id, self.id);
         } else {
             match self
@@ -2183,7 +2200,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
                 .render_object
                 .as_any()
                 .downcast_ref::<crate::views::modifiers::FocusableRenderObject>()
-                .is_some()
+                .is_some_and(|focusable| focusable.is_enabled())
     }
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {

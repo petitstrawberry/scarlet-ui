@@ -4,6 +4,7 @@
 //! Coordinates stay fractional; only coverage masks quantize to raster phases.
 use super::words::{Boundaries, RunGlyph};
 use super::*;
+use rustybuzz::ttf_parser::Tag;
 use rustybuzz::{BufferFlags, Direction, ShapePlan, UnicodeBuffer};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -30,6 +31,8 @@ pub(super) struct FaceFacts {
     ascii: u128,
     /// Where a text can be cut into words that are shaped apart from each other.
     boundaries: Option<Boundaries>,
+    /// Set if the digits are to be equally wide.
+    digits: Option<EvenDigits>,
 }
 impl FontFace {
     fn facts(&self) -> &FaceFacts {
@@ -38,6 +41,7 @@ impl FontFace {
             Box::new(FaceFacts {
                 ascii: (0..128).filter(has).fold(0, |set, code| set | 1 << code),
                 boundaries: words::boundaries(self.shaping_face()),
+                digits: (self.has_even_digits).then(|| EvenDigits::of(self.shaping_face())),
             })
         })
     }
@@ -48,6 +52,14 @@ impl FontFace {
         } else {
             self.font.glyph_id(ch).0 != 0
         }
+    }
+    /// The room for a character that gets the same as others of its kind.
+    pub(super) fn digit_advance(&self, ch: char, size: f32) -> Option<f32> {
+        if !self.has_even_digits || !ch.is_ascii_digit() {
+            return None;
+        }
+        let units = self.shaping_face().units_per_em() as f32;
+        (self.facts().digits.as_ref()).map(|digits| digits.room as f32 * size / units)
     }
     pub(super) fn shaping_face(&self) -> &rustybuzz::Face<'_> {
         self.shaping
@@ -167,6 +179,11 @@ pub(super) fn shape_text(text: &str, size: f32, stack: &FontStack) -> Arc<Shaped
     layout
 }
 
+/// The width without keeping the layout.
+pub(super) fn width_once(text: &str, size: f32, stack: &FontStack) -> f32 {
+    shape_uncached(text, size, stack).width
+}
+
 /// Shape without composing the text from words, and tell whether that is what
 /// usually happens.
 #[cfg(test)]
@@ -241,8 +258,87 @@ fn shape_uncached(text: &str, size: f32, stack: &FontStack) -> ShapedText {
     result
 }
 
+/// How a font shows digits of equal width.
+#[derive(Debug)]
+struct EvenDigits {
+    /// The width of each, in the units of the font.
+    room: i32,
+    /// The usual glyph of each digit, and the one to show.
+    glyphs: [(u16, u16); 10],
+}
+
+impl EvenDigits {
+    fn of(face: &rustybuzz::Face<'_>) -> Self {
+        // This can change other characters as well, such as a comma. So a text is
+        // shaped without it, and only its digits are taken from here.
+        let tabular = rustybuzz::Feature::new(Tag::from_bytes(b"tnum"), 1, ..);
+        let glyph = |digit: usize, features: &[rustybuzz::Feature]| {
+            let mut input = UnicodeBuffer::new();
+            input.push_str(&"0123456789"[digit..=digit]);
+            input.set_script(rustybuzz::script::LATIN);
+            input.set_direction(Direction::LeftToRight);
+            let shaped = rustybuzz::shape(face, features, input);
+            (shaped.glyph_infos().first()).map_or(0, |info| info.glyph_id as u16)
+        };
+        let glyphs = core::array::from_fn(|digit| (glyph(digit, &[]), glyph(digit, &[tabular])));
+        let widths = glyphs
+            .iter()
+            .map(|(_, shown)| natural_advance(face, *shown));
+        Self {
+            room: widths.max().unwrap_or(0),
+            glyphs,
+        }
+    }
+}
+
+fn natural_advance(face: &rustybuzz::Face<'_>, glyph: u16) -> i32 {
+    let glyph = rustybuzz::ttf_parser::GlyphId(glyph);
+    i32::from(face.glyph_hor_advance(glyph).unwrap_or(0))
+}
+
+/// Give each digit the same room, whatever is next to it. Fonts without digits
+/// for tables need this, and kerning depends on the digit in all of them.
+fn even_out(text: &str, face: &rustybuzz::Face<'_>, digits: &EvenDigits, glyphs: &mut [RunGlyph]) {
+    let is_digit = |at: usize| text.as_bytes().get(at).is_some_and(u8::is_ascii_digit);
+    for index in 0..glyphs.len() {
+        let end = (glyphs.get(index + 1)).map_or(text.len(), |next| next.cluster as usize);
+        let glyph = &mut glyphs[index];
+        let at = glyph.cluster as usize;
+        if glyph.x_advance == 0 {
+            continue;
+        }
+        // Not a digit that became something else together with what follows.
+        if is_digit(at) && end == at + 1 {
+            let (own, shown) = digits.glyphs[usize::from(text.as_bytes()[at] - b'0')];
+            if glyph.id == own {
+                glyph.id = shown;
+            }
+            glyph.x_offset = (digits.room - natural_advance(face, glyph.id)) / 2;
+            glyph.x_advance = digits.room;
+        } else if end > at && is_digit(end) {
+            glyph.x_advance = natural_advance(face, glyph.id);
+        }
+    }
+}
+
 /// The glyphs of a text in one font. `script` is that of the text it is part of.
 fn shape_glyphs(
+    text: &str,
+    plain: bool,
+    script: Option<rustybuzz::Script>,
+    font: &FontFace,
+) -> Vec<RunGlyph> {
+    let mut glyphs = shape_as_is(text, plain, script, font);
+    if font.has_even_digits
+        && let Some(digits) = &font.facts().digits
+    {
+        even_out(text, font.shaping_face(), digits, &mut glyphs);
+    }
+    glyphs
+}
+
+/// The same with the usual digits.
+fn shape_as_is(
     text: &str,
     plain: bool,
     script: Option<rustybuzz::Script>,

@@ -51,6 +51,7 @@ pub struct TextSpan {
     weight: Option<FontWeight>,
     italic: bool,
     monospaced: bool,
+    monospaced_digits: bool,
     underline: Option<bool>,
     strikethrough: bool,
     code: bool,
@@ -89,6 +90,21 @@ impl TextSpan {
     /// Use letters of equal width.
     pub fn monospaced(mut self) -> Self {
         self.monospaced = true;
+        self
+    }
+
+    /// Use digits of equal width, so that a number keeps its width while it
+    /// changes. The letters stay as they are.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let sent = 118;
+    /// let view = RichText::new("Sent ")
+    ///     .span(TextSpan::new(format!("{sent} MB")).bold().monospaced_digits());
+    /// ```
+    pub fn monospaced_digits(mut self) -> Self {
+        self.monospaced_digits = true;
         self
     }
 
@@ -154,6 +170,7 @@ impl TextSpan {
         self.weight == other.weight
             && self.italic == other.italic
             && self.monospaced == other.monospaced
+            && self.monospaced_digits == other.monospaced_digits
             && self.underline == other.underline
             && self.strikethrough == other.strikethrough
             && self.code == other.code
@@ -625,6 +642,7 @@ impl RichText {
             weight: span.weight.unwrap_or(self.weight),
             italic: span.italic,
             monospaced: span.monospaced,
+            monospaced_digits: span.monospaced_digits,
         }
     }
 }

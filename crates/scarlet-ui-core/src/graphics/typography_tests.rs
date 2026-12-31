@@ -112,6 +112,21 @@ fn fractional_origins_snap_on_the_output_grid_without_an_upward_bias() {
 }
 
 #[test]
+fn text_on_half_a_pixel_keeps_its_place_in_a_scrolled_page() {
+    for dpi in [1250, 1500, 1750] {
+        let scale = dpi as f32 / 1000.0;
+        for x in 0..200 {
+            let place = text_origin_physical(x as f32, dpi);
+            for pixels in 1..40 {
+                let page = -(pixels as f32) / scale;
+                let scrolled = text_origin_physical(x as f32 + page, dpi);
+                assert_eq!(scrolled, place - pixels, "{x} at {dpi}");
+            }
+        }
+    }
+}
+
+#[test]
 fn text_layout_prefix_widths_match_complete_run_measurement() {
     let stack = stack();
     let measure = TextMeasure {

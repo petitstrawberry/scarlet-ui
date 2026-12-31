@@ -580,6 +580,10 @@ impl<A: View, B: View> SplitViewRenderObject<A, B> {
 impl<A: View + Clone + 'static, B: View + Clone + 'static> ElementRenderObject
     for SplitViewRenderObject<A, B>
 {
+    fn takes_layout_values(&self) -> bool {
+        true
+    }
+
     fn touch_drag_axis(&self, local_point: Point) -> Option<TouchDragAxis> {
         if !self.point_in_divider(local_point) {
             return None;

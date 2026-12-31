@@ -755,7 +755,7 @@ impl PipelineOwner {
             };
             for layer in layers(root.as_mut(), &path[1..]) {
                 if modal::presented_by(layer.as_ref(), presenter)
-                    && let Some(moved) = modal::place_anchored(layer.as_mut(), anchor)
+                    && let Some(moved) = modal::place_anchored(layer.as_mut(), anchor, size)
                 {
                     self.mark_needs_composite(moved);
                 }

@@ -34,6 +34,15 @@ pub(crate) fn same_structure_since(element: &dyn Element, pass: u32) -> bool {
         || (element.reported_pass()).is_some_and(|reported| !since(reported, pass))
 }
 
+/// Have the next layout reach everything at and below the element, which is then
+/// also recorded again.
+pub(crate) fn invalidate_subtree(element: &mut dyn Element) {
+    element.invalidate_layout();
+    for child in element.visit_children_mut() {
+        invalidate_subtree(child.as_mut());
+    }
+}
+
 pub(crate) struct LayoutState {
     pub constraints: Option<LayoutConstraints>,
     offers: Offers,

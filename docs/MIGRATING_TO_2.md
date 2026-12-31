@@ -90,12 +90,24 @@ What to look for besides the types:
 - `ScrollView::exclusive_wheel_axis_lock_values` returns a least distance of 0
   instead of 1 unless it is set. A distance of 1 that is set in the application
   now also ignores a slow touchpad.
+- `ScrollSource` has `Notches` as well: a wheel in a browser that turned by whole
+  notches. A `match` needs an arm for it, and it can be that of `Unknown`.
 - `TouchChange` and `TouchFrame` are still `PartialEq`, but no longer `Eq`.
 - `ScrollVelocityTracker` of `scarlet-scroll-motion` takes places in `f32`.
 
 A platform of your own passes on the fractions it has, and leaves out what is
 not finite; a debug build panics on such an event. The C interface of
 `scarlet-ui-window-c` still takes whole pixels.
+
+## Controls that keep their width
+
+Date, time and stepper controls take the width of the widest text that they can show,
+so they can be wider than before, and what is beside them no longer moves. A `frame`
+gives them another width. The function that writes the text for a `Stepper`, a
+`TimeFormat` or a `CalendarFormat` is called with other values than the current one.
+
+`FontVariant` has the new field `monospaced_digits`. Code that names all fields has to
+name this one too. `FontVariant::new()` with its methods works as before.
 
 ## New paths for drawing and renderers
 
@@ -132,3 +144,15 @@ use scarlet_ui::backend::RecordedPaint;
 
 `PaintContext` still has these methods itself, so the compiler may call this
 import unused until they are gone.
+
+## `focusable` in a disabled view
+
+A view with `focusable` inside a view with `.disabled(true)` no longer takes the
+focus, like the standard controls. If it had the focus, its state becomes
+`false`, and enabling it does not bring the focus back. The same holds for
+`Table`, and for `ListView` and `GridView` with `keyboard_selection`. To keep the
+focus on a view, disable only what is inside it:
+
+```rust
+content.disabled(true).focusable(focused)
+```

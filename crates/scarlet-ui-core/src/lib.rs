@@ -210,6 +210,7 @@ pub use views::{
     NavigationView, PresentationView,
 };
 pub use views::{ImageError, ImagePhase, ImagePhases};
+pub use views::{Layout, LayoutChild, LayoutChildren, LayoutValueKey};
 pub use views::{Markdown, MarkdownView, RichText, TextAlignment, TextSelectionEnabled, TextSpan};
 pub use views::{SwipeAction, SwipeActions, SwipeActionsView};
 pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width};
@@ -306,6 +307,7 @@ pub mod prelude {
         TextSelection, TextStyleSpan, TextView, TextViewHit, TextViewRenderObject, TextViewScroll,
         WrapMode,
     };
+    pub use crate::views::{Layout, LayoutChild, LayoutChildren, LayoutValueKey};
     pub use crate::views::{Menu, MenuAction, MenuBar, MenuItem, MenuItemContent};
     pub use crate::views::{SwipeAction, SwipeActions};
     pub use crate::views::{

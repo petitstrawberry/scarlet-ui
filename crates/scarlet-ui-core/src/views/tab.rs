@@ -30,10 +30,14 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
+use core::cell::Cell;
 use core::time::Duration;
 
 /// Room between the bar and the face of the selected tab.
 const FACE_INSET: f32 = 3.0;
+
+/// How far the lens of a held tab goes beyond the glass bar on each side.
+const LENS_RISE: f32 = 4.0;
 
 /// Policy that determines where a [`TabView`] places its tab bar.
 ///
@@ -585,6 +589,9 @@ pub struct TabViewRenderObject {
     /// The tab that was marked as selected last.
     shown_index: usize,
     slide: Slide,
+    /// What the lens covered beyond the bar when it was painted last, from the
+    /// origin of the view. The next paint has to clean that up.
+    painted_lens: Cell<Option<Rect>>,
     /// The last update can have changed the layout, unlike a frame of motion.
     was_updated: bool,
 }
@@ -681,6 +688,7 @@ impl TabViewRenderObject {
         Self {
             shown_index: selected_index.get(),
             slide: Slide::default(),
+            painted_lens: Cell::new(None),
             was_updated: true,
             labels,
             badges: Vec::new(),
@@ -859,25 +867,53 @@ impl TabViewRenderObject {
         true
     }
 
-    /// The face of the selected tab on its way. It fills the bar when it is
-    /// held, but stays inside, since the content next to the bar covers it.
+    /// The face of the selected tab on its way. On glass it becomes a lens that
+    /// is higher than the bar when it is held. A plain one fills the bar.
     fn mark_rect(&self, bar: Rect, mark: Mark) -> Rect {
-        let inset = FACE_INSET * (1.0 - mark.lift);
+        let rise = if self.material.is_some() {
+            LENS_RISE * mark.lift.max(0.0)
+        } else {
+            0.0
+        };
+        let grown = rise - FACE_INSET * (1.0 - mark.lift);
         let size = mark.stretched(
-            mark.span.length - 2.0 * inset,
-            self.tab_bar_height - 2.0 * inset,
+            mark.span.length + 2.0 * grown,
+            self.tab_bar_height + 2.0 * grown,
         );
-        let height = size.height.min(self.tab_bar_height);
-        let width = size.width.min(bar.size.width);
+        // A lens needs some more room to wobble.
+        let height = size.height.min(self.tab_bar_height + 4.0 * rise);
+        let width = size.width.min(bar.size.width + 2.0 * rise);
         // Local positions start at the view, and the bar can be further in.
         let local = mark.span.center - self.bar_rect().origin.x;
-        let left = (local - width * 0.5).clamp(0.0, bar.size.width - width);
+        // Rounding must not turn the two ends around when it fills the bar.
+        let last = (bar.size.width + rise - width).max(-rise);
+        let left = (local - width * 0.5).clamp(-rise, last);
         Rect::from_xywh(
             bar.origin.x + left,
             bar.origin.y + (self.tab_bar_height - height) * 0.5,
             width,
             height,
         )
+    }
+
+    /// The mark while it is on glass and not at rest, which is painted above
+    /// the content.
+    fn lens(&self) -> Option<(style::GlassMaterial, Mark)> {
+        self.material.zip(self.slide.mark())
+    }
+
+    /// All that the lens covers with its shadow, from the origin of the view.
+    fn lens_bounds(&self) -> Option<Rect> {
+        let (_, mark) = self.lens()?;
+        let lens = self.mark_rect(self.bar_rect(), mark);
+        let shadow = reaction::LENS_SHADOW;
+        // And a pixel for soft edges.
+        Some(Rect::from_xywh(
+            lens.left() - shadow.left - 1.0,
+            lens.top() - shadow.top - 1.0,
+            lens.size.width + shadow.left + shadow.right + 2.0,
+            lens.size.height + shadow.top + shadow.bottom + 2.0,
+        ))
     }
 
     fn paint_labels(
@@ -917,53 +953,86 @@ impl TabViewRenderObject {
             .with_opacity((self.selected_color.a * density).min(1.0))
     }
 
-    /// The tabs while the selection is held or on its way.
-    fn paint_moving_tabs(&self, ctx: &mut PaintContext, origin: Point, bar: Rect, mark: Mark) {
-        let face = self.mark_rect(bar, mark);
-        let has_glass = self.material.is_some();
-        let radius = if has_glass {
-            face.size.height * 0.5
-        } else {
-            12.0
-        };
-        let radius = style::radius_for(face, radius);
-        let (lens, tone) = if has_glass {
-            (mark.opacity(), mark.tone)
-        } else {
-            (0.0, 0.0)
-        };
+    /// The labels below the selection while that is held or on its way.
+    fn paint_labels_below(&self, ctx: &mut PaintContext, origin: Point, face: Rect) {
         self.paint_labels(ctx, origin, self.text_color, |tab| {
             !reaction::covers(Span::across(face), Span::across(tab))
         });
-        if let Some(material) = self.material {
-            let color = self.background_color.blend_over(material.tint);
-            let bar = (
-                bar,
-                style::radius_for(bar, self.tab_bar_height * 0.5),
-                color,
-            );
-            let mark_color = self.selected_material_color(tone);
-            reaction::paint_lens_body(ctx, (face, radius), (lens, tone, 1.0), mark_color, bar);
-        } else {
-            ctx.fill_rounded_rect(face, radius, self.selected_color);
-        }
+    }
+
+    /// The labels in the selection while that is held or on its way.
+    fn paint_labels_in(
+        &self,
+        ctx: &mut PaintContext,
+        origin: Point,
+        (face, radius): (Rect, f32),
+        color: Color,
+        scale: f32,
+    ) {
         let mut labels = PaintContext::new();
-        let color = reaction::lens_label(self.selected_text_color, tone);
         self.paint_labels(&mut labels, origin, color, |tab| {
             tab.left() < face.right() && tab.right() > face.left()
         });
-        let scale = if has_glass {
-            reaction::lens_scale(mark.lift)
-        } else {
-            1.0
-        };
         ctx.push_rounded_clip(face, radius);
         ctx.draw_transformed(
             Affine::scale_rotate(scale, scale, 0.0, face.center()),
             labels.into_display_list(),
         );
         ctx.pop_clip();
-        reaction::paint_lens(ctx, (face, radius), lens);
+    }
+
+    fn bar_at(&self, origin: Point) -> Rect {
+        let bar = self.bar_rect();
+        Rect::new(
+            Point::new(origin.x + bar.origin.x, origin.y + bar.origin.y),
+            bar.size,
+        )
+    }
+
+    fn push_bar_clip(&self, ctx: &mut PaintContext, bar: Rect) {
+        let height = self.tab_bar_height.min(self.size.height);
+        let clip = Rect::new(bar.origin, Size::new(bar.size.width, height));
+        if self.material.is_some() {
+            ctx.push_rounded_clip(clip, style::radius_for(clip, self.tab_bar_height * 0.5));
+        } else {
+            ctx.push_clip(clip);
+        }
+    }
+
+    /// The selection indicator, which meets the content edge.
+    fn paint_indicator(&self, ctx: &mut PaintContext, origin: Point, mark: Option<Mark>) {
+        let height = if self.indicator_height.is_finite() {
+            self.indicator_height.max(0.0).min(self.tab_bar_height)
+        } else {
+            0.0
+        };
+        let selected = self.selected();
+        if selected >= self.labels.len() || height <= 0.0 || self.indicator_color.a <= 0.0 {
+            return;
+        }
+        let (left, length) = mark.map_or_else(
+            || {
+                let tab = self.tab_rect(selected);
+                (tab.origin.x, tab.size.width)
+            },
+            |mark| {
+                let left = mark.span.center - mark.span.length * 0.5;
+                (left, mark.span.length)
+            },
+        );
+        let top = origin.y + self.tab_bar_origin_y();
+        ctx.fill_rect(
+            Rect::from_xywh(
+                origin.x + left,
+                match self.tab_bar_position {
+                    TabBarPosition::Top => top + self.tab_bar_height - height,
+                    TabBarPosition::Bottom => top,
+                },
+                length,
+                height,
+            ),
+            self.indicator_color,
+        );
     }
 
     fn tab_index_at(&self, point: Point) -> Option<usize> {
@@ -1012,6 +1081,10 @@ impl TabViewRenderObject {
 }
 
 impl ElementRenderObject for TabViewRenderObject {
+    fn takes_layout_values(&self) -> bool {
+        true
+    }
+
     fn accessibility(&self) -> Option<AccessibilityInfo> {
         let selected = self.selected();
         let mut bar = AccessibilityPart::new(
@@ -1217,34 +1290,22 @@ impl ElementRenderObject for TabViewRenderObject {
     }
 
     fn paint_outsets(&self) -> EdgeInsets {
-        EdgeInsets::ZERO
+        let Some(lens) = self.lens_bounds() else {
+            return EdgeInsets::ZERO;
+        };
+        EdgeInsets::new(
+            (-lens.left()).max(0.0),
+            (-lens.top()).max(0.0),
+            (lens.right() - self.size.width).max(0.0),
+            (lens.bottom() - self.size.height).max(0.0),
+        )
     }
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
-        let indicator_height = if self.indicator_height.is_finite() {
-            self.indicator_height.max(0.0).min(self.tab_bar_height)
-        } else {
-            0.0
-        };
         let tab_bar_y = origin.y + self.tab_bar_origin_y();
-        let local_bar = self.bar_rect();
-        let bar = Rect::from_xywh(
-            origin.x + local_bar.origin.x,
-            tab_bar_y,
-            local_bar.size.width,
-            self.tab_bar_height,
-        );
-        let clip = Rect::from_xywh(
-            bar.origin.x,
-            tab_bar_y,
-            bar.size.width,
-            self.tab_bar_height.min(self.size.height),
-        );
-        if self.material.is_some() {
-            ctx.push_rounded_clip(clip, style::radius_for(clip, self.tab_bar_height * 0.5));
-        } else {
-            ctx.push_clip(clip);
-        }
+        let bar = self.bar_at(origin);
+        self.painted_lens.set(self.lens_bounds());
+        self.push_bar_clip(ctx, bar);
         if let Some(mut material) = self.material {
             // A restrained structural tint keeps the strip legible even on a
             // white canvas. It is a uniform material tint, not a bevel.
@@ -1268,7 +1329,14 @@ impl ElementRenderObject for TabViewRenderObject {
         let selected = self.selected();
         let mark = self.slide.mark();
         if let Some(mark) = mark {
-            self.paint_moving_tabs(ctx, origin, bar, mark);
+            let face = self.mark_rect(bar, mark);
+            self.paint_labels_below(ctx, origin, face);
+            // On glass the rest of it comes above the content.
+            if self.material.is_none() {
+                let radius = style::radius_for(face, 12.0);
+                ctx.fill_rounded_rect(face, radius, self.selected_color);
+                self.paint_labels_in(ctx, origin, (face, radius), self.selected_text_color, 1.0);
+            }
         }
         let resting = if mark.is_none() {
             &self.labels[..]
@@ -1341,8 +1409,7 @@ impl ElementRenderObject for TabViewRenderObject {
             self.paint_badge(ctx, index, rect);
         }
 
-        // The selection indicator meets the content edge. Explicit custom
-        // separators and indicators remain source-compatible.
+        // Explicit custom separators and indicators remain source-compatible.
         if self.border_color.a > 0.0 {
             ctx.fill_rect(
                 Rect::from_xywh(
@@ -1357,27 +1424,35 @@ impl ElementRenderObject for TabViewRenderObject {
                 self.border_color,
             );
         }
-        if selected < self.labels.len() && indicator_height > 0.0 && self.indicator_color.a > 0.0 {
-            let selected_rect = mark.map_or_else(
-                || self.tab_rect(selected),
-                |mark| {
-                    let left = mark.span.center - mark.span.length * 0.5;
-                    Rect::from_xywh(left, 0.0, mark.span.length, 0.0)
-                },
-            );
-            ctx.fill_rect(
-                Rect::from_xywh(
-                    origin.x + selected_rect.origin.x,
-                    match self.tab_bar_position {
-                        TabBarPosition::Top => tab_bar_y + self.tab_bar_height - indicator_height,
-                        TabBarPosition::Bottom => tab_bar_y,
-                    },
-                    selected_rect.size.width,
-                    indicator_height,
-                ),
-                self.indicator_color,
-            );
+        if self.lens().is_none() {
+            self.paint_indicator(ctx, origin, mark);
         }
+        ctx.pop_clip();
+        true
+    }
+
+    /// The lens rises out of the bar, so that it has to be above the content.
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+        let Some((material, mark)) = self.lens() else {
+            return false;
+        };
+        let bar = self.bar_at(origin);
+        let lens = self.mark_rect(bar, mark);
+        let (opacity, tone) = (mark.opacity(), mark.tone);
+        let glass = (
+            bar,
+            style::radius_for(bar, self.tab_bar_height * 0.5),
+            self.background_color.blend_over(material.tint),
+        );
+        let color = self.selected_material_color(tone);
+        let radius = style::radius_for(lens, lens.size.height * 0.5);
+        reaction::paint_lens_body(ctx, (lens, radius), (opacity, tone, 1.0), color, glass);
+        let color = reaction::lens_label(self.selected_text_color, tone);
+        let scale = reaction::lens_scale(mark.lift);
+        self.paint_labels_in(ctx, origin, (lens, radius), color, scale);
+        reaction::paint_lens(ctx, (lens, radius), opacity);
+        self.push_bar_clip(ctx, bar);
+        self.paint_indicator(ctx, origin, Some(mark));
         ctx.pop_clip();
         true
     }
@@ -1448,11 +1523,23 @@ impl ElementRenderObject for TabViewRenderObject {
     }
 
     fn self_paint_bounds(&self, origin: Point) -> Option<Rect> {
-        Some(Rect::from_xywh(
-            origin.x,
-            origin.y + self.tab_bar_origin_y(),
+        let bar = Rect::from_xywh(
+            0.0,
+            self.tab_bar_origin_y(),
             self.size.width,
             self.tab_bar_height,
+        );
+        // The lens as it is, and as it is still on the screen.
+        let covered = [self.lens_bounds(), self.painted_lens.get()];
+        let all = covered.into_iter().flatten().fold(bar, |all, lens| {
+            let (left, top) = (all.left().min(lens.left()), all.top().min(lens.top()));
+            let right = all.right().max(lens.right());
+            let bottom = all.bottom().max(lens.bottom());
+            Rect::from_xywh(left, top, right - left, bottom - top)
+        });
+        Some(Rect::new(
+            Point::new(origin.x + all.origin.x, origin.y + all.origin.y),
+            all.size,
         ))
     }
 
@@ -2099,6 +2186,77 @@ mod tests {
                 tabs: simple.chrome_style(style::ChromeStyle::BubbleGlass),
             });
             assert!(render.reads_backdrop());
+        }
+    }
+
+    #[test]
+    fn the_lens_of_a_single_tab_goes_around_the_whole_bar() {
+        for width in 0..200 {
+            let mut tabs = tab_render_object(&glass_tabs(TabBarPlacement::Top));
+            tabs.labels.truncate(1);
+            tabs.tab_padding = 5.0 + width as f32 * 0.37;
+            tabs.layout(LayoutConstraints::tight(320.3, 120.0));
+            let center = tabs.tab_rect(0).center();
+            tabs.grab(center);
+            for _ in 0..30 {
+                tabs.advance_visual_animation(Duration::from_millis(16));
+                let bar = tabs.bar_rect();
+                if let Some(mark) = tabs.slide.mark() {
+                    let lens = tabs.mark_rect(bar, mark);
+                    assert!((lens.center().x - bar.center().x).abs() < 0.01);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_moving_glass_selection_paints_beyond_the_bar() {
+        for placement in [TabBarPlacement::Top, TabBarPlacement::Bottom] {
+            for is_glass in [true, false] {
+                let mut view = glass_tabs(placement);
+                if !is_glass {
+                    view.tabs = view.tabs.chrome_style(style::ChromeStyle::Simple);
+                }
+                let mut tabs = tab_render_object(&view);
+                tabs.layout(LayoutConstraints::tight(320.0, 120.0));
+                let y = tabs.tab_bar_origin_y();
+                let bar = Rect::from_xywh(0.0, y, 320.0, tabs.tab_bar_height);
+                let paint = |tabs: &TabViewRenderObject| {
+                    tabs.paint(&mut PaintContext::new(), Point::ZERO);
+                    tabs.paint_overlay(&mut PaintContext::new(), Point::ZERO)
+                };
+                let assert_rests = |tabs: &TabViewRenderObject| {
+                    assert!(!paint(tabs));
+                    assert_eq!(tabs.paint_outsets(), EdgeInsets::ZERO);
+                    assert_eq!(tabs.self_paint_bounds(Point::ZERO), Some(bar));
+                };
+                assert_rests(&tabs);
+
+                let center = tabs.tab_rect(0).center();
+                tabs.grab(center);
+                for _ in 0..60 {
+                    tabs.advance_visual_animation(Duration::from_millis(16));
+                }
+                if !is_glass {
+                    assert_rests(&tabs);
+                    continue;
+                }
+                assert!(paint(&tabs));
+                let outsets = tabs.paint_outsets();
+                // Beyond the outer edge, but the page is inside of the view.
+                let (outer, inner) = match placement {
+                    TabBarPlacement::Bottom => (outsets.bottom, outsets.top),
+                    _ => (outsets.top, outsets.bottom),
+                };
+                assert!(outer >= LENS_RISE && inner == 0.0, "{outsets:?}");
+                let held = tabs.self_paint_bounds(Point::ZERO).unwrap();
+                assert!(held.top() < bar.top() && held.bottom() > bar.bottom());
+
+                // The first paint without the lens still cleans up below it.
+                tabs.finish_visual_animation();
+                assert_eq!(tabs.self_paint_bounds(Point::ZERO), Some(held));
+                assert_rests(&tabs);
+            }
         }
     }
 

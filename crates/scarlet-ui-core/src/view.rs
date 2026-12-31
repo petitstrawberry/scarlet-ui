@@ -694,6 +694,22 @@ pub trait ViewExt: View {
         crate::views::AspectRatio::new(self, ratio.into(), mode)
     }
 
+    /// Give a value to the [`Layout`] that arranges this view.
+    ///
+    /// Modifiers around this one do not hide it; a stack does. The outermost
+    /// value for a key counts.
+    ///
+    /// [`Layout`]: crate::views::Layout
+    fn layout_value<K: crate::views::LayoutValueKey>(
+        self,
+        value: K::Value,
+    ) -> crate::views::modifiers::LayoutValue<Self, K>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::LayoutValue::new(self, value)
+    }
+
     /// Set size constraints for this view
     ///
     /// # Arguments
@@ -1058,6 +1074,10 @@ pub trait ViewExt: View {
 
     /// Make this view accept keyboard focus.
     ///
+    /// Inside a [`disabled`](Self::disabled) view it does not take the focus.
+    /// If it had the focus, `focused` becomes `false`. Setting `focused` to
+    /// `true` meanwhile focuses the view once it is enabled.
+    ///
     /// # Arguments
     /// * `focused` - State that tracks whether the view is focused.
     fn focusable(
@@ -1241,7 +1261,7 @@ pub trait ViewExt: View {
     }
 
     /// Disable the buttons, toggles, sliders, text fields, selects and
-    /// `on_click` actions in this view.
+    /// `on_click` actions in this view, and the focus of `focusable` views.
     ///
     /// A control is enabled only if nothing around it is disabled, and it is
     /// not disabled by itself. A sheet that is presented from inside stays
