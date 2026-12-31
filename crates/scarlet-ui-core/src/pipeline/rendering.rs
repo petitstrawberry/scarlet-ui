@@ -125,6 +125,8 @@ pub struct RenderingPipeline {
     paint_renderer: Option<CpuPaintRenderer>,
     paint_backend: Box<dyn PaintBackend>,
     last_paint_bounds: BTreeMap<ElementId, Rect>,
+    /// Elements whose content was moved without noting where it all is now.
+    moved_ids: Vec<ElementId>,
     paint_damage: Option<Vec<DamageRect>>,
     paint_needs_full: bool,
     /// Whether that is only for another window size. What was recorded then
@@ -189,6 +191,7 @@ impl RenderingPipeline {
                 crate::color::Color::TRANSPARENT,
             )),
             last_paint_bounds: BTreeMap::new(),
+            moved_ids: Vec::new(),
             paint_damage: None,
             paint_needs_full: true,
             only_resized: false,
@@ -960,6 +963,7 @@ impl RenderingPipeline {
 
         let mut has_dirty_rects = !force_full;
         if has_dirty_rects {
+            self.widen_moved_paint_bounds();
             Self::paint_dirty_rects_into(
                 window,
                 &self.element_tree,
@@ -1092,6 +1096,7 @@ impl RenderingPipeline {
         self.only_resized = false;
         self.paint_background_color = Some(background_color);
         self.last_paint_bounds.clear();
+        self.moved_ids.clear();
         if let Some(root) = self.element_tree.root() {
             Self::collect_paint_bounds(root, window, None, &mut self.last_paint_bounds);
         }
@@ -1684,8 +1689,31 @@ impl RenderingPipeline {
             &mut self.dirty_scratch.path,
             &mut self.last_paint_bounds,
         );
+        for id in &self.dirty_scratch.ids {
+            if !self.moved_ids.contains(id) {
+                self.moved_ids.push(*id);
+            }
+        }
 
         true
+    }
+
+    /// Where a dirty element was is not known if what it is in was moved since.
+    /// It can only have been where that shows its content.
+    fn widen_moved_paint_bounds(&mut self) {
+        if self.moved_ids.is_empty() {
+            return;
+        }
+        for id in &self.dirty_scratch.ids {
+            let path = &mut self.dirty_scratch.path;
+            if self.element_tree.find_path_ids_into(*id, path)
+                && let Some(around) = (path.iter()).find(|id| self.moved_ids.contains(id))
+                && let Some(bounds) = self.last_paint_bounds.get(around)
+            {
+                self.last_paint_bounds.insert(*id, *bounds);
+            }
+        }
+        self.moved_ids.clear();
     }
 
     fn render_prepared_retained_composite(

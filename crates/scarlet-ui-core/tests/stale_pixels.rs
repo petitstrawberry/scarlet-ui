@@ -353,5 +353,18 @@ fn what_left_wrong_pixels_before() {
         Mode::Commands,
         1500,
     );
+    let frames = vec![
+        vec![Move(33.5)],
+        vec![Scroll(121.0, 60.0, 0.0, -24.5)],
+        vec![Move(26.25)],
+    ];
+    let parts = [Part::Nested, Part::Plain];
+    run(
+        "a move after the content was scrolled",
+        &parts,
+        frames,
+        Mode::Pictures,
+        1500,
+    );
     assert!(wrongs.is_empty(), "{wrongs:#?}");
 }
