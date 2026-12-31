@@ -20,6 +20,9 @@ pub use owner::{
     mark_element_dirty, mark_element_needs_composite, mark_element_needs_layout,
     mark_element_needs_paint, mark_element_needs_self_paint,
 };
-pub(crate) use owner::{clear_global_dirty, mark_presentations_changed};
+pub(crate) use owner::{
+    add_preference_reader, clear_global_dirty, has_preference_readers, mark_presentations_changed,
+    remove_preference_reader, take_layout_requests,
+};
 pub use registry::StateRegistry;
 pub use rendering::RenderingPipeline;

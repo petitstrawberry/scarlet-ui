@@ -36,6 +36,7 @@ pub(crate) mod motion;
 pub mod navigation;
 mod number_field;
 mod optional;
+pub(crate) mod preference;
 mod press;
 mod progress;
 mod reaction;
@@ -81,8 +82,9 @@ pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, C
 pub use content_shell::ContentShell;
 pub use controls::{
     Calendar, CalendarFormat, Checkbox, ColorPicker, Date, DatePicker, DateTime, DateTimePicker,
-    DisclosureGroup, Gauge, GaugeStyle, Picker, PickerStyle, RangeSlider, Spinner, StepValue,
-    Stepper, Time, TimeFormat, TimePicker,
+    DisclosureGroup, DragMapping, EditPhase, Gauge, GaugeStyle, Picker, PickerStyle, RangeSlider,
+    Spinner, StepValue, Stepper, Time, TimeFormat, TimePicker, ValueControl, ValueControlState,
+    ValueKey,
 };
 pub use divider::{Divider, DividerOrientation, DividerRenderObject};
 pub use drag_drop::{DraggableView, DropDestinationView};
@@ -107,6 +109,7 @@ pub use navigation::{
     NavigationView,
 };
 pub use number_field::NumberField;
+pub use preference::{Anchor, AnchorPreference, Preference, PreferenceKey, PreferenceReader};
 pub use progress::{ProgressView, ProgressViewRenderObject};
 pub use rectangle::{Rectangle, RectangleRenderObject};
 pub use refresh::Refreshable;
