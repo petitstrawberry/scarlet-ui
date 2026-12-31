@@ -41,7 +41,8 @@ impl SearchField {
         Self(self.0.on_submit(callback))
     }
 
-    /// Set whether the field has the keyboard focus when it appears.
+    /// Set whether the field has the keyboard focus when it appears. To know or
+    /// move the focus later, use [`ViewExt::focused`](crate::view::ViewExt::focused).
     pub fn autofocus(self, autofocus: bool) -> Self {
         Self(self.0.autofocus(autofocus))
     }

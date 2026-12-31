@@ -1290,6 +1290,58 @@ pub trait ViewExt: View {
         crate::views::modifiers::Focusable::new(self, focused)
     }
 
+    /// Read and move the keyboard focus of the control inside this view.
+    ///
+    /// `focused` becomes `true` when the focus enters this view, however it got
+    /// there, and `false` when it leaves. Setting it to `true` moves the focus to
+    /// the first control in it that Tab can reach, and scrolls that into view.
+    /// Setting it to `false` gives the focus up. With a
+    /// [`FocusState`](crate::FocusState) one value does this for several controls.
+    ///
+    /// A control that cannot take the focus yet, for example a disabled one, gets
+    /// it once it can, unless a person moves the focus or the value is set back
+    /// before.
+    ///
+    /// This view itself does not take the focus. Use
+    /// [`focusable`](Self::focusable) for a view that handles keys on its own.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let (text, editing) = (State::<String>::default(), State::<bool>::default());
+    /// let edit = editing.clone();
+    /// let row = HStack::new((
+    ///     TextField::new(text).focused(editing),
+    ///     Button::new("Edit").on_click(move || edit.set(true)),
+    /// ));
+    /// ```
+    fn focused(
+        self,
+        focused: impl Into<crate::state::Binding<bool>>,
+    ) -> crate::views::modifiers::Focused<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::Focused::new(self, focused.into())
+    }
+
+    /// Give the control inside this view the focus each time this view appears.
+    ///
+    /// Of several that appear together, the last one gets it. Do not use it in a
+    /// row of a long list: rows appear again while the list scrolls.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let search = TextField::new(State::<String>::default()).initial_focus();
+    /// ```
+    fn initial_focus(self) -> crate::views::modifiers::Focused<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::Focused::new(self, crate::state::Binding::constant(true))
+    }
+
     /// Set a value for this view and everything inside it, which can read it
     /// with [`EnvironmentKey::current`](crate::EnvironmentKey::current).
     ///

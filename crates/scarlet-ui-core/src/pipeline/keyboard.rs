@@ -92,8 +92,13 @@ impl RenderingPipeline {
         false
     }
 
-    /// Scroll to the control that Tab has moved to.
-    pub(super) fn reveal_tab_stop(&mut self) {
+    /// Whether the application has moved the focus since the last call.
+    pub(crate) fn take_requested_focus(&mut self) -> bool {
+        self.event_dispatcher.take_requested_focus().is_some()
+    }
+
+    /// Scroll to the control that Tab or the application has moved the focus to.
+    pub(crate) fn reveal_tab_stop(&mut self) {
         if let Some(id) = self.event_dispatcher.take_tab_stop() {
             self.reveal_control(id);
         }

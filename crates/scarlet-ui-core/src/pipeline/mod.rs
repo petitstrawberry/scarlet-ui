@@ -26,3 +26,4 @@ pub(crate) use owner::{
 };
 pub use registry::StateRegistry;
 pub use rendering::RenderingPipeline;
+pub(crate) use tree_metadata::FocusMarks;

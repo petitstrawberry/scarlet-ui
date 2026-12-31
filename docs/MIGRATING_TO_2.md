@@ -194,6 +194,12 @@ focus on a view, disable only what is inside it:
 content.disabled(true).focusable(focused)
 ```
 
+## `focused` and `initial_focus` on views
+
+Every view has the methods `focused` and `initial_focus`, see [Focus](FOCUS.md). If
+a trait of your own has a method with one of these names, the compiler asks which
+one is meant: call it as `YourTrait::focused(view)`.
+
 ## Fonts of text grids
 
 A `TextGrid` without a font of its own uses the monospaced default font, and no longer

@@ -804,8 +804,16 @@ impl RenderingPipeline {
                     {
                         self.paint_test_counters.focus_reconciliations += 1;
                     }
-                    self.event_dispatcher
-                        .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
+                    self.event_dispatcher.reconcile_known_focus(
+                        tree,
+                        self.scene_metadata.focus_claims(),
+                        self.scene_metadata.focus_marks(),
+                    );
+                    for id in self.event_dispatcher.take_settled_marks() {
+                        if let Some(element) = tree.find_element(id) {
+                            self.scene_metadata.refresh_focus_mark(element);
+                        }
+                    }
                 }
                 self.event_dispatcher.forget_missing_gestures(tree);
                 self.overlays.apply(tree);
@@ -4013,8 +4021,16 @@ impl RenderingPipeline {
                     {
                         self.paint_test_counters.focus_reconciliations += 1;
                     }
-                    self.event_dispatcher
-                        .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
+                    self.event_dispatcher.reconcile_known_focus(
+                        tree,
+                        self.scene_metadata.focus_claims(),
+                        self.scene_metadata.focus_marks(),
+                    );
+                    for id in self.event_dispatcher.take_settled_marks() {
+                        if let Some(element) = tree.find_element(id) {
+                            self.scene_metadata.refresh_focus_mark(element);
+                        }
+                    }
                 }
                 self.event_dispatcher.forget_missing_gestures(tree);
                 focus_us = input_started.map_or(0, |start| start.elapsed().as_micros());

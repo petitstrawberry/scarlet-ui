@@ -258,6 +258,10 @@ impl TextField {
     }
 
     /// Set whether this field receives keyboard focus when its element is created.
+    ///
+    /// [`ViewExt::initial_focus`](crate::view::ViewExt::initial_focus) does this for
+    /// every control, scrolls to it and opens the software keyboard. To know or
+    /// move the focus later, use [`ViewExt::focused`](crate::view::ViewExt::focused).
     pub fn autofocus(mut self, autofocus: bool) -> Self {
         self.autofocus = autofocus;
         self

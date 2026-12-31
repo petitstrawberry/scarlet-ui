@@ -5,6 +5,8 @@
 
 #[path = "drag.rs"]
 mod drag;
+#[path = "focus_marks.rs"]
+mod focus_marks;
 #[path = "gestures.rs"]
 mod gestures;
 
@@ -22,6 +24,7 @@ use crate::event::{
     TouchPhase, touch::TouchClaim,
 };
 use crate::geometry::{Point, Rect};
+use crate::pipeline::FocusMarks;
 use alloc::vec::Vec;
 use core::time::Duration;
 use scarlet_scroll_motion::{ScrollMomentum, ScrollVelocityTracker};
@@ -154,13 +157,15 @@ pub struct EventDispatcher {
     modals: Vec<(ElementId, Option<ElementId>)>,
     // Enter or Escape while held down, and the one whose repeats are ignored.
     held_choice: Option<crate::event::KeyCode>,
-    /// Where Tab has moved focus, until that is brought into view.
+    /// Where Tab or the application has moved focus, until that is brought into
+    /// view.
     tab_stop: Option<ElementId>,
     /// Whether Tab was used since the last press of a pointer.
     keyboard_navigation: bool,
     /// The element that is marked as focused.
     focus_ring: Option<ElementId>,
     ignored_choice: Option<crate::event::KeyCode>,
+    marks: focus_marks::Marks,
     tooltip: Option<Tooltip>,
     drags: drag::Drags,
     gestures: gestures::Gestures,
@@ -250,6 +255,7 @@ impl EventDispatcher {
             keyboard_navigation: false,
             focus_ring: None,
             ignored_choice: None,
+            marks: focus_marks::Marks::default(),
             tooltip: None,
             drags: drag::Drags::default(),
             gestures: gestures::Gestures::default(),
@@ -422,6 +428,10 @@ impl EventDispatcher {
             self.keyboard_navigation = false;
         }
         let handled = self.dispatch_event(element_tree, event);
+        if matches!(event, Event::TouchFrame(frame) if frame.changes.iter().any(|change| change.phase == TouchPhase::Up))
+        {
+            self.grant_within_touch(element_tree);
+        }
         self.sync_focus_ring(element_tree);
         handled
     }
@@ -581,6 +591,7 @@ impl EventDispatcher {
                 let had_editor = element_tree.focused_text_input_state().is_some();
                 self.reset_text_input_reveal(element_tree);
                 self.clear_focused_element(element_tree);
+                self.report_focus(element_tree, true);
                 had_editor
             }
             Event::Custom { .. } => {
@@ -673,6 +684,7 @@ impl EventDispatcher {
                     && let Some(focus_path) = element_tree.find_path_ids(focus_id)
                 {
                     self.set_focused_element(element_tree, focus_id, &focus_path);
+                    self.report_focus(element_tree, true);
                 }
                 let press_repeat = path.iter().rev().find_map(|id| {
                     element_tree.find_event_target(*id).and_then(|element| {
@@ -946,6 +958,7 @@ impl EventDispatcher {
                     && element_tree.nearest_focusable_in_path(route_path).is_none()
                 {
                     self.clear_focused_element(element_tree);
+                    self.report_focus(element_tree, true);
                 }
                 if matches!(
                     gesture,
@@ -1602,6 +1615,8 @@ impl EventDispatcher {
                 } else {
                     self.clear_focused_element(element_tree);
                 }
+                // The handlers of this press can ask for another control.
+                self.report_focus(element_tree, true);
                 if let crate::event::MouseEvent::ButtonPressed {
                     button: crate::event::MouseButton::Left,
                     ..
@@ -2150,12 +2165,13 @@ impl EventDispatcher {
         if let Some(element) = element_tree.find_event_target(target_id) {
             (0..100).any(|_| !element.move_focus_within(!reverse));
         }
+        self.report_focus(element_tree, true);
         self.tab_stop = Some(target_id);
         self.keyboard_navigation = true;
         true
     }
 
-    /// Where the last event moved focus with Tab.
+    /// Where Tab or the application has moved focus since the last call.
     pub(crate) fn take_tab_stop(&mut self) -> Option<ElementId> {
         self.tab_stop.take()
     }
@@ -2655,6 +2671,7 @@ impl EventDispatcher {
         };
         let end = path.iter().position(|id| *id == target).unwrap_or(0);
         self.set_focused_element(element_tree, target, &path[..=end]);
+        self.report_focus(element_tree, true);
         true
     }
 
@@ -2674,16 +2691,39 @@ impl EventDispatcher {
     /// several are mounted together, the last declared request wins; this also
     /// lets an autofocus child take precedence over its focusable wrapper.
     pub(crate) fn reconcile_keyboard_focus(&mut self, element_tree: &mut ElementTree) {
-        self.reconcile_known_focus(element_tree, usize::MAX);
-    }
-
-    /// The same where it is known that at most `claims` elements want focus.
-    pub(crate) fn reconcile_known_focus(&mut self, element_tree: &mut ElementTree, claims: usize) {
-        self.reconcile_focus_target(element_tree, claims);
+        self.reconcile_focus_target(element_tree, usize::MAX, self.marks.total != 0);
         self.sync_focus_ring(element_tree);
     }
 
-    fn reconcile_focus_target(&mut self, element_tree: &mut ElementTree, claims: usize) {
+    /// The same where it is known that at most `claims` elements want focus, and
+    /// how many views report it.
+    pub(crate) fn reconcile_known_focus(
+        &mut self,
+        element_tree: &mut ElementTree,
+        claims: usize,
+        marks: FocusMarks,
+    ) {
+        self.marks.total = marks.total;
+        self.reconcile_focus_target(element_tree, claims, marks.requests != 0);
+        self.sync_focus_ring(element_tree);
+    }
+
+    fn reconcile_focus_target(
+        &mut self,
+        element_tree: &mut ElementTree,
+        claims: usize,
+        may_be_asked: bool,
+    ) {
+        self.find_focus_target(element_tree, claims, may_be_asked);
+        self.report_focus(element_tree, false);
+    }
+
+    fn find_focus_target(
+        &mut self,
+        element_tree: &mut ElementTree,
+        claims: usize,
+        may_be_asked: bool,
+    ) {
         let restored = self.reconcile_modals(element_tree);
         let mut claims = element_tree.first_keyboard_focus_claims(claims);
         if let Some((modal, _)) = self.modals.last().copied() {
@@ -2702,6 +2742,9 @@ impl EventDispatcher {
                 self.focused_id = None;
                 self.focused_path.clear();
             }
+        }
+        if may_be_asked && self.answer_requests(element_tree, &mut claims) {
+            return;
         }
         if let Some(restored) = restored
             && claims.is_empty()
