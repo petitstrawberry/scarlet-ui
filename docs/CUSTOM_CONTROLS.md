@@ -7,6 +7,9 @@ buttons and toggles.
 a fader, a wheel to turn. It handles the mouse and a finger, the keys, the focus,
 being disabled, and what screen readers read and change.
 
+For one of several views there is a [mark](#a-choice-with-your-own-views) that glides
+to the chosen one and can be picked up.
+
 ```rust
 use scarlet_ui_core::prelude::*;
 
@@ -188,6 +191,65 @@ They find one slider with its value and its range, and can change it. Its name c
 from `accessibility_label` around the control, and `value_text` says the value in words
 or with its unit. More and less do what the keys Up and Down do, with what `map_key`
 makes of them.
+
+## A choice with your own views
+
+A `Picker` shows labels. Where the choices are views of your own, `selection_item`
+makes each of them one, and `selection_mark` around them draws the background of the
+chosen one:
+
+```rust
+use scarlet_ui_core::prelude::*;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    Inbox,
+    Drafts,
+    Sent,
+}
+
+/// Call this in the body of a view.
+fn pages(page: &State<Page>) -> impl View + Clone + use<> {
+    let chosen = page.get();
+    let pages = [(Page::Inbox, "Inbox"), (Page::Drafts, "Drafts"), (Page::Sent, "Sent")];
+    let rows = pages.map(|(page, name)| {
+        let is_chosen = page == chosen;
+        Text::new(name)
+            .color(if is_chosen { SystemColor::Primary } else { SystemColor::Text })
+            .padding_insets(EdgeInsets::new(14.0, 9.0, 14.0, 9.0))
+            .frame_width(160.0)
+            .content_alignment(Alignment::Leading)
+            .selection_item(page)
+    });
+    VStack::new(rows.to_vec())
+        .spacing(4.0)
+        .selection_mark(page.clone())
+        .fill(SystemColor::Primary.with_opacity(0.16))
+        .corner_radius(9.0)
+        .accessibility_label("Pages")
+}
+```
+
+- A press lifts the mark like a drop of glass, where it is. It follows the pointer
+  over the items, and beside them as well, and letting go chooses the closest one.
+  The selection is written then, so a label that shows it changes its color then.
+- The arrow keys, Home and End move it too. Screen readers find a group of radio
+  buttons, named by what is in the items. For pages, `accessibility_role` with
+  `TabList` around the mark and `Tab` around each item says so.
+- The items can be in a row, in a column or in several rows, such as in a
+  `FlowStack`, and can have different sizes. In its own row the mark glides. In
+  another one it appears.
+- If no item has the value of the selection, there is no mark. With an `Option` as the
+  value, `None` is a selection of nothing.
+- An item has to let the mark through, so give it no opaque background. It must
+  contain no button or other control.
+- In a scroll view that scrolls along the items, a finger scrolls, and a tap
+  chooses. The mouse can still move the mark.
+
+The held mark is larger than its item. What clips it, such as a scroll view, has to
+leave 8 pixels around the items, and 22 beside, 16 above and 28 below for all of the
+shadow. Put the mark inside the scroll view and not around it. A view that is written
+later in the same stack covers what reaches into it.
 
 ## Buttons and toggles
 

@@ -203,3 +203,10 @@ scroll position of the page before it, and a control could get the focus because
 one at the same place of the other page had it. An application that gave its pages
 a `key` for this no longer needs it. What a page has to remember belongs into the
 state of the application, as before.
+
+## Leaving a segmented picker
+
+A press on a `Picker` with `PickerStyle::Segmented` picks its pill up. While the
+button or the finger is down, the pill follows, also beside the picker, and letting go
+chooses the closest option. Before, leaving the picker gave the press up. A finger that
+rests on an option for a while now chooses it when it is lifted.

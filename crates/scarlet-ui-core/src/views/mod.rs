@@ -127,6 +127,8 @@ pub use scroll::{
 };
 pub use search_field::SearchField;
 pub use select::{Select, SelectChangeCallback, SelectRenderObject, SelectStyle};
+pub(crate) use selection_mark::{ItemRenderObject, MarkRenderObject};
+pub use selection_mark::{SelectionItem, SelectionMark};
 pub use slider::{Slider, SliderRenderObject};
 pub use spacer::{Spacer, SpacerRenderObject};
 pub use split::{SplitAxis, SplitAxisPolicy, SplitView, SplitViewRenderObject};

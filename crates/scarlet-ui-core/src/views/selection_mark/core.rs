@@ -210,6 +210,16 @@ fn lane_of(places: &(impl Places + ?Sized), item: usize) -> Option<Lane> {
         .find(|lane| lane.items.contains(&item))
 }
 
+/// For each lane whether it is a column.
+pub(super) fn lane_directions(places: &(impl Places + ?Sized)) -> Vec<bool> {
+    lanes(places).iter().map(|lane| lane.is_column).collect()
+}
+
+/// Whether the mark moves up and down at this item.
+pub(super) fn is_in_column(places: &(impl Places + ?Sized), item: usize) -> bool {
+    lane_of(places, item).is_some_and(|lane| lane.is_column)
+}
+
 /// The lane for a mark that is held at `at` and is in the lane of `held` now.
 fn lane_at(places: &(impl Places + ?Sized), held: usize, at: Point) -> Option<Lane> {
     let mut all = lanes(places);
@@ -425,6 +435,32 @@ impl MarkCore {
         self.slide.mark().is_none()
     }
 
+    /// The size of the item that the mark is at, between those of two of them on
+    /// the way from one to the other.
+    pub(crate) fn size_of_item(
+        &self,
+        places: &(impl Places + ?Sized),
+        selected: Option<usize>,
+    ) -> Option<Size> {
+        let is_there = |index: &usize| *index < places.count();
+        let resting = || Some(places.place(selected.filter(is_there)?).size);
+        let Some(mark) = self.slide.mark() else {
+            return resting();
+        };
+        let lane = Some(self.at)
+            .filter(is_there)
+            .and_then(|at| lane_of(places, at));
+        let Some(lane) = lane else {
+            return resting();
+        };
+        let across = lane.across_at(places, mark.span.center).length;
+        Some(if lane.is_column {
+            Size::new(across, mark.span.length)
+        } else {
+            Size::new(mark.span.length, across)
+        })
+    }
+
     /// The mark now, if there is one.
     pub(crate) fn shape(
         &self,
@@ -472,9 +508,7 @@ impl MarkCore {
         shape: Option<&Shape>,
         look: &Look,
     ) {
-        let is_moved = !self.is_at_rest();
-        self.painted
-            .set(shape.filter(|_| is_moved).map(|shape| covered(shape, look)));
+        self.painted.set(self.changing(places, shape, look));
         if let Some(shape) = shape {
             let faded = |color: Color| color.with_opacity(color.a * shape.presence);
             let body = (shifted(shape.rect, origin), shape.radius);
@@ -482,11 +516,30 @@ impl MarkCore {
             let (fill, gel) = (faded(look.fill), faded(look.gel));
             reaction::paint_clear_lens_body(ctx, body, state, fill, gel);
         }
-        let glow = self.lit.glow();
-        if glow > 0.0 && self.at < places.count() {
-            let lit = shifted(inset(places.place(self.at), look.inset), origin);
-            ctx.fill_rounded_rect(lit, look.radius, look.gel.with_opacity(0.14 * glow));
+        if let Some(lit) = self.lit_place(places, look) {
+            let light = look.gel.with_opacity(0.14 * self.lit.glow());
+            ctx.fill_rounded_rect(shifted(lit, origin), look.radius, light);
         }
+    }
+
+    /// The item that is lit instead of a lens, where motion is reduced.
+    fn lit_place(&self, places: &(impl Places + ?Sized), look: &Look) -> Option<Rect> {
+        let is_lit = self.lit.glow() > 0.0 && self.at < places.count();
+        is_lit.then(|| inset(places.place(self.at), look.inset))
+    }
+
+    /// What is drawn now and is not the mark at rest.
+    fn changing(
+        &self,
+        places: &(impl Places + ?Sized),
+        shape: Option<&Shape>,
+        look: &Look,
+    ) -> Option<Rect> {
+        let moving = shape.filter(|_| !self.is_at_rest());
+        either(
+            moving.map(|shape| covered(shape, look)),
+            self.lit_place(places, look),
+        )
     }
 
     /// What is above the labels: the glass of the lens.
@@ -510,14 +563,20 @@ impl MarkCore {
 
     /// All that the mark covers now, and what it covered in the last paint.
     /// Nothing while it is at rest.
-    pub(crate) fn changed_bounds(&self, shape: Option<&Shape>, look: &Look) -> Option<Rect> {
-        let now = shape
-            .filter(|_| !self.is_at_rest())
-            .map(|shape| covered(shape, look));
-        match (now, self.painted.get()) {
-            (Some(now), Some(before)) => Some(union(now, before)),
-            (now, before) => now.or(before),
-        }
+    pub(crate) fn changed_bounds(
+        &self,
+        places: &(impl Places + ?Sized),
+        shape: Option<&Shape>,
+        look: &Look,
+    ) -> Option<Rect> {
+        either(self.changing(places, shape, look), self.painted.get())
+    }
+}
+
+fn either(a: Option<Rect>, b: Option<Rect>) -> Option<Rect> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(union(a, b)),
+        (a, b) => a.or(b),
     }
 }
 

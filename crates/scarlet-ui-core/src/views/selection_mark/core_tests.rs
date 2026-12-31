@@ -72,7 +72,7 @@ fn a_resting_mark_is_its_item_and_keeps_nothing() {
     assert_eq!(core.shape(&places[..], None, &look()), None);
     assert_eq!(core.shape(&places[..], Some(7), &look()), None);
     assert!(!core.is_moving() && !core.shows_lens(&look()));
-    assert_eq!(core.changed_bounds(None, &look()), None);
+    assert_eq!(core.changed_bounds(&places[..], None, &look()), None);
 }
 
 #[test]
@@ -236,12 +236,17 @@ fn the_damage_covers_the_last_frame_as_well() {
     core.paint_below(&mut ctx, Point::ZERO, &places[..], shape.as_ref(), &look());
     let before = shape.unwrap().rect;
     core.finish();
-    let all = core.changed_bounds(None, &look()).expect("a trace");
+    let all = core
+        .changed_bounds(&places[..], None, &look())
+        .expect("a trace");
     assert_eq!(union(all, before), all);
     let now = core.shape(&places[..], Some(0), &look());
     let mut ctx = PaintContext::new();
     core.paint_below(&mut ctx, Point::ZERO, &places[..], now.as_ref(), &look());
     core.paint_above(&mut ctx, Point::ZERO, now.as_ref(), &look());
     assert_eq!(ctx.commands().len(), 1, "one filled rectangle at rest");
-    assert_eq!(core.changed_bounds(now.as_ref(), &look()), None);
+    assert_eq!(
+        core.changed_bounds(&places[..], now.as_ref(), &look()),
+        None
+    );
 }
