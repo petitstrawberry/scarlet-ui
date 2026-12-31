@@ -3699,6 +3699,17 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     }
                 }
             }
+            if let crate::event::TouchGesture::CancelPress { id }
+            | crate::event::TouchGesture::LongPress { id, .. } = gesture
+                && let Some(select) = self
+                    .render_object
+                    .as_any_mut()
+                    .downcast_mut::<crate::views::SelectRenderObject>()
+            {
+                // It does not end as a tap.
+                select.release_touch(*id, false);
+                crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+            }
             if let crate::event::TouchGesture::CancelPress { id } = gesture {
                 if let Some(button) = self
                     .render_object
@@ -3724,6 +3735,14 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     toggle.set_touch_pressed(*id, false);
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                 }
+                if let Some(link) = self
+                    .render_object
+                    .as_any_mut()
+                    .downcast_mut::<crate::views::LinkRenderObject>()
+                {
+                    link.drop_touch(*id);
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                }
                 if let Some(control) = self.shared_control_mut() {
                     control.drop_touch(*id);
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
@@ -3733,9 +3752,13 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         .render_object
                         .as_any_mut()
                         .downcast_mut::<crate::views::SliderRenderObject>()
-                    && render_object.end_touch_drag(*id)
                 {
-                    sync_slider_dragging(slider, render_object, self.pipeline_id, self.id);
+                    if render_object.release_touch(*id) {
+                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                    }
+                    if render_object.end_touch_drag(*id) {
+                        sync_slider_dragging(slider, render_object, self.pipeline_id, self.id);
+                    }
                 }
             }
             if self.render_object.handle_event(_event, _phase) {
@@ -3786,6 +3809,34 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                         return true;
                     }
+                    // These only show it. The gestures of what is around them go on.
+                    if let Some(select) = self
+                        .render_object
+                        .as_any_mut()
+                        .downcast_mut::<crate::views::SelectRenderObject>()
+                    {
+                        if pressed {
+                            select.press_touch(change.id, Point::new(change.x, change.y));
+                        } else {
+                            let is_tap = change.phase == crate::event::TouchPhase::Up;
+                            select.release_touch(change.id, is_tap);
+                        }
+                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                        return false;
+                    }
+                    if let Some(slider) = self
+                        .render_object
+                        .as_any_mut()
+                        .downcast_mut::<crate::views::SliderRenderObject>()
+                    {
+                        if pressed {
+                            slider.press_touch(change.id);
+                        } else {
+                            slider.release_touch(change.id);
+                        }
+                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                        return false;
+                    }
                 }
             }
             if _phase == Phase::Target
@@ -3812,7 +3863,14 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 }
                 return false;
             }
-            return self.render_object.handle_event(_event, _phase);
+            let handled = self.render_object.handle_event(_event, _phase);
+            // A raw handler does not say that anything changed, see below.
+            let is_raw =
+                (self.render_object.as_any()).is::<crate::views::modifiers::OnEventRenderObject>();
+            if handled && !is_raw {
+                self.show_event_result();
+            }
+            return handled;
         }
 
         let Event::Mouse(mouse_event) = _event else {

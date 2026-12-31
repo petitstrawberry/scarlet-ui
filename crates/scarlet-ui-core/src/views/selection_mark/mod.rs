@@ -6,10 +6,10 @@ mod object;
 
 pub(crate) use object::{ItemRenderObject, MarkRenderObject};
 
+use self::core::Place;
 use crate::color::{AdaptiveColor, ColorPalette, SystemColor};
 use crate::element::{ComponentElement, Element, RenderElement, UpdateResult};
 use crate::environment::{EnvironmentKey, EnvironmentView, IsEnabled};
-use crate::geometry::Rect;
 use crate::state::{Binding, Listenable};
 use crate::view::View;
 use crate::views::{Anchor, AnchorPreference, Preference, PreferenceKey, PreferenceReader};
@@ -31,11 +31,12 @@ impl<T: Clone + 'static> EnvironmentKey for MarkedBy<T> {
     }
 }
 
-/// The items for values of this type, with where they are in the mark.
+/// The items for values of this type, with where they are in the mark and
+/// whether they can be chosen.
 struct PlacesOf<T>(PhantomData<T>);
 
 impl<T: Clone + PartialEq + 'static> PreferenceKey for PlacesOf<T> {
-    type Value = Vec<(T, Rect)>;
+    type Value = Vec<(T, Place)>;
 
     fn default_value() -> Self::Value {
         Vec::new()
@@ -63,7 +64,10 @@ pub struct SelectionItem<V: View, T: Clone + PartialEq + Send + Sync + 'static> 
 impl<V: View, T: Clone + PartialEq + Send + Sync + 'static> SelectionItem<V, T> {
     pub(crate) fn new(inner: V, value: T) -> Self {
         let own = value.clone();
-        let place = move |bounds| alloc::vec![(own.clone(), bounds)];
+        let place = move |rect| {
+            let enabled = IsEnabled::current();
+            alloc::vec![(own.clone(), Place { rect, enabled })]
+        };
         Self {
             inner: AnchorPreference::new(inner, Anchor::bounds(), place),
             value,
@@ -289,10 +293,10 @@ impl<T: Clone + PartialEq + 'static> Choices for ChoicesOf<T> {
         }
     }
 
-    fn take(&mut self, places: &dyn Any, rects: &mut Vec<Rect>) -> Option<Vec<Option<usize>>> {
-        let places = places.downcast_ref::<Vec<(T, Rect)>>()?;
-        rects.clear();
-        rects.extend(places.iter().map(|(_, rect)| *rect));
+    fn take(&mut self, places: &dyn Any, taken: &mut Vec<Place>) -> Option<Vec<Option<usize>>> {
+        let places = places.downcast_ref::<Vec<(T, Place)>>()?;
+        taken.clear();
+        taken.extend(places.iter().map(|(_, place)| *place));
         let values = places.iter().map(|(value, _)| value);
         if self.values.iter().eq(values.clone()) {
             return None;

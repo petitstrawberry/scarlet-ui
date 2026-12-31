@@ -18,6 +18,10 @@ use core::time::Duration;
 pub(crate) trait Places {
     fn count(&self) -> usize;
     fn place(&self, index: usize) -> Rect;
+    /// Whether the item can be chosen. The mark passes over the others.
+    fn is_enabled(&self, _index: usize) -> bool {
+        true
+    }
 }
 
 impl Places for [Rect] {
@@ -27,6 +31,27 @@ impl Places for [Rect] {
 
     fn place(&self, index: usize) -> Rect {
         self[index]
+    }
+}
+
+/// Where one item is, and whether it can be chosen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Place {
+    pub rect: Rect,
+    pub enabled: bool,
+}
+
+impl Places for [Place] {
+    fn count(&self) -> usize {
+        self.len()
+    }
+
+    fn place(&self, index: usize) -> Rect {
+        self[index].rect
+    }
+
+    fn is_enabled(&self, index: usize) -> bool {
+        self[index].enabled
     }
 }
 
@@ -221,8 +246,10 @@ pub(super) fn is_in_column(places: &(impl Places + ?Sized), item: usize) -> bool
 }
 
 /// The lane for a mark that is held at `at` and is in the lane of `held` now.
+/// Nothing can be chosen in the ones that are left out.
 fn lane_at(places: &(impl Places + ?Sized), held: usize, at: Point) -> Option<Lane> {
     let mut all = lanes(places);
+    all.retain(|lane| lane.items.iter().any(|index| places.is_enabled(*index)));
     if all.len() < 2 {
         return all.pop();
     }
@@ -298,11 +325,13 @@ impl MarkCore {
         let Some(held) = self.held else {
             return false;
         };
-        let Some(lane) = lane_at(places, held, at) else {
+        let Some(mut lane) = lane_at(places, held, at) else {
             return false;
         };
         let position = lane.position(at);
-        if lane.items.contains(&held) {
+        let stays = lane.items.contains(&held);
+        lane.items.retain(|index| places.is_enabled(*index));
+        if stays {
             if let Some(start) = self.pressed_at
                 && (position - lane.position(start)).abs() < DISTANCE
             {

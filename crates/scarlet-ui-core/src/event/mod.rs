@@ -62,7 +62,9 @@ pub enum Event {
 
     /// One compositor-paced frame opportunity is ready for this window.
     FrameReady {
-        /// Compositor monotonic timestamp in nanoseconds.
+        /// Compositor monotonic timestamp in nanoseconds. It never goes back, but
+        /// two frames in a row can have the same one, as in a browser. Animations
+        /// take their steps from a clock of their own.
         presentation_time_ns: u64,
     },
 
