@@ -136,6 +136,153 @@ fn a_cancelled_drag_puts_the_item_back() {
 }
 
 #[test]
+fn a_cancelled_drag_goes_back_to_the_row_of_its_item() {
+    for keyed in [false, true] {
+        let mut list = list_of(4, |view| {
+            if keyed {
+                view.item_key(|item| (*item).into())
+            } else {
+                view
+            }
+        });
+        list.host.press(50.0, 20.0);
+        list.host.move_to(50.0, 100.0);
+        assert_eq!(list.first(4), [1, 2, 0, 3]);
+        let escape = KeyEvent::Pressed {
+            keycode: KeyCode::Escape,
+            modifiers: KeyModifiers::empty(),
+        };
+        list.host.pipeline.handle_event(&Event::Keyboard(escape));
+        // Frame by frame up to the last one that shows the preview.
+        let mut last = 100.0;
+        for _ in 0..17 {
+            list.host.tick(10);
+            let preview = list.host.pipeline.drag_preview().unwrap();
+            let at = preview.follow.at.y;
+            assert!(at <= last, "{keyed}: straight there, {at} after {last}");
+            last = at;
+        }
+        assert_eq!(list.first(4), [0, 1, 2, 3]);
+        assert!(
+            (last - 20.0).abs() < 6.0,
+            "{keyed}: at the first row, {last}"
+        );
+        list.host.tick(20);
+        assert!(!list.host.is_dragging());
+    }
+}
+
+#[test]
+fn a_row_shows_no_press_and_grows_a_little_once_it_is_lifted() {
+    fn swell(host: &Host) -> Option<f32> {
+        fn find(element: &dyn Element) -> Option<f32> {
+            let map = element
+                .render_object()
+                .and_then(|it| it.subtree_transform());
+            (map.map(|map| map.xx))
+                .or_else(|| (element.children().iter()).find_map(|it| find(it.as_ref())))
+        }
+        find(host.pipeline.element_tree().root().unwrap())
+    }
+    for finger in [false, true] {
+        let mut list = list(4);
+        if finger {
+            list.host.touch(TouchPhase::Down, 50.0, 20.0);
+            list.host.tick(300);
+        } else {
+            list.host.press(50.0, 20.0);
+            list.host.tick(300);
+        }
+        assert_eq!(swell(&list.host), None, "{finger}");
+        assert!(!list.host.pipeline.has_visual_animation());
+        if finger {
+            list.host.tick(110);
+        } else {
+            list.host.move_to(50.0, 26.0);
+        }
+        assert!(list.host.is_dragging());
+        for _ in 0..60 {
+            list.host.tick(16);
+        }
+        let grown = (swell(&list.host).expect("it is lifted") - 1.0) * WIDTH as f32;
+        assert!((grown - 3.0).abs() < 0.1, "{finger}: by {grown}");
+        if finger {
+            list.host.touch(TouchPhase::Up, 50.0, 20.0);
+        } else {
+            list.host.release(50.0, 26.0);
+        }
+        assert_eq!(swell(&list.host), None, "{finger}");
+        assert!(!list.host.pipeline.has_active_animation());
+    }
+}
+
+/// Tiles of an application, which go elsewhere together with their key.
+#[derive(Clone)]
+struct Tiles(State<Vec<u32>>);
+
+impl View for Tiles {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(crate::element::ComponentElement::new_with_builder(
+            self.clone(),
+            |view| {
+                let order = &view.0;
+                let tile = |id: u32| {
+                    let (entered, ended) = (order.clone(), order.clone());
+                    Text::new("Tile")
+                        .frame(300.0, 40.0)
+                        .draggable(id)
+                        .on_drag(move |active| {
+                            if !active {
+                                ended.set(alloc::vec![0, 1, 2, 3]);
+                            }
+                        })
+                        .drop_destination(|_: u32, _| {})
+                        .on_enter(move |dragged| {
+                            entered.update(|order| {
+                                let from = order.iter().position(|it| it == dragged).unwrap();
+                                let to = order.iter().position(|it| *it == id).unwrap();
+                                let moved = order.remove(from);
+                                order.insert(to, moved);
+                            });
+                        })
+                        .key(id)
+                };
+                let tiles = order.get().into_iter().map(tile).collect::<Vec<_>>();
+                Box::new(VStack::new(tiles).spacing(0.0))
+            },
+        ))
+    }
+
+    fn listenables(&self) -> Vec<&dyn Listenable> {
+        alloc::vec![&self.0]
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+#[test]
+fn a_cancelled_drag_follows_a_view_that_goes_back_only_then() {
+    let order = State::new(generate_state_id(), alloc::vec![0, 1, 2, 3]);
+    let mut host = Host::new(Tiles(order.clone()));
+    host.press(50.0, 20.0);
+    host.move_to(50.0, 100.0);
+    assert_eq!(order.get(), [1, 2, 0, 3]);
+    let escape = KeyEvent::Pressed {
+        keycode: KeyCode::Escape,
+        modifiers: KeyModifiers::empty(),
+    };
+    host.pipeline.handle_event(&Event::Keyboard(escape));
+    assert_eq!(order.get(), [0, 1, 2, 3]);
+    for _ in 0..17 {
+        host.tick(10);
+    }
+    let at = host.pipeline.drag_preview().unwrap().follow.at.y;
+    assert!((at - 20.0).abs() < 6.0, "at the first place, not at {at}");
+}
+
+#[test]
 fn below_the_last_row_is_the_end() {
     let mut list = list(3);
     list.host.drag((50.0, 20.0), (50.0, 180.0));
