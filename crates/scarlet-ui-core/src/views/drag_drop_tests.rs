@@ -721,17 +721,23 @@ mod press {
         }
     }
 
-    /// Cards that go to the end of the column they are dragged to.
+    /// A card that goes to the column it is dragged to, at once or when it is
+    /// dropped there.
     #[derive(Clone)]
-    struct Columns(State<usize>);
+    struct Columns {
+        at: State<usize>,
+        on_drop: bool,
+    }
 
     impl View for Columns {
         fn create_element(&self) -> Box<dyn Element> {
             Box::new(crate::element::ComponentElement::new_with_builder(
                 self.clone(),
                 |view: &Self| -> Box<dyn View> {
+                    let on_drop = view.on_drop;
                     let columns = (0..2).map(|column| {
-                        let at = view.0.clone();
+                        let at = view.at.clone();
+                        let dropped = at.clone();
                         let cards: Vec<Box<dyn View>> = if at.get() == column {
                             vec![Box::new(tile(RED).draggable(1_u32).key(9_u64))]
                         } else {
@@ -740,8 +746,12 @@ mod press {
                         Box::new(
                             VStack::new(cards)
                                 .frame(150.0, 200.0)
-                                .drop_destination(|_: u32, _| {})
-                                .on_enter(move |_| at.set(column)),
+                                .drop_destination(move |_: u32, _| dropped.set(column))
+                                .on_enter(move |_| {
+                                    if !on_drop {
+                                        at.set(column);
+                                    }
+                                }),
                         ) as Box<dyn View>
                     });
                     Box::new(crate::views::HStack::new(columns.collect::<Vec<_>>()).spacing(0.0))
@@ -750,7 +760,7 @@ mod press {
         }
 
         fn listenables(&self) -> Vec<&dyn Listenable> {
-            vec![&self.0]
+            vec![&self.at]
         }
 
         fn as_any(&self) -> &dyn Any {
@@ -760,39 +770,22 @@ mod press {
 
     #[test]
     fn a_card_that_was_moved_to_another_place_comes_back_there() {
-        let at = state(0);
-        let mut host = Host::new(Columns(at.clone()));
-        host.press(75.0, 100.0);
-        settle(&mut host);
-        host.move_to(225.0, 40.0);
-        assert_eq!(at.get(), 1);
-        host.release(225.0, 40.0);
-        assert!(!host.is_dragging());
-        assert!(swollen(&host).is_some(), "the card in the other column");
-        settle(&mut host);
-        assert_eq!(swollen(&host), None);
-    }
-
-    #[test]
-    fn a_menu_ends_the_press_and_the_drag() {
-        let menu = || crate::views::Menu::new(vec![crate::views::MenuItemContent::new("Command")]);
-        for (finger, drags) in [(false, false), (true, false), (false, true)] {
-            let mut host = card(tile(RED).draggable(1_u32));
-            if finger {
-                host.touch(TouchPhase::Down, 100.0, 70.0);
-            } else {
-                host.press(100.0, 70.0);
-            }
-            if drags {
-                host.move_to(120.0, 90.0);
-                assert!(host.is_dragging());
-            }
-            // It hears of the release, and the view does not.
-            host.pipeline
-                .open_context_menu_at(menu(), Point::new(200.0, 60.0));
+        for on_drop in [false, true] {
+            let at = state(0);
+            let mut host = Host::new(Columns {
+                at: at.clone(),
+                on_drop,
+            });
+            host.press(75.0, 100.0);
             settle(&mut host);
-            assert_eq!(swollen(&host), None, "{finger} {drags}");
-            assert!(!host.is_dragging(), "{finger} {drags}");
+            host.move_to(225.0, 40.0);
+            assert_eq!(at.get(), usize::from(!on_drop));
+            host.release(225.0, 40.0);
+            assert!(!host.is_dragging());
+            assert_eq!(at.get(), 1);
+            assert!(swollen(&host).is_some(), "the card in the other column");
+            settle(&mut host);
+            assert_eq!(swollen(&host), None);
         }
     }
 
@@ -822,26 +815,26 @@ mod press {
     }
 
     #[test]
-    fn the_faint_light_leaves_nothing_between_pixels() {
-        let surface = crate::views::Surface::new(
-            Text::new("Card").frame(130.3, 38.0),
-            crate::views::SurfaceRole::Canvas,
-        )
-        .corner_radius(8.0)
-        .fill(Color::WHITE);
-        let mut host = Host::new(column(vec![Box::new(
-            surface
-                .draggable(1_u32)
-                .reduce_motion(true)
-                .padding_insets(EdgeInsets::new(9.7, 9.0, 9.0, 9.0)),
-        )]));
-        host.press(36.0, 36.0);
-        // Every frame is compared with a whole one.
-        for step in 1..40 {
-            host.move_to(36.0 + step as f32, 36.0 + (step * 2) as f32);
+    fn a_menu_ends_the_press_and_the_drag() {
+        let menu = || crate::views::Menu::new(vec![crate::views::MenuItemContent::new("Command")]);
+        for (finger, drags) in [(false, false), (true, false), (false, true)] {
+            let mut host = card(tile(RED).draggable(1_u32));
+            if finger {
+                host.touch(TouchPhase::Down, 100.0, 70.0);
+            } else {
+                host.press(100.0, 70.0);
+            }
+            if drags {
+                host.move_to(120.0, 90.0);
+                assert!(host.is_dragging());
+            }
+            // It hears of the release, and the view does not.
+            host.pipeline
+                .open_context_menu_at(menu(), Point::new(200.0, 60.0));
+            settle(&mut host);
+            assert_eq!(swollen(&host), None, "{finger} {drags}");
+            assert!(!host.is_dragging(), "{finger} {drags}");
         }
-        host.release(75.0, 114.0);
-        settle(&mut host);
     }
 
     #[test]
@@ -953,6 +946,29 @@ mod press {
             settle(&mut host);
             assert!(host.screen == rest);
         }
+    }
+
+    #[test]
+    fn the_faint_light_leaves_nothing_between_pixels() {
+        let surface = crate::views::Surface::new(
+            Text::new("Card").frame(130.3, 38.0),
+            crate::views::SurfaceRole::Canvas,
+        )
+        .corner_radius(8.0)
+        .fill(Color::WHITE);
+        let mut host = Host::new(column(vec![Box::new(
+            surface
+                .draggable(1_u32)
+                .reduce_motion(true)
+                .padding_insets(EdgeInsets::new(9.7, 9.0, 9.0, 9.0)),
+        )]));
+        host.press(36.0, 36.0);
+        // Every frame is compared with a whole one.
+        for step in 1..40 {
+            host.move_to(36.0 + step as f32, 36.0 + (step * 2) as f32);
+        }
+        host.release(75.0, 114.0);
+        settle(&mut host);
     }
 
     #[test]

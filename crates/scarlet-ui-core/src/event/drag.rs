@@ -42,7 +42,17 @@ pub(super) struct Drags {
     /// The view that shows the press.
     pressed: Option<ElementId>,
     session: Option<Session>,
+    landed: Option<Landed>,
     serial: u32,
+}
+
+/// The press of a preview that is gone, until the views are built that show
+/// where its view is now.
+struct Landed {
+    held: Box<Held>,
+    source: ElementId,
+    key: Option<ViewKey>,
+    kind: TypeId,
 }
 
 /// A press that can still become a drag.
@@ -710,11 +720,11 @@ impl EventDispatcher {
         destination.set_targeted(false);
         destination.take(session.item.payload(), at);
         session.item.set_active(false);
-        Self::hand_back(element_tree, session);
+        self.hand_back(session);
     }
 
     /// The preview is gone. What is left of the press goes on in its view.
-    fn hand_back(element_tree: &mut ElementTree, session: Session) {
+    fn hand_back(&mut self, session: Session) {
         let (Some(mut held), Some(preview)) = (session.held, session.preview) else {
             return;
         };
@@ -726,15 +736,36 @@ impl EventDispatcher {
         if held.is_over() || held.is_row() {
             return;
         }
-        let kind = session.item.payload().type_id();
-        let id = match element_tree.find_element(preview.source) {
-            Some(element) => Some(element.id()),
-            None => (session.key.as_ref().zip(element_tree.root()))
-                .and_then(|(key, root)| draggable_with_key(root, key, kind)),
+        self.drags.landed = Some(Landed {
+            held,
+            source: preview.source,
+            key: session.key,
+            kind: session.item.payload().type_id(),
+        });
+    }
+
+    /// The views have been built since the last event.
+    pub(crate) fn land_drag(&mut self, element_tree: &mut ElementTree) {
+        let Some(landed) = self.drags.landed.take() else {
+            return;
+        };
+        let is_there = element_tree
+            .find_path_ids(landed.source)
+            .is_some_and(|path| {
+                (path.iter()).all(|id| {
+                    (element_tree.find_element(*id)).is_some_and(|element| !element.is_leaving())
+                })
+            });
+        let id = if is_there {
+            Some(landed.source)
+        } else {
+            (landed.key.as_ref().zip(element_tree.root()))
+                .and_then(|(key, root)| draggable_with_key(root, key, landed.kind))
         };
         if let Some(id) = id {
             change_held(element_tree, id, |object| {
-                *object.held_mut() = Some(held);
+                // It can be pressed again by now.
+                object.held_mut().get_or_insert(landed.held);
             });
         }
     }
@@ -772,7 +803,7 @@ impl EventDispatcher {
             }
             None => {
                 if let Some(session) = self.drags.session.take() {
-                    Self::hand_back(element_tree, session);
+                    self.hand_back(session);
                 }
             }
         }
@@ -886,13 +917,8 @@ impl EventDispatcher {
         let Some(session) = &mut self.drags.session else {
             return false;
         };
-        let arrives = (session.returning.as_ref())
-            .is_some_and(|returning| returning.elapsed.saturating_add(elapsed) >= RETURN);
-        // In the frame in which it arrives, the time passes in the view.
         let mut advanced = false;
-        if let (Some(held), Some(preview), false) =
-            (&mut session.held, &mut session.preview, arrives)
-        {
+        if let (Some(held), Some(preview)) = (&mut session.held, &mut session.preview) {
             advanced = held.advance(elapsed);
             if advanced {
                 preview.swell = DragPreview::swell(&*preview.item, held);
@@ -907,7 +933,7 @@ impl EventDispatcher {
             returning.elapsed = returning.elapsed.saturating_add(elapsed);
             if returning.elapsed >= RETURN {
                 if let Some(session) = self.drags.session.take() {
-                    Self::hand_back(element_tree, session);
+                    self.hand_back(session);
                 }
                 return true;
             }

@@ -804,6 +804,7 @@ impl RenderingPipeline {
                         .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
                 }
                 self.event_dispatcher.forget_missing_gestures(tree);
+                self.event_dispatcher.land_drag(tree);
                 self.overlays.apply(tree);
             },
         );
@@ -3872,6 +3873,7 @@ impl RenderingPipeline {
                         .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
                 }
                 self.event_dispatcher.forget_missing_gestures(tree);
+                self.event_dispatcher.land_drag(tree);
                 focus_us = input_started.map_or(0, |start| start.elapsed().as_micros());
                 self.overlays.apply(tree);
                 overlays_us =
