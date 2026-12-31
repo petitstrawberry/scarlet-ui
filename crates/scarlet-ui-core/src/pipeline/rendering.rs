@@ -6995,6 +6995,9 @@ mod tests {
             source: ScrollSource::Wheel,
         })));
 
+        // These are whole notches, so the content glides there.
+        pipeline.advance_animations(core::time::Duration::from_millis(200));
+
         let first_materialized_y = pipeline
             .element_tree()
             .root()

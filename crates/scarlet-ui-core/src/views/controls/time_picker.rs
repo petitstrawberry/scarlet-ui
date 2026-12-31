@@ -10,7 +10,7 @@ use crate::accessibility::{
 use crate::animation::{Animated, Animation};
 use crate::color::{Color, ColorPalette};
 use crate::element::{ComponentElement, Element, LayoutConstraints, RenderElement};
-use crate::event::{GesturePhase, KeyCode, TouchDragAxis};
+use crate::event::{GesturePhase, KeyCode, TouchDragAxis, WHEEL_LINE};
 use crate::geometry::{Alignment, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State, generate_state_id};
@@ -358,7 +358,7 @@ struct ColumnsControl {
     /// The first digit of a number that can still get another one.
     typed: Option<u8>,
     hold: Option<Hold>,
-    /// Parts of a row that a touchpad has moved.
+    /// How far a wheel or a touchpad has moved since the last row.
     scrolled: f32,
 }
 
@@ -746,14 +746,11 @@ impl Control for ColumnsControl {
     fn wheel(&mut self, at: Point, delta: f32, in_steps: bool) -> bool {
         let column = self.column_at(at.x);
         // As everywhere else, up brings what is above.
-        let rows = if in_steps {
-            0.0_f32.partial_cmp(&delta).map_or(0, |order| order as i32)
-        } else {
-            self.scrolled -= delta / row_height();
-            let rows = libm::truncf(self.scrolled);
-            self.scrolled -= rows;
-            rows as i32
-        };
+        let row = if in_steps { WHEEL_LINE } else { row_height() };
+        self.scrolled -= delta;
+        let rows = libm::truncf(self.scrolled / row);
+        self.scrolled -= rows * row;
+        let rows = rows as i32;
         if rows != 0 {
             self.activate_column(column);
             self.step_by(column, rows);

@@ -20,7 +20,7 @@ use scarlet_ui_core::{
     Application, ApplicationRunner, Buffer, Error, Result, View,
     event::{
         Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, ScrollSource,
-        shortcut_is_registered,
+        WHEEL_LINE, shortcut_is_registered,
     },
     geometry::{EdgeInsets, Point, Size},
     platform::{
@@ -793,7 +793,9 @@ impl WebWindow {
             }
             let mode = wheel.delta_mode();
             let unit = match mode {
-                WheelEvent::DOM_DELTA_LINE => [32.0, 32.0],
+                // Lines of text. The browsers that count in them have three for a
+                // notch by default, which is as far as one goes everywhere else.
+                WheelEvent::DOM_DELTA_LINE => [f64::from(WHEEL_LINE / 3.0); 2],
                 WheelEvent::DOM_DELTA_PAGE => [
                     canvas.client_width().max(1) as f64,
                     canvas.client_height().max(1) as f64,

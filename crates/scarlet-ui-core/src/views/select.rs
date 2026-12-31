@@ -256,7 +256,7 @@ pub struct SelectRenderObject {
     max_visible_rows: usize,
     select_style: SelectStyle,
     scroll_offset: usize,
-    /// What the wheel moved since the last row.
+    /// How far the wheel moved since the last row.
     wheel_rest: f32,
     popup_viewport: Option<Rect>,
     buffer_origin: Point,
@@ -484,13 +484,15 @@ impl SelectRenderObject {
             .min(self.options.len().saturating_sub(visible));
     }
 
-    /// Scroll an open popup by a row each time the wheel or the fingers on a
-    /// touchpad moved by at least a pixel.
+    /// Scroll an open popup by the rows that are within the distance of a wheel or
+    /// a touchpad, and keep the rest for the next one.
     pub(crate) fn scroll_by_wheel(&mut self, delta: f32) {
+        let row_height = self.option_row_height().max(1.0);
         self.wheel_rest += delta;
-        if self.wheel_rest.abs() >= 1.0 {
-            self.scroll_rows(if self.wheel_rest > 0.0 { 1 } else { -1 });
-            self.wheel_rest %= 1.0;
+        let rows = libm::truncf(self.wheel_rest / row_height);
+        self.wheel_rest -= rows * row_height;
+        if rows != 0.0 {
+            self.scroll_rows(rows as i32);
         }
     }
 
@@ -1485,7 +1487,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wheel_scrolls_a_row_at_a_time_and_a_touchpad_does_not_run_ahead() {
+    fn a_popup_scrolls_by_the_rows_that_a_wheel_or_a_touchpad_moved() {
         let mut select = SelectRenderObject::new(
             (0..100).map(|i| alloc::format!("Option {i}")).collect(),
             0,
@@ -1505,14 +1507,18 @@ mod tests {
                 .for_each(|delta| select.scroll_by_wheel(*delta));
             select.scroll_offset as i32 - start
         };
-        let row = after(&[32.0]);
+        // The rows are 36 high.
+        let row = after(&[36.0]);
         assert_eq!(row.abs(), 1);
-        assert_eq!(after(&[-32.0]), 0);
-        assert_eq!(after(&[0.25; 3]), 0);
-        assert_eq!(after(&[0.25]), row);
-        assert_eq!(after(&[0.25; 8]), 3 * row);
-        assert_eq!(after(&[-0.25; 12]), 0);
+        assert_eq!(after(&[-36.0]), 0);
+        assert_eq!(after(&[9.0; 3]), 0);
+        assert_eq!(after(&[9.0]), row);
+        assert_eq!(after(&[9.0; 8]), 3 * row);
+        assert_eq!(after(&[-9.0; 12]), 0);
         assert_eq!(after(&[0.0]), 0);
+        // Three notches, and the same in parts.
+        assert_eq!(after(&[crate::event::WHEEL_LINE; 3]), 5 * row);
+        assert_eq!(after(&[crate::event::WHEEL_LINE / -8.0; 24]), 0);
     }
 
     #[test]

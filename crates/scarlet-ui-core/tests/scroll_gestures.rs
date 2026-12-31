@@ -380,6 +380,31 @@ fn precise_devices_and_parts_of_a_notch_are_never_eased() {
 }
 
 #[test]
+fn a_notch_goes_as_far_in_a_page_as_in_a_text_and_so_do_its_parts() {
+    use scarlet_ui_core::state::generate_state_id;
+    let (mut in_a_page, page) = long_page();
+    let text = State::new(generate_state_id(), "Line\n".repeat(200));
+    let scroll = State::new(generate_state_id(), TextViewScroll::default());
+    let selection = State::new(generate_state_id(), TextSelection::default());
+    let mut in_a_text = pipeline(TextView::new(text, selection).scroll_state(scroll.clone()));
+    let mut turn = |notches: f32| {
+        let delta = (0.0, -WHEEL_LINE * notches);
+        let event = wheel(delta, 50.0, WheelPhase::Moved, ScrollSource::Wheel);
+        in_a_page.handle_event(&event);
+        in_a_text.handle_event(&event);
+        let is_gliding = in_a_page.has_active_animation();
+        frames(&mut in_a_page);
+        assert_eq!(scroll.get().y, offset(&in_a_page, &page).1);
+        (scroll.get().y, is_gliding)
+    };
+    assert_eq!(turn(1.0), (60.0, true));
+    for part in 1..=8 {
+        assert_eq!(turn(0.125), (60.0 + 7.5 * part as f32, false));
+    }
+    assert_eq!(turn(-2.0), (0.0, true));
+}
+
+#[test]
 fn a_page_jumps_by_notches_if_motion_is_to_be_reduced() {
     let view = ScrollView::new(Rectangle::new()).content_size(100.0, 5000.0);
     let mut pipeline = pipeline(view.environment::<ReduceMotion>(true));
