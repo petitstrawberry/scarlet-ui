@@ -55,6 +55,10 @@ fn middle(host: &Host, index: usize) -> Point {
 }
 
 fn finger(host: &mut Host, phase: TouchPhase, at: Point) {
+    finger_by(host, 5, phase, at);
+}
+
+fn finger_by(host: &mut Host, id: u64, phase: TouchPhase, at: Point) {
     static SERIAL: AtomicU64 = AtomicU64::new(1);
     let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
     let time_ns = serial * 16_000_000;
@@ -62,7 +66,7 @@ fn finger(host: &mut Host, phase: TouchPhase, at: Point) {
         seat_id: 1,
         serial: serial as _,
         time_ns,
-        id: 5,
+        id,
         phase,
         x: at.x,
         y: at.y,
@@ -525,4 +529,252 @@ fn where_motion_is_reduced_the_mark_is_in_its_new_place_at_once() {
     assert_eq!(selected.get(), 3);
     assert_eq!(face(&host).unwrap().size, Size::new(100.0, 44.0));
     settle(&mut host);
+}
+
+fn focus_lost(host: &mut Host) {
+    host.pipeline
+        .handle_event(&Event::Focus(crate::event::FocusEvent::Lost));
+    host.frame();
+}
+
+#[test]
+fn a_mark_that_goes_away_while_it_is_held_leaves_nothing() {
+    for by_touch in [false, true] {
+        let (selected, shown) = (state(1), state(true));
+        let (value, is_shown) = (selected.clone(), shown.clone());
+        let mut host = Host::new(Rebuilt::new(shown.clone(), move |_| {
+            if is_shown.get() {
+                crate::views::AnyView::new(row(&value))
+            } else {
+                crate::views::AnyView::new(cell(40.0, 24.0))
+            }
+        }));
+        let (two, three) = (middle(&host, 1), middle(&host, 2));
+        if by_touch {
+            finger(&mut host, Down, two);
+        } else {
+            host.press_at(two);
+            move_to(&mut host, three);
+        }
+        host.tick(100);
+        shown.set(false);
+        host.frame();
+        assert!(!host.pipeline.has_visual_animation());
+        if by_touch {
+            finger(&mut host, Up, two);
+        } else {
+            move_to(&mut host, two);
+            host.release_at(two);
+        }
+        assert_eq!(selected.get(), 1);
+        shown.set(true);
+        host.frame();
+        assert!(drawn(&host).1.is_empty(), "touch: {by_touch}");
+        let fresh = Host::new(row(&selected));
+        assert!(host.screen == fresh.screen);
+        let two = middle(&host, 1);
+        host.click_at(two);
+        assert_eq!(selected.get(), 2, "it still works");
+    }
+}
+
+#[test]
+fn a_press_whose_item_is_removed_chooses_what_is_below_the_pointer() {
+    let (selected, all) = (state(4), state(alloc::vec![1, 2, 3, 4]));
+    let (value, shown) = (selected.clone(), all.clone());
+    let mut host = Host::new(Rebuilt::new(all.clone(), move |_| {
+        let cells = shown.get().into_iter().map(|item| {
+            let width = if item == 9 { 150.0 } else { 40.0 };
+            cell(width, 24.0).selection_item(item)
+        });
+        HStack::new(cells.collect::<Vec<_>>())
+            .spacing(6.0)
+            .frame_width(260.0)
+            .content_alignment(crate::Alignment::Leading)
+            .selection_mark(value.clone())
+    }));
+    let three = middle(&host, 2);
+    host.press_at(three);
+    host.tick(100);
+    all.set(alloc::vec![9, 5, 4]);
+    host.frame();
+    assert!(button(&host, 0).bounds.contains(three));
+    host.release_at(three);
+    assert_eq!(selected.get(), 9);
+}
+
+#[test]
+fn a_lost_focus_ends_a_hold() {
+    for by_touch in [false, true] {
+        let selected = state(1);
+        let mut host = Host::new(row(&selected));
+        let rest = host.screen.clone();
+        let (two, three) = (middle(&host, 1), middle(&host, 2));
+        if by_touch {
+            finger(&mut host, Down, two);
+            finger(&mut host, Move, three);
+        } else {
+            host.press_at(two);
+            move_to(&mut host, three);
+        }
+        host.tick(100);
+        focus_lost(&mut host);
+        settle(&mut host);
+        assert!(drawn(&host).1.is_empty(), "touch: {by_touch}");
+        if by_touch {
+            finger(&mut host, Up, three);
+        } else {
+            host.release_at(three);
+        }
+        settle(&mut host);
+        assert_eq!(selected.get(), 1, "touch: {by_touch}");
+        assert!(host.screen == rest);
+    }
+}
+
+/// Drag the mark from the first item to the last one.
+fn drag_across(host: &mut Host, selected: &State<i32>) {
+    let (one, three) = (middle(host, 0), middle(host, 2));
+    host.press_at(one);
+    host.tick(100);
+    for step in 1..=8 {
+        let x = one.x + (three.x - one.x) * step as f32 / 8.0;
+        move_to(host, Point::new(x, one.y));
+        host.tick(16);
+    }
+    host.release_at(three);
+    assert_eq!(selected.get(), 3);
+    settle(host);
+}
+
+#[test]
+fn a_mark_is_picked_up_where_it_is_in_a_moved_view() {
+    let selected = state(1);
+    let mut host = Host::new(row(&selected).offset(12.0, 30.0));
+    drag_across(&mut host, &selected);
+}
+
+#[test]
+fn a_mark_is_picked_up_where_it_is_in_a_scaled_view() {
+    let selected = state(1);
+    let mut host = Host::new(row(&selected).scale_effect(0.8));
+    drag_across(&mut host, &selected);
+}
+
+#[test]
+fn a_held_mark_is_scrolled_with_its_items() {
+    let selected = state(1);
+    let long = VStack::new((column(&selected), Spacer::new().frame(60.0, 700.0)));
+    // The edge of a scroll bar differs by a trace after a partial frame while
+    // there is any glass in the window. That has nothing to do with the mark.
+    let hidden = crate::views::ScrollbarVisibility::Never;
+    let page = ScrollView::new(long).scrollbar_visibility(hidden);
+    let mut host = Host::new(page.frame_height(130.0));
+    let one = middle(&host, 0);
+    let wheel = |host: &mut Host, delta_y| {
+        host.mouse(MouseEvent::Wheel {
+            delta_x: 0.0,
+            delta_y,
+            x: one.x,
+            y: one.y,
+            phase: crate::event::WheelPhase::Moved,
+            source: crate::event::ScrollSource::Notches,
+        });
+        for _ in 0..30 {
+            host.tick(16);
+        }
+    };
+    host.press_at(one);
+    host.tick(60);
+    wheel(&mut host, -34.0);
+    host.release_at(one);
+    settle(&mut host);
+    assert_eq!(face(&host).unwrap().size, Size::new(160.0, 30.0));
+    let chosen = selected.get();
+    wheel(&mut host, 60.0);
+    settle(&mut host);
+    assert_eq!(selected.get(), chosen);
+}
+
+#[test]
+fn two_fingers_and_a_mouse_leave_no_mark_held() {
+    let selected = state(1);
+    let mut host = Host::new(row(&selected));
+    let (one, two, three) = (middle(&host, 0), middle(&host, 1), middle(&host, 2));
+    finger(&mut host, Down, two);
+    host.press_at(three);
+    host.tick(50);
+    finger(&mut host, Up, two);
+    host.release_at(three);
+    settle(&mut host);
+    assert!(drawn(&host).1.is_empty());
+
+    host.press_at(one);
+    finger(&mut host, Down, two);
+    finger(&mut host, Move, Point::new(two.x + 30.0, two.y));
+    host.tick(50);
+    host.release_at(one);
+    finger(&mut host, Up, two);
+    settle(&mut host);
+    assert!(drawn(&host).1.is_empty());
+
+    let other = |host: &mut Host, id: u64, phase, at: Point| finger_by(host, id, phase, at);
+    other(&mut host, 1, Down, one);
+    other(&mut host, 2, Down, three);
+    other(&mut host, 1, Up, one);
+    host.tick(50);
+    other(&mut host, 2, Up, three);
+    settle(&mut host);
+    assert!(drawn(&host).1.is_empty());
+    assert!(!host.pipeline.has_visual_animation());
+}
+
+#[test]
+fn a_binding_made_in_each_description_costs_nothing_at_rest() {
+    let (selected, turn) = (state((1, 0)), state(0));
+    let value = selected.clone();
+    let builds = Arc::new(AtomicUsize::new(0));
+    let count = builds.clone();
+    let mut host = Host::new(Rebuilt::new(turn.clone(), move |_| {
+        count.fetch_add(1, Ordering::Relaxed);
+        let binding = value.bind_map(|all| all.0, |all, new| all.0 = new);
+        HStack::new((
+            cell(40.0, 24.0).selection_item(1),
+            cell(60.0, 34.0).selection_item(2),
+        ))
+        .selection_mark(binding)
+    }));
+    let before = builds.load(Ordering::Relaxed);
+    turn.set(1);
+    host.frame();
+    for _ in 0..5 {
+        assert!(!host.tick(16));
+        assert!(!host.pipeline.has_visual_animation());
+    }
+    assert_eq!(builds.load(Ordering::Relaxed), before + 1);
+    let two = middle(&host, 1);
+    host.click_at(two);
+    assert_eq!(selected.get().0, 2);
+    turn.set(2);
+    host.frame();
+    settle(&mut host);
+    assert_eq!(face(&host).unwrap().size, Size::new(60.0, 34.0));
+}
+
+#[test]
+fn motion_that_becomes_reduced_during_a_hold_ends_it_well() {
+    let selected = state(1);
+    let mut host = Host::new(row(&selected));
+    let (two, three) = (middle(&host, 1), middle(&host, 2));
+    host.press_at(two);
+    host.tick(60);
+    crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
+    host.frame();
+    move_to(&mut host, three);
+    host.tick(60);
+    host.release_at(three);
+    settle(&mut host);
+    assert_eq!(selected.get(), 3);
+    assert!(drawn(&host).1.is_empty());
+    assert!(host.screen == Host::new(row(&selected)).screen);
 }

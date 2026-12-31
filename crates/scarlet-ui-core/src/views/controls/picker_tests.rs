@@ -376,3 +376,43 @@ fn a_held_label_stands_out_from_the_lens() {
         }
     }
 }
+
+#[test]
+fn a_held_picker_with_other_options_or_another_style_leaves_nothing() {
+    for by_style in [false, true] {
+        let (chosen, turn) = (state(1), state(0));
+        let (value, turns) = (chosen.clone(), turn.clone());
+        let mut host = Host::new(crate::views::rebuilt::Rebuilt::new(
+            turn.clone(),
+            move |_| match (turns.get(), by_style) {
+                (0, _) => picker(&value),
+                (_, true) => picker(&value).style(PickerStyle::Radio),
+                (_, false) => Picker::new(value.clone())
+                    .options([(1, "One"), (7, "Seven")])
+                    .style(PickerStyle::Segmented),
+            },
+        ));
+        let (three, four) = (segment(&host, "Three"), segment(&host, "Four"));
+        host.press_at(three);
+        host.tick(60);
+        move_to(&mut host, four);
+        host.tick(60);
+        turn.set(1);
+        host.frame();
+        for _ in 0..4 {
+            host.tick(16);
+        }
+        move_to(&mut host, three);
+        host.release_at(three);
+        settle(&mut host);
+        assert_eq!(chosen.get(), 1, "by style: {by_style}");
+        turn.set(0);
+        host.frame();
+        settle(&mut host);
+        assert!(!drawn(&host).0);
+        let mut fresh = Host::new(picker(&chosen));
+        move_to(&mut fresh, three);
+        move_to(&mut host, three);
+        assert!(host.screen == fresh.screen, "by style: {by_style}");
+    }
+}

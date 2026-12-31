@@ -376,6 +376,10 @@ impl MarkCore {
             return;
         };
         let near = |index: usize| now(index).unwrap_or(index.min(last));
+        if self.held.is_some_and(|held| now(held).is_none()) {
+            // What is below the pointer is chosen, even if that does not move.
+            self.pressed_at = None;
+        }
         self.at = near(self.at);
         self.held = self.held.map(near);
     }
