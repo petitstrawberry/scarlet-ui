@@ -160,6 +160,11 @@ an animation. Before adding one, check these rules.
 - **Nothing travels far.** The mark of a selection slides to a neighbor, but
   appears at a more distant item.
 - **What is dragged stays under the finger**, one to one. No spring in between.
+- **What can be picked up answers like a button.** A card swells by as much as a
+  button of its size, stays so while it is carried, and swings back. It takes no
+  shadow and no other effect on top. If a control in it is pressed, only that
+  one answers. Rows of a list, which are pressed all the time, show nothing
+  until they are lifted, and then swell by only 3 points.
 - **It can be changed at any time.** A new press or target takes over from what
   is on the screen.
 - **Leaving is no slower than coming.**

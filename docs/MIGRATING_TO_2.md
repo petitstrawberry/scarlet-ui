@@ -215,3 +215,12 @@ scroll position of the page before it, and a control could get the focus because
 one at the same place of the other page had it. An application that gave its pages
 a `key` for this no longer needs it. What a page has to remember belongs into the
 state of the application, as before.
+
+## The press of a draggable view
+
+A view with `draggable` now answers to the press like a button: it swells by up
+to 4 points, or 8 for a finger, and gets a little lighter until it is let go. A
+view that already showed the press in its own way no longer has to. A clip close
+around the view cuts off what reaches beyond its bounds, so leave a few points of
+padding there. The rows of a `ListView` with `reorderable` only swell once they
+are lifted. See [Drag and drop](DRAG_AND_DROP.md#what-the-user-sees).

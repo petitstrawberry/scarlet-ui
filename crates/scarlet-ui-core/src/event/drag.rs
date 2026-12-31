@@ -11,13 +11,17 @@ use crate::event::{
 };
 use crate::file_drop::FileDrag;
 use crate::geometry::{Point, Rect};
+use crate::view::ViewKey;
 use crate::views::controls::ControlRenderObject;
 use crate::views::drag_drop::{
     Destination, DragItem, DragPreview, DraggableRenderObject, DropDestinationRenderObject,
-    ForeignFiles,
+    ForeignFiles, face_of,
 };
 use crate::views::modal::Follow;
+use crate::views::reaction::Held;
+use alloc::boxed::Box;
 use alloc::rc::Rc;
+use core::any::TypeId;
 use core::time::Duration;
 
 /// How far the pointer moves with its button down before a click is a drag.
@@ -35,8 +39,20 @@ const RETURN: Duration = Duration::from_millis(180);
 #[derive(Default)]
 pub(super) struct Drags {
     armed: Option<Armed>,
+    /// The view that shows the press.
+    pressed: Option<ElementId>,
     session: Option<Session>,
+    landed: Option<Landed>,
     serial: u32,
+}
+
+/// The press of a preview that is gone, until the views are built that show
+/// where its view is now.
+struct Landed {
+    held: Box<Held>,
+    source: ElementId,
+    key: Option<ViewKey>,
+    kind: TypeId,
 }
 
 /// A press that can still become a drag.
@@ -44,6 +60,11 @@ pub(super) struct Drags {
 struct Armed {
     source: ElementId,
     at: Point,
+    /// Where the finger is now.
+    last: Point,
+    /// Whether the view answers to the press. If a control in it does, or if it
+    /// is a row of a list, it does not.
+    answers: bool,
     /// The finger, and how long it has been resting. The mouse has none.
     contact: Option<(TouchChange, Duration)>,
 }
@@ -53,6 +74,10 @@ struct Session {
     /// Files from another application have none. That one shows the drag, and
     /// keeps the pointer to itself.
     preview: Option<DragPreview>,
+    /// How the preview answers to the press. It took that over from the view.
+    held: Option<Box<Held>>,
+    /// The key of the view, to know it again in another place.
+    key: Option<ViewKey>,
     contact: Option<u64>,
     at: Point,
     target: Option<(ElementId, Rc<dyn Destination>)>,
@@ -66,7 +91,7 @@ struct Session {
 }
 
 struct Returning {
-    from: Point,
+    /// Where the pointer would be if the preview lay on its view.
     to: Point,
     elapsed: Duration,
 }
@@ -93,6 +118,72 @@ pub(super) fn only_clicks(element: &dyn Element) -> bool {
                 .is_some_and(|control| !control.needs_press_ticks() && !control.is_dragging())
             || object.is::<crate::views::modifiers::OnClickRenderObject>()
     })
+}
+
+/// Whether a control that took a press shows it.
+fn answers_itself(element: &dyn Element) -> bool {
+    !(element.render_object()).is_some_and(|object| {
+        let object = object.as_any();
+        object.is::<crate::views::modifiers::OnClickRenderObject>()
+    })
+}
+
+/// Change how a draggable view is held.
+fn change_held(
+    element_tree: &mut ElementTree,
+    id: ElementId,
+    change: impl FnOnce(&mut DraggableRenderObject),
+) {
+    let owner = element_tree.pipeline_id();
+    let Some(element) = element_tree.find_element_mut(id) else {
+        return;
+    };
+    let environment = element.environment().cloned();
+    let scope = (environment.as_ref()).map(|environment| environment.enter_for_motion());
+    let Some(object) = element
+        .render_object_mut()
+        .and_then(|object| object.as_any_mut().downcast_mut::<DraggableRenderObject>())
+    else {
+        return;
+    };
+    change(object);
+    drop(scope);
+    // No time passes, but it is noticed that it moves.
+    element.advance_visual_animation(Duration::ZERO);
+    crate::pipeline::mark_element_needs_composite(owner, id);
+}
+
+/// The key of a view, which can be described around modifiers of it.
+fn key_around(element_tree: &ElementTree, path: &[ElementId]) -> Option<ViewKey> {
+    for id in path.iter().rev().skip(1) {
+        let element = element_tree.find_element(*id)?;
+        if let Some(key) = element.view_key() {
+            return Some(key.clone());
+        }
+        if element.children().len() != 1 {
+            break;
+        }
+    }
+    None
+}
+
+/// The draggable view with this key and type of value. In another container, it
+/// is another element than before.
+fn draggable_with_key(element: &dyn Element, key: &ViewKey, kind: TypeId) -> Option<ElementId> {
+    if element.is_leaving() {
+        return None;
+    }
+    if element.view_key() == Some(key) {
+        let mut inner = element;
+        while let [child] = inner.children() {
+            inner = child.as_ref();
+            if let Some(object) = draggable(inner) {
+                let item = object.item(inner)?;
+                return (item.payload().type_id() == kind).then(|| inner.id());
+            }
+        }
+    }
+    (element.children().iter()).find_map(|child| draggable_with_key(child.as_ref(), key, kind))
 }
 
 pub(super) fn distance(a: Point, b: Point) -> f32 {
@@ -124,11 +215,11 @@ impl EventDispatcher {
         self.drags
             .armed
             .is_some_and(|armed| armed.contact.is_some())
-            || self
-                .drags
-                .session
-                .as_ref()
-                .is_some_and(|session| session.at_edge || session.returning.is_some())
+            || self.drags.session.as_ref().is_some_and(|session| {
+                session.at_edge
+                    || session.returning.is_some()
+                    || session.held.as_ref().is_some_and(|held| held.is_moving())
+            })
     }
 
     /// A press reached the views of `path`, and `handler` took it.
@@ -150,16 +241,19 @@ impl EventDispatcher {
         };
         let mut element = Some(root);
         let mut source = None;
+        let mut answers = false;
         let mut blocked = false;
         for (depth, id) in path.iter().enumerate() {
             let Some(current) = element.filter(|element| element.id() == *id) else {
                 break;
             };
-            if draggable(current).is_some() {
+            if let Some(object) = draggable(current) {
                 source = Some(*id);
+                answers = !object.is_row();
                 blocked = false;
             } else if Some(*id) == handler {
                 blocked |= !only_clicks(current);
+                answers &= !answers_itself(current);
                 // One around the draggable view does not matter.
             }
             // A drag gesture closer to the pointer goes first.
@@ -178,8 +272,51 @@ impl EventDispatcher {
             self.drags.armed = Some(Armed {
                 source,
                 at,
+                last: at,
+                answers,
                 contact: contact.map(|contact| (contact, Duration::ZERO)),
             });
+        }
+    }
+
+    /// A finger came down on the views of `path`, and one of them used that.
+    pub(super) fn share_touch(
+        &mut self,
+        element_tree: &ElementTree,
+        path: &[ElementId],
+        finger: u64,
+        user: Option<ElementId>,
+    ) {
+        let Some(armed) = (self.drags.armed.as_mut()).filter(|armed| {
+            armed
+                .contact
+                .is_some_and(|(contact, _)| contact.id == finger)
+        }) else {
+            return;
+        };
+        let depth = |id| path.iter().position(|other| *other == id);
+        let is_inside = user.is_none_or(|user| depth(user) > depth(armed.source));
+        if is_inside
+            && (user.and_then(|user| element_tree.find_element(user))).is_none_or(answers_itself)
+        {
+            armed.answers = false;
+        }
+    }
+
+    /// Have the view look pressed that a press can lift, and no other one.
+    pub(super) fn show_drag_press(&mut self, element_tree: &mut ElementTree) {
+        let pressed = (self.drags.armed)
+            .filter(|armed| armed.answers)
+            .map(|armed| armed.source);
+        if pressed == self.drags.pressed {
+            return;
+        }
+        if let Some(id) = core::mem::replace(&mut self.drags.pressed, pressed) {
+            change_held(element_tree, id, DraggableRenderObject::release);
+        }
+        if let Some(id) = pressed {
+            let face = element_tree.find_element(id).and_then(face_of);
+            change_held(element_tree, id, |object| object.press(face));
         }
     }
 
@@ -292,7 +429,14 @@ impl EventDispatcher {
                 if distance(at, armed.at) < SLOP {
                     return false;
                 }
-                self.begin_drag(element_tree, armed);
+                // The view was where it is until now, so begin there. Only what
+                // the pointer went too far is made up for at once.
+                let part = SLOP / distance(at, armed.at);
+                let last = Point::new(
+                    armed.at.x + (at.x - armed.at.x) * part,
+                    armed.at.y + (at.y - armed.at.y) * part,
+                );
+                self.begin_drag(element_tree, Armed { last, ..armed });
                 self.move_drag(element_tree, at);
                 self.drags.session.is_some()
             }
@@ -317,6 +461,12 @@ impl EventDispatcher {
                     })
                 {
                     self.drags.armed = None;
+                } else if let (Some(armed), Some((contact, _))) =
+                    (&mut self.drags.armed, armed.contact)
+                {
+                    for change in frame.changes.iter().filter(|it| it.id == contact.id) {
+                        armed.last = Point::new(change.x, change.y);
+                    }
                 }
                 false
             }
@@ -337,11 +487,24 @@ impl EventDispatcher {
             return;
         };
         let size = element.bounds().size;
-        let Some((item, environment)) = draggable(element)
-            .and_then(|object| Some((object.item(element)?, object.environment())))
-        else {
+        let Some((item, environment, is_row)) = draggable(element).and_then(|object| {
+            Some((object.item(element)?, object.environment(), object.is_row()))
+        }) else {
             return;
         };
+        // The preview takes the press over as it is, and the view is at rest.
+        let mut held = None;
+        change_held(element_tree, armed.source, |object| {
+            held = object.held_mut().take();
+        });
+        self.drags.pressed = None;
+        let held = held.unwrap_or_else(|| {
+            let face = (element_tree.find_element(armed.source))
+                .filter(|_| !is_row)
+                .and_then(face_of);
+            let _scope = environment.enter_for_motion();
+            Box::new(if is_row { Held::row() } else { Held::new(face) })
+        });
         self.disarm_gestures(armed.contact.map(|(contact, _)| contact.id));
         // What was pressed must neither act on the release nor look pressed.
         match armed.contact {
@@ -377,7 +540,8 @@ impl EventDispatcher {
         let origin = space.to_window(Rect::new(space.origin, size)).origin;
         let grab = item
             .looks_like_source()
-            .then(|| Point::new(armed.at.x - origin.x, armed.at.y - origin.y));
+            .then(|| Point::new(armed.last.x - origin.x, armed.last.y - origin.y));
+        let home = if grab.is_some() { origin } else { Point::ZERO };
         self.drags.session = Some(Session {
             item: item.clone(),
             preview: Some(DragPreview {
@@ -386,10 +550,17 @@ impl EventDispatcher {
                 item: item.clone(),
                 environment,
                 size,
-                follow: Follow { at: armed.at, grab },
+                follow: Follow {
+                    at: armed.last,
+                    grab,
+                    home,
+                },
+                swell: DragPreview::swell(&*item, &held),
             }),
+            held: Some(held),
+            key: key_around(element_tree, &path),
             contact: armed.contact.map(|(contact, _)| contact.id),
-            at: armed.at,
+            at: armed.last,
             target: None,
             at_edge: false,
             scrolling: None,
@@ -432,6 +603,8 @@ impl EventDispatcher {
             self.drags.session = Some(Session {
                 item,
                 preview: None,
+                held: None,
+                key: None,
                 contact: None,
                 at,
                 target: None,
@@ -547,11 +720,60 @@ impl EventDispatcher {
         destination.set_targeted(false);
         destination.take(session.item.payload(), at);
         session.item.set_active(false);
+        self.hand_back(session);
+    }
+
+    /// The preview is gone. What is left of the press goes on in its view.
+    fn hand_back(&mut self, session: Session) {
+        let (Some(mut held), Some(preview)) = (session.held, session.preview) else {
+            return;
+        };
+        {
+            let _scope = preview.environment.enter_for_motion();
+            held.set(false);
+        }
+        // What a row shows can be another item by now.
+        if held.is_over() || held.is_row() {
+            return;
+        }
+        self.drags.landed = Some(Landed {
+            held,
+            source: preview.source,
+            key: session.key,
+            kind: session.item.payload().type_id(),
+        });
+    }
+
+    /// The views have been built since the last event.
+    pub(crate) fn land_drag(&mut self, element_tree: &mut ElementTree) {
+        let Some(landed) = self.drags.landed.take() else {
+            return;
+        };
+        let is_there = element_tree
+            .find_path_ids(landed.source)
+            .is_some_and(|path| {
+                (path.iter()).all(|id| {
+                    (element_tree.find_element(*id)).is_some_and(|element| !element.is_leaving())
+                })
+            });
+        let id = if is_there {
+            Some(landed.source)
+        } else {
+            (landed.key.as_ref().zip(element_tree.root()))
+                .and_then(|(key, root)| draggable_with_key(root, key, landed.kind))
+        };
+        if let Some(id) = id {
+            change_held(element_tree, id, |object| {
+                // It can be pressed again by now.
+                object.held_mut().get_or_insert(landed.held);
+            });
+        }
     }
 
     /// End the drag without a drop.
     pub(crate) fn cancel_drag(&mut self, element_tree: &mut ElementTree) {
         self.drags.armed = None;
+        self.show_drag_press(element_tree);
         if self
             .drags
             .session
@@ -565,30 +787,40 @@ impl EventDispatcher {
         let Some(session) = &mut self.drags.session else {
             return;
         };
+        if let (Some(held), Some(preview)) = (&mut session.held, &session.preview) {
+            let _scope = preview.environment.enter_for_motion();
+            held.set(false);
+        }
         let item = session.item.clone();
-        let from = session.at;
-        // The view may have moved since. Without it there is no way back.
-        let home = session.preview.as_ref().and_then(|preview| {
-            let path = element_tree.find_path_ids(preview.source)?;
-            let space = Self::path_spaces(element_tree, &path).last().copied()?;
-            let size = element_tree.find_element(preview.source)?.bounds().size;
-            let home = space.to_window(Rect::new(space.origin, size));
-            Some((home, preview.follow.grab))
-        });
-        match home {
-            Some((home, grab)) => {
-                let to = grab.map_or(home.center(), |grab| {
-                    Point::new(home.left() + grab.x, home.top() + grab.y)
-                });
+        // Without the view there is no way back.
+        let to = (session.preview.as_ref()).and_then(|preview| Self::home(element_tree, preview));
+        match to {
+            Some((to, _)) => {
                 session.returning = Some(Returning {
-                    from,
                     to,
                     elapsed: Duration::ZERO,
                 });
             }
-            None => self.drags.session = None,
+            None => {
+                if let Some(session) = self.drags.session.take() {
+                    self.hand_back(session);
+                }
+            }
         }
         item.set_active(false);
+    }
+
+    /// Where the pointer has to be for the preview to lie on its view, and where
+    /// that is.
+    fn home(element_tree: &mut ElementTree, preview: &DragPreview) -> Option<(Point, Point)> {
+        let path = element_tree.find_path_ids(preview.source)?;
+        let space = Self::path_spaces(element_tree, &path).last().copied()?;
+        let size = element_tree.find_element(preview.source)?.bounds().size;
+        let home = space.to_window(Rect::new(space.origin, size));
+        let at = preview.follow.grab.map_or(home.center(), |grab| {
+            Point::new(home.left() + grab.x, home.top() + grab.y)
+        });
+        Some((at, home.origin))
     }
 
     /// The scroll views below the pointer from the inside out, and how fast
@@ -678,32 +910,50 @@ impl EventDispatcher {
                 && let Some(armed) = self.drags.armed
             {
                 self.begin_drag(element_tree, armed);
-                self.move_drag(element_tree, armed.at);
+                self.move_drag(element_tree, armed.last);
                 return true;
             }
         }
         let Some(session) = &mut self.drags.session else {
             return false;
         };
+        let mut advanced = false;
+        if let (Some(held), Some(preview)) = (&mut session.held, &mut session.preview) {
+            advanced = held.advance(elapsed);
+            if advanced {
+                preview.swell = DragPreview::swell(&*preview.item, held);
+            }
+        }
         if let Some(returning) = &mut session.returning {
+            let rest = |elapsed: Duration| {
+                let left = 1.0 - elapsed.as_secs_f32() / RETURN.as_secs_f32();
+                left * left * left
+            };
+            let before = rest(returning.elapsed);
             returning.elapsed = returning.elapsed.saturating_add(elapsed);
             if returning.elapsed >= RETURN {
-                self.drags.session = None;
+                if let Some(session) = self.drags.session.take() {
+                    self.hand_back(session);
+                }
                 return true;
             }
-            let left = 1.0 - returning.elapsed.as_secs_f32() / RETURN.as_secs_f32();
-            let left = left * left * left;
-            let at = Point::new(
-                returning.to.x + (returning.from.x - returning.to.x) * left,
-                returning.to.y + (returning.from.y - returning.to.y) * left,
-            );
             if let Some(preview) = &mut session.preview {
-                preview.follow.at = at;
+                // The view may be moving. Hearing that the drag is over can
+                // have sent it somewhere else.
+                if let Some((to, home)) = Self::home(element_tree, preview) {
+                    returning.to = to;
+                    if preview.follow.grab.is_some() {
+                        preview.follow.home = home;
+                    }
+                }
+                let (to, left) = (returning.to, rest(returning.elapsed) / before);
+                let at = &mut preview.follow.at;
+                *at = Point::new(to.x + (at.x - to.x) * left, to.y + (at.y - to.y) * left);
             }
             return true;
         }
         if !session.at_edge {
-            return false;
+            return advanced;
         }
         // After a long pause, do not jump.
         let seconds = elapsed.min(Duration::from_millis(50)).as_secs_f32();
@@ -738,6 +988,6 @@ impl EventDispatcher {
             // Everything is at its end.
             self.stop_drag_scrolling(element_tree);
         }
-        false
+        advanced
     }
 }

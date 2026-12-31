@@ -213,6 +213,7 @@ impl<T: Clone + 'static> Reorder<T> {
                 1.0
             })
             .draggable(payload)
+            .row()
             .on_drag(move |active| item.set_active(&dragged, active));
         let (dropped, entered) = (self.clone(), self.clone());
         Box::new(

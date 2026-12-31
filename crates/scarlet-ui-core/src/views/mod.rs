@@ -40,7 +40,7 @@ mod optional;
 pub(crate) mod preference;
 mod press;
 mod progress;
-mod reaction;
+pub(crate) mod reaction;
 #[cfg(test)]
 pub(crate) mod rebuilt;
 mod rectangle;
