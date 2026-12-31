@@ -123,6 +123,18 @@ seconds at a time. Everything the platform wants noticed must then end
 of the platform's own. Unfinished work that no event announces, such as a
 failed request to repeat, is reported by `has_pending_work`.
 
+A platform with an event loop of its own takes the callback of
+`ApplicationRunner::into_tick`. The callback returns how long nothing is due:
+zero if the next frame is wanted, and `Duration::MAX` if only an event or the
+waker can change anything.
+
+The browser backend works this way. A page asks for animation frames only while
+something changes, starts one timeout when only a timer is due, and does neither
+when nothing is. Input, a changed size, scale or safe area, and everything that
+calls the waker ask for the next frame. A page built with shared memory for
+threads has no waker and keeps its frames, because another thread cannot ask for
+one.
+
 A host that drives a `RenderingPipeline` itself makes the request for its window
 from what the root `Window` asks for, and changes what it wants different:
 
