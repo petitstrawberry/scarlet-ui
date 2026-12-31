@@ -486,7 +486,8 @@ impl TabView {
         if self.tabs.is_empty() {
             Box::new(crate::views::Spacer::new())
         } else {
-            self.tabs[self.selected_tab_index()].build_content()
+            let index = self.selected_tab_index();
+            super::keyed::page(index, self.tabs[index].build_content())
         }
     }
 }

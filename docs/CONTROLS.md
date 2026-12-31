@@ -15,6 +15,8 @@ fingers, the keyboard and screen readers, and follow light and dark.
 | A color | `ColorPicker` |
 | Text | `TextField`, `SearchField`, `TextView` for several lines |
 
+Buttons and toggles can get [a look of your own](CUSTOM_CONTROLS.md#buttons-and-toggles).
+
 ```rust
 let form = VStack::new((
     Checkbox::new("Send a receipt", receipt),
