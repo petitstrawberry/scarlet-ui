@@ -14,12 +14,14 @@ use crate::element::{
 };
 use crate::environment::{EnvironmentKey, EnvironmentView};
 use crate::event::{
-    Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, WHEEL_DIRECTION_DISTANCE, WheelPhase,
+    Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, TouchChange, TouchPhase,
+    WHEEL_DIRECTION_DISTANCE, WHEEL_LINE, WheelPhase,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive, LayerPrimitiveKind};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State, StateId};
+use crate::system_preferences::ReduceMotion;
 use crate::view::View;
 use crate::views::modifiers::RepaintBoundary;
 use crate::views::refresh::Scrolled;
@@ -32,6 +34,8 @@ use alloc::vec::Vec;
 use core::any::Any;
 use core::cell::{Cell, RefCell};
 use core::marker::PhantomData;
+use core::time::Duration;
+use scarlet_scroll_motion::WheelGlide;
 
 const DEFAULT_AXIS_LOCK_RATIO: f32 = 1.35;
 const DEFAULT_AXIS_LOCK_MIN_DELTA: f32 = 2.0;
@@ -841,6 +845,9 @@ pub struct ScrollViewRenderObject<V: View> {
     text_input_allowance: Size,
     offset_x: f32,
     offset_y: f32,
+    /// How far the content is still away from the offset, after the notches of a
+    /// wheel. Everything but what is shown goes by the offset.
+    glide: WheelGlide,
     scrollbar_active: bool,
     axis_engaged: bool,
     selection_target: Option<SelectionScrollTarget>,
@@ -855,6 +862,25 @@ pub struct ScrollViewRenderObject<V: View> {
     header_place: Option<Rc<HeaderPlace>>,
     headers_of_list: Option<HeadersOfList>,
     _marker: PhantomData<V>,
+}
+
+/// Whether an event is a wheel that turned by whole notches. Parts of one come from
+/// a touchpad or a wheel without notches, and are as smooth as the hand already.
+fn turns_by_notches(event: &MouseEvent) -> bool {
+    let MouseEvent::Wheel {
+        delta_x,
+        delta_y,
+        source,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    match source {
+        ScrollSource::Notches => true,
+        ScrollSource::Wheel => delta_x % WHEEL_LINE == 0.0 && delta_y % WHEEL_LINE == 0.0,
+        ScrollSource::Trackpad | ScrollSource::Unknown => false,
+    }
 }
 
 /// The first whole pixel of the output at or past an offset, on the way there
@@ -916,6 +942,7 @@ impl<V: View> ScrollViewRenderObject<V> {
             text_input_allowance: Size::ZERO,
             offset_x: 0.0,
             offset_y: 0.0,
+            glide: WheelGlide::default(),
             scrollbar_active: false,
             axis_engaged: false,
             selection_target: None,
@@ -1020,7 +1047,8 @@ impl<V: View> ScrollViewRenderObject<V> {
     ///
     /// # Returns
     ///
-    /// `(x, y)` scroll offset in logical pixels.
+    /// `(x, y)` scroll offset in logical pixels. After the notches of a wheel, it
+    /// is where the content is on its way to.
     pub fn offset(&self) -> (f32, f32) {
         (self.offset_x, self.offset_y)
     }
@@ -1043,7 +1071,20 @@ impl<V: View> ScrollViewRenderObject<V> {
     fn shown_offset(&self) -> (f32, f32) {
         let scale = crate::graphics::current_scale_milli() as f32 / 1000.0;
         let on_pixels = |offset: f32| libm::roundf(offset * scale) / scale;
-        (on_pixels(self.offset_x), on_pixels(self.offset_y))
+        let [x, y] = self.gliding_offset();
+        (on_pixels(x), on_pixels(y))
+    }
+
+    /// The offset on the way there.
+    fn gliding_offset(&self) -> [f32; 2] {
+        if !self.glide.is_active() {
+            return [self.offset_x, self.offset_y];
+        }
+        let [x, y] = self.glide.left();
+        [
+            clamp_f32(self.offset_x - x, 0.0, self.max_offset_x()),
+            clamp_f32(self.offset_y - y, 0.0, self.max_offset_y()),
+        ]
     }
 
     /// The part of the content that is shown.
@@ -1086,6 +1127,35 @@ impl<V: View> ScrollViewRenderObject<V> {
         self.offset_y = y;
         self.clamp_offsets();
         (self.offset_x - old_x).abs() > 0.01 || (self.offset_y - old_y).abs() > 0.01
+    }
+
+    /// Set an offset that is shown at once.
+    fn jump_to(&mut self, x: f32, y: f32) -> bool {
+        let moved = self.set_offset(x, y);
+        if moved {
+            self.glide.stop();
+        }
+        moved
+    }
+
+    /// Scroll by the notches of a wheel, and begin to show it.
+    fn glide_by(&mut self, x: f32, y: f32) -> bool {
+        let shown = self.gliding_offset();
+        let [cut_x, cut_y] = self.glide.cut_for([x, y]);
+        let moved = self.set_offset(self.offset_x - cut_x + x, self.offset_y - cut_y + y);
+        if moved {
+            (self.glide).start([self.offset_x - shown[0], self.offset_y - shown[1]]);
+        }
+        moved
+    }
+
+    /// Stay where the content is shown, so that what is pressed does not move away.
+    fn hold(&mut self) {
+        if self.glide.is_active() {
+            let (x, y) = self.shown_offset();
+            self.glide.stop();
+            self.set_offset(x, y);
+        }
     }
 
     fn selection_offset(&self) -> Option<(f32, f32)> {
@@ -1154,7 +1224,7 @@ impl<V: View> ScrollViewRenderObject<V> {
 
     fn ensure_selection_visible(&mut self) {
         if let Some((x, y)) = self.selection_offset() {
-            self.set_offset(x, y);
+            self.jump_to(x, y);
         }
     }
 
@@ -1213,7 +1283,9 @@ impl<V: View> ScrollViewRenderObject<V> {
         };
         let scale = match source {
             ScrollSource::Wheel => self.wheel_scale,
-            ScrollSource::Trackpad | ScrollSource::Unknown => self.distance_scale,
+            ScrollSource::Trackpad | ScrollSource::Unknown | ScrollSource::Notches => {
+                self.distance_scale
+            }
         };
         // Axis discrimination chooses a scroller at gesture start. Once a
         // gesture is moving it, small diagonal jitter must not drop subsequent
@@ -1359,7 +1431,7 @@ impl<V: View> ScrollViewRenderObject<V> {
                 .min(track_w);
         let travel = (track_w - thumb_w).max(0.0);
         let progress = if max_offset > 0.0 {
-            self.offset_x / max_offset
+            self.gliding_offset()[0] / max_offset
         } else {
             0.0
         };
@@ -1410,7 +1482,7 @@ impl<V: View> ScrollViewRenderObject<V> {
             .min(track_h);
         let travel = (track_h - thumb_h).max(0.0);
         let progress = if max_offset > 0.0 {
-            self.offset_y / max_offset
+            self.gliding_offset()[1] / max_offset
         } else {
             0.0
         };
@@ -1457,7 +1529,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         else {
             return false;
         };
-        let moved = self.set_offset(
+        let moved = self.jump_to(
             if self.axes.allows_x() {
                 target.x
             } else {
@@ -1519,10 +1591,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 let (_, shown) = self.shown_offset();
                 if caret.origin.y + caret.size.height > bottom {
                     let y = shown + caret.origin.y + caret.size.height - bottom;
-                    self.set_offset(self.offset_x, pixels_past(shown, y));
+                    self.jump_to(self.offset_x, pixels_past(shown, y));
                 } else if caret.origin.y < safe.top() + covered {
                     let y = shown + caret.origin.y - safe.top() - covered;
-                    self.set_offset(self.offset_x, pixels_past(shown, y));
+                    self.jump_to(self.offset_x, pixels_past(shown, y));
                 }
             }
         }
@@ -1706,6 +1778,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         let old_scrollbar_color = self.scrollbar_color;
         let old_selection_target = self.selection_target;
         let old_offset = self.offset();
+        let arrives = self.glide.is_active() && ReduceMotion::current();
+        if arrives {
+            self.glide.stop();
+        }
 
         self.axes = scroll_view.scroll_axes();
         self.content_safe_area_edges = scroll_view.content_safe_area_edges;
@@ -1769,6 +1845,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             || self.scrollbar_visibility != old_scrollbar_visibility
             || self.scrollbar_color != old_scrollbar_color
             || self.offset() != old_offset
+            || arrives
         {
             crate::element::UpdateResult::Updated
         } else {
@@ -1801,10 +1878,10 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
     fn reveal_text_input(&mut self, request: Option<(Rect, Rect)>) -> bool {
         let old_allowance = self.text_input_allowance;
         let (mut x, mut y) = self.offset();
+        let shown = self.shown_offset();
         self.text_input_allowance = Size::ZERO;
         if let Some((caret, mut visible)) = request {
             // The caret is where it is shown.
-            let shown = self.shown_offset();
             (x, y) = shown;
             let safe = crate::geometry::safe_area_rect(self.viewport_size, self.safe_area_insets);
             let left = visible.left().max(safe.left());
@@ -1842,8 +1919,12 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 };
             }
             (x, y) = (pixels_past(shown.0, x), pixels_past(shown.1, y));
+            if self.glide.is_active() && (x, y) == shown {
+                // It is in view, so the content may go on to where it was sent.
+                (x, y) = self.offset();
+            }
         }
-        let moved = self.set_offset(x, y);
+        let moved = self.jump_to(x, y);
         moved || old_allowance != self.text_input_allowance
     }
 
@@ -1857,6 +1938,16 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
     }
 
     fn handle_event(&mut self, event: &Event, phase: Phase) -> bool {
+        if matches!(
+            event,
+            Event::Mouse(MouseEvent::ButtonPressed { .. })
+                | Event::Touch(TouchChange {
+                    phase: TouchPhase::Down,
+                    ..
+                })
+        ) {
+            self.hold();
+        }
         if !matches!(phase, Phase::Target | Phase::Bubble) {
             return false;
         }
@@ -1897,9 +1988,9 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 _ => return false,
             };
             let changed = if vertical {
-                self.set_offset(self.offset_x, next)
+                self.jump_to(self.offset_x, next)
             } else {
-                self.set_offset(next, self.offset_y)
+                self.jump_to(next, self.offset_y)
             };
             if changed {
                 self.selection_scroll_pending = false;
@@ -1965,17 +2056,15 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         };
         let scrollable = (self.axes.allows_x() && self.max_offset_x() > 0.0)
             || (self.axes.allows_y() && self.max_offset_y() > 0.0);
-        let mut next_x = self.offset_x;
-        let mut next_y = self.offset_y;
-
-        if self.axes.allows_x() {
-            next_x -= scaled_x;
-        }
-        if self.axes.allows_y() {
-            next_y -= scaled_y;
-        }
-
-        let offset_changed = self.set_offset(next_x, next_y);
+        let by_x = if self.axes.allows_x() { scaled_x } else { 0.0 };
+        let by_y = if self.axes.allows_y() { scaled_y } else { 0.0 };
+        let glides = matches!(event, Event::Mouse(mouse) if turns_by_notches(mouse))
+            && !ReduceMotion::current();
+        let offset_changed = if glides {
+            self.glide_by(-by_x, -by_y)
+        } else {
+            self.set_offset(self.offset_x - by_x, self.offset_y - by_y)
+        };
         if offset_changed {
             self.selection_scroll_pending = false;
         }
@@ -1985,7 +2074,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             && (direct_touch || offset_changed || old_scrollbar_active);
         if let Event::Mouse(MouseEvent::Wheel {
             phase,
-            source: ScrollSource::Trackpad | ScrollSource::Unknown,
+            source: ScrollSource::Trackpad | ScrollSource::Unknown | ScrollSource::Notches,
             ..
         }) = event
         {
@@ -2049,6 +2138,22 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             }
         }
         ScrollOffsetUpdate::NeedsComposite
+    }
+
+    fn has_visual_animation(&self) -> bool {
+        self.glide.is_active()
+    }
+
+    fn advance_visual_animation(&mut self, elapsed: Duration) -> bool {
+        let before = self.shown_offset();
+        self.glide.advance(elapsed);
+        self.shown_offset() != before
+    }
+
+    fn finish_visual_animation(&mut self) -> bool {
+        let before = self.shown_offset();
+        self.glide.stop();
+        self.shown_offset() != before
     }
 
     fn apply_view_scroll_offset(

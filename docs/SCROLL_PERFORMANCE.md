@@ -291,6 +291,33 @@ pixels of the output, so that all its positions share one set of tiles. Tiles of
 a page with glass on it are drawn whole. While such a page moves, the next row
 of them is drawn a few tiles at a time before it is visible.
 
+This is so at all output scales, also at 1.25, 1.5 or 1.75. A tile covers whole
+logical pixels only if the scale is a whole number. At the others, a place such as
+`2 × 1.25 = 2.5` is halfway between two pixels. Text goes to the next one from there
+on, with a small tolerance, and edges that are on a pixel but for a rounding error
+count as on it. Images and icons go to the pixel before, also those that begin
+outside of the window. So a page looks the same at each position, and what is in its
+tiles can be used again. GPU tests compare pages from tiles with pages without them
+at 1, 1.25, 1.5, 1.75 and 2.
+
+Averages for each frame of the widget factory in a browser, 1280 × 900, before and
+after pages at these scales had tiles. Nothing changed at 1 and 2.
+
+| Page, scale | Draws | Upload | Vertices |
+| --- | ---: | ---: | ---: |
+| Controls, 1.25 | 108 → 44 | 479 → 37 KB | 19,206 → 927 |
+| Inputs, 1.25 | 79 → 53 | 517 → 50 KB | 27,011 → 3,477 |
+| Controls, 1.5 | 107 → 56 | 503 → 73 KB | 20,343 → 1,804 |
+| Inputs, 1.5 | 80 → 65 | 577 → 62 KB | 29,622 → 5,994 |
+
+A page with an extension in it, such as a canvas, has a layer for each row. That
+costs no more in a scrolled frame than other pages do: the Display page of the
+widget factory has 28 draws and 2,573 vertices at 1, and Inputs 49 and 1,349. It
+takes more textures, one for each row.
+
+The notches of a wheel move a page in about 12 frames instead of one. These frames
+only place tiles that are there. Once the page stands, nothing asks for frames.
+
 Tile composition keeps window-space text/image snapping through nested targets,
 including negative and fractional origins. Backdrop scratch resources are reused
 per active depth; the shared tile pool retains its existing 64–128 slot bound.

@@ -1051,10 +1051,12 @@ impl EventDispatcher {
             return false;
         };
         let place = Point::new(x, y);
-        let is_told = source == crate::event::ScrollSource::Unknown
-            && phase == crate::event::WheelPhase::Started;
-        self.wheel_starts_told =
-            source == crate::event::ScrollSource::Unknown && (is_told || self.wheel_starts_told);
+        let is_unphased = matches!(
+            source,
+            crate::event::ScrollSource::Unknown | crate::event::ScrollSource::Notches
+        );
+        let is_told = is_unphased && phase == crate::event::WheelPhase::Started;
+        self.wheel_starts_told = is_unphased && (is_told || self.wheel_starts_told);
         let begins = is_told || !self.wheel_starts_told && self.wheel_idle_expired(place);
         // Expire an idle discrete-wheel gesture so a new gesture can
         // re-target after the user pauses. No-op without a monotonic clock.

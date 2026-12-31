@@ -55,6 +55,38 @@ a little diagonal still scrolls, and a view keeps it when it goes past the end.
 The offset keeps the fractions that a slow gesture has. The content itself is
 shown on whole pixels of the output.
 
+## Notches of a wheel
+
+A mouse wheel that turns in notches says at once how far to go. The content glides
+there: a part of the way is in the first frame, most of it is behind after 100 ms,
+and after 200 ms it stands. `ScrollView::offset` is where it goes from the first
+moment on, so quick notches add up to the same distance as without gliding, and a
+nested view passes the wheel on at the same point. A notch the other way turns the
+content around at once. Page keys and scrolling by the program go to their place at
+once, as before. A press of a button or a finger stops the content where it is, so
+that what was pressed stays below the pointer.
+
+What gives fine distances itself is never eased:
+
+| Device | Moves the content |
+| --- | --- |
+| Touchpads, touch, wheels without notches | By exactly each distance |
+| A wheel that turns by whole notches | Gliding |
+| A mouse that the system or the browser eases itself | By exactly each distance |
+| Anything in doubt | By exactly each distance |
+
+A browser does not say which device it was. An event in pixels counts as a notch if
+`wheelDelta` is a multiple of 120 on one axis only, the distance is not a third of
+it, which is how touchpads and eased wheels report, and it is not a very small one.
+One other event makes the whole gesture a touchpad's, until there is a pause.
+
+If the system asks for less motion, the content jumps by each notch. The numbers for
+the feel are constants at the beginning of `scarlet-scroll-motion`: `GLIDE_TIME`,
+`GLIDE_HEAD_START`, `GLIDE_POWER` and `GLIDE_TURN`. An own platform sends
+`ScrollSource::Wheel` for lines and `ScrollSource::Notches` for notches in pixels.
+
+A `TextView` that scrolls its own text still jumps by each notch.
+
 ## Many rows
 
 A stack lays out and keeps all of its rows. For hundreds of them or more, use

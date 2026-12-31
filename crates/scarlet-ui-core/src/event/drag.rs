@@ -459,7 +459,7 @@ impl EventDispatcher {
     }
 
     /// Find the innermost view below the pointer that takes what is dragged.
-    pub(super) fn retarget_drag(&mut self, element_tree: &mut ElementTree) {
+    pub(crate) fn retarget_drag(&mut self, element_tree: &mut ElementTree) {
         let Some(session) = self
             .drags
             .session
