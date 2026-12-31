@@ -260,6 +260,9 @@ around it change. Then:
   where it is if the state changes back. The color of a background or of the label, the
   opacity, `offset`, `scale_effect` and `frame` can move.
 - Put no button or other control in it. The button takes all input.
+- On a long page with glass, fade the colors of a disabled button with `with_opacity`
+  rather than all of it with `.opacity`: a page with an `.opacity` other than 1 on it
+  is not kept as one picture.
 - Do not read a `State` in it. Put the value into the style: it is compared with
   `PartialEq`, and equal styles draw nothing again.
 
