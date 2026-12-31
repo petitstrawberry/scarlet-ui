@@ -867,3 +867,7 @@ mod tests {
 #[cfg(test)]
 #[path = "reaction_tests.rs"]
 mod in_a_window;
+
+#[cfg(test)]
+#[path = "mark_commands_tests.rs"]
+mod commands;
