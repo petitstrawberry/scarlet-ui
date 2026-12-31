@@ -1416,8 +1416,9 @@ impl<V: View> ScrollViewRenderObject<V> {
                 .max(metrics.scrollbar_min_thumb_length.min(track_w))
                 .min(track_w);
         let travel = (track_w - thumb_w).max(0.0);
+        // Like the content, on whole pixels: nothing is painted for less.
         let progress = if max_offset > 0.0 {
-            self.gliding_offset()[0] / max_offset
+            self.shown_offset().0 / max_offset
         } else {
             0.0
         };
@@ -1467,8 +1468,9 @@ impl<V: View> ScrollViewRenderObject<V> {
             .max(metrics.scrollbar_min_thumb_length.min(track_h))
             .min(track_h);
         let travel = (track_h - thumb_h).max(0.0);
+        // Like the content, on whole pixels: nothing is painted for less.
         let progress = if max_offset > 0.0 {
-            self.gliding_offset()[1] / max_offset
+            self.shown_offset().1 / max_offset
         } else {
             0.0
         };

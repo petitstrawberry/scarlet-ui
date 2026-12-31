@@ -96,3 +96,30 @@ fn a_drag_at_the_end_of_the_content_shows_no_bar() {
     });
     host.advance(1000);
 }
+
+#[test]
+fn a_bar_moves_with_the_content_while_it_glides() {
+    for has_glass in [false, true] {
+        let list = AnyView::new(rows().frame(200.0, 120.0));
+        let content = if has_glass {
+            let glass = Rectangle::new().fill(Color::RED).frame(20.0, 10.0);
+            let glass = glass.padding(8.0).glass(GlassMaterial::regular());
+            AnyView::new(HStack::new((list, glass)))
+        } else {
+            list
+        };
+        let mut host = Host::new(content);
+        for delta_y in [-1.0, -1.0, 1.0] {
+            host.mouse(MouseEvent::Wheel {
+                x: 60.0,
+                y: 60.0,
+                delta_x: 0.0,
+                delta_y,
+                phase: WheelPhase::Moved,
+                source: ScrollSource::Notches,
+            });
+            let changed: usize = (0..60).map(|_| host.advance(5)).sum();
+            assert!(changed > 0);
+        }
+    }
+}
