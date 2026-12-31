@@ -823,11 +823,13 @@ impl<A: View + Clone + 'static, B: View + Clone + 'static> ElementRenderObject
             }
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
+                x,
+                y,
                 ..
             } => {
                 if self.dragging || self.hovered {
                     self.dragging = false;
-                    self.hovered = false;
+                    self.hovered = self.point_in_divider(Point::new(x, y));
                     self.drag_pointer_offset = 0.0;
                     return true;
                 }

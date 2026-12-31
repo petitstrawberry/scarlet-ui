@@ -388,3 +388,28 @@ fn an_item_of_the_plain_sidebar_and_bar() {
         assert_eq!(difference(&mouse.rest(), &rest), None);
     }
 }
+
+#[test]
+fn the_divider_of_a_split_view() {
+    let view = || {
+        SplitView::new(Text::new("A"), Text::new("B"))
+            .divider_thickness(4.0)
+            .frame(280.0, 100.0)
+    };
+    let at = Point::new(160.0, 60.0);
+    let mut host = Host::new(view());
+    let rest = host.rest();
+    let held = host.finger(TouchPhase::Down, at);
+    assert!(difference(&held, &rest).is_some(), "a finger shows");
+    let released = host.finger(TouchPhase::Up, at);
+    assert_eq!(difference(&released, &rest), None, "it goes out");
+
+    // The mouse is still there after the release.
+    let hovered = host.move_mouse(at);
+    assert_eq!(difference(&hovered, &held), None);
+    host.press_mouse(at);
+    let released = host.release_mouse(at);
+    assert_eq!(difference(&released, &hovered), None, "still below it");
+    let left = host.move_mouse(AWAY);
+    assert_eq!(difference(&left, &rest), None);
+}
