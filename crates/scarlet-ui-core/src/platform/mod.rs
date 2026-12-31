@@ -428,6 +428,9 @@ pub trait PlatformBackend {
 
     /// Drive application ticks inside the native event loop when required by
     /// the window system. A tick returns its next wake delay, or `None` to exit.
+    /// The delay is `Duration::MAX` if nothing is due. That needs a window with a
+    /// [`waker`](PlatformWindow::waker), which has to end the wait then, as has
+    /// everything else that `waker` speaks of.
     /// The callback receives a backend valid for creating windows in that
     /// native callback. Return `false` to retain the portable polling runner.
     fn run_event_loop(
