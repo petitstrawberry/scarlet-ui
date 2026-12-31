@@ -1,4 +1,5 @@
 use crate::accessibility::{AccessibilityAction, AccessibilityRole};
+use crate::element::ElementRenderObject;
 use crate::event::{
     Event, KeyCode, MouseButton, MouseEvent, TouchChange, TouchFrame, TouchPhase, TouchPhase::*,
 };
@@ -777,4 +778,124 @@ fn motion_that_becomes_reduced_during_a_hold_ends_it_well() {
     assert_eq!(selected.get(), 3);
     assert!(drawn(&host).1.is_empty());
     assert!(host.screen == Host::new(row(&selected)).screen);
+}
+
+/// Five items of 40 by 24 points in a row, of which some can be chosen.
+fn some_of_five(selected: &State<i32>, enabled: &[i32]) -> impl View + Clone + use<> {
+    let item = |value: i32| {
+        let is_off = !enabled.contains(&value);
+        cell(40.0, 24.0).selection_item(value).disabled(is_off)
+    };
+    let items: Vec<_> = (1..=5).map(item).collect();
+    HStack::new(items)
+        .spacing(4.0)
+        .selection_mark(selected.clone())
+}
+
+#[test]
+fn a_disabled_item_takes_no_click_and_no_tap() {
+    let selected = state(1);
+    let mut host = Host::new(some_of_five(&selected, &[1, 2, 4]));
+    assert!(button(&host, 2).properties.disabled);
+    let at = middle(&host, 2);
+    host.click_at(at);
+    assert_eq!(selected.get(), 1);
+    assert!(!host.pipeline.has_visual_animation(), "nothing moves");
+    finger(&mut host, Down, at);
+    assert!(!host.pipeline.has_visual_animation());
+    finger(&mut host, Up, at);
+    assert_eq!(selected.get(), 1);
+    let at = middle(&host, 3);
+    host.click_at(at);
+    assert_eq!(selected.get(), 4);
+}
+
+#[test]
+fn the_keyboard_passes_over_disabled_items() {
+    let selected = state(2);
+    let mut host = Host::new(some_of_five(&selected, &[2, 4]));
+    let at = middle(&host, 1);
+    host.click_at(at);
+    for (key, expected) in [
+        (KeyCode::Right, 4),
+        (KeyCode::Right, 4),
+        (KeyCode::Left, 2),
+        (KeyCode::Left, 2),
+        (KeyCode::End, 4),
+        (KeyCode::Home, 2),
+    ] {
+        assert!(host.key(key));
+        assert_eq!(selected.get(), expected, "{key:?}");
+    }
+    // From one that was chosen before it was disabled, and from none.
+    for (from, key, expected) in [
+        (3, KeyCode::Right, 4),
+        (3, KeyCode::Left, 2),
+        (5, KeyCode::Right, 5),
+        (9, KeyCode::Space, 2),
+        (9, KeyCode::Left, 4),
+    ] {
+        selected.set(from);
+        host.frame();
+        host.key(key);
+        assert_eq!(selected.get(), expected, "{key:?} from {from}");
+    }
+}
+
+#[test]
+fn a_dragged_mark_ends_on_an_item_that_can_be_chosen() {
+    // Let go left and right in the third item, and beside the last one.
+    for (target, off, expected) in [(2, -15.0, 2), (2, 15.0, 4), (4, 60.0, 4)] {
+        let selected = state(2);
+        let mut host = Host::new(some_of_five(&selected, &[2, 4]));
+        let (from, over) = (middle(&host, 1), middle(&host, target));
+        host.press_at(from);
+        for step in 1..=5 {
+            let way = (over.x + off - from.x) * step as f32 / 5.0;
+            move_to(&mut host, Point::new(from.x + way, from.y));
+            host.tick(16);
+        }
+        host.release_at(Point::new(over.x + off, over.y));
+        assert_eq!(selected.get(), expected, "{off} in {target}");
+        settle(&mut host);
+        let place = button(&host, expected as usize - 1).bounds;
+        assert_eq!(face(&host).unwrap().size, place.size);
+    }
+}
+
+#[test]
+fn a_held_mark_does_not_choose_what_is_disabled_meanwhile() {
+    let selected = state(1);
+    let enabled = state(alloc::vec![1, 2, 3, 4, 5]);
+    let view = {
+        let selected = selected.clone();
+        Rebuilt::new(enabled.clone(), move |enabled: Vec<i32>| {
+            some_of_five(&selected, &enabled)
+        })
+    };
+    let mut host = Host::new(view);
+    let at = middle(&host, 2);
+    host.press_at(at);
+    enabled.set(alloc::vec![1, 2]);
+    host.frame();
+    host.release_at(at);
+    assert_eq!(selected.get(), 1);
+    settle(&mut host);
+    // And it can be chosen again.
+    enabled.set(alloc::vec![1, 3]);
+    host.frame();
+    host.click_at(at);
+    assert_eq!(selected.get(), 3);
+}
+
+#[test]
+fn a_mark_with_nothing_to_choose_takes_no_focus() {
+    let selected = state(1);
+    let mut host = Host::new(some_of_five(&selected, &[]));
+    host.key(KeyCode::Tab);
+    assert!(!mark(&host).has_focus());
+    let at = middle(&host, 1);
+    host.click_at(at);
+    host.key(KeyCode::Right);
+    assert_eq!(selected.get(), 1);
 }

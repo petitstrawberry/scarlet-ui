@@ -1,7 +1,7 @@
 //! What draws and moves the mark, and what stands for one item.
 
 use super::MarkStyle;
-use super::core::{Look, MarkCore, Shape, shifted, union};
+use super::core::{Look, MarkCore, Place, Shape, shifted, union};
 use crate::accessibility::{
     AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityProperties,
     AccessibilityRole,
@@ -31,9 +31,9 @@ pub(super) trait Choice {
 pub(super) trait Choices {
     /// Use another `Binding` for the selection.
     fn follow(&mut self, selection: &dyn Any);
-    /// Take the present items and put where they are into `rects`. If they are
+    /// Take the present items and put where they are into `taken`. If they are
     /// others than before, return where each of the old ones is now.
-    fn take(&mut self, places: &dyn Any, rects: &mut Vec<Rect>) -> Option<Vec<Option<usize>>>;
+    fn take(&mut self, places: &dyn Any, taken: &mut Vec<Place>) -> Option<Vec<Option<usize>>>;
     fn selected(&self) -> Option<usize>;
     fn choose(&self, index: usize);
 }
@@ -133,7 +133,7 @@ impl ElementRenderObject for ItemRenderObject {
 /// it, and takes the input for all items.
 pub(crate) struct MarkRenderObject {
     choices: Box<dyn Choices>,
-    places: Vec<Rect>,
+    places: Vec<Place>,
     core: MarkCore,
     style: MarkStyle,
     enabled: bool,
@@ -208,7 +208,12 @@ impl MarkRenderObject {
 
     /// Take the items from the phase after the layout.
     pub(crate) fn place(&mut self, places: &dyn Any) {
-        let Some(moved) = self.choices.take(places, &mut self.places) else {
+        let moved = self.choices.take(places, &mut self.places);
+        if self.focused && !self.accepts_focus() {
+            self.focused = false;
+            self.is_behind = true;
+        }
+        let Some(moved) = moved else {
             return;
         };
         let now = |index: usize| moved.get(index).copied().flatten();
@@ -227,8 +232,10 @@ impl MarkRenderObject {
         self.is_behind = true;
     }
 
+    /// The item at a point that can be chosen. Any other is like a gap.
     fn item_at(&self, at: Point) -> Option<usize> {
-        self.places.iter().position(|place| place.contains(at))
+        let is_there = |place: &Place| place.enabled && place.rect.contains(at);
+        self.places.iter().position(is_there)
     }
 
     fn press(&mut self, at: Point) -> bool {
@@ -268,7 +275,10 @@ impl MarkRenderObject {
     }
 
     fn choose(&mut self, item: usize) {
-        self.choices.choose(item);
+        // It may have been disabled while the mark was held over it.
+        if self.places.get(item).is_some_and(|place| place.enabled) {
+            self.choices.choose(item);
+        }
     }
 
     /// The press of a finger has become something else.
@@ -285,9 +295,12 @@ impl MarkRenderObject {
     fn step(&self, key: KeyCode) -> Option<usize> {
         let is_there = |place: &Rect| place.size.width > 0.0 && place.size.height > 0.0;
         let items = self.places.iter().enumerate();
-        let mut items = items.filter(|(_, place)| is_there(place));
+        let items = items.filter(|(_, place)| place.enabled && is_there(&place.rect));
+        let mut items = items.map(|(index, place)| (index, &place.rect));
         let selected = self.choices.selected();
-        let from = selected.and_then(|index| self.places.get(index));
+        let from = selected
+            .and_then(|index| self.places.get(index))
+            .map(|place| place.rect);
         let is_back = matches!(key, KeyCode::Left | KeyCode::Up);
         let (Some(from), false) = (from, matches!(key, KeyCode::Home | KeyCode::End)) else {
             let last = is_back || key == KeyCode::End;
@@ -393,14 +406,18 @@ impl MarkRenderObject {
         (self.core).shape(&self.places[..], self.choices.selected(), look)
     }
 
-    /// Where the focus is shown: around the mark, or the first item.
+    /// Where the focus is shown: around the mark, or the first item that can be
+    /// chosen.
     fn ring(&self, shape: Option<&Shape>) -> Option<(Rect, f32)> {
         if !(self.focused && self.focus_ring) {
             return None;
         }
         let (rect, radius) = match shape {
             Some(shape) => (shape.rect, shape.radius),
-            None => (*self.places.first()?, self.style.radius),
+            None => {
+                let first = self.places.iter().find(|place| place.enabled)?;
+                (first.rect, self.style.radius)
+            }
         };
         let around = Rect::from_xywh(
             rect.left() - RING_GAP,
@@ -531,7 +548,7 @@ impl ElementRenderObject for MarkRenderObject {
     }
 
     fn accepts_focus(&self) -> bool {
-        self.enabled && !self.places.is_empty()
+        self.enabled && self.places.iter().any(|place| place.enabled)
     }
 
     fn has_focus(&self) -> bool {

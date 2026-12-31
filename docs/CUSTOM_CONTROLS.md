@@ -243,8 +243,9 @@ fn pages(page: &State<Page>) -> impl View + Clone + use<> {
   value, `None` is a selection of nothing.
 - An item has to let the mark through, so give it no opaque background. It must
   contain no button or other control.
-- `disabled` around the mark turns all of it off. One item cannot be turned off alone
-  yet, so leave it out instead.
+- `disabled` around the mark turns all of it off. On one item, it keeps that one from
+  being chosen: a click does nothing there, the arrow keys skip it, and a mark that is
+  let go on it goes to the closest other item. Write it after `selection_item`.
 - In a scroll view that scrolls along the items, a finger scrolls, and a tap
   chooses. The mouse can still move the mark.
 
