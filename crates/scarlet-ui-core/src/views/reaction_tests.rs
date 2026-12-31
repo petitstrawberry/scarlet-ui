@@ -17,6 +17,7 @@ use crate::views::{
     Button, ChromeStyle, Rectangle, ScrollView, Spacer, TabBarPlacement, TabItem, TabView, VStack,
     Window,
 };
+use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -1011,4 +1012,111 @@ fn a_short_window_does_not_throw_the_sidebar_lens_out_of_the_panel() {
     host.up(first.0, 299.0);
     assert_eq!(selected.get(), 11);
     host.settle();
+}
+
+/// A sidebar with rows that change their names, or go, in later steps.
+#[derive(Clone)]
+struct Changing {
+    key: usize,
+    step: State<usize>,
+}
+
+impl View for Changing {
+    fn create_element(&self) -> Box<dyn crate::element::Element> {
+        fn sidebar<const N: usize>(key: usize, names: [&'static str; N]) -> Box<dyn View> {
+            let links = names.map(|name| NavigationLink::new(name, striped));
+            let view = NavigationView::new_with_state_key(links, key)
+                .presentation(NavigationPresentation::Sidebar)
+                .sidebar_width(PANEL.1 - PANEL.0);
+            Box::new(view)
+        }
+        Box::new(crate::element::ComponentElement::new_with_builder(
+            self.clone(),
+            |view: &Changing| match view.step.get() {
+                0 => sidebar(view.key, ["One", "Second", "Three"]),
+                1 => sidebar(view.key, ["One", "Second, new", "Three"]),
+                _ => sidebar(view.key, ["One"]),
+            },
+        ))
+    }
+
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        alloc::vec![&self.step]
+    }
+
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+}
+
+#[test]
+fn rows_of_a_sidebar_can_change_while_one_is_held() {
+    for (key, by_touch) in [(990_001, false), (990_002, true)] {
+        let selected = NavigationView::new_with_state_key((), key)
+            .selected_index_state()
+            .clone();
+        let step = State::new(generate_state_id(), 0);
+        let mut host = Host::new(Changing {
+            key,
+            step: step.clone(),
+        });
+        host.settle();
+        let (x, y) = host.tab("Second");
+        let press = |host: &mut Host| match by_touch {
+            true => host.touch(TouchPhase::Down, x, y),
+            false => host.down(x, y),
+        };
+        let release = |host: &mut Host| match by_touch {
+            true => host.touch(TouchPhase::Up, x, y),
+            false => host.up(x, y),
+        };
+        press(&mut host);
+        host.run(6);
+        step.set(1);
+        host.run(20);
+        release(&mut host);
+        host.settle();
+        assert_eq!(selected.get(), 1, "a new name is still the same row");
+
+        // Its row goes, and with it the lens.
+        selected.set(0);
+        host.settle();
+        press(&mut host);
+        host.run(6);
+        step.set(2);
+        host.run(20);
+        release(&mut host);
+        host.settle();
+        assert_eq!(selected.get(), 0, "there is nothing to choose");
+        let mut fresh = Host::new(Changing { key, step });
+        if !by_touch {
+            fresh.move_to(x, y);
+        }
+        fresh.settle();
+        assert!(host.screen == fresh.screen, "a trace is left");
+    }
+}
+
+#[test]
+fn a_dark_sidebar_leaves_no_trace_of_its_lens() {
+    use crate::color::ColorScheme;
+    let links = ["One", "Second", "Three"].map(|name| NavigationLink::new(name, striped));
+    let view = NavigationView::new(links)
+        .presentation(NavigationPresentation::Sidebar)
+        .sidebar_width(PANEL.1 - PANEL.0);
+    let selected = view.selected_index_state().clone();
+    let mut host = Host::new(view.color_scheme(ColorScheme::Dark));
+    let (one, second) = (host.tab("One"), host.tab("Second"));
+    host.move_to(one.0, one.1);
+    host.settle();
+    let rest = host.screen.clone();
+    for to in [second, one] {
+        host.down(to.0, to.1);
+        host.run(10);
+        assert!(host.changed_since(&rest).is_some(), "it is lifted");
+        host.up(to.0, to.1);
+        host.settle();
+    }
+    assert_eq!(selected.get(), 0);
+    assert!(host.screen == rest, "a trace is left");
 }
