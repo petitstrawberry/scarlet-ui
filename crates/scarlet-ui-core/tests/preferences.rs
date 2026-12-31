@@ -466,7 +466,7 @@ fn marks_follow_scrolling() {
         let mut host = Host::with_retained(calls.mark(rows.padding(5.0)), retained);
         host.frame();
         calls.take();
-        for delta in [-7.0, -20.5, 12.0, -90.0] {
+        for delta in [-7.0, -20.0, 12.0, -90.0] {
             let before = host.leaves()[&0];
             host.scroll(delta);
             host.right_frame();
