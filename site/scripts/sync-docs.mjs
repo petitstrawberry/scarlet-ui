@@ -49,10 +49,11 @@ function rewriteProse(text, source) {
   // Preserve labels and optional link titles. Current imported files use standard
   // inline/reference links and HTML pictures, not HTML links or Markdown extensions. A label that
   // ends in a code span was cut off, so the text can start with the rest of a link.
+  // A label can go on in the next line, but not beyond the paragraph.
   // The project overview has pictures for light and dark, which only HTML can say.
   return text.replace(/(<(?:img|source)\b[^>]*?\b(?:src|srcset)=")([^"\s]+)(")/g,
     (_, start, destination, end) => start + rewriteDestination(destination, source) + end)
-    .replace(/((?:!?\[[^\]\n]*|^[^[\]\n]*)\]\(\s*)(<[^>\n]*>|[^\s)\n]+)([^)\n]*\))/g,
+    .replace(/((?:!?\[(?:[^\]\n]|\n(?!\s*\n))*|^[^[\]\n]*)\]\(\s*)(<[^>\n]*>|[^\s)\n]+)([^)\n]*\))/g,
     (_, start, destination, end) => start + rewriteDestination(destination, source) + end)
     .replace(/^( {0,3}\[[^\]\n]+\]:\s*)(<[^>\n]*>|[^\s]+)(.*)$/gm,
       (_, start, destination, end) => start + rewriteDestination(destination, source) + end);

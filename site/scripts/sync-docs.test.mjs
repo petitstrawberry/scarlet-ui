@@ -84,3 +84,9 @@ test('HTML pictures of the overview point to the published assets', () => {
   assert.ok(result.includes('srcset="/assets/a-dark.webp"'));
   assert.ok(result.includes('<img src="/assets/a.webp" alt="A">'));
 });
+
+test('links whose label goes on in the next line are rewritten', () => {
+  const result = importMarkdown('# Docs\nSee [the code of\nthe sample](examples/orbit).\n\nNot [closed\n\nhere](docs/x.md)\n', 'README.md');
+  assert.ok(result.includes('[the code of\nthe sample](https://github.com/petitstrawberry/scarlet-ui/blob/main/examples/orbit)'));
+  assert.ok(result.includes('here](docs/x.md)'));
+});
