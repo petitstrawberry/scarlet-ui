@@ -1,42 +1,56 @@
 //! Clip View Modifier
 //!
-//! Clips child content to a rounded rectangle.
+//! Clips child content to a shape.
 
 use crate::element::LayoutConstraints;
 use crate::element::{Element, ElementRenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
+use crate::shape::{Outline, RoundedRectangle, Shape};
 use crate::view::View;
 use alloc::boxed::Box;
 use core::any::Any;
 
-/// Clip view modifier - clips child content to a rounded rect.
+/// A view of which only what is inside a shape is seen and can be hit.
 #[derive(Clone)]
-pub struct Clip<V: View> {
+pub struct ClipShape<V: View, S: Shape> {
     inner: V,
-    radius: f32,
+    shape: S,
 }
+
+/// A view that is clipped to its bounds, with rounded corners if they have a
+/// radius.
+pub type Clip<V> = ClipShape<V, RoundedRectangle>;
 
 impl<V: View> Clip<V> {
+    /// Clip a view with this corner radius.
     pub fn new(inner: V, radius: f32) -> Self {
-        Self { inner, radius }
+        Self::to_shape(inner, RoundedRectangle::new(radius))
     }
 
+    /// The corner radius.
     pub fn radius(&self) -> f32 {
-        self.radius
+        self.shape.radius()
     }
 }
 
-impl<V: View + Clone> View for Clip<V> {
+impl<V: View, S: Shape> ClipShape<V, S> {
+    pub(crate) fn to_shape(inner: V, shape: S) -> Self {
+        Self { inner, shape }
+    }
+}
+
+impl<V: View + Clone, S: Shape> View for ClipShape<V, S> {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::with_view_content(
             self.clone(),
-            |view| ClipRenderObject::new(view.radius),
+            |view| ClipShapeRenderObject::of(view.shape.clone()),
             |render, view| {
-                if render.radius == view.radius {
-                    return crate::element::UpdateResult::NoChange;
+                render.shape = view.shape.clone();
+                if render.fit() {
+                    crate::element::UpdateResult::Updated
+                } else {
+                    crate::element::UpdateResult::NoChange
                 }
-                render.radius = view.radius;
-                crate::element::UpdateResult::Updated
             },
             |view| &view.inner,
         ))
@@ -51,7 +65,7 @@ impl<V: View + Clone> View for Clip<V> {
             .as_any()
             .downcast_ref::<Self>()
             .is_some_and(|previous| {
-                self.radius == previous.radius && self.inner.is_unchanged_from(&previous.inner)
+                self.shape == previous.shape && self.inner.is_unchanged_from(&previous.inner)
             })
     }
 
@@ -60,53 +74,49 @@ impl<V: View + Clone> View for Clip<V> {
     }
 }
 
-/// Clip RenderObject
-pub struct ClipRenderObject {
-    radius: f32,
+/// Lays out one child in its place and clips it to a shape.
+pub struct ClipShapeRenderObject<S: Shape> {
+    shape: S,
     size: Size,
+    // Of the shape at this size.
+    outline: Outline,
 }
+
+/// What a [`Clip`] is on screen.
+pub type ClipRenderObject = ClipShapeRenderObject<RoundedRectangle>;
 
 impl ClipRenderObject {
+    /// Clip to the bounds with this corner radius.
     pub fn new(radius: f32) -> Self {
-        Self {
-            radius,
-            size: Size::ZERO,
-        }
+        Self::of(RoundedRectangle::new(radius))
     }
 
+    /// The corner radius.
     pub fn radius(&self) -> f32 {
-        self.radius
-    }
-
-    fn point_in_rounded_rect(&self, point: Point) -> bool {
-        let size = self.size;
-        if point.x < 0.0 || point.y < 0.0 || point.x >= size.width || point.y >= size.height {
-            return false;
-        }
-        let max_radius = size.width.min(size.height) / 2.0;
-        let radius = self.radius.max(0.0).min(max_radius);
-        if radius <= 0.0 {
-            return true;
-        }
-
-        let left = radius;
-        let right = size.width - radius;
-        let top = radius;
-        let bottom = size.height - radius;
-
-        if (point.x >= left && point.x < right) || (point.y >= top && point.y < bottom) {
-            return true;
-        }
-
-        let corner_x = if point.x < left { left } else { right };
-        let corner_y = if point.y < top { top } else { bottom };
-        let dx = point.x - corner_x;
-        let dy = point.y - corner_y;
-        (dx * dx + dy * dy) <= radius * radius
+        self.shape.radius()
     }
 }
 
-impl ElementRenderObject for ClipRenderObject {
+impl<S: Shape> ClipShapeRenderObject<S> {
+    fn of(shape: S) -> Self {
+        let outline = shape.outline(Rect::zero());
+        Self {
+            shape,
+            size: Size::ZERO,
+            outline,
+        }
+    }
+
+    /// Returns whether the outline has changed.
+    fn fit(&mut self) -> bool {
+        let outline = self.shape.outline(Rect::new(Point::ZERO, self.size));
+        let has_changed = self.outline != outline;
+        self.outline = outline;
+        has_changed
+    }
+}
+
+impl<S: Shape> ElementRenderObject for ClipShapeRenderObject<S> {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -124,15 +134,16 @@ impl ElementRenderObject for ClipRenderObject {
         constraints: LayoutConstraints,
         children: &mut [Box<dyn Element>],
     ) -> Size {
-        if let Some(child) = children.first_mut() {
-            let size = child.layout(constraints);
-            child.set_position(Point::ZERO);
-            self.size = size;
-            size
-        } else {
-            self.size = Size::ZERO;
-            Size::ZERO
-        }
+        self.size = match children.first_mut() {
+            Some(child) => {
+                let size = child.layout(constraints);
+                child.set_position(Point::ZERO);
+                size
+            }
+            None => Size::ZERO,
+        };
+        self.fit();
+        self.size
     }
 
     fn size(&self) -> Size {
@@ -140,11 +151,16 @@ impl ElementRenderObject for ClipRenderObject {
     }
 
     fn hit_test(&self, point: Point) -> bool {
-        self.point_in_rounded_rect(point)
+        Rect::new(Point::ZERO, self.size).contains(point) && self.outline.contains(point)
+    }
+
+    /// The content cannot be hit where it is cut off either.
+    fn accepts_point(&self, point: Point) -> bool {
+        self.outline.contains(point)
     }
 
     fn clip_bounds(&self, origin: Point) -> Option<(Rect, f32)> {
-        Some((Rect::new(origin, self.size), self.radius))
+        Some(self.outline.at(origin))
     }
 
     fn as_any(&self) -> &dyn Any {

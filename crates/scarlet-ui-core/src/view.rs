@@ -1558,6 +1558,9 @@ pub trait ViewExt: View {
 
     /// Clip this view to rounded corners
     ///
+    /// What is cut off cannot be hit either. For other shapes, see
+    /// [`clip_shape`](Self::clip_shape).
+    ///
     /// # Arguments
     /// * `radius` - Corner radius
     fn clip_radius(self, radius: f32) -> crate::views::modifiers::Clip<Self>
@@ -1565,6 +1568,31 @@ pub trait ViewExt: View {
         Self: Sized,
     {
         crate::views::modifiers::Clip::new(self, radius)
+    }
+
+    /// Show and hit only what is inside a shape: a [`Circle`](crate::Circle), a
+    /// [`Capsule`](crate::Capsule), a [`RoundedRectangle`](crate::RoundedRectangle)
+    /// or a [`Shape`](crate::Shape) of your own.
+    ///
+    /// The view keeps its size. What is cut off is not seen, and clicks, touches
+    /// and hover there reach what is behind.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let picture = Rectangle::new().fill(Color::BLUE).frame(48.0, 48.0);
+    /// let round = picture.clip_shape(Circle);
+    /// let tag = Text::new("New")
+    ///     .padding(6.0)
+    ///     .background(SystemColor::SurfaceVariant)
+    ///     .clip_shape(Capsule);
+    /// ```
+    fn clip_shape<S>(self, shape: S) -> crate::views::modifiers::ClipShape<Self, S>
+    where
+        Self: Sized,
+        S: crate::shape::Shape,
+    {
+        crate::views::modifiers::ClipShape::to_shape(self, shape)
     }
 
     /// Put a count or a dot on the top right corner of this view.
