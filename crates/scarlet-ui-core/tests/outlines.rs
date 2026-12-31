@@ -76,3 +76,22 @@ fn the_outline_of_framed_glass_does_not_depend_on_what_is_inside() {
         }
     }
 }
+
+#[test]
+fn a_border_hides_the_edge_of_what_it_goes_around() {
+    let view = Rectangle::new()
+        .fill(Color::RED)
+        .corner_radius(12.0)
+        .border(1.0, Color::WHITE);
+    let pixel = drawn(view, Size::new(40.0, 40.0), 2000);
+    // The outermost pixels along a corner, whose center is at 24 by 24.
+    for y in 0..24 {
+        for x in 0..24 {
+            let (dx, dy) = (24.0 - x as f32 - 0.5, 24.0 - y as f32 - 0.5);
+            if (dx * dx + dy * dy).sqrt() > 23.7 {
+                let found = pixel(x as f32, y as f32);
+                assert!(found & 0xff >= 253, "at ({x}, {y}): {found:08x}");
+            }
+        }
+    }
+}
