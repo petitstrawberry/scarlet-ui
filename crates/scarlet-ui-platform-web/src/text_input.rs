@@ -1037,6 +1037,10 @@ mod tests {
             let Some(presentation_time_ns) = granted else {
                 return Ok(Some(std::time::Duration::ZERO));
             };
+            // It is the time that the browser gives to this very frame.
+            let frame_ms = js_sys::eval("document.timeline.currentTime").unwrap();
+            let frame_ns = (frame_ms.as_f64().unwrap() * 1_000_000.0) as u64;
+            assert_eq!(presentation_time_ns, frame_ns);
             observed.borrow_mut().push(presentation_time_ns);
             if observed.borrow().len() == 3 {
                 if let Some(waker) = wake_tick.borrow_mut().take() {
@@ -1071,7 +1075,10 @@ mod tests {
             }
         })
         .await;
-        assert!(timestamps.borrow().windows(2).all(|pair| pair[1] > pair[0]));
+        // Two frames in a row can have the same time in a browser, also in a loop
+        // of the page alone. It never goes back.
+        let times = timestamps.borrow().clone();
+        assert!(times.is_sorted(), "{times:?}");
         assert!(field._runner.borrow().tick.is_none());
         assert!(field._runner.borrow().frame.is_none());
         assert!(!app.is_running());

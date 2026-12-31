@@ -51,6 +51,16 @@ impl PressMotion {
 impl Press {
     /// Tell whether the control is held down now.
     pub(crate) fn set(&mut self, pressed: bool) {
+        // Where motion is reduced only the light answers.
+        self.hold(pressed, !ReduceMotion::current());
+    }
+
+    /// The same for something that lights up and never grows.
+    pub(crate) fn set_light(&mut self, pressed: bool) {
+        self.hold(pressed, false);
+    }
+
+    fn hold(&mut self, pressed: bool, grows: bool) {
         if current_transaction().disables_animations {
             self.0 = None;
             return;
@@ -76,8 +86,7 @@ impl Press {
         }
         motion.shown = Duration::ZERO;
         motion.relaxes = false;
-        // Where motion is reduced only the light answers.
-        if !ReduceMotion::current() {
+        if grows {
             motion
                 .width
                 .retarget(1.0, Some(Animation::spring(ms(240), 0.8)));

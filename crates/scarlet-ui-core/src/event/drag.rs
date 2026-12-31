@@ -105,7 +105,7 @@ pub(super) fn draggable(element: &dyn Element) -> Option<&DraggableRenderObject>
 }
 
 /// Whether an element that took a press only waits for its release, so that a
-/// drag may take over. Sliders, editors and scrollbars drag for themselves.
+/// drag may take over. Sliders and editors drag for themselves.
 pub(super) fn only_clicks(element: &dyn Element) -> bool {
     element.render_object().is_some_and(|object| {
         let object = object.as_any();

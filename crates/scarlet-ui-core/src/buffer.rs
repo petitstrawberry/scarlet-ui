@@ -636,6 +636,17 @@ impl Buffer {
         }
     }
 
+    /// Blend each pixel of a row with one of another row.
+    pub(crate) fn blend_row(target: &mut [u32], source: &[u32]) {
+        if source.iter().all(|pixel| pixel >> 24 == 0xFF) {
+            target.copy_from_slice(source);
+            return;
+        }
+        for (target, source) in target.iter_mut().zip(source) {
+            *target = Self::blend_pixels(*target, *source, 1.0);
+        }
+    }
+
     /// Blend two pixels with alpha
     ///
     /// Pixel format: 0xAARRGGBB in memory, becomes BGRA in little-endian
