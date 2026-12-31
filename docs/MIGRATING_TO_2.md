@@ -194,6 +194,20 @@ focus on a view, disable only what is inside it:
 content.disabled(true).focusable(focused)
 ```
 
+## Corners that a clip cuts off
+
+A view with `clip_radius` no longer takes clicks, touches and hover for its content
+in the corners that it cuts off. They go to what is behind. Before, only the view
+itself left its corners out, but a button inside it could still be pressed there. To
+keep the whole rectangle, put the action around the clip:
+
+```rust
+picture.clip_radius(24.0).on_click(open)
+```
+
+The prelude has the new names `Shape`, `Circle`, `Capsule` and `RoundedRectangle`.
+If another `*` import brings the same name, import the one that you want by name.
+
 ## Fonts of text grids
 
 A `TextGrid` without a font of its own uses the monospaced default font, and no longer

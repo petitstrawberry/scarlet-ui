@@ -405,6 +405,8 @@ impl Samples {
             captioned(picture().padding(12.0), "Not clipped"),
             captioned(picture().clip().padding(12.0), "Clipped"),
             captioned(picture().clip_radius(14.0).padding(12.0), "Rounded"),
+            captioned(picture().clip_shape(Circle).padding(12.0), "Circle"),
+            captioned(picture().clip_shape(Capsule).padding(12.0), "Capsule"),
         ))
         .spacing(6.0)
     }
