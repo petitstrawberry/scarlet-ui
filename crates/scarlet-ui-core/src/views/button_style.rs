@@ -20,11 +20,12 @@ use crate::renderer::PaintContext;
 use crate::view::View;
 use crate::views::button::{Button, ButtonRenderObject};
 use crate::views::controls::host::{Behaviour, HostRenderObject, HostState};
-use crate::views::{style, text_fit};
+use crate::views::{TextSelectionEnabled, style, text_fit};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
 use core::any::{Any, TypeId};
+use core::marker::PhantomData;
 use core::time::Duration;
 
 /// How the buttons in a part of a window look. What they do stays the same.
@@ -73,8 +74,8 @@ pub trait ButtonStyle: 'static {
     ///
     /// Return views of the same types in every state, and only with other
     /// values: then an [`animation`](crate::ViewExt::animation) moves from one
-    /// state to the next. Put no controls into it, the button takes all input.
-    /// A state that is read here does not describe it anew.
+    /// state to the next. Put no controls into it, they would take the press from
+    /// the button. A state that is read here does not describe it anew.
     fn body(&self, button: ButtonStyleConfig) -> Box<dyn View>;
 }
 
@@ -198,6 +199,40 @@ impl EnvironmentKey for ButtonStyleKey {
     }
 }
 
+/// The style that draws the control around this. The content of the control has
+/// none, so a button in a style does not lead to the style again.
+pub(super) struct DrawnBy<S: ?Sized>(PhantomData<S>);
+
+impl<S: ?Sized + 'static> EnvironmentKey for DrawnBy<S> {
+    type Value = Option<StyleRef<S>>;
+
+    fn default_value() -> Self::Value {
+        None
+    }
+}
+
+/// The surroundings of the content of a control with a style. `K` is the key of
+/// such styles.
+pub(super) fn inside<S, K>(outer: Values, style: Option<StyleRef<S>>) -> Values
+where
+    S: ?Sized + 'static,
+    K: EnvironmentKey<Value = Option<StyleRef<S>>>,
+{
+    let selects_text = {
+        let _scope = outer.enter();
+        TextSelectionEnabled::current()
+    };
+    let inside = outer
+        .with_comparable::<DrawnBy<S>>(style)
+        .with_comparable::<K>(None);
+    if selects_text {
+        // A press on the title is for the control.
+        inside.with_comparable::<TextSelectionEnabled>(false)
+    } else {
+        inside
+    }
+}
+
 /// What [`ViewExt::button_style`](crate::ViewExt::button_style) does to the
 /// environment.
 pub(crate) fn provide<S: ButtonStyle + PartialEq>(style: S) -> impl Fn(Values) -> Values {
@@ -211,9 +246,15 @@ pub(crate) fn provide<S: ButtonStyle + PartialEq>(style: S) -> impl Fn(Values) -
 
 /// The component keeps the view a [`Button`], so that updates find it.
 pub(super) fn create_element(button: &Button) -> Box<dyn Element> {
-    Box::new(ComponentElement::new_with_builder(
+    Box::new(ComponentElement::providing_environment(
         button.clone(),
         |button| Box::new(StyledButton(Rc::new(button.clone()))),
+        |button, outer| {
+            let scope = outer.enter();
+            let style = button.style();
+            drop(scope);
+            inside::<_, ButtonStyleKey>(outer, style)
+        },
     ))
 }
 
@@ -241,7 +282,7 @@ impl View for StyledButton {
             }),
             ChildViews::Interactive(|view, object| {
                 let button = ButtonStyleConfig::new(view.0.clone(), object.state());
-                match view.0.style() {
+                match DrawnBy::<dyn ButtonStyle>::current() {
                     Some(style) => style.style.body(button),
                     // The style is gone. The button stays, as it may be held.
                     None => AutomaticButtonStyle.body(button),

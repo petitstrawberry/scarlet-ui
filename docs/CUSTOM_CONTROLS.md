@@ -259,7 +259,7 @@ around it change. Then:
   [`animation`](ANIMATIONS.md) in it moves from one state to the next, and turns around
   where it is if the state changes back. The color of a background or of the label, the
   opacity, `offset`, `scale_effect` and `frame` can move.
-- Put no button or other control in it. The button takes all input.
+- Put no button or other control in it: a press on that would not reach the button.
 - On a long page with glass, fade the colors of a disabled button with `with_opacity`
   rather than all of it with `.opacity`: a page with an `.opacity` other than 1 on it
   is not kept as one picture.

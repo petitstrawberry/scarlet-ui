@@ -11,7 +11,7 @@ use crate::environment::{EnvironmentKey, IsEnabled, Values};
 use crate::geometry::{EdgeInsets, Point, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
-use crate::views::button_style::StyleRef;
+use crate::views::button_style::{DrawnBy, StyleRef, inside};
 use crate::views::controls::host::{Behaviour, HostRenderObject, HostState};
 use crate::views::toggle::{Toggle, ToggleRenderObject};
 use alloc::boxed::Box;
@@ -140,9 +140,15 @@ pub(crate) fn provide<S: ToggleStyle + PartialEq>(style: S) -> impl Fn(Values) -
 /// The component keeps the view a [`Toggle`], so that updates find it, and
 /// listens to its state.
 pub(super) fn create_element(toggle: &Toggle) -> Box<dyn Element> {
-    Box::new(ComponentElement::new_with_builder(
+    Box::new(ComponentElement::providing_environment(
         toggle.clone(),
         |toggle| Box::new(StyledToggle(toggle.clone())),
+        |_, outer| {
+            let scope = outer.enter();
+            let style = ToggleStyleKey::current();
+            drop(scope);
+            inside::<_, ToggleStyleKey>(outer, style)
+        },
     ))
 }
 
@@ -170,7 +176,7 @@ impl View for StyledToggle {
             }),
             ChildViews::Interactive(|view, object| {
                 let toggle = ToggleStyleConfig::new(view.0.get_is_on().get(), object.state());
-                match ToggleStyleKey::current() {
+                match DrawnBy::<dyn ToggleStyle>::current() {
                     Some(style) => style.style.body(toggle),
                     // The style is gone. The toggle stays, as it may be held.
                     None => AutomaticToggleStyle.body(toggle),

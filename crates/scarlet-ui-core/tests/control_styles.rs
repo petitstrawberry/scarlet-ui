@@ -829,3 +829,115 @@ fn styles_leave_the_buttons_of_the_library_alone() {
     assert_eq!(labels.collect::<Vec<_>>(), ["No", "Yes"]);
     assert_eq!(lamp.1.get(), 0);
 }
+
+/// Draws the button with a function.
+#[derive(Clone)]
+struct With(Rc<dyn Fn(ButtonStyleConfig) -> Box<dyn View>>);
+
+impl PartialEq for With {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl ButtonStyle for With {
+    fn body(&self, button: ButtonStyleConfig) -> Box<dyn View> {
+        (self.0)(button)
+    }
+}
+
+/// A button that is drawn by the function, and how often it was clicked.
+fn drawn_by(
+    body: impl Fn(ButtonStyleConfig) -> Box<dyn View> + 'static,
+) -> (Rc<Cell<u32>>, impl View + Clone) {
+    let (clicks, click) = counting();
+    let button = Button::new("Lamp").on_click(click);
+    (clicks, button.button_style(With(Rc::new(body))))
+}
+
+#[test]
+fn a_style_can_draw_another_view_while_the_button_is_held() {
+    let (clicks, view) = drawn_by(|button| {
+        let dark = square(false, false, false);
+        if button.pressed {
+            Box::new(square(true, false, false))
+        } else {
+            Box::new(dark.padding(0.0))
+        }
+    });
+    let mut host = Host::new(view);
+    host.press(20.0, 20.0);
+    assert_eq!(host.pixel(20, 20), RED);
+    host.release(20.0, 20.0);
+    assert_eq!((host.pixel(20, 20), clicks.take()), (BLACK, 1));
+    host.touch(TouchPhase::Down, 20.0, 20.0);
+    assert_eq!(host.pixel(20, 20), RED);
+    host.touch(TouchPhase::Up, 20.0, 20.0);
+    assert_eq!((host.pixel(20, 20), clicks.take()), (BLACK, 1));
+    // A finger that leaves lets go of it.
+    host.touch(TouchPhase::Down, 20.0, 20.0);
+    host.touch(TouchPhase::Move, 20.0, 100.0);
+    host.touch(TouchPhase::Up, 20.0, 100.0);
+    assert_eq!((host.pixel(20, 20), clicks.take()), (BLACK, 0));
+}
+
+#[test]
+fn a_press_at_the_edge_counts_although_the_content_shrinks() {
+    let (clicks, view) = drawn_by(|button| {
+        let scale = if button.pressed { 0.5 } else { 1.0 };
+        Box::new(square(false, true, false).scale_effect(scale))
+    });
+    let mut host = Host::new(view);
+    host.press(2.0, 2.0);
+    host.move_to(2.0, 3.0);
+    assert_eq!(host.pixel(20, 20), GREEN);
+    host.release(2.0, 3.0);
+    assert_eq!(clicks.take(), 1);
+}
+
+#[test]
+fn controls_and_text_in_a_style_do_not_get_its_look_or_its_press() {
+    // A button in the style is a standard one, and not drawn by the style.
+    let drawn = Rc::new(Cell::new(0));
+    let count = drawn.clone();
+    let (_, view) = drawn_by(move |button| {
+        count.set(count.get() + 1);
+        Box::new(Button::new(button.label.title()))
+    });
+    Host::new(view);
+    assert_eq!(drawn.get(), 1);
+
+    // The user can select the text around, but not the title.
+    let (clicks, view) = drawn_by(|button| {
+        let title = Text::new(button.label.title().to_string());
+        Box::new(title.padding(10.0))
+    });
+    let mut host = Host::new(view.text_selection(true));
+    host.press(16.0, 18.0);
+    host.release(16.0, 18.0);
+    assert_eq!(clicks.take(), 1);
+}
+
+#[test]
+fn a_container_does_not_pass_the_focus_to_a_button_in_it() {
+    let asks = state(false);
+    let (clicks, click) = counting();
+    let view = Rebuilding(
+        asks.clone(),
+        Rc::new(move |asks| {
+            let button = Button::new("Delete").on_click(click.clone());
+            if asks {
+                AnyView::new(HStack::new((button,)))
+            } else {
+                AnyView::new(Toggle::new(State::new(StateId::new(u32::MAX), false)))
+            }
+        }),
+    );
+    let mut host = Host::new(view);
+    host.key(KeyCode::Tab, true);
+    asks.set(true);
+    host.frame();
+    host.key(KeyCode::Enter, true);
+    host.key(KeyCode::Enter, false);
+    assert_eq!(clicks.get(), 0);
+}
