@@ -541,6 +541,10 @@ struct FontFace {
     id: usize,
     shaping: Arc<once_cell::race::OnceBox<shaping::OwnedFace>>,
     facts: Arc<once_cell::race::OnceBox<shaping::FaceFacts>>,
+    /// The id and the facts of this face with digits of equal width.
+    even_id: usize,
+    even_facts: Arc<once_cell::race::OnceBox<shaping::FaceFacts>>,
+    has_even_digits: bool,
     synthesis: variants::Synthesis,
     /// The installed font this is, to find others of its family.
     #[cfg(not(target_arch = "wasm32"))]
@@ -560,6 +564,9 @@ impl FontFace {
             id: next_font_stack_id(),
             shaping: Arc::new(once_cell::race::OnceBox::new()),
             facts: Arc::new(once_cell::race::OnceBox::new()),
+            even_id: next_font_stack_id(),
+            even_facts: Arc::new(once_cell::race::OnceBox::new()),
+            has_even_digits: false,
             synthesis: variants::Synthesis::default(),
             #[cfg(not(target_arch = "wasm32"))]
             source: None,
@@ -1208,6 +1215,16 @@ impl TextMeasure {
         }
     }
 
+    /// The width of a text that is not going to be shown, so that it takes no
+    /// place among those that are.
+    pub(crate) fn width_once(&self, text: &str) -> f32 {
+        let width = match self.stack() {
+            Some(stack) => ceil_i32(shaping::width_once(text, self.font_size, stack)),
+            None => fallback_text_metrics(text, self.font_size).0 as i32,
+        };
+        width.max(0) as f32
+    }
+
     pub(crate) fn font_size(&self) -> f32 {
         self.font_size
     }
@@ -1223,10 +1240,11 @@ impl TextMeasure {
         if let Some(stack) = self.stack() {
             let (font, slot, render_ch) = select_font_for_char(ch, stack);
             if slot == provided::SLOT {
-                let advance = provided::advance(ch, stack.variant);
+                let advance = provided::room(ch, stack.variant);
                 return advance.unwrap_or(0.0) * self.font_size;
             }
-            em_advance(&font, render_ch, self.font_size)
+            let even = font.digit_advance(render_ch, self.font_size);
+            even.unwrap_or_else(|| em_advance(font, render_ch, self.font_size))
         } else {
             ceil_i32(self.font_size.max(1.0) * 0.60).max(1) as f32
         }

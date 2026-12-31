@@ -97,6 +97,16 @@ A platform of your own passes on the fractions it has, and leaves out what is
 not finite; a debug build panics on such an event. The C interface of
 `scarlet-ui-window-c` still takes whole pixels.
 
+## Controls that keep their width
+
+Date, time and stepper controls take the width of the widest text that they can show,
+so they can be wider than before, and what is beside them no longer moves. A `frame`
+gives them another width. The function that writes the text for a `Stepper`, a
+`TimeFormat` or a `CalendarFormat` is called with other values than the current one.
+
+`FontVariant` has the new field `monospaced_digits`. Code that names all fields has to
+name this one too. `FontVariant::new()` with its methods works as before.
+
 ## New paths for drawing and renderers
 
 The modules `drawing` and `backend` are new. For now these are second paths to the

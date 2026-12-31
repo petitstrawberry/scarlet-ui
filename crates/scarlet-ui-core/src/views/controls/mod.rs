@@ -14,6 +14,7 @@ mod motion_tests;
 mod picker;
 mod range_slider;
 pub(crate) mod spinner;
+pub(crate) mod steady;
 mod stepper;
 #[cfg(test)]
 pub(super) mod tests;

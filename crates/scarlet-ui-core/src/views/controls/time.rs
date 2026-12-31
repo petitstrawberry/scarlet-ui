@@ -1,6 +1,7 @@
 //! Times of a day and what they are called.
 
 use super::Date;
+use super::steady::widest;
 use alloc::rc::Rc;
 use alloc::string::String;
 use core::fmt;
@@ -163,6 +164,55 @@ impl TimeFormat {
     pub fn text(mut self, text: impl Fn(Time, bool) -> String + 'static) -> Self {
         self.text = Some(Rc::new(text));
         self
+    }
+
+    /// Whether both write times in the same way.
+    pub(super) fn writes_as(&self, other: &Self, seconds: bool) -> bool {
+        let same_text = match (&self.text, &other.text) {
+            (None, None) => true,
+            // A function that is made anew for each frame often does the same.
+            (Some(own), Some(other)) => {
+                let times = [0, 9 * 3600 + 5 * 60, 12 * 3600, 23 * 3600 + 59 * 60 + 48];
+                Rc::ptr_eq(own, other)
+                    || (times.into_iter().map(|at| Time { seconds: at }))
+                        .all(|time| own(time, seconds) == other(time, seconds))
+            }
+            _ => false,
+        };
+        same_text
+            && self.twelve_hour == other.twelve_hour
+            && self.period_first == other.period_first
+            && self.periods == other.periods
+    }
+
+    /// The width of the widest time of a day. The range of a picker does not
+    /// count, as it can be another one on the next day.
+    pub(super) fn widest_time(&self, seconds: bool, width: &dyn Fn(&str) -> f32) -> f32 {
+        let text = |time| self.time_text(time, seconds);
+        let time = |hour: u8, minute: u8, second: u8| Time {
+            seconds: u32::from(hour) * 3600 + u32::from(minute) * 60 + u32::from(second),
+        };
+        if self.text.is_none() {
+            // Both have two digits for the hour, in each half of the day.
+            let noon = [0, 12].map(|hour| time(hour, 0, 0));
+            return widest(noon, text, width).map_or(0.0, |(_, room)| room);
+        }
+        let mut most = 0.0;
+        let mut best = Time::MIN;
+        let mut take = |times: &mut dyn Iterator<Item = Time>| {
+            if let Some((time, room)) = widest(times, text, width) {
+                (best, most) = (time, room.max(most));
+            }
+            best
+        };
+        // Full hours can have words of their own, such as noon.
+        take(&mut (0..24).map(|hour| time(hour, 0, 0)));
+        let hour = take(&mut (0..24).map(|hour| time(hour, 58, 0))).hour();
+        let minute = take(&mut (0..60).map(|minute| time(hour, minute, 0))).minute();
+        if seconds {
+            take(&mut (0..60).map(|second| time(hour, minute, second)));
+        }
+        most
     }
 
     /// The hour as it is counted.
