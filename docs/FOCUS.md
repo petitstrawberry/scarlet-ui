@@ -93,6 +93,8 @@ software keyboard.
 - **The focus moves before the next frame is painted**, and before the next key is
   handled. What a handler sets last counts, whatever the click itself did to the
   focus.
+- Return that is held down acts once: it goes on by one field, not to the end of the
+  form. The same holds for Escape.
 - Code can focus what Tab can reach. Of a panel, that is the first such control in it.
   Asking for a panel that has the focus inside changes nothing.
 - A control that is **not there yet, disabled, or behind a sheet or an alert** gets

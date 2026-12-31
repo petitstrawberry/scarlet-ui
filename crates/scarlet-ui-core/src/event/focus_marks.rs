@@ -108,6 +108,11 @@ impl EventDispatcher {
         let path = target.and_then(|target| tree.find_path_ids(target));
         let granted = match (target, path) {
             (Some(target), Some(path)) => {
+                if self.focused_id != Some(target) && !self.modifiers.super_key {
+                    // Return that is still held is meant for the control before.
+                    // With Command, its release may not be reported.
+                    self.ignored_choice = self.held_choice;
+                }
                 self.set_focused_element(tree, target, &path);
                 self.tab_stop = Some(target);
                 self.marks.requested = Some(target);

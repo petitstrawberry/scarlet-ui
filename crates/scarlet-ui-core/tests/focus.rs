@@ -1168,3 +1168,37 @@ fn the_first_control_of_a_list_is_that_of_tab() {
     host.write('x');
     assert_eq!(texts[2].get(), "x", "the header comes second");
 }
+
+#[test]
+fn a_held_return_goes_on_by_one_field() {
+    let form = Form::new();
+    let submitted = Rc::new(Cell::new(0));
+    let count = submitted.clone();
+    let host = &mut Host::new(lines(vec![
+        line(
+            TextField::new(form.a.clone())
+                .on_submit(form.set(B))
+                .focused(form.focus.on(A)),
+        ),
+        line(
+            TextField::new(form.b.clone())
+                .on_submit(move || count.set(count.get() + 1))
+                .focused(form.focus.on(B)),
+        ),
+    ]));
+    let (keycode, modifiers) = (KeyCode::Enter, KeyModifiers::empty());
+    for frames in [false, true] {
+        host.click_line(0);
+        for _ in 0..4 {
+            host.send(Event::Keyboard(KeyEvent::Pressed { keycode, modifiers }));
+            if frames {
+                host.rest();
+            }
+        }
+        host.send(Event::Keyboard(KeyEvent::Released { keycode, modifiers }));
+        host.rest();
+        assert_eq!((form.focus.get(), submitted.replace(0)), (Some(B), 0));
+        host.press(KeyCode::Enter);
+        assert_eq!(submitted.replace(0), 1);
+    }
+}
