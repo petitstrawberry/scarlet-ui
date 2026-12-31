@@ -1,4 +1,4 @@
-use super::{Control, ControlView, Interaction};
+use super::{Control, ControlView, Interaction, MAX_HANDS};
 use crate::accessibility::{
     AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityPart,
     AccessibilityProperties, AccessibilityRange, AccessibilityRole,
@@ -35,6 +35,7 @@ use core::time::Duration;
 ///
 /// Tab goes from one thumb to the other. The arrow keys, Page Up, Page Down,
 /// Home and End move it as in a [`Slider`](crate::views::Slider).
+/// With two fingers, each moves a thumb.
 #[derive(Clone)]
 pub struct RangeSlider {
     ends: [State<f32>; 2],
@@ -176,7 +177,7 @@ impl ControlView for RangeSlider {
             view: self.clone(),
             size: Size::ZERO,
             active: 0,
-            is_dragged: false,
+            held: [None; MAX_HANDS],
         }
     }
 
@@ -191,9 +192,10 @@ pub(crate) struct RangeSliderControl {
     /// Where the thumbs are on the track, from 0 to 1.
     shown: [Animated<f32>; 2],
     size: Size,
-    /// The thumb that takes the keys and drags.
+    /// The thumb that takes the keys, and was dragged last.
     active: usize,
-    is_dragged: bool,
+    /// The thumb that each pointer drags.
+    held: [Option<usize>; MAX_HANDS],
 }
 
 impl RangeSliderControl {
@@ -208,7 +210,17 @@ impl RangeSliderControl {
         start + self.shown[end].value() * width
     }
 
+    fn is_held(&self, end: usize) -> bool {
+        self.held.contains(&Some(end))
+    }
+
     /// The thumb that a press belongs to.
+    fn thumb_for(&self, x: f32) -> usize {
+        let end = self.nearest(x);
+        // Two fingers have a thumb each.
+        if self.is_held(end) { 1 - end } else { end }
+    }
+
     fn nearest(&self, x: f32) -> usize {
         let [lower, upper] = [self.thumb_x(0), self.thumb_x(1)];
         if (upper - lower).abs() < 1.0 {
@@ -223,11 +235,11 @@ impl RangeSliderControl {
         usize::from((x - upper).abs() < (x - lower).abs())
     }
 
-    fn follow(&mut self, x: f32) {
+    fn follow(&mut self, end: usize, x: f32) {
         let (start, width) = self.track();
         let part = ((x - start) / width).clamp(0.0, 1.0);
         let view = &self.view;
-        view.set(self.active, view.min + (view.max - view.min) * part);
+        view.set(end, view.min + (view.max - view.min) * part);
         self.show(self.view.values());
     }
 
@@ -235,11 +247,10 @@ impl RangeSliderControl {
         let (_, width) = self.track();
         for (end, value) in values.into_iter().enumerate() {
             let part = self.view.part(value);
-            let is_held = self.is_dragged && self.active == end;
             let distance = (part - self.shown[end].value()) * width;
             // Under the pointer at once, and less than a pixel is not worth
             // any frames.
-            let glide = !is_held && distance.abs() >= 1.0;
+            let glide = !self.is_held(end) && distance.abs() >= 1.0;
             let glide = glide.then(|| Animation::ease_out(Duration::from_millis(180)));
             if *self.shown[end].target() != part {
                 motion::move_to(&mut self.shown[end], part, glide);
@@ -281,14 +292,19 @@ impl Control for RangeSliderControl {
         let y = bounds.center().y;
         let [from, to] = [0, 1].map(|end| self.shown[end].value() * width);
         let track = (bounds.left() + start, width);
-        let dragging = self.is_dragged;
+        let dragging = self.held != [None; MAX_HANDS];
         paint_track(ctx, track, from..to, y, state.enabled, dragging);
         // The one in use is on top.
         for end in [1 - self.active, self.active] {
             let center = Point::new(bounds.left() + self.thumb_x(end), y);
             let is_active = end == self.active;
-            let held = if is_active { state.give } else { 0.0 };
-            paint_thumb(ctx, center, thumb_width(), held, is_active && dragging);
+            let is_held = self.is_held(end);
+            let held = if is_active || is_held {
+                state.give
+            } else {
+                0.0
+            };
+            paint_thumb(ctx, center, thumb_width(), held, is_held);
             if is_active && state.focus_ring {
                 let radius = thumb_width() / 2.0 + 3.0;
                 let ring = Rect::from_xywh(center.x - radius, y - 11.0, radius * 2.0, 22.0);
@@ -314,26 +330,40 @@ impl Control for RangeSliderControl {
         Some(TouchDragAxis::Horizontal)
     }
 
-    fn drag(&mut self, at: Point, phase: GesturePhase) {
-        match phase {
-            GesturePhase::Started => {
-                self.active = self.nearest(at.x);
-                // From afar, the thumb comes to the pointer.
-                self.follow(at.x);
-                self.is_dragged = true;
+    fn hands(&self) -> usize {
+        MAX_HANDS
+    }
+
+    fn drag_by(&mut self, hand: usize, at: Point, phase: GesturePhase) {
+        if phase == GesturePhase::Started {
+            self.active = self.thumb_for(at.x);
+            // From afar, the thumb comes to the pointer.
+            self.follow(self.active, at.x);
+            self.held[hand] = Some(self.active);
+            return;
+        }
+        let Some(end) = self.held[hand] else {
+            return;
+        };
+        if phase != GesturePhase::Cancelled {
+            self.follow(end, at.x);
+        }
+        if phase != GesturePhase::Moved {
+            self.held[hand] = None;
+            // The other one may still be in use.
+            if self.is_held(1 - end) {
+                self.active = 1 - end;
             }
-            GesturePhase::Moved | GesturePhase::Ended => {
-                self.follow(at.x);
-                self.is_dragged = phase == GesturePhase::Moved;
-            }
-            GesturePhase::Cancelled => self.is_dragged = false,
         }
     }
 
     fn activate(&mut self, at: Option<Point>) {
         if let Some(at) = at {
-            self.active = self.nearest(at.x);
-            self.follow(at.x);
+            let end = self.thumb_for(at.x);
+            self.follow(end, at.x);
+            if !self.is_held(1 - end) {
+                self.active = end;
+            }
         }
     }
 

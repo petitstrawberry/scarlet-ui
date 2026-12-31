@@ -410,11 +410,12 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
             return false;
         }
         let palette = ColorPalette::current();
-        let half = style::metrics().border_width * 0.5;
-        let rect = self.rect(origin).inset(EdgeInsets::all(half));
+        let rect = self.rect(origin);
+        // A stroke lies inside its rectangle. This one covers the outer edge of
+        // the material, whose contour would be a second line beside it.
         ctx.stroke_rounded_rect(
             rect,
-            style::radius_for(rect, (self.corner_radius - half).max(0.0)),
+            style::radius_for(rect, self.corner_radius),
             style::metrics().border_width,
             self.resolved_border(&palette),
         );

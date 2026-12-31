@@ -17,7 +17,7 @@ use scarlet_ui_core::error::{Error, Result};
 use scarlet_ui_core::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, ScrollSource,
     TouchChange as UiTouchChange, TouchFrame as UiTouchFrame, TouchPhase as UiTouchPhase,
-    WheelPhase,
+    WHEEL_LINE, WheelPhase,
 };
 use scarlet_ui_core::geometry::{Point, Size};
 use scarlet_ui_core::input_environment::{
@@ -47,7 +47,7 @@ use ::winit::event_loop::{ActiveEventLoop, EventLoop};
 use ::winit::keyboard::{Key, ModifiersState, NamedKey};
 #[cfg(target_os = "macos")]
 use ::winit::platform::macos::WindowAttributesExtMacOS;
-use ::winit::platform::pump_events::EventLoopExtPumpEvents;
+use ::winit::platform::pump_events::{EventLoopExtPumpEvents, PumpStatus};
 #[cfg(target_os = "macos")]
 use ::winit::platform::run_on_demand::EventLoopExtRunOnDemand;
 use ::winit::window::{
@@ -74,6 +74,7 @@ mod notification;
 mod sgfx_renderer;
 mod system;
 mod tablet_mode;
+mod wake;
 mod window_memory;
 
 use tablet_mode::parse_tablet_mode_override;
@@ -86,6 +87,9 @@ const DOUBLE_CLICK_THRESHOLD: Duration = Duration::from_millis(500);
 const DOUBLE_CLICK_DISTANCE: f32 = 5.0;
 const TRACKPAD_END_GRACE: Duration = Duration::from_millis(120);
 const TRACKPAD_MOVED_MIN_INTERVAL: Duration = Duration::from_millis(16);
+/// How soon the loop goes round once more before it waits for longer.
+#[cfg(target_os = "macos")]
+const LOOK_AGAIN: Duration = Duration::from_millis(16);
 
 pub struct WinitBackend {
     shared: Rc<WinitSharedState>,
@@ -163,8 +167,9 @@ fn create_sgfx_backend(
     width: u32,
     height: u32,
     transparent: bool,
+    presented_on_x11: &Rc<Cell<Option<Instant>>>,
 ) -> Result<SgfxWindowPaintBackend> {
-    use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+    use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle};
 
     let raw_window_handle = window
         .window_handle()
@@ -183,7 +188,19 @@ fn create_sgfx_backend(
     }
     .map_err(|_| Error::SurfaceCreationFailed)?;
     eprintln!("[ScarletUI] platform-winit renderer=sgfx backend={backend}");
-    SgfxWindowPaintBackend::new(window_context, window, width, height, transparent)
+    let is_x11 = matches!(
+        raw_display_handle,
+        RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_)
+    );
+    let presented = is_x11.then(|| presented_on_x11.clone());
+    SgfxWindowPaintBackend::new(
+        window_context,
+        window,
+        width,
+        height,
+        transparent,
+        presented,
+    )
 }
 
 #[cfg(all(feature = "sgfx", target_os = "macos"))]
@@ -268,6 +285,29 @@ impl PlatformBackend for WinitBackend {
         )?))
     }
 
+    #[cfg(not(target_os = "macos"))]
+    fn run_event_loop(
+        &mut self,
+        tick: &mut dyn FnMut(&mut dyn PlatformBackend) -> Result<Option<Duration>>,
+    ) -> Result<bool> {
+        self.shared.is_driven.set(true);
+        let result = loop {
+            self.shared.has_news.set(false);
+            self.shared.wake.received();
+            match tick(self) {
+                Ok(Some(delay)) => {
+                    if let Err(error) = self.shared.wait(delay) {
+                        break Err(error);
+                    }
+                }
+                Ok(None) => break Ok(true),
+                Err(error) => break Err(error),
+            }
+        };
+        self.shared.is_driven.set(false);
+        result
+    }
+
     #[cfg(target_os = "macos")]
     fn run_event_loop(
         &mut self,
@@ -280,14 +320,17 @@ impl PlatformBackend for WinitBackend {
             tick,
             error: None,
             exited: false,
+            look_again: None,
         };
         self.shared.native_loop_active.set(true);
+        self.shared.is_driven.set(true);
         let result = self
             .shared
             .event_loop
             .borrow_mut()
             .run_app_on_demand(&mut handler);
         self.shared.native_loop_active.set(false);
+        self.shared.is_driven.set(false);
         result.map_err(|_| Error::EventDispatchError)?;
         if let Some(error) = handler.error {
             return Err(error);
@@ -342,7 +385,13 @@ struct WinitEventState {
     file_drops: file_drop::FileDrops,
     /// The window was moved or resized.
     frame_changed: bool,
+    /// When the frame of a remembered window has rested for long enough.
+    frame_settles_at: Option<Instant>,
+    /// The place of the caret, if the system still knows it.
+    ime_area: Option<(LogicalPosition<f32>, LogicalSize<f32>)>,
     wants_attention: bool,
+    /// Someone has asked the window for events since the loop last waited.
+    is_asked: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -472,7 +521,10 @@ impl WinitEventState {
             queue: VecDeque::new(),
             file_drops: file_drop::FileDrops::default(),
             frame_changed: false,
+            frame_settles_at: None,
+            ime_area: None,
             wants_attention: false,
+            is_asked: false,
         }
     }
 
@@ -830,6 +882,26 @@ impl WinitEventState {
         }
     }
 
+    /// When there is something for the runner that the system does not tell of.
+    fn due_at(&self, now: Instant) -> Option<Instant> {
+        if !self.queue.is_empty()
+            || self.pending_empty_preedit.is_some()
+            || self.file_drops.has_news()
+        {
+            return Some(now);
+        }
+        let end = (self.pending_trackpad_end.as_ref())
+            .map(|pending| pending.queued_at + TRACKPAD_END_GRACE);
+        let moved = (self.pending_trackpad_moved.as_ref()).map(|_| {
+            (self.last_trackpad_moved_emit_at)
+                .map_or(now, |last| last + TRACKPAD_MOVED_MIN_INTERVAL)
+        });
+        [end, moved, self.frame_settles_at]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
     fn next_text_input_serial(&mut self) -> u32 {
         let serial = self.text_input_serial;
         self.text_input_serial = self.text_input_serial.saturating_add(1);
@@ -889,6 +961,16 @@ struct WinitWindowEntry {
 struct WinitSharedState {
     event_loop: RefCell<EventLoop<()>>,
     native_loop_active: Cell<bool>,
+    wake: wake::Wake,
+    /// The backend runs the loop, and not a host that calls the runner itself
+    /// and could not wait for the events of Winit.
+    is_driven: Cell<bool>,
+    /// Winit has handed over an event since this was cleared.
+    has_news: Cell<bool>,
+    /// The loop has just waited, which handles all events that are there.
+    has_waited: Cell<bool>,
+    /// The last frame that the graphics driver got for a window on X11.
+    presented_on_x11: Rc<Cell<Option<Instant>>>,
     windows: RefCell<BTreeMap<WindowId, WinitWindowEntry>>,
     pointer_lock_owner: RefCell<Option<WindowId>>,
     system: system::SystemWatch,
@@ -904,9 +986,18 @@ struct WinitSharedState {
 impl WinitSharedState {
     fn new() -> Self {
         let event_loop = EventLoop::new().expect("winit event loop creation must succeed");
+        let proxy = event_loop.create_proxy();
         Self {
+            wake: wake::Wake::new(move || {
+                // A loop that is gone has nothing to do.
+                let _ = proxy.send_event(());
+            }),
             event_loop: RefCell::new(event_loop),
             native_loop_active: Cell::new(false),
+            is_driven: Cell::new(false),
+            has_news: Cell::new(false),
+            has_waited: Cell::new(false),
+            presented_on_x11: Rc::default(),
             windows: RefCell::new(BTreeMap::new()),
             pointer_lock_owner: RefCell::new(None),
             system: system::SystemWatch::new(),
@@ -916,6 +1007,70 @@ impl WinitSharedState {
             #[cfg(target_os = "macos")]
             menus: RefCell::new(native_menu::NativeMenus::default()),
         }
+    }
+
+    /// Handle events until there are none, and wait for one if there are none
+    /// yet, for as long as `timeout` says or without a limit.
+    ///
+    /// # Returns
+    ///
+    /// Whether the event loop still works.
+    fn pump(self: &Rc<Self>, timeout: Option<Duration>) -> bool {
+        let mut handler = WinitPumpHandler {
+            shared: self.clone(),
+        };
+        let status = self
+            .event_loop
+            .borrow_mut()
+            .pump_app_events(timeout, &mut handler);
+        !matches!(status, PumpStatus::Exit(_))
+    }
+
+    /// Wait for an event, until something is due, or for `delay` at most.
+    fn wait(self: &Rc<Self>, delay: Duration) -> Result<()> {
+        if self.native_loop_active.get() || delay.is_zero() {
+            return Ok(());
+        }
+        // Calls of a cycle can lead to events on Windows. Winit keeps those until
+        // the next call, which hands them over and then waits for others.
+        if cfg!(windows) && !self.pump(Some(Duration::ZERO)) {
+            return Err(Error::EventDispatchError);
+        }
+        // A cycle looks at the first windows before the last ones ask for events.
+        if self.has_news.take() {
+            return Ok(());
+        }
+        let mut now = Instant::now();
+        let timeout = wake::limit(delay, self.due_at(now), now);
+        if timeout == Some(Duration::ZERO) {
+            return Ok(());
+        }
+        let end = timeout.map(|timeout| now + timeout);
+        self.has_waited.set(true);
+        loop {
+            let look =
+                (self.presented_on_x11.get()).and_then(|presented| wake::next_look(presented, now));
+            let next = [end, look].into_iter().flatten().min();
+            if !self.pump(next.map(|next| next.saturating_duration_since(now))) {
+                return Err(Error::EventDispatchError);
+            }
+            now = Instant::now();
+            if look.is_none() || self.has_news.get() || end.is_some_and(|end| end <= now) {
+                return Ok(());
+            }
+        }
+    }
+
+    /// When a window has something for the runner that no event will tell. Events
+    /// of a window that nobody asks would keep the loop from ever waiting.
+    fn due_at(&self, now: Instant) -> Option<Instant> {
+        (self.windows.borrow().values())
+            .filter_map(|entry| {
+                let mut state = entry.state.borrow_mut();
+                let is_asked = core::mem::take(&mut state.is_asked);
+                state.due_at(now).filter(|_| is_asked)
+            })
+            .min()
     }
 
     /// The monitors that are there now.
@@ -934,6 +1089,9 @@ impl WinitSharedState {
                 event: WindowEvent,
             ) {
                 self.0.window_event(event_loop, window_id, event);
+            }
+            fn user_event(&mut self, event_loop: &ActiveEventLoop, event: ()) {
+                self.0.user_event(event_loop, event);
             }
             fn device_event(
                 &mut self,
@@ -1106,6 +1264,8 @@ struct WinitNativeHandler<'a> {
     tick: &'a mut dyn FnMut(&mut dyn PlatformBackend) -> Result<Option<Duration>>,
     error: Option<Error>,
     exited: bool,
+    /// When to go round once more, after which the loop may rest.
+    look_again: Option<Instant>,
 }
 
 #[cfg(target_os = "macos")]
@@ -1114,6 +1274,7 @@ impl WinitNativeHandler<'_> {
         if self.exited {
             return;
         }
+        self.pump.shared.wake.received();
         let mut backend = WinitCallbackBackend {
             shared: self.pump.shared.clone(),
             event_loop,
@@ -1124,10 +1285,20 @@ impl WinitNativeHandler<'_> {
                     Some(patience) => delay.min(patience),
                     None => delay,
                 };
-                event_loop.set_control_flow(if delay.is_zero() {
-                    ::winit::event_loop::ControlFlow::Poll
-                } else {
-                    ::winit::event_loop::ControlFlow::WaitUntil(Instant::now() + delay)
+                // Calls of a cycle can lead to events. Winit hands those over in
+                // the next round of the run loop, but does not begin one.
+                let now = Instant::now();
+                let has_news = self.pump.shared.has_news.take();
+                self.look_again = match self.look_again {
+                    Some(look) if look <= now && !has_news => None,
+                    _ => Some(now + LOOK_AGAIN),
+                };
+                let due = self.pump.shared.due_at(now);
+                let due = [due, self.look_again].into_iter().flatten().min();
+                event_loop.set_control_flow(match wake::limit(delay, due, now) {
+                    None => ::winit::event_loop::ControlFlow::Wait,
+                    Some(Duration::ZERO) => ::winit::event_loop::ControlFlow::Poll,
+                    Some(wait) => ::winit::event_loop::ControlFlow::WaitUntil(now + wait),
                 });
             }
             Ok(None) => {
@@ -1171,6 +1342,10 @@ impl ApplicationHandler for WinitNativeHandler<'_> {
         }
     }
 
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: ()) {
+        self.pump.user_event(event_loop, event);
+    }
+
     fn device_event(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -1199,18 +1374,37 @@ impl ApplicationHandler for WinitPumpHandler {
         self.shared.menus.borrow_mut().refresh();
     }
 
+    /// The loop was woken, and the runner looks for the reason.
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: ()) {
+        self.shared.has_news.set(true);
+        self.shared.wake.received();
+    }
+
     fn window_event(
         &mut self,
         _event_loop: &ActiveEventLoop,
         window_id: WindowId,
         event: WindowEvent,
     ) {
+        self.shared.has_news.set(true);
         let Some((state, window)) = self.shared.window_entry(window_id) else {
             return;
         };
         #[cfg(feature = "accessibility")]
         self.shared.process_accessibility_event(window_id, &event);
         let mut state = state.borrow_mut();
+
+        // After these the system may have forgotten the place of the caret.
+        if matches!(
+            &event,
+            WindowEvent::Focused(_)
+                | WindowEvent::Moved(_)
+                | WindowEvent::Resized(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Ime(Ime::Enabled)
+        ) {
+            state.ime_area = None;
+        }
 
         // Winit does not expose a dedicated fullscreen-changed event. Its
         // macOS delegate does update Window::fullscreen(), so synthesize the
@@ -1520,6 +1714,7 @@ impl ApplicationHandler for WinitPumpHandler {
         _device_id: ::winit::event::DeviceId,
         event: DeviceEvent,
     ) {
+        self.shared.has_news.set(true);
         let DeviceEvent::MouseMotion { delta: (dx, dy) } = event else {
             return;
         };
@@ -1770,6 +1965,7 @@ impl WinitPlatformWindow {
                     inner_size.width,
                     inner_size.height,
                     !request.opaque,
+                    &shared.presented_on_x11,
                 ) {
                     Ok(backend) => Some(backend),
                     Err(error)
@@ -1844,17 +2040,10 @@ impl WinitPlatformWindow {
     }
 
     fn pump_events(&mut self) {
-        if self.shared.native_loop_active.get() {
+        if self.shared.native_loop_active.get() || self.shared.has_waited.take() {
             return;
         }
-        let mut handler = WinitPumpHandler {
-            shared: self.shared.clone(),
-        };
-        let _ = self
-            .shared
-            .event_loop
-            .borrow_mut()
-            .pump_app_events(Some(Duration::ZERO), &mut handler);
+        let _ = self.shared.pump(Some(Duration::ZERO));
         let mut state = self.state.borrow_mut();
         state.flush_pending_empty_preedit();
         state.flush_expired_trackpad_end();
@@ -1884,6 +2073,7 @@ impl WinitPlatformWindow {
             memory.touch();
         }
         memory.save_settled(&self.window);
+        self.state.borrow_mut().frame_settles_at = memory.settles_at();
     }
 
     /// Keep the last frame of a window that is about to close.
@@ -1891,6 +2081,7 @@ impl WinitPlatformWindow {
         let Some(mut memory) = self.memory.take() else {
             return;
         };
+        self.state.borrow_mut().frame_settles_at = None;
         if self.state.borrow().frame_changed {
             memory.touch();
         }
@@ -1965,17 +2156,28 @@ impl PlatformWindow for WinitPlatformWindow {
         Ok(())
     }
 
+    fn waker(&self) -> Option<scarlet_ui_core::ApplicationWaker> {
+        (self.shared.is_driven.get()).then(|| self.shared.wake.waker())
+    }
+
     fn has_pending_work(&self) -> bool {
         #[cfg(target_os = "macos")]
         if (self.display_link.as_ref()).is_some_and(|link| link.pacing().is_granted()) {
             return true;
         }
+        #[cfg(feature = "accessibility")]
+        if (self.accessibility.borrow().as_ref()).is_some_and(|it| it.is_waiting()) {
+            return true;
+        }
+        let state = self.state.borrow();
         // Nothing tells that the pointer moved with files from outside.
-        self.state.borrow().file_drops.is_hovering()
-            || (self.memory.as_ref()).is_some_and(|memory| memory.is_waiting())
+        state.file_drops.is_hovering()
+            // Another window took this event from the system.
+            || (self.memory.is_some() && state.frame_changed)
     }
 
     fn poll_event(&mut self) -> Option<Event> {
+        self.state.borrow_mut().is_asked = true;
         #[cfg(target_os = "macos")]
         if let Some(link) = &self.display_link
             && link.pacing().take(Instant::now())
@@ -2028,21 +2230,7 @@ impl PlatformWindow for WinitPlatformWindow {
     }
 
     fn wait_for_event(&mut self, timeout: Duration) {
-        if self.shared.native_loop_active.get() {
-            return;
-        }
-        let mut handler = WinitPumpHandler {
-            shared: self.shared.clone(),
-        };
-        let _ = self
-            .shared
-            .event_loop
-            .borrow_mut()
-            .pump_app_events(Some(timeout), &mut handler);
-        self.event_batch_open = true;
-        let mut state = self.state.borrow_mut();
-        state.flush_pending_empty_preedit();
-        state.flush_expired_trackpad_end();
+        let _ = self.shared.wait(timeout);
     }
 
     fn output_scale_milli(&self) -> u32 {
@@ -2130,14 +2318,7 @@ impl PlatformWindow for WinitPlatformWindow {
         if self.shared.native_loop_active.get() {
             return Ok(());
         }
-        let mut handler = WinitPumpHandler {
-            shared: self.shared.clone(),
-        };
-        let _ = self
-            .shared
-            .event_loop
-            .borrow_mut()
-            .pump_app_events(Some(Duration::ZERO), &mut handler);
+        let _ = self.shared.pump(Some(Duration::ZERO));
         Ok(())
     }
 
@@ -2363,6 +2544,7 @@ impl PlatformWindow for WinitPlatformWindow {
             let mut event_state = self.state.borrow_mut();
             event_state.ime_preedit_active = false;
             event_state.discard_pending_empty_preedit();
+            event_state.ime_area = None;
             if self.ime_allowed {
                 self.window.set_ime_allowed(false);
                 self.ime_allowed = false;
@@ -2373,10 +2555,14 @@ impl PlatformWindow for WinitPlatformWindow {
             self.window.set_ime_allowed(true);
             self.ime_allowed = true;
         }
-        self.window.set_ime_cursor_area(
+        let area = (
             LogicalPosition::new(state.cursor_rect.origin.x, state.cursor_rect.origin.y),
             LogicalSize::new(state.cursor_rect.size.width, state.cursor_rect.size.height),
         );
+        // An input method can answer this with an event, which leads back here.
+        if self.state.borrow_mut().ime_area.replace(area) != Some(area) {
+            self.window.set_ime_cursor_area(area.0, area.1);
+        }
     }
 
     fn raw_window_handle(&self) -> Option<raw_window_handle::RawWindowHandle> {
@@ -2427,16 +2613,30 @@ fn finite(value: f64) -> Option<f32> {
     value.is_finite().then_some(value)
 }
 
+/// How many notches of a wheel some lines are. Windows, X11 and Wayland give a line
+/// for each notch, and the first two give parts of one for finer wheels. For a plain
+/// mouse, macOS gives an event for each notch, with 0.1 lines if it was a slow one
+/// and ten or more if it was quick. So there each is a notch at least, and only a few
+/// if it is quick.
+fn wheel_notches(lines: f32, accelerated: bool) -> f32 {
+    if !accelerated || lines == 0.0 || !lines.is_finite() {
+        return lines;
+    }
+    lines.abs().sqrt().round().max(1.0).copysign(lines)
+}
+
 /// The distance of a wheel event in logical pixels. An axis without a finite one
 /// does not move.
 fn map_winit_wheel_delta(delta: MouseScrollDelta, scale: f64) -> (f32, f32, ScrollSource) {
     let distance = |value| finite(value).unwrap_or(0.0);
     match delta {
-        MouseScrollDelta::LineDelta(x, y) => (
-            distance(f64::from(x) * 32.0),
-            distance(f64::from(y) * 32.0),
-            ScrollSource::Wheel,
-        ),
+        MouseScrollDelta::LineDelta(x, y) => {
+            let lines = |lines| {
+                let notches = wheel_notches(lines, cfg!(target_os = "macos"));
+                distance(f64::from(notches * WHEEL_LINE))
+            };
+            (lines(x), lines(y), ScrollSource::Wheel)
+        }
         MouseScrollDelta::PixelDelta(delta) => {
             let scale = if scale.is_finite() && scale > 0.0 {
                 scale
@@ -2854,9 +3054,28 @@ mod tests {
     #[test]
     fn line_wheel_mapping_preserves_platform_direction() {
         assert_eq!(
-            map_winit_wheel_delta(MouseScrollDelta::LineDelta(1.0, -2.0), 1.0),
-            (32.0, -64.0, ScrollSource::Wheel)
+            map_winit_wheel_delta(MouseScrollDelta::LineDelta(1.0, -1.0), 1.0),
+            (60.0, -60.0, ScrollSource::Wheel)
         );
+    }
+
+    #[test]
+    fn parts_of_a_notch_add_up_and_accelerated_lines_are_whole_notches() {
+        let parts: f32 = (0..8).map(|_| wheel_notches(0.125, false)).sum();
+        assert_eq!(parts, 1.0);
+        assert_eq!(wheel_notches(-3.0, false), -3.0);
+        for (lines, notches) in [
+            (0.0, 0.0),
+            (0.1, 1.0),
+            (-0.1, -1.0),
+            (1.0, 1.0),
+            (-3.0, -2.0),
+            (10.0, 3.0),
+            (-30.0, -5.0),
+        ] {
+            assert_eq!(wheel_notches(lines, true), notches, "{lines}");
+        }
+        assert!(wheel_notches(f32::NAN, true).is_nan());
     }
 
     #[test]
@@ -3035,9 +3254,10 @@ mod tests {
             assert_eq!(map(0.4, 0.0), 0.4);
         }
         // Wheels with a high resolution turn by parts of a notch.
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(
             map_winit_wheel_delta(MouseScrollDelta::LineDelta(f32::NAN, 0.125), 2.0),
-            (0.0, 4.0, ScrollSource::Wheel)
+            (0.0, 7.5, ScrollSource::Wheel)
         );
     }
 
@@ -3154,6 +3374,38 @@ mod tests {
             }))
         ));
         assert!(state.pop().is_none());
+    }
+
+    #[test]
+    fn everything_that_waits_for_a_time_tells_when_it_is_due() {
+        let now = Instant::now();
+        let mut state = WinitEventState::new(1.0);
+        assert_eq!(state.due_at(now), None, "nothing keeps the loop awake");
+
+        let settles = now + Duration::from_secs(1);
+        state.frame_settles_at = Some(settles);
+        assert_eq!(state.due_at(now), Some(settles));
+        state.pending_trackpad_end = Some(PendingTrackpadEnd {
+            event: trackpad_moved(0.0, 0.0, 0.0),
+            queued_at: now,
+        });
+        assert_eq!(state.due_at(now), Some(now + TRACKPAD_END_GRACE));
+        state.last_trackpad_moved_emit_at = Some(now);
+        state.pending_trackpad_moved = Some(PendingTrackpadMoved {
+            event: trackpad_moved(1.0, 0.0, 0.0),
+        });
+        let next = now + TRACKPAD_MOVED_MIN_INTERVAL;
+        assert_eq!(state.due_at(now), Some(next));
+        state.pending_empty_preedit = Some((1, 1));
+        assert_eq!(state.due_at(now), Some(now));
+
+        // Once it is all handled, the loop can rest.
+        state.frame_settles_at = None;
+        state.flush_pending_empty_preedit();
+        assert_eq!(state.due_at(now), Some(now), "an event is there to take");
+        std::thread::sleep(TRACKPAD_END_GRACE);
+        while state.pop().is_some() {}
+        assert_eq!(state.due_at(Instant::now()), None);
     }
 
     #[test]

@@ -98,7 +98,7 @@ macro_rules! logln {
 const DEFAULT_SCALE_MILLI: u32 = 1000;
 const ACTIVATION_TOKEN_ENV: &str = "SWS_ACTIVATION_TOKEN";
 static ACTIVATION_TOKEN_CONSUMED: AtomicBool = AtomicBool::new(false);
-const WHEEL_LINE_DELTA: f32 = 32.0;
+const WHEEL_LINE_DELTA: f32 = scarlet_ui_core::event::WHEEL_LINE;
 const WHEEL_HI_RES_UNITS_PER_NOTCH: f32 = 120.0;
 const SWS_LEGACY_WHEEL_PIXELS_PER_NOTCH: i32 = 10;
 
@@ -3464,7 +3464,10 @@ mod tests {
 
         // Part of a notch keeps its fraction.
         pending.add_hi_res_y(-1);
-        assert_eq!(pending.take_normalized(), Some((0.0, -32.0 / 120.0)));
+        assert_eq!(
+            pending.take_normalized(),
+            Some((0.0, -WHEEL_LINE_DELTA / 120.0))
+        );
     }
 
     #[test]

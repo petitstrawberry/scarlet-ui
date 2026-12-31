@@ -5,7 +5,7 @@
 use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color};
 use crate::element::{Element, ElementRenderObject, RenderElement};
-use crate::geometry::{Point, Rect, Size};
+use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics;
 use crate::renderer::{PaintContext, path_rounded_rect};
 use crate::view::View;
@@ -372,7 +372,19 @@ impl ElementRenderObject for RectangleRenderObject {
         let rect = Rect::new(origin, self.size);
 
         if self.corner_radius > 0.0 {
-            let path = path_rounded_rect(rect, self.corner_radius);
+            // Below an opaque border the fill ends halfway, or its color would
+            // show in the soft pixels around the corners.
+            let covered = match self.border_color {
+                Some(border) if border.a >= 1.0 => (self.border_width * 0.5)
+                    .min(rect.size.width * 0.5)
+                    .min(rect.size.height * 0.5)
+                    .max(0.0),
+                _ => 0.0,
+            };
+            let path = path_rounded_rect(
+                rect.inset(EdgeInsets::all(covered)),
+                (self.corner_radius - covered).max(0.0),
+            );
             ctx.fill_path(path, self.color);
         } else {
             ctx.fill_rect(rect, self.color);

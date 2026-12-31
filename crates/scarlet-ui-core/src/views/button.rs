@@ -5,11 +5,14 @@
 use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::environment::EnvironmentKey;
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics;
 use crate::icon::{Icon, IconFill, IconSize, IconStyle, IconWeight};
 use crate::renderer::PaintContext;
 use crate::view::View;
+use crate::views::button_style::{self, ButtonStyle, ButtonStyleKey, StyleRef};
+use crate::views::controls::host::HostState;
 use crate::views::reaction;
 use crate::views::style;
 use crate::views::style::Glass;
@@ -26,22 +29,24 @@ pub type ButtonCallback = Box<dyn Fn() + 'static>;
 #[derive(Clone)]
 pub struct Button {
     label: String,
-    icon: Option<Icon>,
+    pub(super) icon: Option<Icon>,
     icon_size: Option<IconSize>,
-    icon_style: IconStyle,
-    icon_color: Option<AdaptiveColor>,
+    pub(super) icon_style: IconStyle,
+    pub(super) icon_color: Option<AdaptiveColor>,
     on_click: Option<Arc<dyn Fn() + 'static>>,
     background_color: AdaptiveColor,
     hover_background_color: Option<AdaptiveColor>,
     pressed_background_color: Option<AdaptiveColor>,
     border_color: AdaptiveColor,
-    text_color: AdaptiveColor,
-    font_size: f32,
+    /// `None` leaves the color and the size to a style.
+    pub(super) text_color: Option<AdaptiveColor>,
+    pub(super) font_size: Option<f32>,
     padding: Option<f32>,
     press_repeat: Option<(Duration, Duration)>,
     appearance: ButtonAppearance,
     material: Option<Glass>,
     enabled: bool,
+    ignores_styles: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,13 +70,14 @@ impl Button {
             hover_background_color: None,
             pressed_background_color: None,
             border_color: SystemColor::Border.into(),
-            text_color: SystemColor::Text.into(),
-            font_size: style::CONTROL_FONT_SIZE,
+            text_color: None,
+            font_size: None,
             padding: None,
             press_repeat: None,
             appearance: ButtonAppearance::Raised,
             material: Some(Glass::Button),
             enabled: true,
+            ignores_styles: false,
         }
     }
 
@@ -90,6 +96,18 @@ impl Button {
 
     pub(crate) fn is_enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// Keep the standard look, as a part of something with a look of its own.
+    pub(crate) fn ignoring_styles(mut self) -> Self {
+        self.ignores_styles = true;
+        self
+    }
+
+    /// The style around the view that is being described, if this follows it.
+    pub(super) fn style(&self) -> Option<StyleRef<dyn ButtonStyle>> {
+        let follows = !self.ignores_styles && self.appearance == ButtonAppearance::Raised;
+        follows.then(ButtonStyleKey::current).flatten()
     }
 
     pub(crate) fn disable(&mut self) {
@@ -117,13 +135,14 @@ impl Button {
             hover_background_color: None,
             pressed_background_color: None,
             border_color: SystemColor::Border.into(),
-            text_color: SystemColor::Text.into(),
-            font_size: style::CONTROL_FONT_SIZE,
+            text_color: None,
+            font_size: None,
             padding: None,
             press_repeat: None,
             appearance: ButtonAppearance::Raised,
             material: Some(Glass::Button),
             enabled: true,
+            ignores_styles: false,
         }
     }
 
@@ -240,13 +259,14 @@ impl Button {
     /// # Returns
     ///
     /// The updated button with transparent rest-state chrome, semantic rounded
-    /// hover and pressed fills, and compact padding.
+    /// hover and pressed fills, and compact padding. It keeps this look also
+    /// where a [`ButtonStyle`] is set.
     pub fn header_style(mut self) -> Self {
         self.background_color = Color::CLEAR.into();
         self.hover_background_color = Some(SystemColor::HeaderButtonHover.into());
         self.pressed_background_color = Some(SystemColor::HeaderButtonPressed.into());
         self.border_color = Color::CLEAR.into();
-        self.text_color = SystemColor::Text.into();
+        self.text_color = None;
         self.padding = Some(6.0);
         self.appearance = ButtonAppearance::Header;
         self
@@ -268,7 +288,7 @@ impl Button {
 
     /// Set the text color
     pub fn text_color(mut self, color: impl Into<AdaptiveColor>) -> Self {
-        self.text_color = color.into();
+        self.text_color = Some(color.into());
         self
     }
 
@@ -282,7 +302,7 @@ impl Button {
 
     /// Set the font size
     pub fn font_size(mut self, size: f32) -> Self {
-        self.font_size = size;
+        self.font_size = Some(size);
         self
     }
 
@@ -316,7 +336,9 @@ impl Button {
 
     /// Get the text color
     pub fn get_text_color(&self) -> Color {
-        self.text_color.current()
+        self.text_color
+            .unwrap_or(SystemColor::Text.into())
+            .current()
     }
 
     /// Get the border color
@@ -326,7 +348,7 @@ impl Button {
 
     /// Get the font size
     pub fn get_font_size(&self) -> f32 {
-        self.font_size
+        self.font_size.unwrap_or(style::CONTROL_FONT_SIZE)
     }
 
     /// Get the explicit padding, or the current default horizontal padding.
@@ -366,7 +388,7 @@ impl Button {
         self.press_repeat
     }
 
-    fn build_render_object(&self) -> ButtonRenderObject {
+    pub(super) fn build_render_object(&self) -> ButtonRenderObject {
         let mut render_object = ButtonRenderObject::new(
             self.label.clone(),
             self.icon,
@@ -374,8 +396,8 @@ impl Button {
             self.icon_color.map(AdaptiveColor::current),
             self.background_color.current(),
             self.border_color.current(),
-            self.text_color.current(),
-            self.font_size,
+            self.get_text_color(),
+            self.get_font_size(),
             self.get_padding(),
         );
         render_object.padding = self.padding;
@@ -394,6 +416,9 @@ impl Button {
 
 impl View for Button {
     fn create_element(&self) -> Box<dyn Element> {
+        if self.style().is_some() {
+            return button_style::create_element(self);
+        }
         Box::new(RenderElement::new(self.clone(), self.build_render_object()))
     }
 
@@ -439,6 +464,72 @@ pub struct ButtonRenderObject {
 }
 
 impl ButtonRenderObject {
+    /// Take over a new description.
+    pub(super) fn follow(
+        &mut self,
+        button: &Button,
+        enabled: bool,
+    ) -> crate::element::UpdateResult {
+        if self.label == button.label
+            && self.icon == button.icon
+            && self.icon_size == button.icon_size
+            && self.icon_style == button.icon_style
+            && self.icon_color == button.icon_color.map(AdaptiveColor::current)
+            && self.background_color == button.background_color.current()
+            && self.hover_background_color
+                == button.hover_background_color.map(AdaptiveColor::current)
+            && self.pressed_background_color
+                == button.pressed_background_color.map(AdaptiveColor::current)
+            && self.border_color == button.border_color.current()
+            && self.text_color == button.get_text_color()
+            && self.font_size == button.get_font_size()
+            && self.padding == button.padding
+            && self.appearance == button.appearance
+            && self.material == button.material.map(Glass::current)
+            && self.enabled == enabled
+        {
+            return crate::element::UpdateResult::NoChange;
+        }
+        self.label = button.label.clone();
+        self.icon = button.icon;
+        self.icon_size = button.icon_size;
+        self.icon_style = button.icon_style;
+        self.icon_color = button.icon_color.map(AdaptiveColor::current);
+        self.background_color = button.background_color.current();
+        self.hover_background_color = button.hover_background_color.map(AdaptiveColor::current);
+        self.pressed_background_color = button.pressed_background_color.map(AdaptiveColor::current);
+        self.border_color = button.border_color.current();
+        self.text_color = button.get_text_color();
+        self.font_size = button.get_font_size();
+        self.padding = button.padding;
+        self.appearance = button.appearance;
+        self.material = button.material.map(Glass::current);
+        self.enabled = enabled;
+        if !self.enabled {
+            self.hovered = false;
+            self.focused = false;
+            self.keyboard_pressed = false;
+            self.pressed = Default::default();
+            self.reaction = Default::default();
+        }
+        self.was_updated = true;
+        crate::element::UpdateResult::Updated
+    }
+
+    /// Show what someone else found out about the input. Returns whether that
+    /// is news.
+    pub(super) fn show(&mut self, state: &HostState) -> bool {
+        let shown = (self.hovered, self.focused, self.focus_ring);
+        (self.hovered, self.focused, self.focus_ring) =
+            (state.hovered, state.focused, state.focus_ring);
+        let pressed = self.is_pressed() != state.pressed;
+        if pressed {
+            self.pressed.set_mouse(state.pressed);
+            self.react();
+        }
+        pressed || shown != (self.hovered, self.focused, self.focus_ring)
+    }
+
     /// Show the press, or its end, as motion.
     fn react(&mut self) {
         self.reaction.set(self.is_pressed());
@@ -615,7 +706,8 @@ impl ButtonRenderObject {
         if !self.focused {
             self.keyboard_pressed = false;
             self.keyboard_key = None;
-            self.pressed = Default::default();
+            // A finger holds it although another one has moved the focus.
+            self.pressed.set_mouse(false);
             self.react();
         }
     }
@@ -986,53 +1078,11 @@ impl ElementRenderObject for ButtonRenderObject {
     }
 
     fn update(&mut self, new_view: &dyn View) -> crate::element::UpdateResult {
-        let Some(button) = new_view.as_any().downcast_ref::<Button>() else {
-            return crate::element::UpdateResult::Replaced;
-        };
-        if self.label == button.label
-            && self.icon == button.icon
-            && self.icon_size == button.icon_size
-            && self.icon_style == button.icon_style
-            && self.icon_color == button.icon_color.map(AdaptiveColor::current)
-            && self.background_color == button.background_color.current()
-            && self.hover_background_color
-                == button.hover_background_color.map(AdaptiveColor::current)
-            && self.pressed_background_color
-                == button.pressed_background_color.map(AdaptiveColor::current)
-            && self.border_color == button.border_color.current()
-            && self.text_color == button.text_color.current()
-            && self.font_size == button.font_size
-            && self.padding == button.padding
-            && self.appearance == button.appearance
-            && self.material == button.material.map(Glass::current)
-            && self.enabled == button.enabled
-        {
-            return crate::element::UpdateResult::NoChange;
+        match new_view.as_any().downcast_ref::<Button>() {
+            // From now on the style describes it.
+            Some(button) if button.style().is_none() => self.follow(button, button.enabled),
+            _ => crate::element::UpdateResult::Replaced,
         }
-        self.label = button.label.clone();
-        self.icon = button.icon;
-        self.icon_size = button.icon_size;
-        self.icon_style = button.icon_style;
-        self.icon_color = button.icon_color.map(AdaptiveColor::current);
-        self.background_color = button.background_color.current();
-        self.hover_background_color = button.hover_background_color.map(AdaptiveColor::current);
-        self.pressed_background_color = button.pressed_background_color.map(AdaptiveColor::current);
-        self.border_color = button.border_color.current();
-        self.text_color = button.text_color.current();
-        self.font_size = button.font_size;
-        self.padding = button.padding;
-        self.appearance = button.appearance;
-        self.material = button.material.map(Glass::current);
-        self.enabled = button.enabled;
-        if !self.enabled {
-            self.hovered = false;
-            self.focused = false;
-            self.keyboard_pressed = false;
-            self.pressed = Default::default();
-            self.reaction = Default::default();
-        }
-        self.was_updated = true;
-        crate::element::UpdateResult::Updated
     }
 
     fn update_needs_layout(&self) -> bool {

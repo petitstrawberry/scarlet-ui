@@ -6,6 +6,7 @@ mod adaptive;
 mod any_view;
 pub(crate) mod badge;
 mod button;
+mod button_style;
 mod canvas;
 pub mod containers;
 mod content_shell;
@@ -71,6 +72,7 @@ mod text_selection;
 pub mod text_view;
 mod toast;
 mod toggle;
+mod toggle_style;
 mod tree;
 mod window;
 
@@ -78,6 +80,10 @@ pub use adaptive::{HorizontalSizeClass, VerticalSizeClass, WindowSizeClass};
 pub use any_view::AnyView;
 pub use badge::{Badge, BadgeView};
 pub use button::{Button, ButtonCallback, ButtonRenderObject};
+pub(crate) use button_style::provide as provide_button_style;
+pub use button_style::{
+    AutomaticButtonStyle, ButtonLabel, ButtonStyle, ButtonStyleConfig, StandardButton,
+};
 pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, CanvasView};
 pub use content_shell::ContentShell;
 pub use controls::{
@@ -144,6 +150,8 @@ pub use text_view::{
 };
 pub use toast::{Toast, ToastTone};
 pub use toggle::{Toggle, ToggleRenderObject};
+pub(crate) use toggle_style::provide as provide_toggle_style;
+pub use toggle_style::{AutomaticToggleStyle, StandardToggle, ToggleStyle, ToggleStyleConfig};
 pub use tree::TreeView;
 pub(crate) use window::WindowBackdrop;
 pub use window::window_type;
@@ -167,3 +175,9 @@ pub use containers::{
     ZStack, ZStackRenderObject,
 };
 pub use geometry_reader::GeometryReader;
+
+/// Whether this takes the input for a button or a toggle with a style.
+pub(crate) fn is_styled_control(object: &dyn core::any::Any) -> bool {
+    object.is::<controls::host::HostRenderObject<button_style::ButtonBehaviour>>()
+        || object.is::<controls::host::HostRenderObject<toggle_style::ToggleBehaviour>>()
+}

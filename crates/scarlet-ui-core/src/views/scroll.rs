@@ -42,9 +42,9 @@ const DEFAULT_AXIS_LOCK_MIN_DELTA: f32 = 2.0;
 const DEFAULT_EXCLUSIVE_AXIS_LOCK_RATIO: f32 = 4.0;
 /// None, as a slow gesture on a touchpad moves by parts of a pixel at a time.
 const DEFAULT_EXCLUSIVE_AXIS_LOCK_MIN_DELTA: f32 = 0.0;
-/// What a wheel that turns in notches is multiplied by. Touchpads say how far to
-/// move, as do browsers, and move by just that unless a view chose otherwise.
-const DEFAULT_WHEEL_SENSITIVITY: f32 = 0.25;
+/// Every device says how far to move, and content moves by just that unless a view
+/// chose otherwise.
+const DEFAULT_WHEEL_SENSITIVITY: f32 = 1.0;
 const AUTO_REPAINT_BOUNDARY_MAX_PIXELS: u64 = 8_000_000;
 
 /// Scrollable axes for [`ScrollView`].
@@ -149,8 +149,6 @@ pub struct ScrollView<V: View> {
     content_size: Option<Size>,
     content_bottom_inset: f32,
     wheel_scale: f32,
-    /// The same for deltas that already are distances.
-    distance_scale: f32,
     horizontal_wheel_direction: ScrollWheelDirection,
     vertical_wheel_direction: ScrollWheelDirection,
     axis_lock_ratio: f32,
@@ -191,7 +189,6 @@ impl<V: View> ScrollView<V> {
             content_size: None,
             content_bottom_inset: 0.0,
             wheel_scale: DEFAULT_WHEEL_SENSITIVITY,
-            distance_scale: 1.0,
             horizontal_wheel_direction: ScrollWheelDirection::Normal,
             vertical_wheel_direction: ScrollWheelDirection::Normal,
             axis_lock_ratio: DEFAULT_AXIS_LOCK_RATIO,
@@ -294,8 +291,8 @@ impl<V: View> ScrollView<V> {
 
     /// Set the multiplier applied to wheel deltas, those of touchpads included.
     ///
-    /// Without it, content follows a touchpad exactly, and only a wheel that
-    /// turns in notches is scaled.
+    /// Without it, content follows a touchpad exactly, and one notch of a wheel
+    /// is 60 logical pixels.
     ///
     /// # Arguments
     ///
@@ -306,7 +303,6 @@ impl<V: View> ScrollView<V> {
     /// Updated scroll view.
     pub fn wheel_scale(mut self, scale: f32) -> Self {
         self.wheel_scale = sanitize_non_negative(scale, DEFAULT_WHEEL_SENSITIVITY);
-        self.distance_scale = self.wheel_scale;
         self
     }
 
@@ -324,7 +320,6 @@ impl<V: View> ScrollView<V> {
     /// Updated scroll view.
     pub fn wheel_sensitivity(mut self, sensitivity: f32) -> Self {
         self.wheel_scale = sanitize_non_negative(sensitivity, DEFAULT_WHEEL_SENSITIVITY);
-        self.distance_scale = self.wheel_scale;
         self
     }
 
@@ -705,7 +700,7 @@ impl<V: View> ScrollView<V> {
 
     /// Return the wheel delta scale.
     ///
-    /// Unless one was set, it applies only to a wheel that turns in notches.
+    /// It is 1 unless one was set.
     ///
     /// # Returns
     ///
@@ -829,8 +824,6 @@ pub struct ScrollViewRenderObject<V: View> {
     overlay_bottom_inset: f32,
     keyboard_bottom_inset: f32,
     wheel_scale: f32,
-    /// The same for deltas that already are distances.
-    distance_scale: f32,
     horizontal_wheel_direction: ScrollWheelDirection,
     vertical_wheel_direction: ScrollWheelDirection,
     axis_lock_ratio: f32,
@@ -928,7 +921,6 @@ impl<V: View> ScrollViewRenderObject<V> {
             overlay_bottom_inset: 0.0,
             keyboard_bottom_inset: 0.0,
             wheel_scale,
-            distance_scale: wheel_scale,
             horizontal_wheel_direction: ScrollWheelDirection::Normal,
             vertical_wheel_direction: ScrollWheelDirection::Normal,
             axis_lock_ratio: DEFAULT_AXIS_LOCK_RATIO,
@@ -973,7 +965,6 @@ impl<V: View> ScrollViewRenderObject<V> {
             view.configured_content_size(),
             view.wheel_scale_value(),
         );
-        render_object.distance_scale = view.distance_scale;
         (
             render_object.horizontal_wheel_direction,
             render_object.vertical_wheel_direction,
@@ -1281,12 +1272,7 @@ impl<V: View> ScrollViewRenderObject<V> {
         else {
             return (0.0, 0.0);
         };
-        let scale = match source {
-            ScrollSource::Wheel => self.wheel_scale,
-            ScrollSource::Trackpad | ScrollSource::Unknown | ScrollSource::Notches => {
-                self.distance_scale
-            }
-        };
+        let scale = self.wheel_scale;
         // Axis discrimination chooses a scroller at gesture start. Once a
         // gesture is moving it, small diagonal jitter must not drop subsequent
         // samples and repeatedly release/reacquire the target.
@@ -1767,7 +1753,6 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         let old_content_size = self.configured_content_size;
         let old_bottom_inset = self.content_bottom_inset;
         let old_wheel_scale = self.wheel_scale;
-        let old_distance_scale = self.distance_scale;
         let old_horizontal_wheel_direction = self.horizontal_wheel_direction;
         let old_vertical_wheel_direction = self.vertical_wheel_direction;
         let old_axis_lock_ratio = self.axis_lock_ratio;
@@ -1788,7 +1773,6 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         self.configured_content_size = scroll_view.configured_content_size();
         self.content_bottom_inset = scroll_view.content_bottom_inset;
         self.wheel_scale = scroll_view.wheel_scale_value();
-        self.distance_scale = scroll_view.distance_scale;
         (
             self.horizontal_wheel_direction,
             self.vertical_wheel_direction,
@@ -1834,7 +1818,6 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             || self.configured_content_size != old_content_size
             || self.content_bottom_inset != old_bottom_inset
             || (self.wheel_scale - old_wheel_scale).abs() > 0.001
-            || (self.distance_scale - old_distance_scale).abs() > 0.001
             || self.horizontal_wheel_direction != old_horizontal_wheel_direction
             || self.vertical_wheel_direction != old_vertical_wheel_direction
             || (self.axis_lock_ratio - old_axis_lock_ratio).abs() > 0.001
@@ -2359,7 +2342,7 @@ mod tests {
     }
 
     #[test]
-    fn content_follows_a_touchpad_exactly_unless_a_view_chose_otherwise() {
+    fn content_follows_every_device_exactly_unless_a_view_chose_otherwise() {
         let moved = |view: ScrollView<Text>, source| {
             let mut object = ScrollViewRenderObject::<Text>::from_view(&view);
             object.layout(LayoutConstraints::tight(100.0, 100.0));
@@ -2381,15 +2364,12 @@ mod tests {
         let view = ScrollView::new(Text::new("content"))
             .vertical()
             .content_size(100.0, 3000.0);
-        assert_eq!(moved(view.clone(), ScrollSource::Trackpad), 64.0);
-        // Browsers give distances for a wheel as well.
-        assert_eq!(moved(view.clone(), ScrollSource::Unknown), 64.0);
-        assert_eq!(moved(view.clone(), ScrollSource::Wheel), 16.0);
         for source in [
             ScrollSource::Trackpad,
             ScrollSource::Unknown,
             ScrollSource::Wheel,
         ] {
+            assert_eq!(moved(view.clone(), source), 64.0);
             assert_eq!(moved(view.clone().wheel_sensitivity(0.5), source), 32.0);
         }
     }
@@ -2399,7 +2379,7 @@ mod tests {
         let mut render_object = ScrollViewRenderObject::<Text>::new(
             ScrollAxis::Vertical,
             Some(Size::new(100.0, 300.0)),
-            DEFAULT_WHEEL_SENSITIVITY,
+            0.25,
         );
         render_object.layout(LayoutConstraints::tight(100.0, 100.0));
 

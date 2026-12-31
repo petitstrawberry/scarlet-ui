@@ -66,6 +66,21 @@ content around at once. Page keys and scrolling by the program go to their place
 once, as before. A press of a button or a finger stops the content where it is, so
 that what was pressed stays below the pointer.
 
+One notch is 60 pixels, in a `TextView` as in a `ScrollView`. Finer wheels report
+parts of a notch, which add up to the same distance. A `Select` moves by the rows
+that fit into it, and a column of a time goes on by one value. How far a notch goes
+is not always up to ScarletUI:
+
+- In a browser, the browser says it. If it counts in lines, each is 20 pixels.
+- macOS turns the notches of a plain mouse into anything from 0.1 to more than 10
+  lines, by how quick they are. Each is one notch here at least, and one of 10 lines
+  is three.
+- X11 and Windows do not tell touchpads from wheels. There, a touchpad moves the
+  content by 60 pixels for what the system calls a line.
+
+`.wheel_sensitivity(…)` multiplies the distances of all devices, touchpads and
+browsers included.
+
 What gives fine distances itself is never eased:
 
 | Device | Moves the content |
@@ -83,7 +98,8 @@ One other event makes the whole gesture a touchpad's, until there is a pause.
 If the system asks for less motion, the content jumps by each notch. The numbers for
 the feel are constants at the beginning of `scarlet-scroll-motion`: `GLIDE_TIME`,
 `GLIDE_HEAD_START`, `GLIDE_POWER` and `GLIDE_TURN`. An own platform sends
-`ScrollSource::Wheel` for lines and `ScrollSource::Notches` for notches in pixels.
+`ScrollSource::Wheel` with 60 pixels for a notch, and `ScrollSource::Notches` for
+notches that the system gives in pixels.
 
 A `TextView` that scrolls its own text still jumps by each notch.
 

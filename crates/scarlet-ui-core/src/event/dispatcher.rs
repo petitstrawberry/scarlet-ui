@@ -19,7 +19,7 @@ use crate::element::{
 };
 use crate::event::{
     Event, GesturePhase, TouchArena, TouchChange, TouchDragAxis, TouchFrame, TouchGesture,
-    TouchPhase,
+    TouchPhase, touch::TouchClaim,
 };
 use crate::geometry::{Point, Rect};
 use alloc::vec::Vec;
@@ -118,8 +118,8 @@ pub struct EventDispatcher {
     /// so a parent scroll view does not lose capture to a nested child that
     /// slides under the cursor mid-gesture.
     wheel_target: Option<ElementId>,
-    /// The row that was pushed aside last.
-    swiped: Option<ElementId>,
+    /// The rows that were pushed aside last, one for each finger that did.
+    swiped: Vec<ElementId>,
     wheel_path: Vec<ElementId>,
     hit_path_scratch: Vec<ElementId>,
     path_spaces_scratch: Vec<Space>,
@@ -143,6 +143,8 @@ pub struct EventDispatcher {
     emitted_events: Vec<Event>,
     touch_routes: Vec<TouchRoute>,
     touch_arena: TouchArena,
+    /// What the arena makes of a change. Keeps its allocation.
+    touch_gestures: Vec<TouchGesture>,
     scroll_momentum: Option<MomentumRoute>,
     pointer_drag_animation: Option<ElementId>,
     text_input_reveal_path: Vec<ElementId>,
@@ -167,17 +169,21 @@ pub struct EventDispatcher {
 struct TouchRoute {
     id: u64,
     path: Vec<ElementId>,
-    scrollable: bool,
-    drag_axis: Option<TouchDragAxis>,
+    claim: TouchClaim,
     /// Whether a drag of this contact is one of [`gestures`].
     drags_gesture: bool,
-    press_bounds: Option<Rect>,
     scroll_target: Option<ElementId>,
     scroll_last_consumer: Option<ElementId>,
     scroll_consumers: Vec<ElementId>,
     velocity: ScrollVelocityTracker,
     press_repeat: Option<PressRepeatRoute>,
     press_activated: bool,
+}
+
+fn accepts_touch_scroll(element: &dyn Element) -> bool {
+    element
+        .render_object()
+        .is_some_and(|object| object.accepts_touch_scroll())
 }
 
 #[derive(Clone, Copy)]
@@ -204,7 +210,7 @@ impl EventDispatcher {
             captured_id: None,
             captured_path: Vec::new(),
             captured_point: None,
-            swiped: None,
+            swiped: Vec::new(),
             wheel_target: None,
             wheel_path: Vec::new(),
             hit_path_scratch: Vec::new(),
@@ -221,6 +227,7 @@ impl EventDispatcher {
             emitted_events: Vec::new(),
             touch_routes: Vec::new(),
             touch_arena: TouchArena::default(),
+            touch_gestures: Vec::new(),
             scroll_momentum: None,
             pointer_drag_animation: None,
             text_input_reveal_path: Vec::new(),
@@ -315,11 +322,13 @@ impl EventDispatcher {
         let Some(path) = element_tree.find_path_ids(route.target) else {
             return false;
         };
+        let still = self.kept_still(element_tree, &path, route.id, &[]);
         let (delta_x, delta_y, active) = route.motion.advance(elapsed);
         if delta_x != 0 || delta_y != 0 {
             let (_, consumer) = self.dispatch_touch_to_path(
                 element_tree,
                 &path,
+                still,
                 &Event::TouchGesture(TouchGesture::ScrollMomentum {
                     id: route.id,
                     phase: GesturePhase::Moved,
@@ -347,11 +356,15 @@ impl EventDispatcher {
     /// Stop a fling when a new interaction or presentation suspension takes over.
     pub fn cancel_animations(&mut self, element_tree: &mut ElementTree) {
         self.pointer_drag_animation = None;
-        if let Some(route) = self.scroll_momentum.take() {
-            Self::send_momentum_terminal(element_tree, &route, GesturePhase::Cancelled);
-        }
+        self.stop_momentum(element_tree);
         for route in &mut self.touch_routes {
             route.press_repeat = None;
+        }
+    }
+
+    fn stop_momentum(&mut self, element_tree: &mut ElementTree) {
+        if let Some(route) = self.scroll_momentum.take() {
+            Self::send_momentum_terminal(element_tree, &route, GesturePhase::Cancelled);
         }
     }
 
@@ -429,9 +442,13 @@ impl EventDispatcher {
                     | crate::event::MouseEvent::ButtonPressed { .. }
             ) | Event::Keyboard(crate::event::KeyEvent::Pressed { .. })
                 | Event::Focus(crate::event::FocusEvent::Lost)
-        ) || matches!(event, Event::TouchFrame(frame) if frame.changes.iter().any(|change| change.phase == TouchPhase::Down))
-        {
+        ) {
             self.cancel_animations(element_tree);
+            self.hide_tooltip(element_tree);
+        } else if matches!(event, Event::TouchFrame(frame) if frame.changes.iter().any(|change| change.phase == TouchPhase::Down))
+        {
+            // Another finger can still hold a button that repeats.
+            self.stop_momentum(element_tree);
             self.hide_tooltip(element_tree);
         }
         let handled = match event {
@@ -604,13 +621,6 @@ impl EventDispatcher {
                 let Some(path) = self.hit_test_with_path_ids(element_tree, point) else {
                     continue;
                 };
-                let scrollable = path.iter().any(|id| {
-                    element_tree.find_event_target(*id).is_some_and(|element| {
-                        element
-                            .render_object()
-                            .is_some_and(|object| object.accepts_touch_scroll())
-                    })
-                });
                 let spaces = Self::path_spaces(element_tree, &path);
                 let (mut scrolls_sideways, mut is_swipe) = (false, false);
                 let (mut scrolls, mut dragged, mut dragger) = (false, None, None);
@@ -637,13 +647,13 @@ impl EventDispatcher {
                     }
                     Some(axis)
                 });
+                self.touch_routes.retain(|route| route.id != change.id);
                 self.close_swiped(element_tree, Some(&path));
                 if let Some(focus_id) = element_tree.nearest_focusable_in_path(&path)
                     && let Some(focus_path) = element_tree.find_path_ids(focus_id)
                 {
                     self.set_focused_element(element_tree, focus_id, &focus_path);
                 }
-                self.touch_routes.retain(|route| route.id != change.id);
                 let press_repeat = path.iter().rev().find_map(|id| {
                     element_tree.find_event_target(*id).and_then(|element| {
                         element
@@ -664,12 +674,52 @@ impl EventDispatcher {
                         .keeps_touch_press_within_bounds()
                         .then(|| space.to_window(Rect::new(space.origin, element.bounds().size)))
                 });
+                let owner = path.iter().rev().copied().find_map(|id| {
+                    let element = element_tree.find_element(id)?;
+                    let object = element.render_object()?;
+                    if object.accepts_touch_scroll()
+                        || dragger.or(dragged) == Some(id)
+                        || !object.gestures().is_empty()
+                        || press_repeat.is_some_and(|repeat| repeat.target == id)
+                        || drag::only_clicks(element)
+                        || element.accepts_keyboard_focus()
+                    {
+                        let fingers = object.touch_drags_at_once();
+                        let free = (0..fingers).find(|finger| {
+                            !self.touch_arena.is_taken(Some((id, *finger)), change.id)
+                        });
+                        return Some((id, free.unwrap_or(0)));
+                    }
+                    None
+                });
+                let owned_by = |id: Option<ElementId>| {
+                    owner
+                        .filter(|(owner, _)| Some(*owner) == id)
+                        .or(id.map(|id| (id, 0)))
+                };
+                let scroller = path.iter().rev().copied().find(|id| {
+                    element_tree
+                        .find_element(*id)
+                        .is_some_and(accepts_touch_scroll)
+                });
+                let claim = TouchClaim {
+                    scrollable: scroller.is_some(),
+                    drag_axis,
+                    press_bounds,
+                    owner,
+                    drag_owner: owned_by(dragger.or(dragged)),
+                    scroll_owner: owned_by(scroller),
+                };
+                // If another finger is on the same view, this one is no press.
+                let is_press = !self.touch_arena.is_taken(owner, change.id);
                 // A finger that rests on a row can still move it.
-                if (drag_axis.is_none() || is_swipe || dragged.is_some()) && press_repeat.is_none()
+                if is_press
+                    && (drag_axis.is_none() || is_swipe || dragged.is_some())
+                    && press_repeat.is_none()
                 {
                     self.arm_drag(element_tree, &path, None, point, Some(change));
                 }
-                if self.touch_routes.is_empty() {
+                if is_press {
                     self.arm_gestures(
                         element_tree,
                         &path,
@@ -688,16 +738,14 @@ impl EventDispatcher {
                             .or(dragger.filter(|_| !is_swipe))
                             .or_else(|| gestures::touched_text(element_tree, &path))
                     {
-                        self.keep_touch(element_tree, id);
+                        self.keep_touch(element_tree, change.id, id);
                     }
                 }
                 self.touch_routes.push(TouchRoute {
                     id: change.id,
                     path,
-                    scrollable,
-                    drag_axis,
+                    claim,
                     drags_gesture: dragged.is_some(),
-                    press_bounds,
                     scroll_target: None,
                     scroll_last_consumer: None,
                     scroll_consumers: Vec::new(),
@@ -713,7 +761,22 @@ impl EventDispatcher {
             else {
                 continue;
             };
-            let path = self.touch_routes[route_index].path.clone();
+            // A control can describe other content while it is held.
+            let route = &mut self.touch_routes[route_index].path;
+            if route
+                .last()
+                .is_some_and(|id| element_tree.find_element(*id).is_none())
+                && let Some(depth) =
+                    (route.iter()).rposition(|id| element_tree.find_element(*id).is_some())
+                && element_tree
+                    .find_element(route[depth])
+                    .and_then(|element| element.render_object())
+                    .is_some_and(|object| object.speaks_for_content())
+            {
+                route.truncate(depth + 1);
+            }
+            // Taken out for the time that it is used, and not copied.
+            let path = core::mem::take(route);
             if element_tree
                 .element_and_absolute_origin_for_path(&path)
                 .is_none()
@@ -727,9 +790,7 @@ impl EventDispatcher {
                 self.touch_routes.remove(route_index);
                 continue;
             }
-            let scrollable = self.touch_routes[route_index].scrollable;
-            let drag_axis = self.touch_routes[route_index].drag_axis;
-            let press_bounds = self.touch_routes[route_index].press_bounds;
+            let claim = self.touch_routes[route_index].claim;
             if change.phase == TouchPhase::Move {
                 self.touch_routes[route_index]
                     .velocity
@@ -745,14 +806,28 @@ impl EventDispatcher {
                 None
             };
             let (used, user) =
-                self.dispatch_touch_to_path(element_tree, &path, &Event::Touch(change));
+                self.dispatch_touch_to_path(element_tree, &path, 0, &Event::Touch(change));
+            // The views around these have to stay where they are.
+            let still = self.kept_still(
+                element_tree,
+                &path,
+                change.id,
+                &self.touch_routes[route_index].scroll_consumers,
+            );
+            let may_scroll = still == 0
+                || path[still..].iter().any(|id| {
+                    element_tree
+                        .find_element(*id)
+                        .is_some_and(accepts_touch_scroll)
+                });
+            self.touch_routes[route_index].path = path;
             handled |= used;
             if used && change.phase == TouchPhase::Down {
                 match user {
-                    None => self.disarm_gestures(),
+                    None => self.disarm_gestures(Some(change.id)),
                     Some(id) => {
                         if !element_tree.find_element(id).is_some_and(drag::only_clicks) {
-                            self.keep_touch(element_tree, id);
+                            self.keep_touch(element_tree, change.id, id);
                         }
                     }
                 }
@@ -768,13 +843,16 @@ impl EventDispatcher {
                 handled |= activated;
             }
             let mut completed_scroll = false;
-            for gesture in self.touch_arena.process_with_press_bounds(
-                change,
-                scrollable,
-                drag_axis,
-                press_bounds,
-            ) {
+            let mut gestures = core::mem::take(&mut self.touch_gestures);
+            self.touch_arena
+                .resolve(change, claim, may_scroll, &mut gestures);
+            for gesture in gestures.drain(..) {
                 let primary_id = gesture.primary_id();
+                if matches!(gesture, TouchGesture::CancelPress { .. })
+                    && self.touch_arena.is_pinching(primary_id)
+                {
+                    self.cancel_touch(element_tree, primary_id);
+                }
                 if matches!(gesture, TouchGesture::CancelPress { .. })
                     && let Some(route) = self
                         .touch_routes
@@ -809,58 +887,39 @@ impl EventDispatcher {
                         ..
                     }
                 );
-                let route_path = if let TouchGesture::Pinch {
-                    first_id,
-                    second_id,
-                    ..
-                } = gesture
-                {
-                    let first = self.touch_routes.iter().find(|route| route.id == first_id);
-                    let second = self.touch_routes.iter().find(|route| route.id == second_id);
-                    match (first, second) {
-                        (Some(first), Some(second)) => {
-                            let shared = first
-                                .path
-                                .iter()
-                                .zip(&second.path)
-                                .take_while(|(a, b)| a == b)
-                                .count();
-                            first.path[..shared].to_vec()
-                        }
-                        _ => Vec::new(),
-                    }
-                } else {
-                    let Some(route) = self
-                        .touch_routes
-                        .iter()
-                        .find(|route| route.id == gesture.primary_id())
-                    else {
-                        continue;
-                    };
-                    if matches!(gesture, TouchGesture::Scroll { .. }) {
-                        if let Some(target_id) = route.scroll_target {
-                            if let Some(index) = route.path.iter().position(|id| *id == target_id) {
-                                route.path[..=index].to_vec()
-                            } else {
-                                route.path.clone()
-                            }
-                        } else {
-                            route.path.clone()
-                        }
-                    } else {
-                        route.path.clone()
-                    }
+                let Some(primary) = self
+                    .touch_routes
+                    .iter()
+                    .position(|route| route.id == primary_id)
+                else {
+                    continue;
                 };
+                let whole_path = core::mem::take(&mut self.touch_routes[primary].path);
+                let length = if let TouchGesture::Pinch { second_id, .. } = gesture {
+                    let second = self.touch_routes.iter().find(|route| route.id == second_id);
+                    second.map_or(0, |second| {
+                        (whole_path.iter().zip(&second.path))
+                            .take_while(|(a, b)| a == b)
+                            .count()
+                    })
+                } else if matches!(gesture, TouchGesture::Scroll { .. })
+                    && let Some(target) = self.touch_routes[primary].scroll_target
+                    && let Some(index) = whole_path.iter().position(|id| *id == target)
+                {
+                    index + 1
+                } else {
+                    whole_path.len()
+                };
+                let route_path = &whole_path[..length];
                 if route_path.is_empty() {
+                    self.touch_routes[primary].path = whole_path;
                     continue;
                 }
                 // A finger resting on or panning a non-editable surface must
                 // not dismiss the editor. Match mouse focus clearing only once
                 // the arena resolves an actual tap, before its action runs.
                 if matches!(gesture, TouchGesture::Tap { .. })
-                    && element_tree
-                        .nearest_focusable_in_path(&route_path)
-                        .is_none()
+                    && element_tree.nearest_focusable_in_path(route_path).is_none()
                 {
                     self.clear_focused_element(element_tree);
                 }
@@ -870,14 +929,10 @@ impl EventDispatcher {
                         phase: GesturePhase::Ended | GesturePhase::Cancelled,
                         ..
                     }
-                ) && let Some(consumers) = self
-                    .touch_routes
-                    .iter()
-                    .find(|route| route.id == gesture.primary_id())
-                    .map(|route| route.scroll_consumers.clone())
-                    && !consumers.is_empty()
+                ) && !self.touch_routes[primary].scroll_consumers.is_empty()
                 {
-                    for id in consumers {
+                    self.touch_routes[primary].path = whole_path;
+                    for id in self.touch_routes[primary].scroll_consumers.clone() {
                         if let Some(element) = element_tree.find_event_target(id) {
                             handled |=
                                 element.handle_event(&Event::TouchGesture(gesture), Phase::Target);
@@ -890,9 +945,15 @@ impl EventDispatcher {
                 }
                 let (consumed, consumer) = self.dispatch_touch_to_path(
                     element_tree,
-                    &route_path,
+                    route_path,
+                    if matches!(gesture, TouchGesture::Scroll { .. }) {
+                        still
+                    } else {
+                        0
+                    },
                     &Event::TouchGesture(gesture),
                 );
+                self.touch_routes[primary].path = whole_path;
                 handled |= consumed;
                 if matches!(gesture, TouchGesture::Tap { .. }) && (consumer.is_some() || !consumed)
                 {
@@ -906,11 +967,8 @@ impl EventDispatcher {
                 if let TouchGesture::Scroll { phase, .. } = gesture
                     && matches!(phase, GesturePhase::Started | GesturePhase::Moved)
                     && let Some(consumer) = consumer
-                    && let Some(route) = self
-                        .touch_routes
-                        .iter_mut()
-                        .find(|route| route.id == gesture.primary_id())
                 {
+                    let route = &mut self.touch_routes[primary];
                     if phase == GesturePhase::Started {
                         // Capture the original scroll chain, not only the first
                         // consumer. A child may start at an edge (or receive a
@@ -922,11 +980,9 @@ impl EventDispatcher {
                             .rev()
                             .copied()
                             .find(|id| {
-                                element_tree.find_event_target(*id).is_some_and(|element| {
-                                    element
-                                        .render_object()
-                                        .is_some_and(|object| object.accepts_touch_scroll())
-                                })
+                                element_tree
+                                    .find_element(*id)
+                                    .is_some_and(accepts_touch_scroll)
                             })
                             .or(Some(consumer));
                     }
@@ -936,6 +992,7 @@ impl EventDispatcher {
                     }
                 }
             }
+            self.touch_gestures = gestures;
             if matches!(change.phase, TouchPhase::Up | TouchPhase::Cancel) {
                 if completed_scroll
                     && let Some((vx, vy)) = release_velocity
@@ -949,25 +1006,78 @@ impl EventDispatcher {
         handled
     }
 
+    /// How many of the first views of a path must not begin to scroll for a
+    /// contact, because another one drags a control in them. Those that scroll
+    /// with it already are `scrolled`.
+    fn kept_still(
+        &self,
+        element_tree: &ElementTree,
+        path: &[ElementId],
+        id: u64,
+        scrolled: &[ElementId],
+    ) -> usize {
+        let is_kept = |view: &ElementId| {
+            self.touch_routes.iter().any(|route| {
+                route.id != id
+                    && self.is_dragging_view(element_tree, route)
+                    && (route.path.iter())
+                        .take_while(|id| {
+                            (route.claim.drag_owner).is_none_or(|(owner, _)| owner != **id)
+                        })
+                        .any(|id| id == view)
+            })
+        };
+        if self.touch_routes.iter().all(|route| route.id == id) {
+            return 0;
+        }
+        path.iter()
+            .rposition(|view| {
+                !scrolled.contains(view)
+                    && element_tree
+                        .find_element(*view)
+                        .is_some_and(accepts_touch_scroll)
+                    && is_kept(view)
+            })
+            .map_or(0, |index| index + 1)
+    }
+
+    /// Whether a contact drags something that is still there, and that has not
+    /// ended the drag.
+    fn is_dragging_view(&self, element_tree: &ElementTree, route: &TouchRoute) -> bool {
+        self.touch_arena.is_dragging(route.id)
+            && if route.drags_gesture {
+                self.drags_with(route.id)
+            } else {
+                (route.claim.drag_owner)
+                    .is_none_or(|(id, _)| element_tree.find_element(id).is_some())
+            }
+    }
+
     fn remember_swiped(&mut self, element_tree: &mut ElementTree, id: ElementId) {
         let object =
             (element_tree.find_event_target(id)).and_then(|element| element.render_object());
-        if object.is_some_and(|object| object.can_be_swiped()) {
-            self.swiped = Some(id);
+        if object.is_some_and(|object| object.can_be_swiped()) && !self.swiped.contains(&id) {
+            self.swiped.push(id);
         }
     }
 
-    /// Put a row back that was pushed aside, unless the input is for it.
+    /// Put rows back that were pushed aside, unless the input is for them or a
+    /// finger still pushes them.
     fn close_swiped(&mut self, element_tree: &mut ElementTree, path: Option<&[ElementId]>) {
-        if self
-            .swiped
-            .is_some_and(|id| !path.is_some_and(|path| path.contains(&id)))
-            && let Some(id) = self.swiped.take()
-            && let Some(row) = element_tree.find_event_target(id)
-        {
-            let gesture = TouchGesture::CancelPress { id: u64::MAX };
-            row.handle_event(&Event::TouchGesture(gesture), Phase::Target);
-        }
+        let mut swiped = core::mem::take(&mut self.swiped);
+        swiped.retain(|id| {
+            let is_in_use = path.is_some_and(|path| path.contains(id))
+                || self
+                    .touch_routes
+                    .iter()
+                    .any(|route| route.path.contains(id) && self.touch_arena.is_dragging(route.id));
+            if !is_in_use && let Some(row) = element_tree.find_event_target(*id) {
+                let gesture = TouchGesture::CancelPress { id: u64::MAX };
+                row.handle_event(&Event::TouchGesture(gesture), Phase::Target);
+            }
+            is_in_use
+        });
+        self.swiped = swiped;
     }
 
     fn begin_momentum(
@@ -978,7 +1088,13 @@ impl EventDispatcher {
         vx: f32,
         vy: f32,
     ) -> bool {
-        self.cancel_animations(element_tree);
+        self.stop_momentum(element_tree);
+        let is_kept = element_tree
+            .find_path_ids(target)
+            .is_some_and(|path| self.kept_still(element_tree, &path, id, &[]) == path.len());
+        if is_kept {
+            return false;
+        }
         let Some(element) = element_tree.find_event_target(target) else {
             return false;
         };
@@ -1001,13 +1117,30 @@ impl EventDispatcher {
         started
     }
 
+    /// The first views of the path, as many as are kept `still`, only hear of the
+    /// event on its way in. That can be all of them.
     fn dispatch_touch_to_path(
         &mut self,
         element_tree: &mut ElementTree,
         path: &[ElementId],
+        still: usize,
         event: &Event,
     ) -> (bool, Option<ElementId>) {
-        let spaces = Self::path_spaces(element_tree, path);
+        let mut spaces = core::mem::take(&mut self.path_spaces_scratch);
+        Self::path_spaces_into(element_tree, path, &mut spaces);
+        let taken = self.dispatch_touch_in(element_tree, path, &spaces, still, event);
+        self.path_spaces_scratch = spaces;
+        taken
+    }
+
+    fn dispatch_touch_in(
+        &mut self,
+        element_tree: &mut ElementTree,
+        path: &[ElementId],
+        spaces: &[Space],
+        still: usize,
+        event: &Event,
+    ) -> (bool, Option<ElementId>) {
         for index in 0..path.len().saturating_sub(1) {
             if let Some(element) = element_tree.element_mut_for_path(&path[..=index])
                 && element.handle_event(
@@ -1023,6 +1156,7 @@ impl EventDispatcher {
             }
         }
         if let Some(id) = path.last()
+            && path.len() > still
             && let Some(element) = element_tree.element_mut_for_path(path)
             && element.handle_event(
                 &Self::localize_touch_event(event, *spaces.last().unwrap_or(&Space::WINDOW)),
@@ -1036,6 +1170,9 @@ impl EventDispatcher {
         }
         for (index, id) in path.iter().rev().skip(1).enumerate() {
             let origin_index = path.len().saturating_sub(2).saturating_sub(index);
+            if origin_index < still {
+                break;
+            }
             if let Some(element) = element_tree.element_mut_for_path(&path[..=origin_index])
                 && element.handle_event(
                     &Self::localize_touch_event(event, spaces[origin_index]),
@@ -1640,7 +1777,7 @@ impl EventDispatcher {
                 self.captured_point = None;
                 self.gestures.release_handler = handled_id;
                 if handled_in_capture {
-                    self.disarm_gestures();
+                    self.disarm_gestures(None);
                 }
             }
             let result = handled || wheel_target_locked;

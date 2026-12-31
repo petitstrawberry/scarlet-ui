@@ -1342,13 +1342,46 @@ pub trait ViewExt: View {
         })
     }
 
+    /// Draw the buttons in this view with a [`ButtonStyle`](crate::ButtonStyle).
+    /// They act as before.
+    ///
+    /// It also reaches buttons in what opens above the window from inside, but
+    /// not those of alerts, nor buttons with
+    /// [`header_style`](crate::Button::header_style). Of several surrounding
+    /// styles the closest one counts, and
+    /// [`AutomaticButtonStyle`](crate::AutomaticButtonStyle) brings the standard
+    /// look back.
+    fn button_style<S: crate::ButtonStyle + PartialEq>(
+        self,
+        style: S,
+    ) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        let change = crate::views::provide_button_style(style);
+        crate::environment::EnvironmentView::changing(self, change)
+    }
+
+    /// Draw the toggles in this view with a [`ToggleStyle`](crate::ToggleStyle),
+    /// as [`button_style`](Self::button_style) does for buttons.
+    fn toggle_style<S: crate::ToggleStyle + PartialEq>(
+        self,
+        style: S,
+    ) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        let change = crate::views::provide_toggle_style(style);
+        crate::environment::EnvironmentView::changing(self, change)
+    }
+
     /// Follow a drag that begins in this view, with a mouse or a finger.
     ///
     /// `action` gets [`GesturePhase::Started`], any number of `Moved`, and then
     /// exactly one of `Ended` and `Cancelled`. Cancelled means that the drag did
     /// not happen: set back what it changed. That is so when Escape is pressed,
-    /// the window loses the focus, a second finger comes down, or this view is
-    /// disabled or removed.
+    /// the window loses the focus, a second finger comes down on this view, or it
+    /// is disabled or removed. Fingers on other views do not matter.
     ///
     /// Buttons in this view can still be clicked. Sliders and other controls that
     /// are dragged themselves keep their own drag, and a text keeps that of the

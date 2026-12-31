@@ -2,15 +2,17 @@ use super::*;
 use crate::accessibility::AccessibilityRole;
 use crate::color::Color;
 use crate::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, TouchChange, TouchFrame,
-    TouchPhase,
+    Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, TouchChange,
+    TouchFrame, TouchPhase,
 };
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
 use crate::state::{State, generate_state_id};
 use crate::testing::layout_probe::LayoutProbe;
 use crate::view::{View, ViewExt};
-use crate::views::navigation::{NavigationLink, NavigationPresentation, NavigationView};
+use crate::views::navigation::{
+    NavigationLink, NavigationPresentation, NavigationSidebarStyle, NavigationView,
+};
 use crate::views::{
     Button, ChromeStyle, Rectangle, ScrollView, Spacer, TabBarPlacement, TabItem, TabView, VStack,
     Window,
@@ -343,7 +345,7 @@ fn dragging_along_a_bar_selects_on_release() {
 
 #[test]
 fn leaving_a_sidebar_selects_nothing() {
-    let (mut host, selected) = bar(Bar::Side, 0);
+    let (mut host, selected) = floating(0);
     host.settle();
     let rest = host.screen.clone();
     let (one, second) = (host.tab("One"), host.tab("Second"));
@@ -683,4 +685,330 @@ fn only_a_glass_lens_leaves_the_tab_bar() {
     let (_, top, _, bottom) = host.changed_since(&rest).unwrap();
     assert!(top as f32 >= bar.top(), "{top} {bar:?}");
     assert!((bottom as f32) < bar.bottom(), "{bottom} {bar:?}");
+}
+
+/// The panel of the sidebar below, in a window that is not decorated.
+const PANEL: (f32, f32) = (8.0, 158.0);
+
+fn sidebar(style: NavigationSidebarStyle, start: usize) -> (Host, State<usize>) {
+    let link = |name: &'static str| NavigationLink::new(name, striped).badge(3);
+    let names = ["One", "Second", "Three", "Fourth", "Fifth"];
+    let view = NavigationView::new(names.map(link))
+        .presentation(NavigationPresentation::Sidebar)
+        .sidebar_style(style)
+        .sidebar_width(PANEL.1 - PANEL.0);
+    let selected = view.selected_index_state().clone();
+    selected.set(start);
+    (Host::new(view), selected)
+}
+
+fn floating(start: usize) -> (Host, State<usize>) {
+    sidebar(NavigationSidebarStyle::Floating, start)
+}
+
+#[test]
+fn a_sidebar_lens_is_whole_and_damages_only_what_it_reaches() {
+    let (mut host, _) = floating(1);
+    let (x, y) = host.tab("Second");
+    host.move_to(x, y);
+    host.settle();
+    let rest = host.screen.clone();
+    host.down(x, y);
+    // Each frame checks for stale pixels as well.
+    host.run(60);
+    assert!(!host.is_moving(), "a held lens needs no frames");
+    let changed = host.changed_since(&rest).expect("it is lifted");
+    let (_, top, right, bottom) = changed;
+    // The panel stays, and only the shadow may leave it.
+    assert!(top > 20 && bottom < 110, "{changed:?}");
+    assert!((right as f32) < PANEL.1 + 24.0, "{changed:?}");
+
+    // Sliding to the next row and back to rest presents a part only.
+    host.up(x, y);
+    host.settle();
+    assert!(host.screen == rest, "a trace is left");
+    host.down(x, y);
+    host.run(5);
+    host.pipeline.advance_visual_animations(ms(16));
+    let PresentedFrame::Cpu { damage, .. } = host.pipeline.render_for_present().unwrap() else {
+        panic!("nothing was presented");
+    };
+    let right = (damage.expect("a part").iter())
+        .map(|damage| damage.0 + damage.2)
+        .max()
+        .unwrap();
+    assert!(
+        right as f32 > PANEL.1 && (right as f32) < PANEL.1 + 32.0,
+        "{right}"
+    );
+}
+
+#[test]
+fn a_sidebar_at_rest_costs_nothing_and_returns_there_from_every_way_out() {
+    let (mut host, selected) = floating(0);
+    host.settle();
+    assert!(!host.is_moving());
+    let (one, second, last) = (host.tab("One"), host.tab("Second"), host.tab("Fifth"));
+    for to in [second, last, one] {
+        host.down(to.0, to.1);
+        host.run(3);
+        host.up(to.0, to.1);
+        host.settle();
+        let (mut fresh, _) = floating(selected.get());
+        fresh.move_to(to.0, to.1);
+        fresh.settle();
+        assert!(host.screen == fresh.screen, "a trace is left");
+    }
+    // Chosen by a key or by the application, near and far.
+    for to in [1, 4, 3, 0] {
+        selected.set(to);
+        host.frame();
+        assert!(host.is_moving());
+        host.settle();
+    }
+    // A click below the rows lifts nothing.
+    host.move_to(one.0, 260.0);
+    host.settle();
+    host.down(one.0, 260.0);
+    assert!(!host.is_moving());
+    host.up(one.0, 260.0);
+    assert_eq!(selected.get(), 0);
+}
+
+#[test]
+fn a_sidebar_lens_is_not_dragged_along_the_column() {
+    for by_touch in [false, true] {
+        let go = |host: &mut Host, phase, (x, y): (f32, f32)| match (by_touch, phase) {
+            (true, _) => host.touch(phase, x, y),
+            (false, TouchPhase::Down) => host.down(x, y),
+            (false, TouchPhase::Move) => host.move_to(x, y),
+            (false, _) => host.up(x, y),
+        };
+        let what = alloc::format!("touch: {by_touch}");
+        let (mut host, selected) = floating(0);
+        let (one, fourth) = (host.tab("One"), host.tab("Fourth"));
+        go(&mut host, TouchPhase::Down, one);
+        assert!(host.is_moving(), "{what}: it answers at once");
+        for step in 1..=10 {
+            let y = one.1 + (fourth.1 - one.1) * step as f32 / 10.0;
+            go(&mut host, TouchPhase::Move, (one.0, y));
+            host.run(1);
+        }
+        assert_eq!(selected.get(), 0, "{what}: nothing is chosen yet");
+        let beside = (380.0, fourth.1);
+        go(&mut host, TouchPhase::Move, beside);
+        host.run(60);
+        assert!(!host.is_moving(), "{what}");
+        go(&mut host, TouchPhase::Up, beside);
+        assert_eq!(selected.get(), 0, "{what}");
+        host.settle();
+
+        // A tap chooses the item below it.
+        let three = host.tab("Three");
+        go(&mut host, TouchPhase::Down, three);
+        host.run(2);
+        go(&mut host, TouchPhase::Up, three);
+        assert_eq!(selected.get(), 2, "{what}");
+        host.settle();
+    }
+}
+
+#[test]
+fn a_cancelled_touch_drops_the_sidebar_lens() {
+    let (mut host, selected) = floating(0);
+    host.settle();
+    let rest = host.screen.clone();
+    let second = host.tab("Second");
+    host.touch(TouchPhase::Down, second.0, second.1);
+    host.run(10);
+    host.touch(TouchPhase::Cancel, second.0, second.1);
+    host.settle();
+    assert_eq!(selected.get(), 0);
+    assert!(host.screen == rest, "a trace is left");
+}
+
+#[test]
+fn a_touch_that_slips_to_the_next_row_chooses_nothing() {
+    for frames in [2, 60] {
+        let (mut host, selected) = floating(0);
+        host.settle();
+        let rest = host.screen.clone();
+        let (x, y) = host.tab("Second");
+        // Too short for a drag, but across the gap between two rows.
+        host.touch(TouchPhase::Down, x, y + 17.0);
+        for _ in 0..frames {
+            host.run(1);
+            host.touch(TouchPhase::Move, x, y + 17.0);
+        }
+        host.touch(TouchPhase::Up, x, y + 23.0);
+        host.settle();
+        assert_eq!(selected.get(), 0, "after {frames} frames");
+        assert!(host.screen == rest, "a trace is left");
+    }
+}
+
+#[test]
+fn a_sidebar_that_loses_the_focus_lights_the_row_below_the_pointer() {
+    let (mut host, selected) = floating(0);
+    let (second, fourth) = (host.tab("Second"), host.tab("Fourth"));
+    host.move_to(fourth.0, fourth.1);
+    host.settle();
+    let rest = host.screen.clone();
+    host.down(second.0, second.1);
+    host.run(4);
+    host.move_to(fourth.0, fourth.1);
+    host.settle();
+    assert!(host.screen != rest, "that row is not next");
+    host.pipeline.handle_event(&Event::Focus(FocusEvent::Lost));
+    host.settle();
+    assert!(host.screen == rest);
+    // The press is over, so nothing is lifted any more.
+    host.move_to(second.0, second.1);
+    assert!(!host.is_moving());
+    assert_eq!(selected.get(), 0);
+}
+
+#[test]
+fn a_sidebar_press_that_ends_outside_is_over() {
+    let (mut host, selected) = floating(0);
+    let second = host.tab("Second");
+    host.down(second.0, second.1);
+    host.run(4);
+    host.move_to(390.0, second.1);
+    host.up(390.0, second.1);
+    host.settle();
+    host.move_to(second.0, second.1);
+    assert!(!host.is_moving(), "no button is down");
+    host.settle();
+    assert_eq!(selected.get(), 0);
+}
+
+#[test]
+fn a_sidebar_lens_slides_to_a_near_row_and_melts_there() {
+    let (mut host, selected) = floating(0);
+    host.settle();
+    selected.set(1);
+    host.frame();
+    let (rest, second) = (host.screen.clone(), host.tab("Second"));
+    host.run(6);
+    let (_, top, _, bottom) = host.changed_since(&rest).expect("it is on its way");
+    assert!(bottom > top + 36, "it is higher than a row: {top} {bottom}");
+    host.settle();
+    let (mut fresh, _) = floating(1);
+    fresh.settle();
+    assert!(host.screen == fresh.screen);
+    // A press that leaves its row goes home and chooses nothing.
+    let third = host.tab("Three");
+    host.down(third.0, third.1);
+    host.run(10);
+    host.move_to(390.0, second.1);
+    host.settle();
+    host.up(390.0, second.1);
+    assert_eq!(selected.get(), 1);
+    assert!(host.screen == fresh.screen);
+    // Neither does one that ends on another row, or it would hop there from home.
+    let fourth = host.tab("Fourth");
+    host.down(third.0, third.1);
+    host.run(10);
+    host.move_to(fourth.0, fourth.1);
+    host.settle();
+    assert!(
+        host.screen == fresh.screen,
+        "no row looks as if it was next"
+    );
+    host.up(fourth.0, fourth.1);
+    assert_eq!(selected.get(), 1);
+    host.settle();
+    assert!(host.screen != fresh.screen, "the pointer is over a row");
+    // One that comes back to its row counts.
+    host.down(third.0, third.1);
+    host.move_to(fourth.0, fourth.1);
+    host.run(4);
+    host.move_to(third.0, third.1);
+    host.run(4);
+    host.up(third.0, third.1);
+    assert_eq!(selected.get(), 2);
+}
+
+#[test]
+fn a_sidebar_without_motion_lights_the_row_and_selects() {
+    crate::update_system_preferences(|preferences| preferences.reduces_motion = Some(true));
+    let (mut host, selected) = floating(0);
+    let (one, second) = (host.tab("One"), host.tab("Second"));
+    host.move_to(second.0, second.1);
+    host.settle();
+    let rest = host.screen.clone();
+    host.down(second.0, second.1);
+    assert!(!host.is_moving(), "nothing moves");
+    let partial = host.snapshot().expect("the light shows at once");
+    host.screen = partial;
+    let (left, top, right, bottom) = host.changed_since(&rest).expect("it is lit");
+    assert!(left >= 16 && right < 150, "only the row");
+    assert!(top >= 56 && bottom < 92 + 4, "{top} {bottom}");
+    host.up(second.0, second.1);
+    assert_eq!(selected.get(), 1);
+    host.settle();
+    // A press that leaves its row chooses nothing here either.
+    host.down(second.0, second.1);
+    host.move_to(one.0, one.1);
+    host.frame();
+    host.up(one.0, one.1);
+    assert_eq!(selected.get(), 1);
+    host.settle();
+    selected.set(3);
+    host.frame();
+    assert!(!host.is_moving(), "the mark is there at once");
+}
+
+#[test]
+fn the_simple_sidebar_has_no_lens() {
+    let (mut host, selected) = sidebar(NavigationSidebarStyle::Simple, 0);
+    let (one, third) = (host.tab("One"), host.tab("Three"));
+    host.move_to(one.0, one.1);
+    host.settle();
+    let rest = host.screen.clone();
+    host.down(one.0, one.1);
+    assert!(!host.is_moving());
+    host.frame();
+    assert_eq!(host.changed_since(&rest), None, "a press shows nothing");
+    host.move_to(390.0, third.1);
+    host.up(390.0, third.1);
+    assert_eq!(selected.get(), 0);
+    host.down(third.0, third.1);
+    host.up(third.0, third.1);
+    assert_eq!(selected.get(), 2);
+    host.settle();
+    let (mut fresh, _) = sidebar(NavigationSidebarStyle::Simple, 2);
+    fresh.move_to(third.0, third.1);
+    fresh.settle();
+    assert!(host.screen == fresh.screen, "a trace is left");
+}
+
+#[test]
+fn a_short_window_does_not_throw_the_sidebar_lens_out_of_the_panel() {
+    let link = |index: usize| NavigationLink::new(alloc::format!("Item {index}"), striped);
+    let view = NavigationView::new(core::array::from_fn::<_, 12, _>(link))
+        .presentation(NavigationPresentation::Sidebar)
+        .sidebar_width(PANEL.1 - PANEL.0);
+    let selected = view.selected_index_state().clone();
+    let mut host = Host::new(view);
+    host.settle();
+    // The last one is below the window.
+    selected.set(10);
+    host.frame();
+    host.run(4);
+    selected.set(11);
+    host.frame();
+    let before = host.screen.clone();
+    host.run(4);
+    assert_eq!(host.changed_since(&before), None);
+    host.settle();
+    // And a press that goes to the end chooses nothing.
+    let first = host.tab("Item 0");
+    host.down(first.0, first.1);
+    host.move_to(first.0, 299.0);
+    host.run(4);
+    host.up(first.0, 299.0);
+    assert_eq!(selected.get(), 11);
+    host.settle();
 }
