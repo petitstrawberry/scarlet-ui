@@ -15,6 +15,4 @@ pub use header::NavigationHeader;
 pub use link::NavigationLink;
 pub use render::NavigationViewRenderObject;
 pub(crate) use render::{Holder, NavigationSidebarRenderObject};
-#[cfg(test)]
-pub(crate) use render::{SidebarLens, TESTED_LENS};
 pub use view::{NavigationPresentation, NavigationSidebarStyle, NavigationView};

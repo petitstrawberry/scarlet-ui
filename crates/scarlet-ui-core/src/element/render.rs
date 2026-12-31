@@ -3320,25 +3320,21 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     } if bar.has_loose_lens() => {
                         let holder = Holder::Touch(id);
                         let at = Point::new(x, y);
-                        let is_lit = match phase {
-                            GesturePhase::Started => bar.press(at, holder),
-                            GesturePhase::Moved => bar.drag(at, holder),
+                        match phase {
+                            GesturePhase::Started => {
+                                bar.press(at, holder);
+                            }
+                            GesturePhase::Moved => {
+                                bar.drag(at, holder);
+                            }
                             GesturePhase::Cancelled => {
                                 bar.release(holder);
-                                false
                             }
                             GesturePhase::Ended => {
                                 if let Some(index) = bar.drop_lens(at, holder) {
                                     choose_sidebar_item(bar, index, self.pipeline_id, self.id);
                                 }
-                                false
                             }
-                        };
-                        if is_lit {
-                            crate::pipeline::mark_element_needs_self_paint(
-                                self.pipeline_id,
-                                self.id,
-                            );
                         }
                         return true;
                     }
