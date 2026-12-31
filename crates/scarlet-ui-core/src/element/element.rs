@@ -313,6 +313,40 @@ pub trait Element {
         true
     }
 
+    /// Whether something that reads preferences can be this or below it.
+    #[doc(hidden)]
+    fn holds_preference_readers(&self) -> bool {
+        true
+    }
+
+    /// Whether something that gives preferences can be this or below it.
+    #[doc(hidden)]
+    fn holds_preference_writers(&self) -> bool {
+        true
+    }
+
+    /// Bring what shows preferences up to date. Returns whether anything below
+    /// was laid out for that.
+    #[doc(hidden)]
+    fn resolve_preferences(
+        &mut self,
+        result: &mut crate::views::preference::ResolvePreferences,
+    ) -> bool {
+        // What leaves stays as it was.
+        if !self.holds_preference_readers() || self.is_leaving() {
+            return false;
+        }
+        crate::views::preference::count_visit();
+        let mut changed = false;
+        for child in self.visit_children_mut() {
+            changed |= child.resolve_preferences(result);
+        }
+        if changed {
+            self.invalidate_layout();
+        }
+        changed
+    }
+
     /// Select a keyed visible item. Nested scrolling viewports are isolated.
     fn scroll_anchor(&self, viewport: Rect) -> Option<ScrollAnchor> {
         if !self.has_scroll_dependencies() {

@@ -984,6 +984,8 @@ struct Known {
     scrolls: Option<bool>,
     takes_viewport: Option<bool>,
     holds_select: Option<bool>,
+    reads_preferences: Option<bool>,
+    gives_preferences: Option<bool>,
     fills_width: Option<bool>,
     fills_height: Option<bool>,
 }
@@ -2492,6 +2494,29 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             || {
                 (self.render_object.as_any()).is::<crate::views::SelectRenderObject>()
                     || self.children.iter().any(|child| child.holds_select())
+            },
+        )
+    }
+
+    fn holds_preference_readers(&self) -> bool {
+        let structure =
+            (self.settled()).unwrap_or(Structure::Frame(crate::element::layout_revision()));
+        self.recall(
+            structure,
+            |known| &mut known.reads_preferences,
+            || (self.children.iter()).any(|child| child.holds_preference_readers()),
+        )
+    }
+
+    fn holds_preference_writers(&self) -> bool {
+        let structure =
+            (self.settled()).unwrap_or(Structure::Frame(crate::element::layout_revision()));
+        self.recall(
+            structure,
+            |known| &mut known.gives_preferences,
+            || {
+                crate::views::preference::gives_preference(self.render_object.as_any())
+                    || (self.children.iter()).any(|child| child.holds_preference_writers())
             },
         )
     }

@@ -1032,6 +1032,65 @@ impl KnobFace {
     }
 }
 
+/// Where the chosen one of several views is.
+struct Chosen;
+
+impl PreferenceKey for Chosen {
+    type Value = Option<Rect>;
+
+    fn default_value() -> Option<Rect> {
+        None
+    }
+
+    fn reduce(chosen: &mut Option<Rect>, next: Option<Rect>) {
+        *chosen = next.or(*chosen);
+    }
+}
+
+/// Words of several sizes with one marker, which glides to the chosen word.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct SizePicker {
+    chosen: State<usize>,
+}
+
+impl SizePicker {
+    const SIZES: [(&str, f32); 4] = [
+        ("Small", 12.0),
+        ("Medium", 16.0),
+        ("Large", 22.0),
+        ("Extra large", 30.0),
+    ];
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let chosen = self.chosen.get();
+        let words = Self::SIZES.into_iter().enumerate().map(|(index, size)| {
+            let state = self.chosen.clone();
+            Text::new(size.0)
+                .font_size(size.1)
+                .padding_insets(EdgeInsets::new(10.0, 5.0, 10.0, 5.0))
+                .on_click(move || state.set(index))
+                .accessibility_role(AccessibilityRole::Button)
+                .accessibility_selected(index == chosen)
+                .anchor_preference::<Chosen>(Anchor::bounds(), move |rect| {
+                    (index == chosen).then_some(rect)
+                })
+        });
+        FlowStack::new(words.collect::<Vec<_>>())
+            .spacing(6.0)
+            .alignment(Alignment::Center)
+            .background_preference::<Chosen, _>(move |place, _| {
+                let place = place.unwrap_or_default();
+                Rectangle::new()
+                    .fill(SystemColor::Primary.with_opacity(0.22))
+                    .corner_radius(9.0)
+                    .frame(place.size.width, place.size.height)
+                    .offset(place.left(), place.top())
+                    .animation(Animation::spring(Duration::from_millis(450), 0.75), chosen)
+            })
+    }
+}
+
 /// Asks the desktop or the browser for a notification and for attention.
 #[derive(View, Clone)]
 #[view(body = content)]
@@ -1436,6 +1495,7 @@ pub(crate) struct WidgetFactory {
     places: State<Vec<&'static str>>,
     open_places: State<BTreeSet<&'static str>>,
     place: State<Option<&'static str>>,
+    text_size: State<usize>,
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
@@ -1523,6 +1583,7 @@ impl WidgetFactory {
             places: State::new(StateId::new(65), vec!["Earth", "Moon"]),
             open_places: State::new(StateId::new(63), BTreeSet::from(["Earth", "Europe"])),
             place: State::new(StateId::new(64), Some("Lisbon")),
+            text_size: State::new(scarlet_ui::state::generate_state_id(), 1),
             text_value: State::new(StateId::new(22), String::from("Factory text field")),
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
@@ -2595,6 +2656,12 @@ impl WidgetFactory {
                 self.row("Aspect ratio", Self::aspect_ratio()),
                 self.row("Rectangle", self.rectangle()),
                 self.row("Drawing", self.drawings()),
+                self.row(
+                    "Anchors",
+                    SizePicker {
+                        chosen: self.text_size.clone(),
+                    },
+                ),
                 self.row_top("SgfxCanvas", self.sgfx_cube()),
             ]
             .spacing(16.0)
