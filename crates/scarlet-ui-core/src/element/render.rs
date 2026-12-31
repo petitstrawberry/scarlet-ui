@@ -3724,6 +3724,14 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     toggle.set_touch_pressed(*id, false);
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                 }
+                if let Some(link) = self
+                    .render_object
+                    .as_any_mut()
+                    .downcast_mut::<crate::views::LinkRenderObject>()
+                {
+                    link.drop_touch(*id);
+                    crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                }
                 if let Some(control) = self.shared_control_mut() {
                     control.drop_touch(*id);
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
@@ -3812,7 +3820,14 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 }
                 return false;
             }
-            return self.render_object.handle_event(_event, _phase);
+            let handled = self.render_object.handle_event(_event, _phase);
+            // A raw handler does not say that anything changed, see below.
+            let is_raw =
+                (self.render_object.as_any()).is::<crate::views::modifiers::OnEventRenderObject>();
+            if handled && !is_raw {
+                self.show_event_result();
+            }
+            return handled;
         }
 
         let Event::Mouse(mouse_event) = _event else {
