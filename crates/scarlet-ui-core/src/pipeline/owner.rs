@@ -746,16 +746,19 @@ impl PipelineOwner {
         let (Some(old), Some(new)) = (&mut self.dragged, dragged) else {
             return;
         };
-        if old.follow == new.follow {
+        if old.follow == new.follow && old.swell == new.swell {
             return;
         }
         old.follow = new.follow;
+        old.swell = new.swell.clone();
         let Some(root) = element_tree.root_mut() else {
             return;
         };
         for layer in window(root.as_mut()) {
-            if let Some(moved) = crate::views::modal::place_dragged(layer.as_mut(), new.follow) {
-                mark_element_needs_composite(self.pipeline_id, moved);
+            let changed =
+                crate::views::modal::place_dragged(layer.as_mut(), new.follow, &new.swell);
+            for id in changed.into_iter().flatten() {
+                mark_element_needs_composite(self.pipeline_id, id);
             }
         }
     }

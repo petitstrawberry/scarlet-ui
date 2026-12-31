@@ -203,10 +203,11 @@ fn a_value_is_dropped_where_the_pointer_lets_go() {
     host.move_to(40.0, 60.0);
     assert!(host.is_dragging());
     assert_eq!(taken(&log), ["drag true"]);
-    // The copy keeps the grabbed point below the pointer, and is translucent.
+    // The copy keeps the point below the pointer where the drag began, which is
+    // a little farther than the press. It is translucent.
     let [_, red, _, blue] = host.pixel(22, 52);
     assert!(red > 180 && blue > 20 && blue < 80, "{red} {blue}");
-    assert_eq!(host.pixel(18, 52), host.pixel(5, 75));
+    assert_eq!(host.pixel(16, 52), host.pixel(5, 75));
     assert_eq!(host.pixel(10, 10), host.pixel(90, 30), "the source stays");
 
     host.move_to(40.0, 90.0);
@@ -229,6 +230,8 @@ fn a_value_is_dropped_where_the_pointer_lets_go() {
     host.tick(500);
     assert!(!host.is_dragging());
     assert_eq!(host.pixel(30, 60), host.pixel(5, 75), "no preview is left");
+    // The view has swung back as well.
+    host.tick(1500);
     assert!(!host.pipeline.has_active_animation());
 }
 
@@ -471,6 +474,7 @@ fn holding_a_drag_at_the_edge_scrolls() {
     let mut host = Host::new(scrolling(write));
     host.press(150.0, 50.0);
     host.move_to(150.0, 100.0);
+    host.tick(1000);
     assert!(!host.pipeline.has_active_animation(), "idle in the middle");
     host.move_to(150.0, 198.0);
     assert!(host.pipeline.has_active_animation());
@@ -572,6 +576,442 @@ fn a_scaled_destination_gets_its_own_coordinates() {
     assert_eq!(taken(&log), [""; 0]);
     host.drag((20.0, 10.0), (45.0, 55.0));
     assert_eq!(taken(&log), ["40,10"]);
+}
+
+mod press {
+    use super::*;
+    use crate::views::Text;
+    use crate::views::reaction::button_growth;
+    use core::cell::Cell;
+
+    const CARD: Size = Size {
+        width: 100.0,
+        height: 40.0,
+    };
+
+    /// A card whose upper left corner is at 60.4, 50.
+    fn card(card: impl View + Clone) -> Host {
+        let mut host = Host::new(column(vec![
+            Box::new(Rectangle::new().fill(Color::TRANSPARENT).frame(1.0, 50.0)),
+            Box::new(card.padding_insets(EdgeInsets::new(60.4, 0.0, 0.0, 0.0))),
+        ]));
+        host.move_to(290.0, 190.0);
+        host
+    }
+
+    /// What differs from the pixels of an earlier screen.
+    fn changed(host: &Host, earlier: &[u32]) -> Option<(usize, usize, usize, usize)> {
+        let changed = (0..WIDTH * HEIGHT).filter(|index| host.screen[*index] != earlier[*index]);
+        changed.fold(None, |bounds, index| {
+            let (x, y) = (index % WIDTH, index / WIDTH);
+            let (left, top, right, bottom) = bounds.unwrap_or((x, y, x, y));
+            Some((left.min(x), top.min(y), right.max(x), bottom.max(y)))
+        })
+    }
+
+    fn settle(host: &mut Host) {
+        for _ in 0..80 {
+            host.tick(16);
+        }
+        assert!(!host.pipeline.has_active_animation(), "still moving");
+    }
+
+    /// The map of the only view that is transformed now.
+    fn swollen(host: &Host) -> Option<Affine> {
+        fn find(element: &dyn Element) -> Option<Affine> {
+            (element
+                .render_object()
+                .and_then(|it| it.subtree_transform()))
+            .or_else(|| (element.children().iter()).find_map(|it| find(it.as_ref())))
+        }
+        find(host.pipeline.element_tree().root().unwrap())
+    }
+
+    fn escape(host: &mut Host) {
+        host.pipeline
+            .handle_event(&Event::Keyboard(KeyEvent::Pressed {
+                keycode: KeyCode::Escape,
+                modifiers: KeyModifiers::empty(),
+            }));
+        host.frame();
+    }
+
+    #[test]
+    fn a_held_view_grows_like_a_button_and_comes_back() {
+        let mut host = card(tile(RED).draggable(1_u32));
+        let rest = host.screen.clone();
+        assert!(!host.pipeline.has_active_animation());
+        host.press(100.0, 70.0);
+        assert!(host.pipeline.has_visual_animation());
+        assert!(changed(&host, &rest).is_some(), "it is lit at once");
+        settle(&mut host);
+        let map = swollen(&host).expect("it is larger while it is held");
+        let growth = button_growth(CARD, false);
+        assert!((map.xx - (1.0 + growth / CARD.width)).abs() < 0.001);
+        assert!((map.yy - map.xx).abs() < 0.001, "in the same shape");
+        let (left, top, right, bottom) = changed(&host, &rest).unwrap();
+        assert!((57..60).contains(&left) && (161..164).contains(&right));
+        assert!(top >= 48 && bottom <= 92);
+
+        host.release(100.0, 70.0);
+        assert!(host.pipeline.has_visual_animation());
+        settle(&mut host);
+        host.move_to(290.0, 190.0);
+        assert!(host.screen == rest && swollen(&host).is_none());
+    }
+
+    #[test]
+    fn the_preview_begins_on_the_view_and_takes_the_press_over() {
+        // Whether the press is still growing or has long done so.
+        for frames in [4, 60] {
+            let mut host = card(tile(RED).draggable(1_u32));
+            host.press(100.0, 70.0);
+            for _ in 0..frames {
+                host.tick(16);
+            }
+            let before = swollen(&host).unwrap();
+            host.move_to(104.0, 73.0);
+            let preview = host.pipeline.drag_preview().unwrap();
+            assert_eq!(
+                (preview.follow.at, preview.follow.home),
+                (Point::new(104.0, 73.0), Point::new(60.4, 50.0))
+            );
+            let grab = preview.follow.grab.unwrap();
+            assert!((104.0 - grab.x - 60.4).abs() < 0.01 && (73.0 - grab.y - 50.0).abs() < 0.01);
+            assert_eq!(swollen(&host), Some(before), "in the same size");
+            // From here on it goes along with the pointer.
+            host.move_to(114.0, 80.0);
+            assert_ne!(host.pixel(168, 80), host.pixel(290, 190));
+            assert_eq!(host.pixel(176, 80), host.pixel(290, 190));
+            settle(&mut host);
+            let growth = button_growth(CARD, false);
+            let map = swollen(&host).expect("it stays large");
+            assert!((map.xx - (1.0 + growth / CARD.width)).abs() < 0.001);
+            host.release(114.0, 80.0);
+            settle(&mut host);
+            assert_eq!(swollen(&host), None);
+        }
+    }
+
+    #[test]
+    fn the_press_goes_on_in_the_view_after_a_drop_and_after_escape() {
+        for drops in [true, false] {
+            let mut host = card(tile(RED).draggable(1_u32).drop_destination(|_: u32, _| {}));
+            let rest = host.screen.clone();
+            host.press(100.0, 70.0);
+            settle(&mut host);
+            host.move_to(110.0, 75.0);
+            if drops {
+                let before = swollen(&host);
+                host.release(110.0, 75.0);
+                assert!(!host.is_dragging());
+                assert_eq!(swollen(&host), before);
+            } else {
+                escape(&mut host);
+                host.tick(16);
+                assert!(host.is_dragging());
+                while host.is_dragging() {
+                    host.tick(16);
+                }
+            }
+            assert!(host.pipeline.has_visual_animation(), "{drops}");
+            settle(&mut host);
+            host.move_to(290.0, 190.0);
+            assert!(host.screen == rest, "{drops}");
+        }
+    }
+
+    /// Cards that go to the end of the column they are dragged to.
+    #[derive(Clone)]
+    struct Columns(State<usize>);
+
+    impl View for Columns {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(crate::element::ComponentElement::new_with_builder(
+                self.clone(),
+                |view: &Self| -> Box<dyn View> {
+                    let columns = (0..2).map(|column| {
+                        let at = view.0.clone();
+                        let cards: Vec<Box<dyn View>> = if at.get() == column {
+                            vec![Box::new(tile(RED).draggable(1_u32).key(9_u64))]
+                        } else {
+                            Vec::new()
+                        };
+                        Box::new(
+                            VStack::new(cards)
+                                .frame(150.0, 200.0)
+                                .drop_destination(|_: u32, _| {})
+                                .on_enter(move |_| at.set(column)),
+                        ) as Box<dyn View>
+                    });
+                    Box::new(crate::views::HStack::new(columns.collect::<Vec<_>>()).spacing(0.0))
+                },
+            ))
+        }
+
+        fn listenables(&self) -> Vec<&dyn Listenable> {
+            vec![&self.0]
+        }
+
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+
+    #[test]
+    fn a_card_that_was_moved_to_another_place_comes_back_there() {
+        let at = state(0);
+        let mut host = Host::new(Columns(at.clone()));
+        host.press(75.0, 100.0);
+        settle(&mut host);
+        host.move_to(225.0, 40.0);
+        assert_eq!(at.get(), 1);
+        host.release(225.0, 40.0);
+        assert!(!host.is_dragging());
+        assert!(swollen(&host).is_some(), "the card in the other column");
+        settle(&mut host);
+        assert_eq!(swollen(&host), None);
+    }
+
+    #[test]
+    fn a_button_in_a_card_answers_alone() {
+        let clicks = Rc::new(Cell::new(0));
+        for finger in [false, true] {
+            let count = clicks.clone();
+            let mut host = card(
+                Button::new("Go")
+                    .on_click(move || count.set(count.get() + 1))
+                    .frame(50.0, 40.0)
+                    .frame(100.0, 40.0)
+                    .content_alignment(Alignment::Leading)
+                    .background(RED)
+                    .draggable(1_u32),
+            );
+            let rest = host.screen.clone();
+            if finger {
+                host.touch(TouchPhase::Down, 80.0, 70.0);
+            } else {
+                host.press(80.0, 70.0);
+            }
+            host.tick(100);
+            assert!(changed(&host, &rest).is_some(), "the button shows it");
+            assert_eq!(swollen(&host), None, "{finger}");
+            if finger {
+                host.touch(TouchPhase::Up, 80.0, 70.0);
+            } else {
+                host.release(80.0, 70.0);
+            }
+            settle(&mut host);
+            // Beside the button it is the card.
+            if finger {
+                host.touch(TouchPhase::Down, 140.0, 70.0);
+            } else {
+                host.press(140.0, 70.0);
+            }
+            host.tick(100);
+            assert!(swollen(&host).is_some(), "{finger}");
+        }
+        assert_eq!(clicks.get(), 2);
+    }
+
+    #[test]
+    fn a_view_that_is_also_clicked_answers() {
+        let clicks = Rc::new(Cell::new(0));
+        let count = clicks.clone();
+        let mut host = card(
+            tile(RED)
+                .on_click(move || count.set(count.get() + 1))
+                .draggable(1_u32),
+        );
+        host.press(100.0, 70.0);
+        host.tick(100);
+        assert!(swollen(&host).is_some());
+        host.release(100.0, 70.0);
+        settle(&mut host);
+        assert_eq!((clicks.get(), swollen(&host)), (1, None));
+    }
+
+    #[test]
+    fn a_finger_presses_and_lifts_without_a_jump() {
+        let mut host = card(tile(RED).draggable(1_u32));
+        let rest = host.screen.clone();
+        host.touch(TouchPhase::Down, 100.0, 70.0);
+        host.tick(200);
+        host.touch(TouchPhase::Move, 104.0, 75.0);
+        assert!(swollen(&host).is_some() && !host.is_dragging());
+        host.tick(250);
+        assert!(host.is_dragging());
+        let follow = host.pipeline.drag_preview().unwrap().follow;
+        assert_eq!(follow.at, Point::new(104.0, 75.0));
+        let grab = follow.grab.unwrap();
+        assert!((follow.at.x - grab.x - 60.4).abs() < 0.01);
+        host.touch(TouchPhase::Cancel, 104.0, 75.0);
+        settle(&mut host);
+        assert!(!host.is_dragging() && host.screen == rest);
+    }
+
+    #[test]
+    fn scrolling_ends_the_press() {
+        let mut host = Host::new(scrolling(|_| {}));
+        host.touch(TouchPhase::Down, 150.0, 90.0);
+        host.tick(100);
+        assert!(swollen(&host).is_some());
+        host.touch(TouchPhase::Move, 150.0, 70.0);
+        for _ in 0..80 {
+            host.tick(16);
+        }
+        assert_eq!(swollen(&host), None, "though the finger is still down");
+        host.touch(TouchPhase::Up, 150.0, 70.0);
+    }
+
+    #[test]
+    fn without_motion_there_is_only_a_faint_light() {
+        for color in [RED, Color::WHITE] {
+            let mut host = card(tile(color).draggable(1_u32).reduce_motion(true));
+            let rest = host.screen.clone();
+            host.press(100.0, 70.0);
+            assert!(!host.pipeline.has_active_animation());
+            assert_eq!(swollen(&host), None);
+            let (left, top, right, bottom) = changed(&host, &rest).expect("a light");
+            assert!(left >= 60 && right <= 160 && top >= 50 && bottom < 90);
+            let (dark, light) = (rest[70 * WIDTH + 100], host.screen[70 * WIDTH + 100]);
+            for (a, b) in dark.to_be_bytes().into_iter().zip(light.to_be_bytes()) {
+                assert!(a.abs_diff(b) < 20, "only faint: {dark:x} {light:x}");
+            }
+            host.release(100.0, 70.0);
+            settle(&mut host);
+            assert!(host.screen == rest);
+        }
+    }
+
+    #[test]
+    fn a_white_card_only_grows() {
+        let mut host = card(tile(Color::WHITE).draggable(1_u32));
+        let rest = host.screen.clone();
+        host.press(100.0, 70.0);
+        assert_eq!(changed(&host, &rest), None, "white does not get lighter");
+        host.tick(200);
+        assert!(swollen(&host).is_some());
+    }
+
+    #[test]
+    fn at_rest_it_costs_nothing() {
+        fn paints(element: &dyn Element) -> bool {
+            element.render_object().is_some_and(|object| {
+                object.as_any().is::<DraggableRenderObject>()
+                    && (object.has_opacity_scope()
+                        || object.presentation_affects_subtree_bounds()
+                        || object.has_visual_animation()
+                        || object.subtree_transform().is_some()
+                        || object.paint_outsets() != EdgeInsets::ZERO
+                        || object.paint_overlay(&mut PaintContext::new(), Point::ZERO))
+            }) || element
+                .children()
+                .iter()
+                .any(|child| paints(child.as_ref()))
+        }
+        let mut host = card(tile(RED).draggable(1_u32));
+        for _ in 0..2 {
+            assert!(!paints(host.pipeline.element_tree().root().unwrap()));
+            assert!(!host.pipeline.has_active_animation());
+            // And again after a press.
+            host.press(100.0, 70.0);
+            host.release(100.0, 70.0);
+            assert!(paints(host.pipeline.element_tree().root().unwrap()));
+            settle(&mut host);
+        }
+    }
+
+    #[test]
+    fn a_disabled_view_lets_go() {
+        let enabled = state(true);
+        let content = tile(RED).draggable(1_u32);
+        let mut host = card(Switch {
+            enabled: enabled.clone(),
+            content: Rc::new(move |on| Box::new(content.clone().disabled(!on))),
+        });
+        host.press(100.0, 70.0);
+        host.tick(200);
+        assert!(swollen(&host).is_some());
+        enabled.set(false);
+        host.frame();
+        assert_eq!(swollen(&host), None);
+        assert!(!host.pipeline.has_visual_animation());
+        host.release(100.0, 70.0);
+        host.press(100.0, 70.0);
+        host.tick(100);
+        assert_eq!(swollen(&host), None);
+    }
+
+    #[derive(Clone)]
+    struct Switch {
+        enabled: State<bool>,
+        content: Rc<dyn Fn(bool) -> Box<dyn View>>,
+    }
+
+    impl View for Switch {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(crate::element::ComponentElement::new_with_builder(
+                self.clone(),
+                |view: &Self| (view.content)(view.enabled.get()),
+            ))
+        }
+
+        fn listenables(&self) -> Vec<&dyn Listenable> {
+            vec![&self.enabled]
+        }
+
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+
+    #[test]
+    fn the_light_falls_on_what_fills_the_view() {
+        fn face(view: impl View + Clone) -> Option<Face> {
+            let host = card(view.draggable(1_u32));
+            fn find(element: &dyn Element) -> Option<&dyn Element> {
+                let is_it = (element.render_object())
+                    .is_some_and(|it| it.as_any().is::<DraggableRenderObject>());
+                if is_it {
+                    return Some(element);
+                }
+                (element.children().iter()).find_map(|child| find(child.as_ref()))
+            }
+            face_of(find(host.pipeline.element_tree().root().unwrap()).unwrap())
+        }
+        let is = |face: Option<Face>, radius: f32, color| {
+            let face = face.expect("it has one");
+            assert!((face.corner_radius - radius).abs() < 0.1, "{face:?}");
+            assert_eq!(face.color, color);
+        };
+        is(face(tile(RED)), 0.0, Some(RED));
+        is(face(tile(RED).opacity(0.5)), 0.0, Some(RED));
+        is(
+            face(
+                Rectangle::new()
+                    .fill(RED)
+                    .corner_radius(9.0)
+                    .frame(100.0, 40.0),
+            ),
+            9.0,
+            Some(RED),
+        );
+        is(
+            face(
+                crate::views::Surface::new(
+                    Text::new("Card").frame(100.0, 40.0),
+                    crate::views::SurfaceRole::Canvas,
+                )
+                .corner_radius(8.0)
+                .fill(BLUE),
+            ),
+            8.0,
+            Some(BLUE),
+        );
+        assert_eq!(face(Text::new("Only text")), None);
+        assert_eq!(face(tile(RED).padding(9.0)), None, "it is not that large");
+    }
 }
 
 mod files {

@@ -172,6 +172,50 @@ fn a_cancelled_drag_goes_back_to_the_row_of_its_item() {
     }
 }
 
+#[test]
+fn a_row_shows_no_press_and_grows_a_little_once_it_is_lifted() {
+    fn swell(host: &Host) -> Option<f32> {
+        fn find(element: &dyn Element) -> Option<f32> {
+            let map = element
+                .render_object()
+                .and_then(|it| it.subtree_transform());
+            (map.map(|map| map.xx))
+                .or_else(|| (element.children().iter()).find_map(|it| find(it.as_ref())))
+        }
+        find(host.pipeline.element_tree().root().unwrap())
+    }
+    for finger in [false, true] {
+        let mut list = list(4);
+        if finger {
+            list.host.touch(TouchPhase::Down, 50.0, 20.0);
+            list.host.tick(300);
+        } else {
+            list.host.press(50.0, 20.0);
+            list.host.tick(300);
+        }
+        assert_eq!(swell(&list.host), None, "{finger}");
+        assert!(!list.host.pipeline.has_visual_animation());
+        if finger {
+            list.host.tick(110);
+        } else {
+            list.host.move_to(50.0, 26.0);
+        }
+        assert!(list.host.is_dragging());
+        for _ in 0..60 {
+            list.host.tick(16);
+        }
+        let grown = (swell(&list.host).expect("it is lifted") - 1.0) * WIDTH as f32;
+        assert!((grown - 3.0).abs() < 0.1, "{finger}: by {grown}");
+        if finger {
+            list.host.touch(TouchPhase::Up, 50.0, 20.0);
+        } else {
+            list.host.release(50.0, 26.0);
+        }
+        assert_eq!(swell(&list.host), None, "{finger}");
+        assert!(!list.host.pipeline.has_active_animation());
+    }
+}
+
 /// Tiles of an application, which go elsewhere together with their key.
 #[derive(Clone)]
 struct Tiles(State<Vec<u32>>);
