@@ -691,8 +691,14 @@ try {
     await factoryTouch.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
     await factoryGesture([[70,168]]);
     const displayLabels={x:210,y:60,width:140,height:450};
-    const display=await untilPixels('factory-touch-display',img=>
-      hasTextOnWhite(img,sidebarRegion,200)&&changedPixels(final,img,displayLabels)>150);
+    // The light of the pressed row fades out after the page is there.
+    let sidebarPrevious=final;
+    let sidebarStill=0;
+    const display=await untilPixels('factory-touch-display',img=>{
+      sidebarStill=changedPixels(sidebarPrevious,img,{x:0,y:60,width:185,height:440})===0 ? sidebarStill+1 : 0;
+      sidebarPrevious=img;
+      return sidebarStill>=2&&hasTextOnWhite(img,sidebarRegion,200)&&changedPixels(final,img,displayLabels)>150;
+    });
     const documentBefore=await page.evaluate(()=>({x:scrollX,y:scrollY}));
     // The label column is inside the outer ScrollView but outside its nested
     // scroll demos. A finger drag must move rendered UI, not the HTML document.
