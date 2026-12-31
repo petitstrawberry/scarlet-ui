@@ -19,7 +19,12 @@ fn slow(element: &dyn Element, point: Point) -> Option<Vec<ElementId>> {
     }
     if let Some(object) = element.render_object() {
         let clip = object.clip_bounds(element.position());
-        if !object.allows_hit_testing() || clip.is_some_and(|(clip, _)| !clip.contains(point)) {
+        let position = element.position();
+        let local = Point::new(point.x - position.x, point.y - position.y);
+        if !object.allows_hit_testing()
+            || !object.accepts_point(local)
+            || clip.is_some_and(|(clip, _)| !clip.contains(point))
+        {
             return None;
         }
     }

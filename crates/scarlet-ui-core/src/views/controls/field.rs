@@ -1,9 +1,9 @@
 //! What a picker shows while it is closed, and what keeps its popup open.
 
-use super::{Interaction, draw_label, fitting, label_width};
+use super::{Interaction, steady};
 use crate::color::{Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, LayoutConstraints, UpdateResult};
-use crate::geometry::{Rect, Size};
+use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::State;
 use crate::views::style;
@@ -13,8 +13,10 @@ use core::any::Any;
 const PADDING: f32 = 10.0;
 const ICON: f32 = 13.0;
 
-pub(super) fn measure(text: &str, constraints: LayoutConstraints) -> Size {
-    let content = label_width(text) + style::CONTROL_GAP + ICON;
+/// `room` is for the widest text that the field can show.
+pub(super) fn measure(text: &str, room: f32, constraints: LayoutConstraints) -> Size {
+    let text = steady::width(text, style::CONTROL_FONT_SIZE).max(room);
+    let content = text + style::CONTROL_GAP + ICON;
     let width = (content + 2.0 * PADDING).max(constraints.min_width);
     let height = style::touch_target(style::control_height());
     Size::new(width.min(constraints.max_width), height)
@@ -39,9 +41,11 @@ pub(super) fn paint(
         ICON,
     );
     let x = bounds.left() + PADDING;
-    let text = fitting(text, place.left() - style::CONTROL_GAP - x);
+    let size = style::CONTROL_FONT_SIZE;
+    let text = steady::fitting(text, size, place.left() - style::CONTROL_GAP - x);
+    let y = bounds.top() + style::control_text_y(bounds.size.height, size);
     let color = state.text_color(&palette);
-    draw_label(ctx, x, bounds.top(), bounds.size.height, &text, color);
+    steady::draw(ctx, Point::new(x, y), &text, color, size);
     let color = if state.enabled {
         palette.text_secondary()
     } else {

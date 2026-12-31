@@ -17,6 +17,9 @@ use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
 
+mod samples;
+use samples::Samples;
+
 // Real scene content behind the stock controls. Changing the save counter
 // changes this scene so stale/flattened backdrop caches are visible immediately.
 #[derive(Clone)]
@@ -849,6 +852,357 @@ impl DropArea {
     }
 }
 
+/// A square that is dragged about. Holding it changes its color, and clicking
+/// it twice puts it back.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct MovableSquare {
+    at: State<Offset>,
+    before: State<Offset>,
+    marked: State<bool>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl MovableSquare {
+    const SIDE: f32 = 64.0;
+    const HEIGHT: f32 = 140.0;
+
+    /// Changes the square with a short movement instead of a jump.
+    fn settle(change: impl FnOnce()) {
+        with_animation(Animation::spring(Duration::from_millis(350), 0.8), change);
+    }
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let (at, before) = (self.at.clone(), self.before.clone());
+        let (home, marked) = (self.at.clone(), self.marked.clone());
+        let most = Offset::new(self.width - Self::SIDE, Self::HEIGHT - Self::SIDE);
+        let color = if marked.get() {
+            SystemColor::Success
+        } else {
+            SystemColor::Primary
+        };
+        let area = Surface::new(
+            Rectangle::new()
+                .fill(color)
+                .corner_radius(12.0)
+                .frame(Self::SIDE, Self::SIDE)
+                .on_drag_gesture(DragGesture::new(), move |drag| match drag.phase {
+                    GesturePhase::Started => before.set(at.get()),
+                    GesturePhase::Cancelled => Self::settle(|| at.set(before.get())),
+                    _ => {
+                        let (from, by) = (before.get(), drag.translation);
+                        at.set(Offset::new(
+                            (from.dx + by.dx).clamp(0.0, most.dx),
+                            (from.dy + by.dy).clamp(0.0, most.dy),
+                        ));
+                    }
+                })
+                .on_tap_gesture(2, move |_| {
+                    Self::settle(|| home.set(Offset::new(0.0, 0.0)));
+                })
+                .on_long_press_gesture(LongPressGesture::new(), move |_| {
+                    Self::settle(|| marked.update(|marked| *marked = !*marked));
+                })
+                .offset(self.at.get().dx, self.at.get().dy)
+                .frame(self.width, Self::HEIGHT)
+                .content_alignment(Alignment::TopLeading),
+            SurfaceRole::Section,
+        )
+        .corner_radius(12.0);
+        vstack![
+            area,
+            Text::new("Drag it. Double-click to send it back. Hold it to change its color.")
+                .text_style(TextStyle::Caption)
+                .tone(TextTone::Secondary)
+                .line_limit(None)
+                .frame_width(self.width)
+                .content_alignment(Alignment::Leading),
+        ]
+        .spacing(6.0)
+        .alignment(Alignment::Leading)
+    }
+}
+
+/// The colors of the controls with a style of their own: one to put white on,
+/// and one for text and lines. A disabled one fades its colors: the page stays
+/// one kept picture, which `.opacity` would split.
+fn violet() -> (Color, Color) {
+    let fill = AdaptiveColor::new(Color::rgb(98, 84, 222), Color::rgb(112, 98, 238));
+    let ink = AdaptiveColor::new(Color::rgb(98, 84, 222), Color::rgb(178, 169, 255));
+    (fill.current(), ink.current())
+}
+
+/// Flat buttons that grow a little under the pointer and sink when pressed.
+#[derive(Clone, Copy, PartialEq)]
+enum FlatButton {
+    /// For what most people want to do.
+    Filled,
+    Tinted,
+}
+
+impl ButtonStyle for FlatButton {
+    fn body(&self, button: ButtonStyleConfig) -> Box<dyn View> {
+        let (violet, light) = violet();
+        let shown = if button.enabled { 1.0 } else { 0.45 };
+        let level = match (button.pressed, button.hovered) {
+            (true, _) => 2.0,
+            (_, true) => 1.0,
+            _ => 0.0,
+        };
+        let (fill, ink) = match self {
+            Self::Filled => (
+                violet
+                    .interpolate(&Color::BLACK, 0.09 * level)
+                    .with_opacity(shown),
+                Color::WHITE.with_opacity(shown),
+            ),
+            Self::Tinted => (
+                light.with_opacity((0.13 + 0.08 * level) * shown),
+                light.with_opacity(shown),
+            ),
+        };
+        let scale = [1.0, 1.03, 0.95][level as usize];
+        let ring = if button.focus_ring {
+            light
+        } else {
+            Color::TRANSPARENT
+        };
+        Box::new(
+            button
+                .label
+                .color(ink)
+                .padding_insets(EdgeInsets::new(16.0, 8.0, 16.0, 8.0))
+                .background(fill)
+                .clip_radius(12.0)
+                .padding(4.0)
+                .border_rounded(ring, 2.0, 16.0)
+                .scale_effect(scale)
+                .animation(Animation::spring(Duration::from_millis(260), 0.65), level),
+        )
+    }
+}
+
+/// A switch whose thumb has a check mark while it is on, and gets longer while
+/// it is held.
+#[derive(Clone, Copy, PartialEq)]
+struct CheckSwitch;
+
+impl ToggleStyle for CheckSwitch {
+    fn body(&self, toggle: ToggleStyleConfig) -> Box<dyn View> {
+        const THUMB: f32 = 20.0;
+        const WAY: f32 = 20.0;
+        let (violet, light) = violet();
+        let shown = if toggle.enabled { 1.0 } else { 0.45 };
+        let shade = if toggle.hovered { 0.08 } else { 0.0 };
+        let track = if toggle.is_on {
+            violet.interpolate(&Color::BLACK, shade).with_opacity(shown)
+        } else {
+            let gray = ColorPalette::current().text_primary();
+            gray.with_opacity((0.2 + shade) * shown)
+        };
+        let ring = if toggle.focus_ring {
+            light
+        } else {
+            Color::TRANSPARENT
+        };
+        // It gets longer towards the middle.
+        let longer = if toggle.pressed { 5.0 } else { 0.0 };
+        let before = if toggle.is_on { WAY - longer } else { 0.0 };
+        let mark = IconView::new(Icon::Check)
+            .weight(IconWeight::Bold)
+            .color(violet.with_opacity(shown))
+            .padding(3.0)
+            .scale_effect(if toggle.is_on { 1.0 } else { 0.0 });
+        let thumb = mark
+            .frame(THUMB + longer, THUMB)
+            .background(Color::WHITE.with_opacity(shown))
+            .clip_radius(THUMB / 2.0)
+            .offset(before, 0.0);
+        Box::new(
+            hstack![thumb, Spacer::new()]
+                .spacing(0.0)
+                .frame(THUMB + WAY, THUMB)
+                .padding(4.0)
+                .background(track)
+                .clip_radius(THUMB / 2.0 + 4.0)
+                .padding(4.0)
+                .border_rounded(ring, 2.0, THUMB / 2.0 + 8.0)
+                .animation(
+                    Animation::spring(Duration::from_millis(320), 0.75),
+                    (toggle.is_on, toggle.pressed, toggle.hovered),
+                ),
+        )
+    }
+}
+
+/// A control of which only the look is written here. A double click brings it
+/// back to 0 dB.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct LevelKnob {
+    level: State<f32>,
+    #[view(untracked)]
+    enabled: bool,
+}
+
+impl LevelKnob {
+    fn content(&self) -> impl View + Clone + use<> {
+        let spoken = |level: f32| format!("{level:.0} dB");
+        let knob = ValueControl::new(self.level.clone(), -60.0..=6.0)
+            .snap(1.0)
+            .reset_to(0.0)
+            .value_text(spoken)
+            .enabled(self.enabled)
+            .content(KnobFace::view)
+            .accessibility_label("Level");
+        let tone = if self.enabled {
+            TextTone::Secondary
+        } else {
+            TextTone::Tertiary
+        };
+        hstack![
+            knob,
+            Text::new(spoken(self.level.get()))
+                .text_style(TextStyle::Callout)
+                .tone(tone)
+                .frame_width(48.0),
+        ]
+        .spacing(10.0)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct KnobFace {
+    fraction: f32,
+    dragging: bool,
+    hovered: bool,
+    focus_ring: bool,
+    enabled: bool,
+}
+
+impl KnobFace {
+    const DIAMETER: f32 = 40.0;
+    const RING: f32 = 4.0;
+    /// Three quarters of a circle, open at the bottom.
+    const START: f32 = 135.0;
+    const SWEEP: f32 = 270.0;
+
+    fn view(state: ValueControlState<f32>) -> impl View + Clone + use<> {
+        let face = Self {
+            fraction: state.fraction as f32,
+            dragging: state.dragging,
+            hovered: state.hovered,
+            focus_ring: state.focus_ring,
+            enabled: state.enabled,
+        };
+        Drawing::of(face, |ctx, size, face| face.draw(ctx, size))
+            .paint_outsets(EdgeInsets::all(4.0))
+            .frame(Self::DIAMETER, Self::DIAMETER)
+    }
+
+    fn draw(&self, ctx: &mut PaintContext<'_>, size: Size) {
+        let palette = ColorPalette::current();
+        let center = Point::new(size.width / 2.0, size.height / 2.0);
+        let outside = size.width.min(size.height) / 2.0;
+        let (start, sweep) = (Self::START.to_radians(), Self::SWEEP.to_radians());
+        let accent = match (self.enabled, self.dragging) {
+            (false, _) => palette.primary().with_opacity(0.4),
+            (_, true) => palette.primary().darken(0.035),
+            _ => palette.primary(),
+        };
+        let ring = outside - Self::RING / 2.0;
+        let track = palette.text_primary().with_opacity(0.13);
+        ctx.stroke_arc(center, ring, start, sweep, Self::RING, track);
+        if self.fraction > 0.0 {
+            let filled = sweep * self.fraction;
+            ctx.stroke_arc(center, ring, start, filled, Self::RING, accent);
+        }
+
+        let face = match (self.enabled, self.dragging, self.hovered) {
+            (false, ..) => 0.05,
+            (_, true, _) => 0.18,
+            (_, _, true) => 0.12,
+            _ => 0.08,
+        };
+        let face = palette.text_primary().with_opacity(face);
+        ctx.fill_circle(center, outside - 7.0, face);
+        let angle = start + sweep * self.fraction;
+        let pointer = if self.enabled {
+            palette.text_primary()
+        } else {
+            palette.text_tertiary()
+        };
+        let far = outside - 11.5;
+        let mark = Point::new(center.x + angle.cos() * far, center.y + angle.sin() * far);
+        ctx.fill_circle(mark, 2.25, pointer);
+
+        if self.focus_ring {
+            let around = std::f32::consts::TAU;
+            ctx.stroke_arc(center, outside + 2.5, 0.0, around, 2.0, palette.primary());
+        }
+    }
+}
+
+/// Where the chosen one of several views is.
+struct Chosen;
+
+impl PreferenceKey for Chosen {
+    type Value = Option<Rect>;
+
+    fn default_value() -> Option<Rect> {
+        None
+    }
+
+    fn reduce(chosen: &mut Option<Rect>, next: Option<Rect>) {
+        *chosen = next.or(*chosen);
+    }
+}
+
+/// Words of several sizes with one marker, which glides to the chosen word.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct SizePicker {
+    chosen: State<usize>,
+}
+
+impl SizePicker {
+    const SIZES: [(&str, f32); 4] = [
+        ("Small", 12.0),
+        ("Medium", 16.0),
+        ("Large", 22.0),
+        ("Extra large", 30.0),
+    ];
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let chosen = self.chosen.get();
+        let words = Self::SIZES.into_iter().enumerate().map(|(index, size)| {
+            let state = self.chosen.clone();
+            Text::new(size.0)
+                .font_size(size.1)
+                .padding_insets(EdgeInsets::new(10.0, 5.0, 10.0, 5.0))
+                .on_click(move || state.set(index))
+                .accessibility_role(AccessibilityRole::Button)
+                .accessibility_selected(index == chosen)
+                .anchor_preference::<Chosen>(Anchor::bounds(), move |rect| {
+                    (index == chosen).then_some(rect)
+                })
+        });
+        FlowStack::new(words.collect::<Vec<_>>())
+            .spacing(6.0)
+            .alignment(Alignment::Center)
+            .background_preference::<Chosen, _>(move |place, _| {
+                let place = place.unwrap_or_default();
+                Rectangle::new()
+                    .fill(SystemColor::Primary.with_opacity(0.22))
+                    .corner_radius(9.0)
+                    .frame(place.size.width, place.size.height)
+                    .offset(place.left(), place.top())
+                    .animation(Animation::spring(Duration::from_millis(450), 0.75), chosen)
+            })
+    }
+}
+
 /// Asks the desktop or the browser for a notification and for attention.
 #[derive(View, Clone)]
 #[view(body = content)]
@@ -1225,6 +1579,8 @@ pub(crate) struct WidgetFactory {
     viewport: State<Size>,
     page_width: State<f32>,
     slider_value: State<f32>,
+    level: State<f32>,
+    check_switch: State<bool>,
     toggle_on: State<bool>,
     toggle_off: State<bool>,
     sheet_shown: State<bool>,
@@ -1236,6 +1592,9 @@ pub(crate) struct WidgetFactory {
     cards: State<Vec<Card>>,
     dragged_card: State<Option<&'static str>>,
     dropped: State<Dropped>,
+    square_at: State<Offset>,
+    square_before: State<Offset>,
+    square_marked: State<bool>,
     notified: State<String>,
     order: State<Order>,
     appointment: State<Appointment>,
@@ -1249,6 +1608,7 @@ pub(crate) struct WidgetFactory {
     places: State<Vec<&'static str>>,
     open_places: State<BTreeSet<&'static str>>,
     place: State<Option<&'static str>>,
+    text_size: State<usize>,
     text_value: State<String>,
     study_count: State<u32>,
     glass_quality: State<usize>,
@@ -1262,6 +1622,7 @@ pub(crate) struct WidgetFactory {
     text_document: State<TextDocument>,
     text_selection: State<TextSelection>,
     system: SystemPanel,
+    samples: Samples,
     cube_canvas: SgfxCanvasHandle,
     cube_frame: State<Arc<SgfxCanvasFrame>>,
     cube_mesh: Arc<SgfxMesh>,
@@ -1276,6 +1637,8 @@ impl WidgetFactory {
             viewport: State::new(StateId::new(29), Size::new(860.0, 560.0)),
             page_width: State::new(scarlet_ui::state::generate_state_id(), 500.0),
             slider_value: State::new(StateId::new(20), 0.42),
+            level: State::new(StateId::new(129), -12.0),
+            check_switch: State::new(StateId::new(130), true),
             toggle_on: State::new(StateId::new(21), true),
             toggle_off: State::new(StateId::new(33), false),
             sheet_shown: State::new(StateId::new(36), false),
@@ -1294,8 +1657,11 @@ impl WidgetFactory {
             ),
             cards: State::new(StateId::new(42), CARDS.to_vec()),
             dragged_card: State::new(StateId::new(43), None),
-            dropped: State::new(StateId::new(49), Dropped::default()),
-            notified: State::new(StateId::new(50), String::new()),
+            dropped: State::new(StateId::new(67), Dropped::default()),
+            square_at: State::new(StateId::new(126), Offset::new(0.0, 0.0)),
+            square_before: State::new(StateId::new(127), Offset::new(0.0, 0.0)),
+            square_marked: State::new(StateId::new(128), false),
+            notified: State::new(StateId::new(68), String::new()),
             order: State::new(
                 StateId::new(44),
                 Order {
@@ -1331,6 +1697,7 @@ impl WidgetFactory {
             places: State::new(StateId::new(65), vec!["Earth", "Moon"]),
             open_places: State::new(StateId::new(63), BTreeSet::from(["Earth", "Europe"])),
             place: State::new(StateId::new(64), Some("Lisbon")),
+            text_size: State::new(scarlet_ui::state::generate_state_id(), 1),
             text_value: State::new(StateId::new(22), String::from("Factory text field")),
             selected: State::new(StateId::new(23), 1usize),
             study_count: State::new(StateId::new(30), 0),
@@ -1349,6 +1716,7 @@ impl WidgetFactory {
             ),
             text_selection: State::new(StateId::new(25), TextSelection::collapsed(0)),
             system: SystemPanel::new(),
+            samples: Samples::new(),
             cube_canvas: SgfxCanvasHandle::new(),
             cube_frame: State::new(StateId::new(26), cube_frame(0, 0.0, Arc::clone(&cube_mesh))),
             cube_mesh,
@@ -1635,6 +2003,7 @@ impl WidgetFactory {
             hstack![
                 Toggle::new(self.toggle_off.clone()).accessibility_label("First toggle"),
                 Text::new(if self.toggle_off.get() { "On" } else { "Off" })
+                    .reserve_width_for(["Off", "On"])
                     .text_style(TextStyle::Callout)
                     .tone(TextTone::Secondary),
             ]
@@ -1643,6 +2012,7 @@ impl WidgetFactory {
             hstack![
                 Toggle::new(self.toggle_on.clone()).accessibility_label("Second toggle"),
                 Text::new(if self.toggle_on.get() { "On" } else { "Off" })
+                    .reserve_width_for(["Off", "On"])
                     .text_style(TextStyle::Callout)
                     .tone(TextTone::Secondary),
             ]
@@ -1680,6 +2050,43 @@ impl WidgetFactory {
         ]
         .spacing(16.0)
         .alignment(Alignment::Leading)
+    }
+
+    fn knobs(&self) -> impl View + Clone + use<> {
+        let knob = |enabled| LevelKnob {
+            level: self.level.clone(),
+            enabled,
+        };
+        hstack![knob(true), knob(false)].spacing(16.0)
+    }
+
+    fn styled_buttons(&self) -> impl View + Clone + use<> {
+        hstack![
+            Button::new("Play")
+                .icon(Icon::PlayerPlay)
+                .icon_size(IconSize::Small)
+                .icon_style(IconStyle::filled())
+                .button_style(FlatButton::Filled),
+            hstack![Button::new("Shuffle"), Button::new("Save").enabled(false)]
+                .spacing(2.0)
+                .button_style(FlatButton::Tinted),
+        ]
+        .spacing(2.0)
+        // Room for the focus ring stands out to the left.
+        .offset(-4.0, 0.0)
+    }
+
+    fn styled_toggles(&self) -> impl View + Clone + use<> {
+        let toggle = Toggle::new(self.check_switch.clone());
+        hstack![
+            toggle.clone().accessibility_label("Own style"),
+            toggle
+                .enabled(false)
+                .accessibility_label("Own style, disabled"),
+        ]
+        .spacing(8.0)
+        .offset(-4.0, 0.0)
+        .toggle_style(CheckSwitch)
     }
 
     fn badges(&self) -> impl View + Clone + use<> {
@@ -2065,6 +2472,7 @@ impl WidgetFactory {
                 "Saved {} times. Save again to change the real backdrop behind the glass.",
                 self.study_count.get()
             ))
+            .monospaced_digits()
             .text_style(TextStyle::Callout)
             .tone(TextTone::Secondary),
             Divider::new().frame(width, 1.0),
@@ -2101,11 +2509,15 @@ impl WidgetFactory {
             Divider::new().frame(self.row_width(), 1.0),
             Text::new("Other controls").text_style(TextStyle::Headline),
             self.row("Button", self.button()),
+            self.more_controls(),
             self.row("Toggle", self.toggle()),
             self.row("Slider", self.slider()),
             self.row("ProgressView", self.progress()),
             self.row_top("Gauge", self.gauges()),
             self.row("Badge", self.badges()),
+            self.row("Custom knob", self.knobs()),
+            self.row("Custom button", self.styled_buttons()),
+            self.row("Custom toggle", self.styled_toggles()),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
@@ -2153,6 +2565,15 @@ impl WidgetFactory {
                 },
             ),
             self.row_top(
+                "Gestures",
+                MovableSquare {
+                    at: self.square_at.clone(),
+                    before: self.square_before.clone(),
+                    marked: self.square_marked.clone(),
+                    width: self.demo_width(320.0),
+                },
+            ),
+            self.row_top(
                 "Files from outside",
                 DropArea {
                     dropped: self.dropped.clone(),
@@ -2167,11 +2588,77 @@ impl WidgetFactory {
                 },
             ),
             self.row_top("Settings", NotificationSettings::new(&self.notifications)),
+            self.more_inputs(),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
         .padding(self.page_padding());
         self.scroll_page(content)
+    }
+
+    // These come before the other controls of the page: the browser test looks
+    // for the toggle at its end, where nothing else may move.
+    fn more_controls(&self) -> impl View + Clone + use<> {
+        let samples = &self.samples;
+        let width = self.demo_width(320.0);
+        vstack![
+            self.row("Spinner", Samples::spinners()),
+            self.row_top("Button styles", samples.button_styles()),
+            self.row("Toasts", samples.toasts()),
+            self.row("Popover styles", samples.popover_styles()),
+            self.row("Context menu", samples.context_menu(width)),
+            self.row("Hover", samples.hover(width)),
+        ]
+        .spacing(16.0)
+        .alignment(Alignment::Leading)
+    }
+
+    fn more_inputs(&self) -> impl View + Clone + use<> {
+        let samples = &self.samples;
+        let width = self.demo_width(320.0);
+        vstack![
+            self.row_top("Choices", samples.choices()),
+            self.row("Decimals", samples.decimals()),
+            self.row_top("Calendar", samples.calendar()),
+            self.row_top("Grid", samples.grid(self.demo_width(420.0))),
+            self.row_top("List with sections", samples.sections(width)),
+            self.row_top("TextView, code", samples.code(self.demo_width(420.0))),
+            self.row_top("Focus and keys", samples.board()),
+            self.row_top("Keyboard shortcut", samples.shortcut()),
+            self.row_top("File dialog", samples.file_dialogs(width)),
+        ]
+        .spacing(16.0)
+        .alignment(Alignment::Leading)
+    }
+
+    fn more_display(&self) -> impl View + Clone + use<> {
+        let samples = &self.samples;
+        let width = self.demo_width(320.0);
+        vstack![
+            self.row_top("TabView, simple", Samples::simple_tabs(width)),
+            self.row_top("TabPane", samples.tab_pane(width)),
+            self.row_top("ContentShell", Samples::shell(width)),
+            self.row_top("LazyVStack", Samples::lazy_stack(width)),
+            self.row_top("Scroll to a row", samples.scroll_to(width)),
+            self.row_top("FlowStack", Samples::tags(width)),
+            self.row_top("Own layout", samples.own_layout()),
+            self.row("GeometryReader", Samples::geometry_reader(width)),
+            self.row("Divider, vertical", Samples::vertical_dividers()),
+            self.row_top("Text options", Samples::text_options(width)),
+            self.row_top("TextGrid", samples.terminal()),
+            self.row_top("Image fit", Samples::image_fits()),
+            self.row_top("Image loading", Samples::image_loading()),
+            self.row_top("Clip", Samples::clips()),
+            self.row_top("Scale and rotation", samples.effects()),
+            self.row_top("Transition", samples.transitions()),
+            self.row_top("Animation", samples.curves(width)),
+            self.row_top("CanvasView", Samples::pixels()),
+            self.row_top("Elevation", Samples::elevations()),
+            self.row_top("Color schemes", samples.color_schemes()),
+            self.row_top("System colors", Samples::system_colors(width)),
+        ]
+        .spacing(16.0)
+        .alignment(Alignment::Leading)
     }
 
     fn icons(&self) -> impl View + Clone + use<> {
@@ -2314,6 +2801,12 @@ impl WidgetFactory {
                 self.row("Aspect ratio", Self::aspect_ratio()),
                 self.row("Rectangle", self.rectangle()),
                 self.row("Drawing", self.drawings()),
+                self.row(
+                    "Anchors",
+                    SizePicker {
+                        chosen: self.text_size.clone(),
+                    },
+                ),
                 self.row_top("SgfxCanvas", self.sgfx_cube()),
             ]
             .spacing(16.0)
@@ -2325,6 +2818,7 @@ impl WidgetFactory {
             self.row_top("ScrollView x", self.horizontal_scroll_view()),
             self.row_top("ScrollView y", self.vertical_scroll_view()),
             self.configurable_layouts(),
+            self.more_display(),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
@@ -2425,9 +2919,10 @@ impl View for WidgetFactory {
 impl Application for WidgetFactory {
     fn on_window_created(
         &mut self,
-        _: &scarlet_ui::WindowContext,
+        context: &scarlet_ui::WindowContext,
         window: &mut dyn scarlet_ui::platform::PlatformWindow,
     ) {
+        self.samples.set_window(context.window_id);
         let size = window.size();
         let safe = window.safe_area_insets();
         self.viewport.set(Size::new(
@@ -2995,9 +3490,11 @@ mod tests {
             {
                 return Some(Rect::new(origin, element.bounds().size));
             }
+            // The chrome comes after the page, which has a header as a sample.
             element
                 .children()
                 .iter()
+                .rev()
                 .find_map(|child| bounds::<T>(child.as_ref(), origin))
         }
         fn page_bounds(element: &dyn Element, parent: Point) -> Option<Rect> {
@@ -3309,12 +3806,42 @@ mod tests {
                 (
                     "Controls",
                     Box::new(app.controls_page()),
-                    &["Button", "Toggle", "Slider", "ProgressView"],
+                    &[
+                        "Button",
+                        "Spinner",
+                        "Button styles",
+                        "Toasts",
+                        "Popover styles",
+                        "Context menu",
+                        "Hover",
+                        "Toggle",
+                        "Slider",
+                        "ProgressView",
+                        "Gauge",
+                        "Badge",
+                        "Custom button",
+                        "Custom toggle",
+                    ],
                 ),
                 (
                     "Inputs",
                     Box::new(app.inputs_page()),
-                    &["TextField", "Select", "Slider", "TextView"],
+                    &[
+                        "TextField",
+                        "Select",
+                        "Slider",
+                        "TextView",
+                        "Settings",
+                        "Choices",
+                        "Decimals",
+                        "Calendar",
+                        "Grid",
+                        "List with sections",
+                        "TextView, code",
+                        "Focus and keys",
+                        "Keyboard shortcut",
+                        "File dialog",
+                    ],
                 ),
                 (
                     "Display",
@@ -3333,6 +3860,27 @@ mod tests {
                         "SplitView",
                         "Tab bar",
                         "TabView",
+                        "TabView, simple",
+                        "TabPane",
+                        "ContentShell",
+                        "LazyVStack",
+                        "Scroll to a row",
+                        "FlowStack",
+                        "Own layout",
+                        "GeometryReader",
+                        "Divider, vertical",
+                        "Text options",
+                        "TextGrid",
+                        "Image fit",
+                        "Image loading",
+                        "Clip",
+                        "Scale and rotation",
+                        "Transition",
+                        "Animation",
+                        "CanvasView",
+                        "Elevation",
+                        "Color schemes",
+                        "System colors",
                     ],
                 ),
             ];
@@ -4400,5 +4948,47 @@ mod tests {
                 assert_eq!(reset.enabled_value(), value != 0.42);
             }
         }
+    }
+
+    #[test]
+    fn a_level_knob_turns_in_whole_decibels_and_springs_back_to_none() {
+        let app = WidgetFactory::new();
+        let mut pipeline = scarlet_ui::pipeline::RenderingPipeline::new();
+        let row = vstack![hstack![app.knobs(), Spacer::new()], Spacer::new()];
+        let window = Window::new("Knobs", row).decorated(false).shadow(false);
+        pipeline.set_root(window.size(Size::new(300.0, 100.0)).create_element());
+        pipeline.layout_initial();
+        let mut drag = |x: f32, count| {
+            for event in [
+                MouseEvent::ButtonPressed {
+                    button: MouseButton::Left,
+                    x,
+                    y: 20.0,
+                    click_count: count,
+                },
+                // A quarter of the way.
+                MouseEvent::Moved { x, y: 50.0 },
+                MouseEvent::ButtonReleased {
+                    button: MouseButton::Left,
+                    x,
+                    y: 50.0,
+                    click_count: count,
+                },
+            ] {
+                pipeline.handle_event(&Event::Mouse(event));
+            }
+            app.level.get()
+        };
+        // 16.5 less, in whole steps.
+        assert_eq!(drag(20.0, 1), -28.0);
+        assert_eq!(drag(20.0, 2), 0.0);
+        // The second one is disabled.
+        assert_eq!(drag(134.0, 1), 0.0);
+        let tree = pipeline.accessibility_tree();
+        let texts: Vec<_> = (tree.nodes.iter())
+            .filter(|node| node.properties.label == "Level")
+            .map(|node| (&*node.properties.value, node.properties.disabled))
+            .collect();
+        assert_eq!(texts, [("0 dB", false), ("0 dB", true)]);
     }
 }

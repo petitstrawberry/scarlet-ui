@@ -6,6 +6,7 @@ use super::ViewTuple;
 use crate::element::{ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
+use crate::views::preference::content_of;
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -134,6 +135,10 @@ impl HStackRenderObject {
 fn is_container(element: &dyn Element) -> bool {
     let mut element = element;
     loop {
+        if let Some(content) = content_of(element) {
+            element = content;
+            continue;
+        }
         match element.children() {
             [] => return false,
             [only] => element = only.as_ref(),

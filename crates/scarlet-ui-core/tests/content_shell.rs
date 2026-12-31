@@ -21,6 +21,11 @@ fn shell(p: &RenderingPipeline) -> &dyn Element {
     p.element_tree().root().unwrap().children()[0].as_ref()
 }
 
+/// The scroll view of the page that a navigation view shows.
+fn scroll_view(navigation: &dyn Element) -> &dyn Element {
+    navigation.children()[0].children()[0].as_ref()
+}
+
 fn wheel(p: &mut RenderingPipeline, amount: f32) {
     p.handle_event(&Event::Mouse(MouseEvent::Moved { x: 150.0, y: 140.0 }));
     assert!(p.handle_event(&Event::Mouse(MouseEvent::Wheel {
@@ -155,9 +160,9 @@ fn floating_navigation_reserves_underlap_and_disabled_headers_remove_the_slot() 
             2,
             "disabled header has no child slot"
         );
-        let scroll = &navigation.children()[0];
+        let scroll = scroll_view(navigation.as_ref());
         assert_eq!(
-            scroll.bounds(),
+            navigation.children()[0].bounds(),
             if floating {
                 Rect::from_xywh(0., 0., 400., 300.)
             } else {
@@ -244,8 +249,12 @@ fn navigation_switches_custom_shared_and_hidden_headers_without_stacking_insets(
         p.render_for_present().unwrap();
         let navigation = &shell(&p).children()[0];
         assert_eq!(navigation.children().len(), if height > 0. { 3 } else { 2 });
-        let scroll = &navigation.children()[0];
-        assert_eq!(scroll.bounds(), Rect::from_xywh(0., 0., 400., 300.));
+        let scroll = scroll_view(navigation.as_ref());
+        assert_eq!(
+            navigation.children()[0].bounds(),
+            Rect::from_xywh(0., 0., 400., 300.)
+        );
+        assert_eq!(scroll.bounds().size, Size::new(400., 300.));
         assert_eq!(
             scroll.children()[0].position(),
             Point::new(96., if height > 0. { height + 16. } else { 8. })
@@ -266,7 +275,7 @@ fn navigation_switches_custom_shared_and_hidden_headers_without_stacking_insets(
         Rect::from_xywh(106., 28., 474., 40.)
     );
     assert_eq!(
-        navigation.children()[0].children()[0].position(),
+        scroll_view(navigation.as_ref()).children()[0].position(),
         Point::new(106., 76.)
     );
 }
@@ -327,7 +336,7 @@ fn live_header_extensions_relayout_in_both_presentations_preserving_scrolled_con
         p.render_for_present().unwrap();
         let nav = &shell(&p).children()[0];
         let content_id = nav.children()[0].id();
-        let scrolled_y = nav.children()[0].children()[0].position().y;
+        let scrolled_y = scroll_view(nav.as_ref()).children()[0].position().y;
         assert_eq!(nav.children()[1].bounds().size.height, 40.);
         for (is_expanded, height) in [(true, 72.), (false, 40.)] {
             expanded.set(is_expanded);
@@ -336,7 +345,7 @@ fn live_header_extensions_relayout_in_both_presentations_preserving_scrolled_con
             assert_eq!(nav.children()[1].bounds().size.height, height);
             assert_eq!(nav.children()[0].id(), content_id);
             assert_eq!(
-                nav.children()[0].children()[0].position().y,
+                scroll_view(nav.as_ref()).children()[0].position().y,
                 scrolled_y + height - 40.
             );
         }

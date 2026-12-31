@@ -29,6 +29,7 @@ pub(crate) use reconcile::{ChildSlot, Describing, release_removed, update_child,
 pub(crate) use render::ChildViews;
 pub use render::{RenderElement, RenderObject as ElementRenderObject, ScrollOffsetUpdate};
 pub(crate) use space::{Space, children_at, is_hit, point_for_children, subtree_transform};
+pub(crate) use tree::invalidate_layouts_below;
 pub use tree::{ElementTree, generate_element_id};
 pub use vstack::VStackElement;
 
