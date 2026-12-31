@@ -2056,9 +2056,11 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             self.selection_scroll_pending = false;
         }
         // A wheel gesture that this view leaves to another one does not end here.
+        // Showing the bar for one that moves nothing would go unnoticed: only a
+        // change that is returned below is painted.
         self.scrollbar_active = gesture_active
             && scrollable
-            && (direct_touch || offset_changed || old_scrollbar_active);
+            && (momentum_start || offset_changed || old_scrollbar_active);
         if let Event::Mouse(MouseEvent::Wheel {
             phase,
             source: ScrollSource::Trackpad | ScrollSource::Unknown | ScrollSource::Notches,
