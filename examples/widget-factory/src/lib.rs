@@ -1,6 +1,7 @@
 //! Browser entry point for the unchanged native Widget Factory showcase.
 #![cfg(target_arch = "wasm32")]
 mod factory;
+use scarlet_ui::graphics::{FontStack, FontVariant, set_default_font_variant};
 use wasm_bindgen::{JsCast, prelude::*};
 
 thread_local! {
@@ -37,6 +38,12 @@ async fn start_app<A: scarlet_ui::Application + scarlet_ui::View>(
         "../../web-counter/assets/DejaVuSans.ttf"
     ))
     .map_err(|_| JsValue::from_str("Invalid embedded font"))?;
+    // Without this one, code and terminals would have the letters of the other.
+    let monospaced = FontStack::new(include_bytes!(
+        "../../animation-lab/assets/DejaVuSansMono.ttf"
+    ))
+    .map_err(|_| JsValue::from_str("Invalid embedded font"))?;
+    set_default_font_variant(FontVariant::new().monospaced(), monospaced);
     let canvas = web_sys::window()
         .and_then(|window| window.document())
         .and_then(|document| document.get_element_by_id("ui"))
