@@ -110,7 +110,8 @@ The events of `ScrollSource::Wheel` have 60 for a notch instead of 32, and
 `ScrollView` multiplies them by 1 instead of 0.25 unless told otherwise. So where an
 application sets `wheel_sensitivity` or `wheel_scale`, the same number goes almost
 twice as far with a wheel. Touchpads and distances in pixels from browsers move by
-the same as before.
+the same as before. Only X11 and Windows do not tell touchpads from wheels, so there
+touchpads go further as well.
 
 - If it was there to make the wheel faster, remove it.
 - If the wheel is to move as far as before, multiply it by 32 / 60. This makes
