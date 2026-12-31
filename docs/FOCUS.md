@@ -59,7 +59,7 @@ impl SignIn {
 let form = SignIn::default();
 let view = form.body();
 form.submit();
-assert_eq!(form.focus.get(), Some(Field::Name));
+assert!(form.focus.is(&Field::Name));
 ```
 
 The value is always right, also when a person moves the focus. `None` means that
