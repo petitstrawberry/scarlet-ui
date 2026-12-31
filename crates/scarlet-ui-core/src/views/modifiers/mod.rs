@@ -13,6 +13,7 @@ mod clip;
 mod events;
 mod frame;
 mod geometry;
+mod gesture;
 mod keyboard_shortcut;
 mod layout_value;
 mod lifecycle;
@@ -42,6 +43,7 @@ pub use events::{
 };
 pub use frame::{Frame, FrameRenderObject};
 pub use geometry::{OnGeometryChange, OnGeometryChangeRenderObject};
+pub use gesture::GestureView;
 pub use keyboard_shortcut::KeyboardShortcut;
 pub(crate) use keyboard_shortcut::for_each_shortcut;
 pub use layout_value::LayoutValue;

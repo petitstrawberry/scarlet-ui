@@ -756,9 +756,55 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// The gestures that this takes part in.
+    #[doc(hidden)]
+    fn gestures(&self) -> &[crate::event::GestureSpec] {
+        &[]
+    }
+
+    /// A gesture was recognized. Its points are in the coordinates of this
+    /// object. Returns whether it was used.
+    #[doc(hidden)]
+    fn handle_gesture(&mut self, _gesture: &crate::event::GestureInput) -> bool {
+        false
+    }
+
     /// The element has left the tree for good.
     #[doc(hidden)]
     fn unmounted(&mut self) {}
+
+    /// Whether input has changed something that the content is described from.
+    /// Asking forgets it.
+    #[doc(hidden)]
+    fn takes_rebuild(&mut self) -> bool {
+        false
+    }
+
+    /// Whether this describes itself and its content to assistive technology,
+    /// which then does not hear of the content.
+    #[doc(hidden)]
+    fn speaks_for_content(&self) -> bool {
+        false
+    }
+
+    /// Whether the pointer can hit this and its content at `point`, which is in
+    /// the coordinates of this object. Elsewhere it reaches what is behind.
+    #[doc(hidden)]
+    fn accepts_point(&self, _point: Point) -> bool {
+        true
+    }
+
+    /// How long a press lasts before it repeats, and how often it does then.
+    #[doc(hidden)]
+    fn press_repeat(&self) -> Option<(core::time::Duration, core::time::Duration)> {
+        None
+    }
+
+    /// Act once more for a press that lasts. Returns whether anything happened.
+    #[doc(hidden)]
+    fn repeat_press(&self) -> bool {
+        false
+    }
 
     /// Layout this RenderObject and its children
     ///
@@ -902,22 +948,25 @@ struct Move {
 }
 
 /// Where an element takes the views of its children from.
-pub(crate) enum ChildViews<V> {
+pub(crate) enum ChildViews<V, R> {
     /// They are made from the view.
     Built(fn(&V) -> Vec<Box<dyn View>>),
     /// The view holds the only one.
     Content(fn(&V) -> &dyn View),
     /// The view holds them.
     List(fn(&V) -> Vec<ViewRef<'_>>),
+    /// The only one is made from the view and what its render object knows,
+    /// such as where the pointer is. See [`RenderObject::takes_rebuild`].
+    Interactive(fn(&V, &R) -> Box<dyn View>),
 }
 
-impl<V> Clone for ChildViews<V> {
+impl<V, R> Clone for ChildViews<V, R> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<V> Copy for ChildViews<V> {}
+impl<V, R> Copy for ChildViews<V, R> {}
 
 /// Until when an answer about what is below an element holds.
 #[derive(Clone, Copy, PartialEq)]
@@ -964,7 +1013,7 @@ pub struct RenderElement<V: View + Clone, R: RenderObject> {
     activation_key: Option<crate::event::KeyCode>,
     render_object_builder: Option<fn(&V) -> R>,
     render_object_updater: Option<fn(&mut R, &V) -> UpdateResult>,
-    child_views: Option<ChildViews<V>>,
+    child_views: Option<ChildViews<V, R>>,
     /// What surrounds the view, for when it rebuilds on its own.
     environment: crate::environment::Values,
 }
@@ -983,6 +1032,13 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             ScrollOffsetUpdate::NeedsPaint | ScrollOffsetUpdate::None => {
                 crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id)
             }
+        }
+    }
+
+    /// Describe the content again if input has changed what it follows from.
+    fn follow_input(&mut self) {
+        if self.render_object.takes_rebuild() {
+            crate::pipeline::mark_element_dirty(self.pipeline_id, self.id);
         }
     }
 
@@ -1260,7 +1316,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         view: V,
         render_object_builder: fn(&V) -> R,
         render_object_updater: Option<fn(&mut R, &V) -> UpdateResult>,
-        child_views: ChildViews<V>,
+        child_views: ChildViews<V, R>,
     ) -> Self {
         let render_object = render_object_builder(&view);
         let create = |children: &mut dyn Iterator<Item = &dyn View>| {
@@ -1278,6 +1334,9 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             ChildViews::Built(build) => create(&mut build(&view).iter().map(|view| view.as_ref())),
             ChildViews::Content(content) => create(&mut core::iter::once(content(&view))),
             ChildViews::List(list) => create(&mut list(&view).iter().map(|view| &**view)),
+            ChildViews::Interactive(build) => {
+                create(&mut core::iter::once(build(&view, &render_object).as_ref()))
+            }
         };
         Self {
             id: ElementId::generate(),
@@ -1623,7 +1682,10 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         if !changed || !self.mounted {
             return changed;
         }
-        if self.render_object.update_needs_layout() {
+        if self.render_object.owns_child_viewport() {
+            // Only the content of a scroll view moved.
+            self.show_scroll_offset();
+        } else if self.render_object.update_needs_layout() {
             crate::pipeline::mark_element_needs_layout(self.pipeline_id, self.id);
         } else {
             match self
@@ -1698,7 +1760,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
         let transaction = self
             .render_object
             .child_update_transaction(crate::animation::current_transaction());
-        let (view, children) = (&self.view, &mut self.children);
+        let (view, object) = (&self.view, &self.render_object);
+        let children = &mut self.children;
         let children_follow = &mut self.children_follow;
         let mut update = |views: &[ViewRef<'_>]| {
             let result = crate::animation::with_transaction(transaction, || {
@@ -1719,6 +1782,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
             }
             ChildViews::Content(content) => update(&[ViewRef::Borrowed(content(view))]),
             ChildViews::List(list) => update(&list(view)),
+            ChildViews::Interactive(build) => update(&[ViewRef::Owned(build(view, object))]),
         }
     }
 }
@@ -2153,6 +2217,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             // The others show every focus, or leave it to the application.
             let changed =
                 self.render_object.has_focus() && self.render_object.focus_changed(true, shown);
+            self.follow_input();
             if changed {
                 crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
             }
@@ -2606,6 +2671,7 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         {
             return false;
         }
+        self.follow_input();
         self.sync_visual_animation();
         if action.required() == crate::accessibility::AccessibilityActions::SCROLL {
             self.show_scroll_offset();
@@ -2752,8 +2818,20 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         let scope = self.environment.enter_for_motion();
         let handled = self.take_event(event, phase);
         drop(scope);
+        self.follow_input();
         // What it did may have set something in motion.
         self.sync_visual_animation();
+        handled
+    }
+
+    fn handle_gesture(&mut self, gesture: &crate::event::GestureInput) -> bool {
+        let scope = self.environment.enter_for_motion();
+        let handled = self.render_object.handle_gesture(gesture);
+        drop(scope);
+        self.follow_input();
+        if handled {
+            self.sync_visual_animation();
+        }
         handled
     }
 
@@ -2763,11 +2841,12 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             .downcast_ref::<crate::views::Button>()
             .filter(|button| button.is_enabled())
             .and_then(crate::views::Button::press_repeat_timing)
+            .or_else(|| self.render_object.press_repeat())
     }
 
     fn invoke_press_repeat(&self) -> bool {
         let Some(button) = self.view.as_any().downcast_ref::<crate::views::Button>() else {
-            return false;
+            return self.render_object.repeat_press();
         };
         if !button.is_enabled() || button.press_repeat_timing().is_none() {
             return false;

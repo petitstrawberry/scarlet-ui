@@ -6,16 +6,17 @@ use alloc::vec::Vec;
 
 mod dispatcher;
 mod gamepad;
-mod gesture;
 mod shortcut;
 mod touch;
 pub use gamepad::{GamepadButton, GamepadEvent};
 
-pub use dispatcher::{EventDispatcher, HitResult, Phase};
-pub use gesture::{
-    DragGestureRecognizer, Gesture, GestureManager, GestureRecognizer, LongPressGestureRecognizer,
-    TapGestureRecognizer,
+pub(crate) use dispatcher::WHEEL_DIRECTION_DISTANCE;
+pub use dispatcher::{
+    DragEvent, DragGesture, LongPressEvent, LongPressGesture, PointerKind, TapEvent,
 };
+pub use dispatcher::{EventDispatcher, HitResult, Phase, wheel_gesture_begins};
+#[doc(hidden)]
+pub use dispatcher::{GestureInput, GestureSpec};
 pub(crate) use shortcut::Registration;
 pub use shortcut::{Shortcut, shortcut_is_registered};
 pub use touch::{
@@ -258,6 +259,11 @@ pub enum MouseEvent {
     /// Positive deltas move the content right/down. Platform input policy
     /// applies the user's scroll-direction preference before delivery, and
     /// ScarletUI adapters preserve that normalized direction.
+    ///
+    /// Events of [`ScrollSource::Unknown`] and [`ScrollSource::Notches`] can all be
+    /// [`WheelPhase::Moved`]. A pause between them ends a gesture then. A platform
+    /// that knows when they happened can send the first of a gesture as
+    /// [`WheelPhase::Started`], and has to do so for each gesture from then on.
     Wheel {
         delta_x: f32,
         delta_y: f32,
@@ -290,7 +296,15 @@ pub enum ScrollSource {
     Trackpad,
     /// A platform source that could not be classified.
     Unknown,
+    /// Whole notches of a wheel that the platform reports as the distance to
+    /// scroll, as browsers do. A scroll view glides there instead of jumping.
+    /// Anything that can also be a touchpad is [`Self::Unknown`].
+    Notches,
 }
+
+/// How far one line of a wheel is in the events of [`ScrollSource::Wheel`].
+#[doc(hidden)]
+pub const WHEEL_LINE: f32 = 32.0;
 
 impl ScrollSource {
     /// Returns whether this source should keep a single scroll transaction target.

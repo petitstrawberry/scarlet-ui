@@ -82,8 +82,9 @@ pub use canvas::{CanvasEventHandler, CanvasRenderCallback, CanvasRenderObject, C
 pub use content_shell::ContentShell;
 pub use controls::{
     Calendar, CalendarFormat, Checkbox, ColorPicker, Date, DatePicker, DateTime, DateTimePicker,
-    DisclosureGroup, Gauge, GaugeStyle, Picker, PickerStyle, RangeSlider, Spinner, StepValue,
-    Stepper, Time, TimeFormat, TimePicker,
+    DisclosureGroup, DragMapping, EditPhase, Gauge, GaugeStyle, Picker, PickerStyle, RangeSlider,
+    Spinner, StepValue, Stepper, Time, TimeFormat, TimePicker, ValueControl, ValueControlState,
+    ValueKey,
 };
 pub use divider::{Divider, DividerOrientation, DividerRenderObject};
 pub use drag_drop::{DraggableView, DropDestinationView};
