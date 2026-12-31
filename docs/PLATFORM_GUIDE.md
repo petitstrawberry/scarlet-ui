@@ -126,9 +126,21 @@ failed request to repeat, is reported by `has_pending_work`.
 A platform with an event loop of its own takes the callback of
 `ApplicationRunner::into_tick`. The callback returns how long nothing is due:
 zero if the next frame is wanted, and `Duration::MAX` if only an event or the
-waker can change anything.
+waker can change anything. A backend that runs such a loop itself does it in
+`PlatformBackend::run_event_loop`, whose callback returns the same.
 
-The browser backend works this way. A page asks for animation frames only while
+The desktop backend works this way. Its loop waits for the system without a limit
+when nothing is due, and exactly until the next timer otherwise. When you add
+something to it that no event of a window announces, call `wake_application`, or
+tell the time in `due_at` if it waits for one. `has_pending_work` keeps the loop
+going round about every 16 ms, for what can only be found by asking: files that
+are dragged over a window, and a screen reader that is just connecting. On macOS
+open dialogs are asked in this way too, and the loop goes round once more before it
+rests. On X11 it looks a few times in the second after a frame. A host that calls
+`into_tick` with this backend has no waker, because it cannot wait for the events,
+and is asked back every 16 ms.
+
+The browser backend does the same. A page asks for animation frames only while
 something changes, starts one timeout when only a timer is due, and does neither
 when nothing is. Input, a changed size, scale or safe area, and everything that
 calls the waker ask for the next frame. A page built with shared memory for

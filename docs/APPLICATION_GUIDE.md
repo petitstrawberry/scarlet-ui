@@ -135,8 +135,9 @@ std::thread::spawn(move || {
 
 `Application::on_window_sync` runs for each window in every cycle. After
 changing something it reads that is not a `State`, or when it has to repeat a
-failed window request, call `wake_application()`. In a browser this is needed
-after changing such data in a JavaScript callback or a future, too.
+failed window request, call `wake_application()`. No other cycle may come until
+the next event. In a browser this is needed after changing such data in a
+JavaScript callback or a future, too.
 
 ### Replacing `on_idle`
 

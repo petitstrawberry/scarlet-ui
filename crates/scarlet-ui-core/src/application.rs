@@ -431,9 +431,10 @@ impl ApplicationRunner {
 
         let mut state = RunnerLoopState::new();
         state.applied_preferences = preferences;
-        let driven = self
-            .backend
-            .run_event_loop(&mut |backend| Self::run_cycle(backend, app, &mut slots, &mut state))?;
+        let driven = self.backend.run_event_loop(&mut |backend| {
+            let delay = Self::run_cycle(backend, app, &mut slots, &mut state)?;
+            Ok(delay.map(|delay| state.rest().unwrap_or(delay)))
+        })?;
         if driven {
             return Ok(());
         }
@@ -479,13 +480,13 @@ impl ApplicationRunner {
             }
             let result = Self::run_cycle(self.backend.as_mut(), &mut app, &mut slots, &mut state);
             finished = !matches!(result, Ok(Some(_)));
-            if finished || state.parked.is_none() {
+            let Some(rest) = state.rest() else {
                 return result;
-            }
+            };
             if slots.iter().any(WindowSlot::wants_frame) {
                 return Ok(Some(Duration::ZERO));
             }
-            Ok(Some(crate::schedule::next_due().unwrap_or(Duration::MAX)))
+            Ok(Some(rest))
         })
     }
 
@@ -1005,6 +1006,14 @@ impl RunnerLoopState {
             activity: crate::activity::generation().wrapping_sub(1),
             parked: None,
         }
+    }
+
+    /// How long nothing is due, if the last cycle left a runner that is woken for
+    /// everything else.
+    fn rest(&self) -> Option<Duration> {
+        self.parked.as_ref()?;
+        let due = crate::schedule::next_due();
+        Some(due.map_or(Duration::MAX, |due| due.max(MIN_TIMER_WAIT)))
     }
 
     /// Waker of the window that the loop waits on, unless that window has been
@@ -2668,6 +2677,8 @@ mod tests {
         applied_resizes: [Vec<(u32, u32)>; 2],
         native_drive: bool,
         native_ticks: usize,
+        /// What the last tick told the native loop.
+        native_delay: Option<Duration>,
         in_native_tick: bool,
         native_created: Vec<usize>,
         wait_calls: usize,
@@ -2754,7 +2765,9 @@ mod tests {
                 self.probe.borrow_mut().in_native_tick = true;
                 let result = tick(self);
                 self.probe.borrow_mut().in_native_tick = false;
-                if result?.is_none() {
+                let delay = result?;
+                self.probe.borrow_mut().native_delay = delay;
+                if delay.is_none() {
                     return Ok(true);
                 }
             }
@@ -3330,6 +3343,32 @@ mod tests {
         for _ in 0..10 {
             assert!(unwakeable.cycle() <= PRESENT_INTERVAL);
         }
+    }
+
+    #[test]
+    fn a_native_loop_is_told_how_long_nothing_is_due() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        // The loop of the test gives up after some ticks.
+        let rest = || {
+            let mut app = IdleApp {
+                label: crate::state::State::new(StateId::new(8303), "one".into()),
+                presses: Rc::new(Cell::new(0)),
+                platform_waker: Rc::default(),
+            };
+            let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe {
+                native_drive: true,
+                ..EnvironmentRunnerProbe::default()
+            }));
+            let mut runner = menu_runtime_runner(probe.clone());
+            assert!(runner.run(&mut app).is_err());
+            probe.borrow().native_delay.unwrap()
+        };
+        assert_eq!(rest(), Duration::MAX);
+
+        let minute = Duration::from_secs(60);
+        let _timer = crate::after(minute, || {});
+        let wait = rest();
+        assert!(wait > PARKED_WAIT && wait <= minute, "{wait:?}");
     }
 
     #[test]
