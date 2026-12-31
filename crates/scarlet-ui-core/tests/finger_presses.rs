@@ -252,3 +252,35 @@ fn a_slider() {
     assert!(grown.contains(slider.center()), "{grown:?}");
     follows_a_finger(|| Slider::new(state(0.5)).frame_width(200.0), |_| at);
 }
+
+#[test]
+fn the_right_thumb_of_a_range_slider() {
+    let view = || RangeSlider::new(state(0.2), state(0.8)).frame_width(240.0);
+    for thumb in [0, 1] {
+        let at = |host: &Host| host.all(AccessibilityRole::Slider)[thumb].center();
+        let (rest, held) = follows_a_finger(view, at);
+        let host = Host::new(view());
+        let [this, other] = [
+            at(&host),
+            host.all(AccessibilityRole::Slider)[1 - thumb].center(),
+        ];
+        // The track between them gets darker, so look at the outer side.
+        let outside = |thumb: Point, side: f32| {
+            let grown = |at: &(usize, u32)| {
+                let x = (at.0 as u32 % WIDTH) as f32;
+                let y = (at.0 as u32 / WIDTH) as f32;
+                (x - thumb.x) * side > 0.0
+                    && (x - thumb.x).abs() < 20.0
+                    && (y - thumb.y).abs() > 8.5
+                    && (y - thumb.y).abs() < 11.0
+            };
+            let pixels = held.iter().copied().enumerate().filter(grown);
+            pixels
+                .filter(|(index, color)| rest[*index] != *color)
+                .count()
+        };
+        let side = if thumb == 0 { -1.0 } else { 1.0 };
+        assert!(outside(this, side) > 0, "thumb {thumb} grows");
+        assert_eq!(outside(other, -side), 0, "the other one stays");
+    }
+}
