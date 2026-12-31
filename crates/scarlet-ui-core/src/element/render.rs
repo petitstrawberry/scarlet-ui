@@ -3752,9 +3752,13 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         .render_object
                         .as_any_mut()
                         .downcast_mut::<crate::views::SliderRenderObject>()
-                    && render_object.end_touch_drag(*id)
                 {
-                    sync_slider_dragging(slider, render_object, self.pipeline_id, self.id);
+                    if render_object.release_touch(*id) {
+                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                    }
+                    if render_object.end_touch_drag(*id) {
+                        sync_slider_dragging(slider, render_object, self.pipeline_id, self.id);
+                    }
                 }
             }
             if self.render_object.handle_event(_event, _phase) {
@@ -3816,6 +3820,19 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         } else {
                             let is_tap = change.phase == crate::event::TouchPhase::Up;
                             select.release_touch(change.id, is_tap);
+                        }
+                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                        return false;
+                    }
+                    if let Some(slider) = self
+                        .render_object
+                        .as_any_mut()
+                        .downcast_mut::<crate::views::SliderRenderObject>()
+                    {
+                        if pressed {
+                            slider.press_touch(change.id);
+                        } else {
+                            slider.release_touch(change.id);
                         }
                         crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                         return false;

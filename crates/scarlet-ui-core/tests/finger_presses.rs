@@ -237,3 +237,18 @@ fn a_select() {
         assert_eq!(chosen.get(), 2);
     }
 }
+
+#[test]
+fn a_slider() {
+    let value = state(0.5);
+    let view = || Slider::new(value.clone()).frame_width(200.0);
+    let mut host = Host::new(view());
+    let slider = host.all(AccessibilityRole::Slider)[0];
+    let at = Point::new(slider.left() + 20.0, slider.center().y);
+    let held = host.finger(TouchPhase::Down, at);
+    assert_eq!(value.get(), 0.5, "the value waits");
+    let rest = host.finger(TouchPhase::Cancel, at);
+    let grown = difference(&held, &rest).expect("a finger shows");
+    assert!(grown.contains(slider.center()), "{grown:?}");
+    follows_a_finger(|| Slider::new(state(0.5)).frame_width(200.0), |_| at);
+}
