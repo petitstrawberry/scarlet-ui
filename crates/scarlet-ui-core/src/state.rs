@@ -13,9 +13,11 @@ use std::println;
 mod binding;
 #[cfg(test)]
 mod binding_tests;
+mod focus;
 
 pub use binding::Binding;
 use binding::{Access, Source};
+pub use focus::FocusState;
 
 /// Unique identifier for State instances
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]

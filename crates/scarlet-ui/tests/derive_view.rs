@@ -6,8 +6,8 @@ use scarlet_ui::element::{Element, LayoutConstraints};
 use scarlet_ui::event::{Event, MouseButton, MouseEvent, Phase};
 use scarlet_ui::views::SliderRenderObject;
 use scarlet_ui::{
-    Application, ComponentElement, Scene, SceneBuilder, Slider, State, Text, View, Window,
-    WindowGroup,
+    Application, ComponentElement, FocusState, Scene, SceneBuilder, Slider, State, Text, TextField,
+    View, ViewExt, Window, WindowGroup,
 };
 
 static CLONE_COUNT: AtomicUsize = AtomicUsize::new(0);
@@ -121,6 +121,41 @@ fn mounting_bodyless_derive_reports_configuration_error() {
         "expected a body configuration diagnostic, got: {stderr}"
     );
     assert!(!stderr.contains("stack overflow"));
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Field {
+    Name,
+    Password,
+}
+
+/// The form of `docs/FOCUS.md`, which needs no value but its states.
+#[derive(scarlet_ui_macros::View, Clone)]
+#[view(body = body)]
+struct SignIn {
+    name: State<String>,
+    focus: FocusState<Field>,
+    #[view(untracked)]
+    hidden: scarlet_ui::state::FocusState<Field>,
+}
+
+impl SignIn {
+    fn body(&self) -> impl View + Clone + 'static {
+        TextField::new(self.name.clone())
+            .focused(self.focus.on(Field::Name))
+            .focused(self.hidden.on(Field::Password))
+    }
+}
+
+#[test]
+fn a_focus_state_is_a_state_of_the_component() {
+    let form = SignIn::default();
+    assert_ne!(form.focus, form.hidden);
+    assert_ne!(form.focus.id(), form.hidden.id());
+    assert_eq!(form.focus, form.clone().focus);
+    // The name and the focus, but not what is marked as untracked.
+    assert_eq!(form.listenables().len(), 2);
+    let _element = form.create_element();
 }
 
 #[derive(scarlet_ui_macros::View, Clone)]

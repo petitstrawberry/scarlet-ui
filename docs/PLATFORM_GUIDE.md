@@ -123,6 +123,11 @@ seconds at a time. Everything the platform wants noticed must then end
 of the platform's own. Unfinished work that no event announces, such as a
 failed request to repeat, is reported by `has_pending_work`.
 
+For a text field that the application focuses, the runner calls
+`request_software_keyboard` right before `sync_text_input`. A platform for touch
+screens opens its keyboard then. The default does nothing, and the keyboard opens
+only as the platform decides by itself.
+
 A platform with an event loop of its own takes the callback of
 `ApplicationRunner::into_tick`. The callback returns how long nothing is due:
 zero if the next frame is wanted, and `Duration::MAX` if only an event or the
