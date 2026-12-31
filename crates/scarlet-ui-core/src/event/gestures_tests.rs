@@ -493,6 +493,39 @@ mod drag {
 }
 
 #[test]
+fn several_fingers_drag_without_allocating() {
+    let count = Rc::new(core::cell::Cell::new(0));
+    let view = || {
+        let moves = count.clone();
+        tile().on_drag_gesture(DragGesture::new(), move |_| moves.set(moves.get() + 1))
+    };
+    let mut host = Host::column(vec![Box::new(view()), Box::new(view())]);
+    host.touch(1, TouchPhase::Down, 20.0, 20.0);
+    host.touch(2, TouchPhase::Down, 20.0, 60.0);
+    host.touch(1, TouchPhase::Move, 40.0, 20.0);
+    host.touch(2, TouchPhase::Move, 40.0, 60.0);
+    let frames: Vec<_> = (0..100_u32)
+        .map(|step| {
+            let (now, x) = (host.now + 1 + u64::from(step), 41.0 + step as f32);
+            let change =
+                |id, y| TouchChange::new(0, now, now, id, TouchPhase::Move, x, y, None, None);
+            let changes = vec![change(1, 20.0), change(2, 60.0)];
+            Event::TouchFrame(TouchFrame::new(0, now, now, changes))
+        })
+        .collect();
+    host.pipeline.handle_event(&frames[0]);
+    count.set(0);
+    let work = measure_allocations(|| {
+        for frame in &frames[1..] {
+            host.pipeline.handle_event(frame);
+        }
+    });
+    assert_eq!(count.get(), 2 * 99);
+    assert_eq!(work.allocations, 0);
+    assert!(!host.pipeline.has_active_animation(), "nothing to wait for");
+}
+
+#[test]
 fn a_press_without_gestures_costs_no_memory() {
     let mut tree = ElementTree::new();
     tree.set_root(window(Button::new("Press").frame(300.0, 200.0)));

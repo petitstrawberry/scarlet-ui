@@ -141,6 +141,10 @@ impl EventDispatcher {
         contact: Option<TouchChange>,
     ) {
         self.drags.armed = None;
+        if contact.is_some() && self.drags.session.is_some() {
+            // One item at a time, however many fingers there are.
+            return;
+        }
         let Some(root) = element_tree.root() else {
             return;
         };
@@ -179,9 +183,11 @@ impl EventDispatcher {
         }
     }
 
-    /// The press has become something else.
-    pub(super) fn disarm_drag(&mut self) {
-        self.drags.armed = None;
+    /// The press of a finger, or of the mouse, has become something else.
+    pub(super) fn disarm_drag(&mut self, finger: Option<u64>) {
+        self.drags
+            .armed
+            .take_if(|armed| armed.contact.map(|(contact, _)| contact.id) == finger);
     }
 
     /// Give a drag, or a press that can become one, the event before anything
@@ -336,7 +342,7 @@ impl EventDispatcher {
         else {
             return;
         };
-        self.disarm_gestures();
+        self.disarm_gestures(armed.contact.map(|(contact, _)| contact.id));
         // What was pressed must neither act on the release nor look pressed.
         match armed.contact {
             None => {

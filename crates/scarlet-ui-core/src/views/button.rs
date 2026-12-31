@@ -706,7 +706,8 @@ impl ButtonRenderObject {
         if !self.focused {
             self.keyboard_pressed = false;
             self.keyboard_key = None;
-            self.pressed = Default::default();
+            // A finger holds it although another one has moved the focus.
+            self.pressed.set_mouse(false);
             self.react();
         }
     }

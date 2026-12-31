@@ -28,7 +28,8 @@ To move a view about, or to change a value by dragging, use a
   left button down. Until then the press is a click, and buttons and links
   inside the view keep working.
 - With a finger, the view lifts after a short rest, so that moving at once still
-  scrolls.
+  scrolls. Another finger that comes down in the meantime keeps it from lifting.
+  Afterwards other fingers can use the controls, but not lift a second view.
 - Controls that use the drag themselves, such as sliders, text fields, scroll
   bars and selectable text, keep it.
 - Letting go over a destination drops the value there. Anywhere else, or with

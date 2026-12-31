@@ -2,6 +2,10 @@
 //!
 //! Like a drag of `drag.rs`, a gesture belongs to the dispatcher. Its view may
 //! move, change or go away in the meantime.
+//!
+//! The mouse and each finger have a press and a drag of their own. A contact of
+//! `None` is the mouse. Which fingers have to do with each other is for the touch
+//! arena to say.
 
 use super::EventDispatcher;
 use super::drag::{distance, draggable, only_clicks};
@@ -188,15 +192,17 @@ pub enum GestureInput {
 
 #[derive(Default)]
 pub(super) struct Gestures {
-    /// What the present press can become. Keeps its allocation.
+    /// What the present presses can become. Keeps its allocation.
     armed: Vec<Armed>,
-    session: Option<Session>,
+    /// The drags that go on, at most one for each pointer and for each view.
+    sessions: Vec<Session>,
     /// The mouse button is still down after its gesture has ended, and what is
     /// left of the press has no effect.
     spent: bool,
     /// Who used the last release of the left button.
     pub(super) release_handler: Option<ElementId>,
-    last_tap: Option<LastTap>,
+    /// The last tap on each view that may still get another one.
+    last_taps: Vec<LastTap>,
 }
 
 /// The last tap of a finger. The platform counts clicks, but not taps.
@@ -227,6 +233,10 @@ impl Armed {
     fn local(&self, at: Point) -> Point {
         let (x, y) = EventDispatcher::localize_point(at.x, at.y, self.space);
         Point::new(x, y)
+    }
+
+    fn finger(&self) -> Option<u64> {
+        self.contact.map(|contact| contact.id)
     }
 
     fn pointer(&self) -> PointerKind {
@@ -293,8 +303,10 @@ impl EventDispatcher {
         contact: Option<TouchChange>,
         clicks: u8,
     ) {
+        let finger = contact.map(|contact| contact.id);
+        self.disarm_gestures(finger);
         let armed = &mut self.gestures.armed;
-        armed.clear();
+        let others = |armed: &Armed| armed.finger() != finger;
         let mut element = element_tree.root();
         for (depth, (id, space)) in path.iter().zip(spaces).enumerate() {
             let Some(current) = element.filter(|element| element.id() == *id) else {
@@ -304,15 +316,19 @@ impl EventDispatcher {
                 let specs = object.gestures();
                 // With a finger, the view lifts after a rest instead.
                 if contact.is_none() && draggable(current).is_some() {
-                    armed.retain(|armed| !matches!(armed.spec, GestureSpec::Drag(_)));
+                    armed.retain(|armed| {
+                        others(armed) || !matches!(armed.spec, GestureSpec::Drag(_))
+                    });
                 }
                 // The views around one that uses the press for itself only have
                 // what a press on a button leaves them.
                 if Some(*id) == handler && specs.is_empty() {
                     if only_clicks(current) {
-                        armed.retain(|armed| !matches!(armed.spec, GestureSpec::Tap { .. }));
+                        armed.retain(|armed| {
+                            others(armed) || !matches!(armed.spec, GestureSpec::Tap { .. })
+                        });
                     } else {
-                        armed.clear();
+                        armed.retain(others);
                     }
                 }
                 for spec in specs {
@@ -333,7 +349,9 @@ impl EventDispatcher {
                         clicks,
                     };
                     // The innermost one of each kind.
-                    match armed.iter_mut().find(|outer| same_kind(&outer.spec, spec)) {
+                    match (armed.iter_mut())
+                        .find(|outer| !others(outer) && same_kind(&outer.spec, spec))
+                    {
                         Some(outer) => *outer = new,
                         None => armed.push(new),
                     }
@@ -342,6 +360,16 @@ impl EventDispatcher {
             element = path
                 .get(depth + 1)
                 .and_then(|next| element_tree.child_on_path(current, depth, *next));
+        }
+        if contact.is_some() {
+            // Another finger already drags a view around the one below this.
+            let sessions = &self.gestures.sessions;
+            armed.retain(|armed| {
+                others(armed)
+                    || !sessions
+                        .iter()
+                        .any(|session| session.target == armed.target)
+            });
         }
         // One click acts before two of them do.
         armed.sort_unstable_by_key(|armed| match armed.spec {
@@ -366,19 +394,30 @@ impl EventDispatcher {
 
     /// The view `by` has a use of its own for the touch that has just begun, so
     /// that holding it means nothing to those around it.
-    pub(super) fn keep_touch(&mut self, element_tree: &ElementTree, by: ElementId) {
+    pub(super) fn keep_touch(&mut self, element_tree: &ElementTree, finger: u64, by: ElementId) {
         if self.gestures.armed.iter().any(Armed::is_long_press)
             && let Some(path) = element_tree.find_path_ids(by)
         {
             self.gestures.armed.retain(|armed| {
-                !armed.is_long_press() || armed.target == by || !path.contains(&armed.target)
+                armed.finger() != Some(finger)
+                    || !armed.is_long_press()
+                    || armed.target == by
+                    || !path.contains(&armed.target)
             });
         }
     }
 
-    /// The press has become something else.
-    pub(super) fn disarm_gestures(&mut self) {
-        self.gestures.armed.clear();
+    /// The press of a finger, or of the mouse, has become something else.
+    pub(super) fn disarm_gestures(&mut self, finger: Option<u64>) {
+        self.gestures.armed.retain(|armed| armed.finger() != finger);
+    }
+
+    /// The drag of a finger or of the mouse.
+    fn running(&self, finger: Option<u64>) -> Option<usize> {
+        self.gestures
+            .sessions
+            .iter()
+            .position(|session| session.contact == finger)
     }
 
     /// Give a running gesture, or a press that can become one, the event before
@@ -389,17 +428,13 @@ impl EventDispatcher {
         event: &Event,
     ) -> bool {
         let gestures = &self.gestures;
-        if gestures.armed.is_empty() && gestures.session.is_none() && !gestures.spent {
+        if gestures.armed.is_empty() && gestures.sessions.is_empty() && !gestures.spent {
             return false;
         }
         match event {
             Event::Mouse(event) if gestures.spent => self.use_up_press(element_tree, event),
             Event::Mouse(event) => {
-                if gestures
-                    .session
-                    .as_ref()
-                    .is_some_and(|session| session.contact.is_none())
-                {
+                if self.running(None).is_some() {
                     self.drag_with_mouse(element_tree, event)
                 } else {
                     self.follow_press(element_tree, event)
@@ -408,8 +443,9 @@ impl EventDispatcher {
             Event::Keyboard(KeyEvent::Pressed {
                 keycode: KeyCode::Escape,
                 ..
-            }) if gestures.session.is_some() => {
-                self.end_gesture(element_tree, GesturePhase::Cancelled);
+            }) if !gestures.sessions.is_empty() => {
+                // A key cannot tell which finger is meant.
+                self.cancel_sessions(element_tree);
                 // While the key is held down, it must not mean anything else.
                 self.held_choice = Some(KeyCode::Escape);
                 self.ignored_choice = self.held_choice;
@@ -425,7 +461,7 @@ impl EventDispatcher {
 
     /// What is left to do after everything else has seen the event.
     pub(super) fn finish_gesture(&mut self, element_tree: &mut ElementTree, event: &Event) {
-        if self.gestures.armed.is_empty() && self.gestures.session.is_none() {
+        if self.gestures.armed.is_empty() && self.gestures.sessions.is_empty() {
             return;
         }
         match event {
@@ -437,29 +473,27 @@ impl EventDispatcher {
             }) => {
                 let handler = self.gestures.release_handler;
                 self.finish_tap(element_tree, Point::new(*x, *y), None, handler);
-                self.gestures.armed.retain(|armed| armed.contact.is_some());
+                self.disarm_gestures(None);
             }
             Event::TouchFrame(frame) => {
                 for change in &frame.changes {
                     if matches!(change.phase, TouchPhase::Up | TouchPhase::Cancel) {
-                        self.disarm_contact(change.id);
+                        self.disarm_gestures(Some(change.id));
                     }
                 }
             }
             _ => {}
         }
-        if let Some(session) = &mut self.gestures.session
-            && session.modifiers != self.modifiers
-        {
-            session.modifiers = self.modifiers;
-            self.send_drag(element_tree, GesturePhase::Moved);
+        let mut index = 0;
+        while let Some(session) = self.gestures.sessions.get_mut(index) {
+            if session.modifiers != self.modifiers {
+                session.modifiers = self.modifiers;
+                if !self.send_drag(element_tree, index, GesturePhase::Moved) {
+                    continue;
+                }
+            }
+            index += 1;
         }
-    }
-
-    fn disarm_contact(&mut self, id: u64) {
-        self.gestures
-            .armed
-            .retain(|armed| armed.contact.is_none_or(|contact| contact.id != id));
     }
 
     /// A finger has tapped. `handler` is the view that has used the tap.
@@ -469,26 +503,21 @@ impl EventDispatcher {
         change: TouchChange,
         handler: Option<ElementId>,
     ) {
-        let first = self
-            .gestures
-            .armed
-            .iter()
-            .find(|armed| matches!(armed.spec, GestureSpec::Tap { .. }));
+        let first = self.gestures.armed.iter().find(|armed| {
+            armed.finger() == Some(change.id) && matches!(armed.spec, GestureSpec::Tap { .. })
+        });
         let Some(target) = first.map(|armed| armed.target) else {
             return;
         };
         let at = Point::new(change.x, change.y);
-        let count = self
-            .gestures
-            .last_tap
-            .as_ref()
-            .filter(|last| {
-                last.target == target
-                    && change.time_ns.saturating_sub(last.time_ns) <= TAPS_WITHIN_NS
-                    && distance(at, last.at) <= TAPS_SLOP
-            })
+        let last_taps = &mut self.gestures.last_taps;
+        last_taps.retain(|last| change.time_ns.saturating_sub(last.time_ns) <= TAPS_WITHIN_NS);
+        let last = last_taps.iter().position(|last| last.target == target);
+        let count = last
+            .map(|index| last_taps.swap_remove(index))
+            .filter(|last| distance(at, last.at) <= TAPS_SLOP)
             .map_or(1, |last| last.count.saturating_add(1));
-        self.gestures.last_tap = Some(LastTap {
+        last_taps.push(LastTap {
             target,
             at,
             time_ns: change.time_ns,
@@ -509,7 +538,7 @@ impl EventDispatcher {
         let id = touch.map(|(id, _)| id);
         let complete = |armed: &Armed| {
             let clicks = touch.map_or(armed.clicks, |(_, count)| count);
-            armed.contact.map(|contact| contact.id) == id
+            armed.finger() == id
                 && (id.is_some() || distance(at, armed.at) < CLICK_SLOP)
                 && matches!(armed.spec, GestureSpec::Tap { count } if clicks % count == 0)
         };
@@ -554,30 +583,35 @@ impl EventDispatcher {
         element_tree: &mut ElementTree,
         elapsed: Duration,
     ) -> bool {
-        let Some(armed) = self
-            .gestures
-            .armed
-            .iter_mut()
-            .find(|armed| armed.is_long_press())
-        else {
-            return false;
-        };
-        armed.held = armed.held.saturating_add(elapsed);
-        if !matches!(armed.spec, GestureSpec::LongPress(press) if armed.held >= press.minimum_duration)
-        {
-            return false;
+        for armed in &mut self.gestures.armed {
+            armed.held = armed.held.saturating_add(elapsed);
         }
-        let armed = *armed;
+        let mut pressed = false;
+        // Each one disarms at least itself.
+        while let Some(armed) = self.gestures.armed.iter().copied().find(|armed| {
+            matches!(armed.spec, GestureSpec::LongPress(press) if armed.held >= press.minimum_duration)
+        }) {
+            pressed |= self.press_long(element_tree, armed);
+        }
+        pressed
+    }
+
+    /// Returns whether its view still asks for it.
+    fn press_long(&mut self, element_tree: &mut ElementTree, armed: Armed) -> bool {
+        let finger = armed.finger();
         let asks = element_tree
             .find_element(armed.target)
             .and_then(|element| element.render_object())
             .is_some_and(|object| object.gestures().contains(&armed.spec));
         if !asks {
-            self.gestures.armed.retain(|armed| !armed.is_long_press());
+            self.gestures
+                .armed
+                .retain(|armed| armed.finger() != finger || !armed.is_long_press());
             return false;
         }
-        self.gestures.armed.clear();
-        self.disarm_drag();
+        self.disarm_view(armed.target);
+        self.disarm_gestures(finger);
+        self.disarm_drag(finger);
         self.release_press(element_tree, armed);
         self.gestures.spent |= armed.contact.is_none();
         self.hide_tooltip(element_tree);
@@ -645,22 +679,24 @@ impl EventDispatcher {
                 };
                 self.release_press(element_tree, armed);
                 self.begin_gesture(element_tree, armed);
-                self.move_gesture(element_tree, at);
+                self.move_gesture(element_tree, None, at);
                 return true;
             }
             MouseEvent::ButtonPressed { .. }
             | MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
                 ..
-            } => self.gestures.armed.retain(|armed| armed.contact.is_some()),
+            } => self.disarm_gestures(None),
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
                 ..
             } => self.gestures.release_handler = None,
             // What is below the pointer is no longer what was pressed.
-            MouseEvent::Wheel { .. } | MouseEvent::Exited { .. } => {
-                self.gestures.armed.retain(|armed| !armed.is_long_press())
-            }
+            MouseEvent::Wheel { .. } => self.gestures.armed.retain(|armed| !armed.is_long_press()),
+            MouseEvent::Exited { .. } => self
+                .gestures
+                .armed
+                .retain(|armed| armed.contact.is_some() || !armed.is_long_press()),
             _ => {}
         }
         false
@@ -696,7 +732,7 @@ impl EventDispatcher {
     fn drag_with_mouse(&mut self, element_tree: &mut ElementTree, event: &MouseEvent) -> bool {
         match event {
             MouseEvent::Moved { x, y } | MouseEvent::Entered { x, y } => {
-                self.move_gesture(element_tree, Point::new(*x, *y));
+                self.move_gesture(element_tree, None, Point::new(*x, *y));
                 true
             }
             MouseEvent::Exited { .. } => true,
@@ -707,8 +743,8 @@ impl EventDispatcher {
                 ..
             } => {
                 let at = Point::new(*x, *y);
-                self.move_gesture(element_tree, at);
-                self.end_gesture(element_tree, GesturePhase::Ended);
+                self.move_gesture(element_tree, None, at);
+                self.end_gesture(element_tree, None, GesturePhase::Ended);
                 self.gestures.spent = false;
                 self.hover_at(element_tree, at);
                 true
@@ -717,12 +753,12 @@ impl EventDispatcher {
                 button: MouseButton::Left,
                 ..
             } => {
-                self.end_gesture(element_tree, GesturePhase::Cancelled);
+                self.end_gesture(element_tree, None, GesturePhase::Cancelled);
                 self.gestures.spent = false;
                 true
             }
             MouseEvent::ButtonPressed { button, .. } => {
-                self.end_gesture(element_tree, GesturePhase::Cancelled);
+                self.end_gesture(element_tree, None, GesturePhase::Cancelled);
                 self.gestures.spent = *button != MouseButton::Left;
                 false
             }
@@ -737,36 +773,33 @@ impl EventDispatcher {
 
     /// What a finger does, before the views below it hear of it.
     pub(super) fn follow_touch(&mut self, element_tree: &mut ElementTree, change: TouchChange) {
-        if change.phase == TouchPhase::Down {
-            // Several fingers mean something else.
-            self.gestures.armed.retain(|armed| armed.contact.is_none());
-        }
+        let finger = Some(change.id);
         let at = Point::new(change.x, change.y);
-        if change.phase == TouchPhase::Move {
-            // Whether it is still a tap is for the touch arena to say.
-            self.gestures.armed.retain(|armed| {
-                armed.contact.is_none_or(|contact| contact.id != change.id)
-                    || stays_a_press(armed, at, f32::INFINITY)
-            });
-        }
-        let Some(contact) = self
-            .gestures
-            .session
-            .as_ref()
-            .and_then(|session| session.contact)
-        else {
-            return;
-        };
         match change.phase {
-            TouchPhase::Down => self.end_gesture(element_tree, GesturePhase::Cancelled),
-            _ if change.id != contact => {}
-            TouchPhase::Move => self.move_gesture(element_tree, at),
-            TouchPhase::Up => {
-                self.move_gesture(element_tree, at);
-                self.end_gesture(element_tree, GesturePhase::Ended);
+            // A finger that is down cannot come down again.
+            TouchPhase::Down => self.cancel_touch(element_tree, change.id),
+            TouchPhase::Move => {
+                // Whether it is still a tap is for the touch arena to say.
+                self.gestures.armed.retain(|armed| {
+                    armed.finger() != finger || stays_a_press(armed, at, f32::INFINITY)
+                });
+                self.move_gesture(element_tree, finger, at);
             }
-            TouchPhase::Cancel => self.end_gesture(element_tree, GesturePhase::Cancelled),
+            TouchPhase::Up => {
+                self.move_gesture(element_tree, finger, at);
+                self.end_gesture(element_tree, finger, GesturePhase::Ended);
+            }
+            TouchPhase::Cancel => {
+                self.end_gesture(element_tree, finger, GesturePhase::Cancelled);
+            }
         }
+    }
+
+    /// Another finger wants the same view, so this one drags, taps and holds
+    /// nothing any more.
+    pub(super) fn cancel_touch(&mut self, element_tree: &mut ElementTree, id: u64) {
+        self.end_gesture(element_tree, Some(id), GesturePhase::Cancelled);
+        self.disarm_gestures(Some(id));
     }
 
     /// The touch arena has decided that a finger on a view with a drag gesture
@@ -782,69 +815,101 @@ impl EventDispatcher {
             return;
         }
         let drag = self.gestures.armed.iter().copied().find(|armed| {
-            armed.contact.is_some_and(|contact| contact.id == id)
+            armed.finger() == Some(id)
                 && matches!(armed.spec, GestureSpec::Drag(drag)
                     if distance(at, armed.at) >= drag.minimum_distance)
         });
         if let Some(armed) = drag {
             self.begin_gesture(element_tree, armed);
-            self.move_gesture(element_tree, at);
+            self.move_gesture(element_tree, Some(id), at);
         }
     }
 
     fn begin_gesture(&mut self, element_tree: &mut ElementTree, armed: Armed) {
-        self.end_gesture(element_tree, GesturePhase::Cancelled);
-        self.gestures.armed.clear();
-        self.disarm_drag();
+        let finger = armed.finger();
+        while let Some(index) = (self.gestures.sessions.iter())
+            .position(|session| session.contact == finger || session.target == armed.target)
+        {
+            self.end_session(element_tree, index, GesturePhase::Cancelled);
+        }
+        self.disarm_view(armed.target);
+        self.disarm_gestures(finger);
+        self.disarm_drag(finger);
         self.hide_tooltip(element_tree);
-        self.gestures.session = Some(Session {
+        self.gestures.sessions.push(Session {
             target: armed.target,
             space: armed.space,
             size: armed.size,
             start: armed.at,
             last: armed.at,
             modifiers: self.modifiers,
-            contact: armed.contact.map(|contact| contact.id),
+            contact: finger,
             clicks: armed.clicks,
         });
-        self.send_drag(element_tree, GesturePhase::Started);
+        let index = self.gestures.sessions.len() - 1;
+        self.send_drag(element_tree, index, GesturePhase::Started);
     }
 
-    fn move_gesture(&mut self, element_tree: &mut ElementTree, at: Point) {
-        if let Some(session) = &mut self.gestures.session
-            && session.last != at
+    /// One pointer has made a gesture of a view, so no other one does.
+    fn disarm_view(&mut self, target: ElementId) {
+        self.gestures.armed.retain(|armed| armed.target != target);
+    }
+
+    fn move_gesture(&mut self, element_tree: &mut ElementTree, finger: Option<u64>, at: Point) {
+        if let Some(index) = self.running(finger)
+            && self.gestures.sessions[index].last != at
         {
-            session.last = at;
-            self.send_drag(element_tree, GesturePhase::Moved);
+            self.gestures.sessions[index].last = at;
+            self.send_drag(element_tree, index, GesturePhase::Moved);
         }
     }
 
-    /// End the drag that runs, if there is one.
-    fn end_gesture(&mut self, element_tree: &mut ElementTree, phase: GesturePhase) {
-        if self.gestures.session.is_some() {
-            self.send_drag(element_tree, phase);
+    /// End the drag of a pointer, if there is one.
+    fn end_gesture(
+        &mut self,
+        element_tree: &mut ElementTree,
+        finger: Option<u64>,
+        phase: GesturePhase,
+    ) {
+        if let Some(index) = self.running(finger) {
+            self.end_session(element_tree, index, phase);
         }
-        self.stop_session();
     }
 
-    /// Forget the drag. If it was one of the mouse, its button is still down.
-    fn stop_session(&mut self) {
-        if let Some(session) = self.gestures.session.take() {
-            self.gestures.spent |= session.contact.is_none();
+    fn end_session(&mut self, element_tree: &mut ElementTree, index: usize, phase: GesturePhase) {
+        if self.send_drag(element_tree, index, phase) {
+            self.stop_session(index);
+        }
+    }
+
+    /// Forget a drag. If it was one of the mouse, its button is still down.
+    fn stop_session(&mut self, index: usize) {
+        let session = self.gestures.sessions.remove(index);
+        self.gestures.spent |= session.contact.is_none();
+    }
+
+    fn cancel_sessions(&mut self, element_tree: &mut ElementTree) {
+        while !self.gestures.sessions.is_empty() {
+            self.end_session(element_tree, 0, GesturePhase::Cancelled);
         }
     }
 
     /// End all gestures without an effect, and do not wait for a release.
     pub(crate) fn cancel_gestures(&mut self, element_tree: &mut ElementTree) {
-        self.end_gesture(element_tree, GesturePhase::Cancelled);
+        self.cancel_sessions(element_tree);
         self.gestures.armed.clear();
         self.gestures.spent = false;
     }
 
-    fn send_drag(&mut self, element_tree: &mut ElementTree, phase: GesturePhase) {
-        let Some(session) = &self.gestures.session else {
-            return;
-        };
+    /// Returns whether the drag goes on as far as its view is concerned. If
+    /// not, it is forgotten.
+    fn send_drag(
+        &mut self,
+        element_tree: &mut ElementTree,
+        index: usize,
+        phase: GesturePhase,
+    ) -> bool {
+        let session = &self.gestures.sessions[index];
         let local = |at: Point| {
             let (x, y) = Self::localize_point(at.x, at.y, session.space);
             Point::new(x, y)
@@ -868,14 +933,15 @@ impl EventDispatcher {
             .is_some_and(|element| element.handle_gesture(&GestureInput::Drag(event)));
         if !used {
             // The view is gone or was disabled, and has told so itself.
-            self.stop_session();
+            self.stop_session(index);
         }
+        used
     }
 
     /// End the gestures of views that the last update has put out of reach: a
     /// view that is gone, that is on its way out, or that a modal now covers.
     pub(crate) fn forget_missing_gestures(&mut self, element_tree: &mut ElementTree) {
-        if self.gestures.armed.is_empty() && self.gestures.session.is_none() {
+        if self.gestures.armed.is_empty() && self.gestures.sessions.is_empty() {
             return;
         }
         let modal = self.modals.last().map(|(modal, _)| *modal);
@@ -883,14 +949,15 @@ impl EventDispatcher {
         let mut armed = core::mem::take(&mut self.gestures.armed);
         armed.retain(|armed| is_in_reach(element_tree, armed.target, modal, &mut path));
         self.gestures.armed = armed;
-        let missing =
-            self.gestures.session.as_ref().is_some_and(|session| {
-                !is_in_reach(element_tree, session.target, modal, &mut path)
-            });
-        self.hit_path_scratch = path;
-        if missing {
-            self.end_gesture(element_tree, GesturePhase::Cancelled);
+        let mut index = 0;
+        while let Some(session) = self.gestures.sessions.get(index) {
+            if is_in_reach(element_tree, session.target, modal, &mut path) {
+                index += 1;
+            } else {
+                self.end_session(element_tree, index, GesturePhase::Cancelled);
+            }
         }
+        self.hit_path_scratch = path;
     }
 }
 

@@ -101,7 +101,8 @@ let control = ValueControl::new(tempo, 20.0..=300.0)
 | `vertical_track(top, bottom)`, `horizontal_track(leading, trailing)` | The value is where the pointer is, with this much left out at the ends. A press or a tap sets it at once |
 
 `vertical(120.0)` is the default. A finger that moves in the other direction scrolls
-what is around the control.
+what is around the control. Several controls can be dragged at once, with
+[a finger each](GESTURES.md#several-fingers).
 
 For a track, `hit_area` can limit the control to a part of its space. The pointer
 reaches what is behind it elsewhere:
