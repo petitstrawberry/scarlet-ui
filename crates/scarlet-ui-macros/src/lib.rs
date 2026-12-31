@@ -39,8 +39,8 @@ use syn::{
 ///
 /// This macro generates:
 /// - `impl View for CounterApp` - collects listenables and creates ComponentElement when a body is specified
-/// - `impl Default for CounterApp` - gives every State the default value and an id of its own,
-///   if every field is a State
+/// - `impl Default for CounterApp` - gives every State its default value and an id of its own,
+///   if every field is a State or a FocusState
 ///
 /// A component can also take values from its parent, including a `Binding` to a
 /// state that the parent owns. It rebuilds when a bound value changes:
@@ -72,7 +72,8 @@ use syn::{
 ///
 /// Mark a field `#[view(untracked)]` when the component only hands it on, such
 /// as a state whose parts it binds. A change of it then rebuilds what uses it,
-/// but not the component:
+/// but not the component. The same holds for a `FocusState` that the body does
+/// not read:
 ///
 /// ```rust
 /// use scarlet_ui::{HStack, State, StateId, Toggle, View as _};
@@ -196,7 +197,7 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
         },
     };
 
-    // Parse struct fields to find State<T> and Binding<T> fields
+    // Parse struct fields to find State<T>, Binding<T> and FocusState<T> fields
     let no_fields = Fields::Unit;
     let fields = match &input.data {
         Data::Struct(DataStruct { fields, .. }) => fields,
@@ -206,7 +207,7 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
     for field in fields {
         match is_untracked(field) {
             Ok(true) => {}
-            Ok(false) if is_type(&field.ty, &["State", "Binding"]) => {
+            Ok(false) if is_type(&field.ty, &["State", "Binding", "FocusState"]) => {
                 listenable_fields.extend(field.ident.as_ref())
             }
             Ok(false) => {}
@@ -215,7 +216,7 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
     }
     let state_fields = extract_state_fields(fields);
 
-    // Generate code to collect State and Binding fields
+    // Generate code to collect them
     let collect_state_fields: std::vec::Vec<proc_macro2::TokenStream> = listenable_fields
         .iter()
         .map(|field_name| {
@@ -476,7 +477,7 @@ fn extract_state_fields(fields: &Fields) -> Punctuated<syn::Ident, syn::token::C
         for field in &named_fields.named {
             let field_name = field.ident.as_ref().unwrap();
 
-            if is_type(&field.ty, &["State"]) {
+            if is_type(&field.ty, &["State", "FocusState"]) {
                 state_fields.push(field_name.clone());
             }
         }
