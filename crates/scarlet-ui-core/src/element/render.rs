@@ -1870,7 +1870,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         let _environment = self.environment.enter_for_motion();
         if let Some(transition) = self.transition_mut() {
             transition.cancel_removal();
-            self.sync_visual_animation();
+            // Without an animation it is back at once.
+            let is_back = !self.render_object.has_visual_animation();
+            self.visual_animation_changed(is_back);
         } else if self.render_object.forwards_transitions()
             && let Some(child) = self.children.first_mut()
         {

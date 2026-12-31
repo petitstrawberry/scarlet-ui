@@ -495,6 +495,20 @@ struct Scope {
     /// State to restore, and the visible part of the scope.
     outer_scale: f32,
     visible: FloatRect,
+    /// Half-width of antialiased edges, in the scope's pixels.
+    fringe: f32,
+}
+
+/// Edges stay about one device pixel wide. Steps of two keep the shape cache
+/// warm while a scale animates. It depends only on the step around, so that a
+/// recording that is kept has the same edges as one drawn for this frame.
+fn fringe_inside(outer: f32, map: Affine) -> f32 {
+    let scale = map.mean_scale();
+    let mut fringe = 0.5;
+    while fringe < 16.0 && scale * fringe < 0.7 * outer {
+        fringe *= 2.0;
+    }
+    fringe
 }
 
 /// State of the innermost transform, for [`Tessellator::leave_transform`].
@@ -597,6 +611,7 @@ impl Tessellator {
             first_clip: self.clip_stack.len(),
             outer_scale: self.scale,
             visible: FloatRect::from_logical(visible, 1.0),
+            fringe: fringe_inside(self.fringe, map),
         });
         self.scale *= factor;
         self.update_fringe();
@@ -613,8 +628,9 @@ impl Tessellator {
             first_clip: self.clip_stack.len(),
             outer_scale: self.scale,
             visible: FloatRect::new(-EXTENT, -EXTENT, 2.0 * EXTENT, 2.0 * EXTENT),
+            fringe,
         });
-        self.fringe = fringe;
+        self.update_fringe();
     }
 
     /// The map of the only transform around the current space, if any.
@@ -669,18 +685,8 @@ impl Tessellator {
             .map_or(self.scale, |scope| scope.outer_scale)
     }
 
-    // Edges stay about one device pixel wide. Steps of two keep the shape
-    // cache warm while a scale animates.
     fn update_fringe(&mut self) {
-        let scale: f32 = self
-            .scopes
-            .iter()
-            .map(|scope| scope.map.mean_scale())
-            .product();
-        self.fringe = 0.5;
-        while self.fringe < 16.0 && scale * self.fringe < 0.35 {
-            self.fringe *= 2.0;
-        }
+        self.fringe = self.scopes.last().map_or(0.5, |scope| scope.fringe);
     }
 
     fn first_clip(&self) -> usize {
