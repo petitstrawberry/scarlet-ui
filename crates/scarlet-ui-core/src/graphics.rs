@@ -1836,10 +1836,11 @@ impl<'a> Canvas<'a> {
 
     fn scale_clip(&self, rect: Rect, corner_radius: f32) -> PhysicalClip {
         let scale = self.scale_milli as f32 / 1000.0;
-        let x0 = libm::floorf(rect.origin.x * scale);
-        let y0 = libm::floorf(rect.origin.y * scale);
-        let x1 = libm::ceilf((rect.origin.x + rect.size.width) * scale);
-        let y1 = libm::ceilf((rect.origin.y + rect.size.height) * scale);
+        let edge = |value: f32| crate::renderer::snap_edge(value * scale);
+        let x0 = libm::floorf(edge(rect.left()));
+        let y0 = libm::floorf(edge(rect.top()));
+        let x1 = libm::ceilf(edge(rect.right()));
+        let y1 = libm::ceilf(edge(rect.bottom()));
         PhysicalClip {
             rect: Rect::from_xywh(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0)),
             corner_radius: (corner_radius.max(0.0) * scale).max(0.0),
