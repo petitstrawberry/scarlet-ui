@@ -407,12 +407,19 @@ impl ElementRenderObject for CellsRenderObject {
         let line = palette.text_primary().with_opacity(0.14);
         let bounds = Rect::from_xywh(origin.x, origin.y, self.size.width, self.size.height);
         if let Some(end) = self.rows.first() {
+            // Only its upper corners are round, unless it is the only row.
             let title = Rect::from_xywh(origin.x, origin.y, self.size.width, *end);
-            ctx.fill_rounded_rect(title, 6.0, palette.text_primary().with_opacity(0.05));
+            let below = (self.size.height - end).clamp(0.0, 6.0);
+            let round = Rect::from_xywh(origin.x, origin.y, self.size.width, end + below);
+            ctx.push_clip(title);
+            ctx.fill_rounded_rect(round, 6.0, palette.text_primary().with_opacity(0.05));
+            ctx.pop_clip();
         }
         for end in self.rows.iter().rev().skip(1) {
             let y = libm::roundf(origin.y + end);
-            ctx.fill_rect(Rect::from_xywh(origin.x, y, self.size.width, 1.0), line);
+            // The outline is translucent, so a line across it would show.
+            let inside = (self.size.width - 2.0).max(0.0);
+            ctx.fill_rect(Rect::from_xywh(origin.x + 1.0, y, inside, 1.0), line);
         }
         ctx.stroke_rounded_rect(bounds, 6.0, 1.0, line);
         true
