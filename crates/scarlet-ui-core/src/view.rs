@@ -771,7 +771,7 @@ pub trait ViewExt: View {
     ///
     /// The mark covers the bounds of this view, so give it some padding first. It
     /// takes the clicks: the view needs no action of its own, and must contain
-    /// no control.
+    /// no control. `disabled` works around the mark, but not on one item alone.
     ///
     /// ```rust
     /// use scarlet_ui_core::prelude::*;
