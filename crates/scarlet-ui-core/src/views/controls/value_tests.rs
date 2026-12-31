@@ -24,10 +24,7 @@ fn at_top(view: impl View + Clone) -> impl View + Clone {
 
 fn move_to(host: &mut Host, at: Point) {
     let (x, y) = (at.x as i32, at.y as i32);
-    host.mouse(MouseEvent::Moved {
-        x: x as f32,
-        y: y as f32,
-    });
+    host.mouse(MouseEvent::Moved { x: x as f32, y: y as f32 });
 }
 
 fn beside(at: Point, x: f32, y: f32) -> Point {
@@ -287,8 +284,10 @@ fn only_the_picker_is_drawn_again_during_a_drag() {
     let mut step = |x: f32| {
         // Without the check of the whole picture, which draws everything.
         let at = beside(area.center(), x, 0.0);
-        host.pipeline
-            .handle_event(&Event::Mouse(MouseEvent::Moved { x: at.x, y: at.y }));
+        host.pipeline.handle_event(&Event::Mouse(MouseEvent::Moved {
+            x: at.x,
+            y: at.y,
+        }));
         host.pipeline.render_for_present().unwrap();
     };
     step(1.0);
