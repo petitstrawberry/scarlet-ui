@@ -7,6 +7,7 @@ use core::any::Any;
 use crate::element::{ComponentElement, Element};
 use crate::state::Listenable;
 use crate::view::{View, ViewKey};
+use crate::views::AnyView;
 
 /// A View wrapper carrying stable identity among sibling Views.
 #[derive(Clone)]
@@ -30,6 +31,13 @@ impl<V: View + Clone> Keyed<V> {
     pub fn content(&self) -> &V {
         &self.content
     }
+}
+
+/// The page at an index of a view that shows one page at a time. Two pages are
+/// never the same view, whatever their types are: neither the focus nor the
+/// scroll position of one goes to the other.
+pub(crate) fn page(index: usize, content: Box<dyn View>) -> Box<dyn View> {
+    Box::new(Keyed::new(AnyView::from(content), index.into()))
 }
 
 fn build_keyed_child<V>(view: &Keyed<V>) -> Box<dyn View>
