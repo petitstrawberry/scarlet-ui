@@ -389,6 +389,8 @@ struct WinitEventState {
     /// The place of the caret, if the system still knows it.
     ime_area: Option<(LogicalPosition<f32>, LogicalSize<f32>)>,
     wants_attention: bool,
+    /// Someone has asked the window for events since the loop last waited.
+    is_asked: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -521,6 +523,7 @@ impl WinitEventState {
             frame_settles_at: None,
             ime_area: None,
             wants_attention: false,
+            is_asked: false,
         }
     }
 
@@ -1057,10 +1060,15 @@ impl WinitSharedState {
         }
     }
 
-    /// When a window has something for the runner that no event will tell.
+    /// When a window has something for the runner that no event will tell. Events
+    /// of a window that nobody asks would keep the loop from ever waiting.
     fn due_at(&self, now: Instant) -> Option<Instant> {
         (self.windows.borrow().values())
-            .filter_map(|entry| entry.state.borrow().due_at(now))
+            .filter_map(|entry| {
+                let mut state = entry.state.borrow_mut();
+                let is_asked = core::mem::take(&mut state.is_asked);
+                state.due_at(now).filter(|_| is_asked)
+            })
             .min()
     }
 
@@ -2167,6 +2175,7 @@ impl PlatformWindow for WinitPlatformWindow {
     }
 
     fn poll_event(&mut self) -> Option<Event> {
+        self.state.borrow_mut().is_asked = true;
         #[cfg(target_os = "macos")]
         if let Some(link) = &self.display_link
             && link.pacing().take(Instant::now())
