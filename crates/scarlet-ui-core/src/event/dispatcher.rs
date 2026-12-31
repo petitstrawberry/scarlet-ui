@@ -1019,7 +1019,7 @@ impl EventDispatcher {
         let is_kept = |view: &ElementId| {
             self.touch_routes.iter().any(|route| {
                 route.id != id
-                    && self.touch_arena.is_dragging(route.id)
+                    && self.is_dragging_view(element_tree, route)
                     && (route.path.iter())
                         .take_while(|id| {
                             (route.claim.drag_owner).is_none_or(|(owner, _)| owner != **id)
@@ -1039,6 +1039,18 @@ impl EventDispatcher {
                     && is_kept(view)
             })
             .map_or(0, |index| index + 1)
+    }
+
+    /// Whether a contact drags something that is still there, and that has not
+    /// ended the drag.
+    fn is_dragging_view(&self, element_tree: &ElementTree, route: &TouchRoute) -> bool {
+        self.touch_arena.is_dragging(route.id)
+            && if route.drags_gesture {
+                self.drags_with(route.id)
+            } else {
+                (route.claim.drag_owner)
+                    .is_none_or(|(id, _)| element_tree.find_element(id).is_some())
+            }
     }
 
     fn remember_swiped(&mut self, element_tree: &mut ElementTree, id: ElementId) {
@@ -1106,7 +1118,7 @@ impl EventDispatcher {
     }
 
     /// The first views of the path, as many as are kept `still`, only hear of the
-    /// event on its way in.
+    /// event on its way in. That can be all of them.
     fn dispatch_touch_to_path(
         &mut self,
         element_tree: &mut ElementTree,
@@ -1144,6 +1156,7 @@ impl EventDispatcher {
             }
         }
         if let Some(id) = path.last()
+            && path.len() > still
             && let Some(element) = element_tree.element_mut_for_path(path)
             && element.handle_event(
                 &Self::localize_touch_event(event, *spaces.last().unwrap_or(&Space::WINDOW)),

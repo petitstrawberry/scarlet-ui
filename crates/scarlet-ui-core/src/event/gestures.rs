@@ -412,6 +412,11 @@ impl EventDispatcher {
         self.gestures.armed.retain(|armed| armed.finger() != finger);
     }
 
+    /// Whether a drag gesture of a finger goes on.
+    pub(super) fn drags_with(&self, id: u64) -> bool {
+        self.running(Some(id)).is_some()
+    }
+
     /// The drag of a finger or of the mouse.
     fn running(&self, finger: Option<u64>) -> Option<usize> {
         self.gestures

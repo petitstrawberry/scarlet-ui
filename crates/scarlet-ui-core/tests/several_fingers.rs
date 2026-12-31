@@ -766,3 +766,63 @@ fn two_fingers_on_one_item_do_not_lift_it() {
         assert_eq!(dropped.get(), fingers == 1);
     }
 }
+
+#[test]
+fn a_page_scrolls_again_once_the_control_is_gone() {
+    let log = Log::default();
+    let (a, step) = (state(0.5), state(0));
+    let control = fader(&a, "a", &log);
+    let content = VStack::new((
+        live(&step, move |step| match step {
+            0 => control.clone(),
+            _ => AnyView::new(tile()),
+        }),
+        long(),
+    ))
+    .spacing(0.0);
+    for escape in [false, true] {
+        step.set(0);
+        let mut host = Host::new(list(content.clone()).frame(100.0, 200.0));
+        host.touch(&[(1, Down, 50.0, 60.0)]);
+        host.touch(&[(1, Move, 50.0, 50.0)]);
+        if escape {
+            host.key(KeyCode::Escape);
+        } else {
+            step.set(1);
+            host.frame();
+        }
+        log.expect(&["a Started", "a Cancelled"]);
+        // The first finger still rests there.
+        host.touch(&[(2, Down, 50.0, 180.0)]);
+        host.touch(&[(2, Move, 50.0, 150.0)]);
+        assert_eq!(host.scrolled(), [30.0], "escape: {escape}");
+    }
+}
+
+#[test]
+fn a_list_at_its_end_stays_as_well() {
+    let log = Log::default();
+    let a = state(0.5);
+    let inner = VStack::new((fader(&a, "a", &log), long())).spacing(0.0);
+    let content = VStack::new((long(), list(inner).frame(100.0, 150.0), long())).spacing(0.0);
+    let mut host = Host::new(
+        ScrollView::new(AnyView::new(content))
+            .content_size(100.0, 2150.0)
+            .frame(100.0, 200.0),
+    );
+    // Bring the list into view.
+    host.touch(&[(9, Down, 50.0, 190.0)]);
+    host.touch(&[(9, Move, 50.0, -800.0)]);
+    host.now += 1000;
+    host.touch(&[(9, Up, 50.0, -800.0)]);
+    assert_eq!(host.scrolled(), [990.0, 0.0]);
+    // It cannot go further, so the page around it moves.
+    host.touch(&[(1, Down, 50.0, 140.0)]);
+    host.touch(&[(1, Move, 50.0, 150.0)]);
+    assert_eq!(host.scrolled(), [980.0, 0.0]);
+    host.touch(&[(2, Down, 50.0, 80.0)]);
+    host.touch(&[(2, Move, 50.0, 60.0)]);
+    log.expect(&["a Started"]);
+    host.touch(&[(1, Move, 50.0, 100.0)]);
+    assert_eq!(host.scrolled()[1], 0.0, "a finger drags a control in it");
+}
