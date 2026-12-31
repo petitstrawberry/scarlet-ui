@@ -797,6 +797,31 @@ mod press {
     }
 
     #[test]
+    fn another_preview_gets_no_light() {
+        for reduced in [false, true] {
+            let round = || {
+                Rectangle::new()
+                    .fill(BLUE)
+                    .corner_radius(20.0)
+                    .frame(100.0, 40.0)
+            };
+            let mut host = card(
+                tile(RED)
+                    .draggable(1_u32)
+                    .drag_preview(round)
+                    .reduce_motion(reduced),
+            );
+            host.press(100.0, 70.0);
+            host.move_to(100.0, 150.0);
+            settle(&mut host);
+            // The view is not round, and its light would show in the corners.
+            for (x, y) in [(51, 131), (149, 169)] {
+                assert_eq!(host.pixel(x, y), host.pixel(290, 190), "{reduced}");
+            }
+        }
+    }
+
+    #[test]
     fn a_button_in_a_card_answers_alone() {
         let clicks = Rc::new(Cell::new(0));
         for finger in [false, true] {

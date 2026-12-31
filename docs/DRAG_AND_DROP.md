@@ -62,7 +62,10 @@ Then a translucent copy of the view follows the pointer above everything else.
 It begins exactly on the view, as large as the press has made it, and stays at
 the point where it was grabbed. After the drop the view swings back in its new
 place. If it is another element there, as in another column, it needs the same
-`key` for that. `drag_preview` shows something else, centered on the pointer:
+`key` for that.
+
+`drag_preview` shows something else, centered on the pointer. It is as swollen as
+the view was, but gets no light:
 
 ```rust
 let row = file_row(&file)

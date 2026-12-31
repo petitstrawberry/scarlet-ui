@@ -490,7 +490,7 @@ impl EventDispatcher {
         self.drags.pressed = None;
         let held = held.unwrap_or_else(|| {
             let face = (element_tree.find_element(armed.source))
-                .filter(|_| !is_row && item.looks_like_source())
+                .filter(|_| !is_row)
                 .and_then(face_of);
             let _scope = environment.enter_for_motion();
             Box::new(if is_row { Held::row() } else { Held::new(face) })
@@ -545,7 +545,7 @@ impl EventDispatcher {
                     grab,
                     home,
                 },
-                swell: held.swell(),
+                swell: DragPreview::swell(&*item, &held),
             }),
             held: Some(held),
             key: key_around(element_tree, &path),
@@ -895,7 +895,7 @@ impl EventDispatcher {
         {
             advanced = held.advance(elapsed);
             if advanced {
-                preview.swell = held.swell();
+                preview.swell = DragPreview::swell(&*preview.item, held);
             }
         }
         if let Some(returning) = &mut session.returning {

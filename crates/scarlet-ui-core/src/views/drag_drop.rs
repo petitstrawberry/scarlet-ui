@@ -310,6 +310,17 @@ pub(crate) struct DragPreview {
 }
 
 impl DragPreview {
+    /// How it looks while the view is held. Only a copy of the view has the
+    /// face that the light falls on.
+    pub(crate) fn swell(item: &dyn DragItem, held: &Held) -> Swell {
+        let swell = held.swell();
+        if item.looks_like_source() {
+            swell
+        } else {
+            swell.without_light()
+        }
+    }
+
     pub(crate) fn presentation(&self) -> Presentation {
         let _scope = self.environment.enter();
         let preview = Swollen {

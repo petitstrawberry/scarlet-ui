@@ -425,6 +425,10 @@ pub(crate) struct Swell {
 }
 
 impl Swell {
+    pub(crate) fn without_light(self) -> Self {
+        Self { glow: 0.0, ..self }
+    }
+
     fn extra(&self, size: Size) -> Size {
         let growth = if self.is_row {
             ROW_GROWTH
