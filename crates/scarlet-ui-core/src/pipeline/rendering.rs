@@ -3185,13 +3185,15 @@ impl RenderingPipeline {
         if self.dirty_scratch.ids.len() > MAX_PARTIAL_PAINT_IDS
             && !crate::debug::repaint_boundary_log_enabled()
         {
+            /// Returns whether what is around `element` has to be drawn again.
             fn invalidate(
                 element: &dyn Element,
                 owner: LayerId,
                 ids: &[ElementId],
                 caches: &mut BTreeMap<ElementId, PaintCache>,
                 layers: &mut LayerStore,
-            ) {
+            ) -> bool {
+                let is_resized = RenderingPipeline::is_resized_picture(element, layers);
                 let owner = if element
                     .render_object()
                     .and_then(|object| object.repaint_boundary_size())
@@ -3201,7 +3203,12 @@ impl RenderingPipeline {
                 } else {
                     owner
                 };
-                if ids.binary_search(&element.id()).is_ok() {
+                let is_dirty = ids.binary_search(&element.id()).is_ok();
+                let mut moved = false;
+                for child in element.children() {
+                    moved |= invalidate(child.as_ref(), owner, ids, caches, layers);
+                }
+                if is_dirty || moved {
                     layers.invalidate_layer(owner, element.id());
                     if let LayerId::Boundary(id) = owner {
                         if let Some(cache) = caches.get_mut(&id) {
@@ -3210,9 +3217,7 @@ impl RenderingPipeline {
                         }
                     }
                 }
-                for child in element.children() {
-                    invalidate(child.as_ref(), owner, ids, caches, layers);
-                }
+                is_resized
             }
             if let Some(root) = self.element_tree.root() {
                 invalidate(
@@ -3236,39 +3241,68 @@ impl RenderingPipeline {
                 continue;
             }
 
-            let layer_id = self
-                .element_tree
-                .find_nearest_repaint_boundary_in_path(&self.dirty_scratch.path)
-                .map(LayerId::Boundary)
-                .unwrap_or(LayerId::Root);
+            // Nested repaint boundaries are child layers, not pixels of the layer
+            // around them. So only the nearest one must be invalidated, unless it
+            // has another size and moves what is around it.
+            loop {
+                let layer_id = self
+                    .element_tree
+                    .find_nearest_repaint_boundary_in_path(&self.dirty_scratch.path)
+                    .map(LayerId::Boundary)
+                    .unwrap_or(LayerId::Root);
 
-            let legacy_id = match layer_id {
-                LayerId::Boundary(id) => Some(id),
-                LayerId::Root | LayerId::Chunk { .. } => None,
-            };
-            if crate::debug::repaint_boundary_log_enabled() {
-                crate::logln!(
-                    "[RepaintBoundary] invalidate id={} dirty_id={} retained_layer={:?} path_len={}",
-                    legacy_id.map_or(0, ElementId::get),
-                    dirty_id.get(),
-                    layer_id,
-                    self.dirty_scratch.path.len(),
-                );
-            }
-
-            // Phase 4 stores nested repaint boundaries as child layers, not as
-            // pixels flattened into the ancestor picture chunk. Therefore only
-            // the nearest owning boundary must be invalidated for descendant
-            // content changes. Ancestor overlay/chrome retention (for example,
-            // scrollbars painted over child boundaries) remains a Phase 7 item.
-            self.layer_store.invalidate_layer(layer_id, dirty_id);
-            if let Some(id) = legacy_id
-                && let Some(cache) = self.paint_caches.get_mut(&id)
-            {
-                cache.valid = false;
-                cache.invalidated_by = Some(dirty_id);
+                let legacy_id = match layer_id {
+                    LayerId::Boundary(id) => Some(id),
+                    LayerId::Root | LayerId::Chunk { .. } => None,
+                };
+                if crate::debug::repaint_boundary_log_enabled() {
+                    crate::logln!(
+                        "[RepaintBoundary] invalidate id={} dirty_id={} retained_layer={:?} path_len={}",
+                        legacy_id.map_or(0, ElementId::get),
+                        dirty_id.get(),
+                        layer_id,
+                        self.dirty_scratch.path.len(),
+                    );
+                }
+                self.layer_store.invalidate_layer(layer_id, dirty_id);
+                let Some(id) = legacy_id else {
+                    break;
+                };
+                if let Some(cache) = self.paint_caches.get_mut(&id) {
+                    cache.valid = false;
+                    cache.invalidated_by = Some(dirty_id);
+                }
+                let path = &mut self.dirty_scratch.path;
+                while path.last().is_some_and(|last| *last != id) {
+                    path.pop();
+                }
+                let is_resized = (self.element_tree)
+                    .element_and_absolute_origin_for_path(path)
+                    .is_some_and(|(element, _)| {
+                        Self::is_resized_picture(element, &self.layer_store)
+                    });
+                path.pop();
+                // A dirty element is where the layout began. It moves nothing
+                // around itself.
+                if !is_resized
+                    || (path.last())
+                        .is_none_or(|around| self.dirty_scratch.ids.binary_search(around).is_ok())
+                {
+                    break;
+                }
             }
         }
+    }
+
+    /// Whether an element has another size than the picture that is kept of it.
+    fn is_resized_picture(element: &dyn Element, layers: &LayerStore) -> bool {
+        element
+            .render_object()
+            .and_then(|object| object.repaint_boundary_size())
+            .is_some_and(|size| {
+                (layers.container(LayerId::Boundary(element.id())))
+                    .is_some_and(|kept| kept.logical_size != size)
+            })
     }
 
     pub(crate) fn element_paint_bounds(element: &dyn Element, absolute_origin: Point) -> Rect {
