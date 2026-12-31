@@ -33,6 +33,13 @@ pub(crate) struct PrepaintChanges {
     pub geometry: bool,
 }
 
+impl PrepaintChanges {
+    /// Whether anything in the window can have another place or be gone.
+    pub fn may_move(&self) -> bool {
+        self.geometry || !self.branches.is_empty() || !self.self_paint.is_empty()
+    }
+}
+
 /// Optional frame-log measurements; no clocks are read when logging is off.
 pub(crate) struct PrepaintTimings {
     pub collect_us: u128,

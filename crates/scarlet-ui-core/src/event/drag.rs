@@ -222,6 +222,13 @@ impl EventDispatcher {
             })
     }
 
+    /// Whether something is dragged with the mouse, from here or from another
+    /// application.
+    pub(super) fn drag_has_pointer(&self) -> bool {
+        (self.drags.session.as_ref())
+            .is_some_and(|session| session.contact.is_none() && session.returning.is_none())
+    }
+
     /// A press reached the views of `path`, and `handler` took it.
     pub(super) fn arm_drag(
         &mut self,

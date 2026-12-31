@@ -9,11 +9,14 @@ mod drag;
 mod focus_marks;
 #[path = "gestures.rs"]
 mod gestures;
+#[path = "observers.rs"]
+mod observers;
 
 pub use gestures::{
     DragEvent, DragGesture, GestureInput, GestureSpec, LongPressEvent, LongPressGesture,
     PointerKind, TapEvent,
 };
+pub use observers::{HoverPhase, InputObserver, ObserverAction, PointerHover};
 
 use crate::clock::Instant;
 use crate::element::{
@@ -169,6 +172,7 @@ pub struct EventDispatcher {
     tooltip: Option<Tooltip>,
     drags: drag::Drags,
     gestures: gestures::Gestures,
+    observers: observers::Observers,
 }
 
 struct TouchRoute {
@@ -259,6 +263,7 @@ impl EventDispatcher {
             tooltip: None,
             drags: drag::Drags::default(),
             gestures: gestures::Gestures::default(),
+            observers: observers::Observers::default(),
         }
     }
 
@@ -2836,6 +2841,7 @@ impl EventDispatcher {
         x: f32,
         y: f32,
     ) {
+        self.observers.found = true;
         let new_path = new_path.unwrap_or(&[]);
         if self.hovered_path.as_slice() == new_path {
             self.hovered_id = new_path.last().copied();

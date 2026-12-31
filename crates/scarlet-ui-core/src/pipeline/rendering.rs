@@ -818,6 +818,12 @@ impl RenderingPipeline {
                 self.event_dispatcher.forget_missing_gestures(tree);
                 self.event_dispatcher.land_drag(tree);
                 self.overlays.apply(tree);
+                self.event_dispatcher.observe_layout(
+                    tree,
+                    self.scene_metadata.input_observers(),
+                    scope.may_move(),
+                    self.context_menu.is_some(),
+                );
             },
         );
         if crate::debug::is_enabled() {
@@ -4041,6 +4047,12 @@ impl RenderingPipeline {
                 self.overlays.apply(tree);
                 overlays_us =
                     input_started.map_or(0, |start| start.elapsed().as_micros()) - focus_us;
+                self.event_dispatcher.observe_layout(
+                    tree,
+                    self.scene_metadata.input_observers(),
+                    scope.may_move(),
+                    self.context_menu.is_some(),
+                );
             },
         );
         self.refresh_painted_metadata();
@@ -4111,7 +4123,15 @@ impl RenderingPipeline {
     ///
     /// In a full implementation, this would route events through the
     /// EventDispatcher to the target elements.
-    pub fn handle_event(&mut self, _event: &crate::event::Event) -> bool {
+    pub fn handle_event(&mut self, event: &crate::event::Event) -> bool {
+        let handled = self.route_event(event);
+        let covered = self.context_menu.is_some();
+        self.event_dispatcher
+            .observe_event(&self.element_tree, event, covered);
+        handled
+    }
+
+    fn route_event(&mut self, _event: &crate::event::Event) -> bool {
         crate::graphics::set_current_scale_milli(self.scale_milli);
         self.invalidate_text_clipboard_for_event(_event);
         let key_repeats = self.track_held_key(_event);
@@ -4247,6 +4267,7 @@ impl RenderingPipeline {
         let taken = self
             .event_dispatcher
             .drag_files(&mut self.element_tree, drag);
+        self.event_dispatcher.observe_file_drag(&self.element_tree);
         self.sync_drag_preview();
         taken
     }

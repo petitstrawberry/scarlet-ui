@@ -18,6 +18,7 @@ mod gesture;
 mod keyboard_shortcut;
 mod layout_value;
 mod lifecycle;
+mod observers;
 mod padding;
 mod presentation;
 mod repaint_boundary;
@@ -53,6 +54,7 @@ pub use layout_value::LayoutValue;
 pub(crate) use layout_value::LayoutValueRenderObject;
 pub(crate) use lifecycle::{Observer, Observes};
 pub use lifecycle::{OnAppear, OnChangeOf, OnDisappear};
+pub use observers::{OnModifiersChanged, OnPointerHover};
 pub use padding::{Padding, PaddingRenderObject};
 pub use presentation::{
     OffsetRenderObject, OffsetView, Opacity, OpacityRenderObject, TransformRenderObject,

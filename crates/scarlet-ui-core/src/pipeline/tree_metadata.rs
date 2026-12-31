@@ -3,6 +3,7 @@
 use super::owner::PrepaintChanges;
 use crate::element::layout_state;
 use crate::element::{Element, ElementId, ElementTree};
+use crate::event::InputObserver;
 use crate::views::modifiers::{FocusMark, FocusedRenderObject};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -20,6 +21,8 @@ struct Facts {
     window: bool,
     /// What a view that reports the focus inside it asks for.
     focus_mark: Option<FocusMark>,
+    watches_hover: bool,
+    watches_modifiers: bool,
     scroll: (bool, bool, bool),
 }
 impl Facts {
@@ -29,6 +32,7 @@ impl Facts {
             r.as_any()
                 .downcast_ref::<crate::views::SelectRenderObject>()
         });
+        let observer = object.and_then(|r| r.input_observer());
         Self {
             backdrop: object.is_some_and(|r| r.reads_backdrop()),
             extension: object.is_some_and(|r| r.emits_paint_extension()),
@@ -44,6 +48,8 @@ impl Facts {
             select: select.is_some(),
             window: object.is_some_and(|r| r.as_any().is::<crate::views::WindowRenderObject>()),
             focus_mark: FocusedRenderObject::of(element).map(|object| object.read_mark()),
+            watches_hover: matches!(observer, Some(InputObserver::Hover(_))),
+            watches_modifiers: matches!(observer, Some(InputObserver::Modifiers(_))),
         }
     }
 }
@@ -60,6 +66,13 @@ impl Facts {
 pub(crate) struct FocusMarks {
     pub total: usize,
     pub requests: usize,
+}
+
+/// How many views watch the pointer over them, and how many the modifier keys.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct InputObservers {
+    pub hover: usize,
+    pub modifiers: usize,
 }
 
 /// What to look at below an element.
@@ -106,7 +119,7 @@ struct Node {
 pub(super) struct TreeMetadata {
     root: Option<ElementId>,
     nodes: HashMap<ElementId, Node>,
-    counts: [usize; 8],
+    counts: [usize; 10],
     path_scratch: Vec<ElementId>,
     branch_scratch: Vec<ElementId>,
     refreshed_scratch: Vec<ElementId>,
@@ -142,7 +155,7 @@ impl TreeMetadata {
     pub fn clear(&mut self) {
         self.root = None;
         self.nodes.clear();
-        self.counts = [0; 8];
+        self.counts = [0; 10];
     }
     pub fn dependencies(&self) -> (bool, bool, bool) {
         (
@@ -163,6 +176,12 @@ impl TreeMetadata {
         FocusMarks {
             total: self.counts[6],
             requests: self.counts[7],
+        }
+    }
+    pub fn input_observers(&self) -> InputObservers {
+        InputObservers {
+            hover: self.counts[8],
+            modifiers: self.counts[9],
         }
     }
     /// Look again at a view that reports the focus, after its request was dealt
@@ -194,6 +213,8 @@ impl TreeMetadata {
             facts.window,
             facts.focus_mark.is_some(),
             facts.asks_for_focus(),
+            facts.watches_hover,
+            facts.watches_modifiers,
         ]) {
             if present {
                 if add {
