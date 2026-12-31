@@ -4120,6 +4120,7 @@ impl RenderingPipeline {
         }
         self.event_dispatcher.hide_tooltip(&self.element_tree);
         // The menu takes the rest of the input, the release included.
+        self.event_dispatcher.cancel_drag(&mut self.element_tree);
         self.event_dispatcher
             .cancel_gestures(&mut self.element_tree);
         self.context_menu = Some(context_menu::ContextMenuPopup::new(

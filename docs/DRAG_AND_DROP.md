@@ -33,9 +33,9 @@ To move a view about, or to change a value by dragging, use a
 - Controls that use the drag themselves, such as sliders, text fields, scroll
   bars and selectable text, keep it.
 - Letting go over a destination drops the value there. Anywhere else, or with
-  Escape, a right click, or when the window loses the focus, nothing is dropped
-  and the preview returns to its view, also if `on_drag` puts that somewhere
-  else.
+  Escape, a right click, a menu that opens, or when the window loses the focus,
+  nothing is dropped and the preview returns to its view, also if `on_drag` puts
+  that somewhere else.
 - Near the edge of a scroll view, the view scrolls. The wheel works as well.
 
 The drag belongs to the window. It goes on when the view it came from is

@@ -774,6 +774,29 @@ mod press {
     }
 
     #[test]
+    fn a_menu_ends_the_press_and_the_drag() {
+        let menu = || crate::views::Menu::new(vec![crate::views::MenuItemContent::new("Command")]);
+        for (finger, drags) in [(false, false), (true, false), (false, true)] {
+            let mut host = card(tile(RED).draggable(1_u32));
+            if finger {
+                host.touch(TouchPhase::Down, 100.0, 70.0);
+            } else {
+                host.press(100.0, 70.0);
+            }
+            if drags {
+                host.move_to(120.0, 90.0);
+                assert!(host.is_dragging());
+            }
+            // It hears of the release, and the view does not.
+            host.pipeline
+                .open_context_menu_at(menu(), Point::new(200.0, 60.0));
+            settle(&mut host);
+            assert_eq!(swollen(&host), None, "{finger} {drags}");
+            assert!(!host.is_dragging(), "{finger} {drags}");
+        }
+    }
+
+    #[test]
     fn a_button_in_a_card_answers_alone() {
         let clicks = Rc::new(Cell::new(0));
         for finger in [false, true] {
