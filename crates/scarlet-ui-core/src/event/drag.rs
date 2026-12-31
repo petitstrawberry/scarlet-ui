@@ -66,7 +66,7 @@ struct Session {
 }
 
 struct Returning {
-    from: Point,
+    /// Where the pointer would be if the preview lay on its view.
     to: Point,
     elapsed: Duration,
 }
@@ -566,22 +566,11 @@ impl EventDispatcher {
             return;
         };
         let item = session.item.clone();
-        let from = session.at;
-        // The view may have moved since. Without it there is no way back.
-        let home = session.preview.as_ref().and_then(|preview| {
-            let path = element_tree.find_path_ids(preview.source)?;
-            let space = Self::path_spaces(element_tree, &path).last().copied()?;
-            let size = element_tree.find_element(preview.source)?.bounds().size;
-            let home = space.to_window(Rect::new(space.origin, size));
-            Some((home, preview.follow.grab))
-        });
-        match home {
-            Some((home, grab)) => {
-                let to = grab.map_or(home.center(), |grab| {
-                    Point::new(home.left() + grab.x, home.top() + grab.y)
-                });
+        // Without the view there is no way back.
+        let to = (session.preview.as_ref()).and_then(|preview| Self::home(element_tree, preview));
+        match to {
+            Some(to) => {
                 session.returning = Some(Returning {
-                    from,
                     to,
                     elapsed: Duration::ZERO,
                 });
@@ -589,6 +578,17 @@ impl EventDispatcher {
             None => self.drags.session = None,
         }
         item.set_active(false);
+    }
+
+    /// Where the pointer has to be for the preview to lie on its view.
+    fn home(element_tree: &mut ElementTree, preview: &DragPreview) -> Option<Point> {
+        let path = element_tree.find_path_ids(preview.source)?;
+        let space = Self::path_spaces(element_tree, &path).last().copied()?;
+        let size = element_tree.find_element(preview.source)?.bounds().size;
+        let home = space.to_window(Rect::new(space.origin, size));
+        Some(preview.follow.grab.map_or(home.center(), |grab| {
+            Point::new(home.left() + grab.x, home.top() + grab.y)
+        }))
     }
 
     /// The scroll views below the pointer from the inside out, and how fast
@@ -686,19 +686,25 @@ impl EventDispatcher {
             return false;
         };
         if let Some(returning) = &mut session.returning {
+            let rest = |elapsed: Duration| {
+                let left = 1.0 - elapsed.as_secs_f32() / RETURN.as_secs_f32();
+                left * left * left
+            };
+            let before = rest(returning.elapsed);
             returning.elapsed = returning.elapsed.saturating_add(elapsed);
             if returning.elapsed >= RETURN {
                 self.drags.session = None;
                 return true;
             }
-            let left = 1.0 - returning.elapsed.as_secs_f32() / RETURN.as_secs_f32();
-            let left = left * left * left;
-            let at = Point::new(
-                returning.to.x + (returning.from.x - returning.to.x) * left,
-                returning.to.y + (returning.from.y - returning.to.y) * left,
-            );
             if let Some(preview) = &mut session.preview {
-                preview.follow.at = at;
+                // The view may be moving. Hearing that the drag is over can
+                // have sent it somewhere else.
+                if let Some(to) = Self::home(element_tree, preview) {
+                    returning.to = to;
+                }
+                let (to, left) = (returning.to, rest(returning.elapsed) / before);
+                let at = &mut preview.follow.at;
+                *at = Point::new(to.x + (at.x - to.x) * left, to.y + (at.y - to.y) * left);
             }
             return true;
         }

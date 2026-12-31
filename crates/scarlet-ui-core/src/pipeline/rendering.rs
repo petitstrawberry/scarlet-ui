@@ -4206,6 +4206,11 @@ impl RenderingPipeline {
         self.event_dispatcher.drag_preview().is_some()
     }
 
+    #[cfg(test)]
+    pub(crate) fn drag_preview(&self) -> Option<&crate::views::drag_drop::DragPreview> {
+        self.event_dispatcher.drag_preview()
+    }
+
     fn sync_drag_preview(&mut self) {
         self.pipeline_owner
             .set_dragged(&mut self.element_tree, self.event_dispatcher.drag_preview());
