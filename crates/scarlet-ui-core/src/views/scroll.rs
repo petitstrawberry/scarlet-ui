@@ -13,7 +13,9 @@ use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
 };
 use crate::environment::{EnvironmentKey, EnvironmentView};
-use crate::event::{Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, WheelPhase};
+use crate::event::{
+    Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, WHEEL_DIRECTION_DISTANCE, WheelPhase,
+};
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::layers::{LayerClip, LayerPrimitive, LayerPrimitiveKind};
 use crate::renderer::PaintContext;
@@ -376,6 +378,10 @@ impl<V: View> ScrollView<V> {
     /// it clearly dominates the disabled axis. Keep `min_delta` low for
     /// trackpads; strictness should usually come from `ratio`, not from a large
     /// absolute dead zone.
+    ///
+    /// Unless the ratio is changed, a touchpad gesture that is only mainly along
+    /// the axis scrolls as well once it went a few pixels. A gesture that scrolls
+    /// the view keeps doing so until it ends, whatever its later direction.
     ///
     /// # Arguments
     ///
@@ -836,7 +842,7 @@ pub struct ScrollViewRenderObject<V: View> {
     offset_x: f32,
     offset_y: f32,
     scrollbar_active: bool,
-    trackpad_axis_engaged: bool,
+    axis_engaged: bool,
     selection_target: Option<SelectionScrollTarget>,
     selection_range_resolver: Option<SelectionRangeResolver>,
     selection_scroll_pending: bool,
@@ -851,18 +857,27 @@ pub struct ScrollViewRenderObject<V: View> {
     _marker: PhantomData<V>,
 }
 
+/// The first whole pixel of the output at or past an offset, on the way there
+/// from another one. Content is on whole pixels, and less would leave a part of
+/// one covered.
+fn pixels_past(from: f32, to: f32) -> f32 {
+    let scale = crate::graphics::current_scale_milli() as f32 / 1000.0;
+    let physical = to * scale;
+    let pixel = match crate::graphics::on_pixel(physical) {
+        Some(pixel) => pixel,
+        None if to < from => libm::floorf(physical),
+        None => libm::ceilf(physical),
+    };
+    pixel / scale
+}
+
 impl<V: View> ScrollViewRenderObject<V> {
     fn moves(&self) -> usize {
         self.movable_items.map_or(0, super::reorder::moves)
     }
 
     fn take_anchor(&mut self, child: &dyn Element) {
-        self.anchor = child.scroll_anchor_within(Rect::from_xywh(
-            self.offset_x - self.safe_area_insets.left,
-            self.offset_y - self.safe_area_insets.top,
-            self.viewport_size.width,
-            self.viewport_size.height,
-        ));
+        self.anchor = child.scroll_anchor_within(self.visible_content());
         self.anchor_moves = self.moves();
     }
 
@@ -902,7 +917,7 @@ impl<V: View> ScrollViewRenderObject<V> {
             offset_x: 0.0,
             offset_y: 0.0,
             scrollbar_active: false,
-            trackpad_axis_engaged: false,
+            axis_engaged: false,
             selection_target: None,
             selection_range_resolver: None,
             selection_scroll_pending: false,
@@ -1008,6 +1023,33 @@ impl<V: View> ScrollViewRenderObject<V> {
     /// `(x, y)` scroll offset in logical pixels.
     pub fn offset(&self) -> (f32, f32) {
         (self.offset_x, self.offset_y)
+    }
+
+    /// Where the content is shown.
+    ///
+    /// That is on whole pixels of the output, as text is anyway. Shapes would look
+    /// different at each fraction of a pixel, and a renderer could not use again
+    /// what it drew of them. The offset itself keeps its fraction, so that slow
+    /// gestures add up.
+    fn content_position(&self) -> Point {
+        let (x, y) = self.shown_offset();
+        Point::new(
+            self.safe_area_insets.left - x,
+            self.safe_area_insets.top - y,
+        )
+    }
+
+    /// The offset that the content is shown at.
+    fn shown_offset(&self) -> (f32, f32) {
+        let scale = crate::graphics::current_scale_milli() as f32 / 1000.0;
+        let on_pixels = |offset: f32| libm::roundf(offset * scale) / scale;
+        (on_pixels(self.offset_x), on_pixels(self.offset_y))
+    }
+
+    /// The part of the content that is shown.
+    fn visible_content(&self) -> Rect {
+        let position = self.content_position();
+        Rect::new(Point::new(-position.x, -position.y), self.viewport_size)
     }
 
     fn max_offset_x(&self) -> f32 {
@@ -1174,12 +1216,10 @@ impl<V: View> ScrollViewRenderObject<V> {
             ScrollSource::Trackpad | ScrollSource::Unknown => self.distance_scale,
         };
         // Axis discrimination chooses a scroller at gesture start. Once a
-        // trackpad gesture is moving it, small diagonal jitter must not drop
-        // subsequent samples and repeatedly release/reacquire the target.
-        if self.trackpad_axis_engaged
-            && source == ScrollSource::Trackpad
-            && phase != WheelPhase::Started
-        {
+        // gesture is moving it, small diagonal jitter must not drop subsequent
+        // samples and repeatedly release/reacquire the target.
+        let is_gesture = source != ScrollSource::Wheel;
+        if self.axis_engaged && is_gesture && phase != WheelPhase::Started {
             match self.axes {
                 ScrollAxis::Vertical => {
                     return (
@@ -1196,7 +1236,31 @@ impl<V: View> ScrollViewRenderObject<V> {
                 ScrollAxis::Both => {}
             }
         }
-        self.normalized_wheel_delta(delta_x, delta_y, scale)
+        let (x, y) = self.normalized_wheel_delta(delta_x, delta_y, scale);
+        // Small events are held to a strict ratio, as they say little. Those that
+        // no view takes come again as a larger one, which says more.
+        if (x, y) == (0.0, 0.0)
+            && is_gesture
+            && self.exclusive_axis_lock_ratio == DEFAULT_EXCLUSIVE_AXIS_LOCK_RATIO
+        {
+            let is_along = |along: f32, across: f32| {
+                along.abs() > WHEEL_DIRECTION_DISTANCE
+                    && along.abs() >= self.exclusive_axis_lock_min_delta
+                    && along.abs() >= across.abs() * DEFAULT_AXIS_LOCK_RATIO
+            };
+            return match self.axes {
+                ScrollAxis::Vertical if is_along(delta_y, delta_x) => (
+                    0.0,
+                    delta_y * self.vertical_wheel_direction.multiplier() * scale,
+                ),
+                ScrollAxis::Horizontal if is_along(delta_x, delta_y) => (
+                    delta_x * self.horizontal_wheel_direction.multiplier() * scale,
+                    0.0,
+                ),
+                _ => (0.0, 0.0),
+            };
+        }
+        (x, y)
     }
 
     fn scrollbar_color(&self) -> Color {
@@ -1452,14 +1516,13 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 let bottom = (self.viewport_size.height - self.bottom_overlay_inset())
                     .min(safe.bottom())
                     .max(safe.top());
+                let (_, shown) = self.shown_offset();
                 if caret.origin.y + caret.size.height > bottom {
-                    self.set_offset(
-                        self.offset_x,
-                        self.offset_y + caret.origin.y + caret.size.height - bottom,
-                    );
+                    let y = shown + caret.origin.y + caret.size.height - bottom;
+                    self.set_offset(self.offset_x, pixels_past(shown, y));
                 } else if caret.origin.y < safe.top() + covered {
-                    let y = self.offset_y + caret.origin.y - safe.top() - covered;
-                    self.set_offset(self.offset_x, y);
+                    let y = shown + caret.origin.y - safe.top() - covered;
+                    self.set_offset(self.offset_x, pixels_past(shown, y));
                 }
             }
         }
@@ -1545,12 +1608,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 },
                 ..tight
             };
-            child.set_viewport_hint(Rect::from_xywh(
-                self.offset_x - self.safe_area_insets.left,
-                self.offset_y - self.safe_area_insets.top,
-                self.viewport_size.width,
-                self.viewport_size.height,
-            ));
+            child.set_viewport_hint(self.visible_content());
             // Items that come into view can turn out to be higher or lower than
             // was assumed, which can bring others into view.
             const PASSES: usize = 4;
@@ -1596,28 +1654,15 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                 if self.selection_scroll_pending {
                     self.ensure_selection_visible();
                     self.selection_scroll_pending = false;
-                    child.set_viewport_hint(Rect::from_xywh(
-                        self.offset_x - self.safe_area_insets.left,
-                        self.offset_y - self.safe_area_insets.top,
-                        self.viewport_size.width,
-                        self.viewport_size.height,
-                    ));
+                    child.set_viewport_hint(self.visible_content());
                 }
-                let has_new_items = child.set_viewport_hint(Rect::from_xywh(
-                    self.offset_x - self.safe_area_insets.left,
-                    self.offset_y - self.safe_area_insets.top,
-                    self.viewport_size.width,
-                    self.viewport_size.height,
-                ));
+                let has_new_items = child.set_viewport_hint(self.visible_content());
                 self.take_anchor(child.as_ref());
                 if !has_new_items || pass == PASSES {
                     break;
                 }
             }
-            child.set_position(Point::new(
-                self.safe_area_insets.left - self.offset_x,
-                self.safe_area_insets.top - self.offset_y,
-            ));
+            child.set_position(self.content_position());
         } else {
             self.content_size = Size::ZERO;
             self.anchor = None;
@@ -1740,9 +1785,17 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
     }
 
     fn captures_wheel_event(&self, event: &MouseEvent) -> bool {
-        let (scaled_x, scaled_y) = self.normalized_wheel_event(event);
-        (scaled_x.abs() > 0.01 && self.max_offset_x() > 0.0)
-            || (scaled_y.abs() > 0.01 && self.max_offset_y() > 0.0)
+        // Whatever cannot go further that way leaves the gesture to the views
+        // around it.
+        let can_move = |by: f32, offset: f32, end: f32| {
+            by > 0.01 && offset > 0.01 || by < -0.01 && offset < end - 0.01
+        };
+        let (x, y) = self.normalized_wheel_event(event);
+        // A pull at the top gets to what refreshes this by way of this view.
+        let is_pull = y > 0.01 && self.scrolled.is_some() && self.max_offset_y() > 0.0;
+        is_pull
+            || can_move(x, self.offset_x, self.max_offset_x())
+            || can_move(y, self.offset_y, self.max_offset_y())
     }
 
     fn reveal_text_input(&mut self, request: Option<(Rect, Rect)>) -> bool {
@@ -1750,6 +1803,9 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         let (mut x, mut y) = self.offset();
         self.text_input_allowance = Size::ZERO;
         if let Some((caret, mut visible)) = request {
+            // The caret is where it is shown.
+            let shown = self.shown_offset();
+            (x, y) = shown;
             let safe = crate::geometry::safe_area_rect(self.viewport_size, self.safe_area_insets);
             let left = visible.left().max(safe.left());
             let covered =
@@ -1785,6 +1841,7 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
                     (caret.bottom() - visible.bottom()).max(0.0)
                 };
             }
+            (x, y) = (pixels_past(shown.0, x), pixels_past(shown.1, y));
         }
         let moved = self.set_offset(x, y);
         moved || old_allowance != self.text_input_allowance
@@ -1908,8 +1965,6 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         };
         let scrollable = (self.axes.allows_x() && self.max_offset_x() > 0.0)
             || (self.axes.allows_y() && self.max_offset_y() > 0.0);
-        self.scrollbar_active = gesture_active && scrollable;
-
         let mut next_x = self.offset_x;
         let mut next_y = self.offset_y;
 
@@ -1924,18 +1979,22 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         if offset_changed {
             self.selection_scroll_pending = false;
         }
+        // A wheel gesture that this view leaves to another one does not end here.
+        self.scrollbar_active = gesture_active
+            && scrollable
+            && (direct_touch || offset_changed || old_scrollbar_active);
         if let Event::Mouse(MouseEvent::Wheel {
             phase,
-            source: ScrollSource::Trackpad,
+            source: ScrollSource::Trackpad | ScrollSource::Unknown,
             ..
         }) = event
         {
             if matches!(phase, WheelPhase::Ended | WheelPhase::Cancelled) {
-                self.trackpad_axis_engaged = false;
+                self.axis_engaged = false;
             } else if offset_changed {
-                self.trackpad_axis_engaged = true;
+                self.axis_engaged = true;
             } else if *phase == WheelPhase::Started {
-                self.trackpad_axis_engaged = false;
+                self.axis_engaged = false;
             }
         }
         let scrollbar_deactivated = old_scrollbar_active && !self.scrollbar_active;
@@ -1977,16 +2036,8 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
 
     fn apply_scroll_offset(&mut self, children: &mut [Box<dyn Element>]) -> ScrollOffsetUpdate {
         if let Some(child) = children.first_mut() {
-            child.set_position(Point::new(
-                self.safe_area_insets.left - self.offset_x,
-                self.safe_area_insets.top - self.offset_y,
-            ));
-            let materialized = child.set_viewport_hint(Rect::from_xywh(
-                self.offset_x - self.safe_area_insets.left,
-                self.offset_y - self.safe_area_insets.top,
-                self.viewport_size.width,
-                self.viewport_size.height,
-            ));
+            child.set_position(self.content_position());
+            let materialized = child.set_viewport_hint(self.visible_content());
             self.take_anchor(child.as_ref());
             let other_headers = children
                 .get_mut(1)
@@ -2385,7 +2436,7 @@ mod tests {
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
                 delta_x: -28.0,
-                delta_y: -8.0,
+                delta_y: -24.0,
                 x: 10.0,
                 y: 10.0,
                 phase: WheelPhase::Moved,
@@ -2459,7 +2510,7 @@ mod tests {
 
         assert!(!render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
-                delta_x: -8.0,
+                delta_x: -24.0,
                 delta_y: -28.0,
                 x: 10.0,
                 y: 10.0,

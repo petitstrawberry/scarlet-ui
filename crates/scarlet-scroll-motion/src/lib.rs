@@ -13,7 +13,9 @@ const RELEASE_IDLE_NS: u64 = 80_000_000;
 const MIN_SAMPLE_SPAN_NS: u64 = 8_000_000;
 const MIN_FLING_SPEED: f32 = 80.0;
 const MAX_FLING_SPEED: f32 = 4_500.0;
-const STOP_SPEED: f32 = 12.0;
+/// Motion is in whole pixels. Any slower, it would stand still in some of the
+/// frames of a display with 60 frames per second.
+const STOP_SPEED: f32 = 60.0;
 const DECAY_SECONDS: f32 = 0.34;
 const MAX_FLING_SECONDS: f32 = 2.0;
 const SAMPLE_CAPACITY: usize = 8;
@@ -162,5 +164,20 @@ mod tests {
         let (second_x, second_y, _) = split.advance(Duration::from_millis(16));
         assert!((whole_x - first_x - second_x).abs() <= 1);
         assert!((whole_y - first_y - second_y).abs() <= 1);
+    }
+
+    #[test]
+    fn a_fling_moves_in_every_frame_until_it_stops() {
+        let mut fling = ScrollMomentum::new(0.0, 1_200.0);
+        let mut distance = 0;
+        loop {
+            let (_, step, is_active) = fling.advance(Duration::from_micros(16_667));
+            distance += step;
+            if !is_active {
+                break;
+            }
+            assert!(step > 0, "still after {distance}");
+        }
+        assert!((380..=408).contains(&distance), "{distance}");
     }
 }

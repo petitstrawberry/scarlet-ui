@@ -540,6 +540,7 @@ pub struct SgfxPaintEncoder {
     raster_tiles: Vec<tiles::Tile>,
     raster_layer_plans: Vec<tiles::LayerPlan>,
     raster_activities: Vec<tiles::Activity>,
+    raster_motions: Vec<tiles::Motion>,
     tile_backdrops: Vec<[Option<backdrop::Resources>; tiles::MAX_COLUMNS as usize]>,
     tile_depth: usize,
     // Logical translation from window coordinates into the current raster tile.
@@ -690,6 +691,7 @@ impl SgfxPaintEncoder {
             raster_tiles: Vec::new(),
             raster_layer_plans: Vec::new(),
             raster_activities: Vec::new(),
+            raster_motions: Vec::new(),
             tile_backdrops: Vec::new(),
             tile_depth: 0,
             tile_translation: scarlet_ui_core::geometry::Point::ZERO,
@@ -4224,7 +4226,8 @@ fn fractional(value: f32) -> f32 {
 }
 
 fn truncated_scaled(value: f32, scale: f32) -> f32 {
-    truncated(value * scale)
+    let physical = value * scale;
+    scarlet_ui_core::graphics::on_pixel(physical).unwrap_or(truncated(physical))
 }
 
 fn truncated(value: f32) -> f32 {

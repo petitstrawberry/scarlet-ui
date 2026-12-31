@@ -4,6 +4,7 @@
 use super::*;
 use scarlet_ui_core::{
     geometry::{Point, Rect},
+    graphics::{on_pixel, pixel_grid_origin},
     renderer::DisplayList,
 };
 use sgfx::ir::{BlendComponent, BlendFactor, BlendOp};
@@ -115,6 +116,17 @@ const MAX_ACTIVITIES: usize = 16;
 /// What it costs to draw anything into a tile, in parts of the visible layer.
 const TILE_COST: f32 = 0.06;
 
+/// Where a layer with tiles that are always whole was in the frame before.
+pub(super) struct Motion {
+    cache_identity: u64,
+    scale: u32,
+    phase: [u32; 2],
+    offset: [f32; 2],
+    used: u64,
+}
+/// Tiles that were not visible for as many frames may go for the next row.
+const FRAMES_TO_KEEP: u64 = 8;
+
 /// The tiles that a layer consists of.
 #[derive(Clone, Copy)]
 struct Grid {
@@ -141,6 +153,66 @@ impl Grid {
             length(self.x, self.side[0]),
             length(self.y, self.side[1]),
         )
+    }
+
+    fn places(self) -> impl Iterator<Item = (i32, i32)> {
+        let [x0, x1] = self.x;
+        (self.y[0]..self.y[1]).flat_map(move |y| (x0..x1).map(move |x| (x, y)))
+    }
+
+    /// The row or column that is visible next when a layer goes on moving, and
+    /// how many of its tiles to draw in a frame to have them in time.
+    fn next(
+        self,
+        moved: [f32; 2],
+        bounds: FloatRect,
+        visible: FloatRect,
+        offset: [f32; 2],
+    ) -> (Self, u32) {
+        let none = (
+            Self {
+                x: [self.x[0]; 2],
+                ..self
+            },
+            0,
+        );
+        let vertical = moved[1].abs() >= moved[0].abs();
+        let axis = usize::from(vertical);
+        let (moved, side) = (moved[axis], self.side[axis] as f32);
+        let ([start, end], across) = if vertical {
+            (self.y, self.x)
+        } else {
+            (self.x, self.y)
+        };
+        let count = (across[1] - across[0]).max(0) as f32;
+        // A jump of a row and more has nothing to draw ahead for.
+        if moved == 0. || moved.abs() >= side || count == 0. || start == end {
+            return none;
+        }
+        let range = |rect: FloatRect| match vertical {
+            true => (rect.y, rect.bottom()),
+            false => (rect.x, rect.right()),
+        };
+        let ((from, to), (shown_from, shown_to)) = (range(bounds), range(visible));
+        // What is above or on the left becomes visible when the layer moves on.
+        let next = if moved > 0. { start - 1 } else { end };
+        let edge = offset[axis] + next as f32 * side;
+        if edge + side <= from || edge >= to {
+            return none;
+        }
+        // Not before it is time, as it may never become visible.
+        let distance = (edge - shown_to).max(shown_from - edge - side);
+        if distance > moved.abs() * (count + 1.) * 2. {
+            return none;
+        }
+        let each = libm::ceilf(count * moved.abs() / side).clamp(1., count);
+        let next = [next, next + 1];
+        let grid = if vertical {
+            Self { y: next, ..self }
+        } else {
+            Self { x: next, ..self }
+        };
+        (grid, each as u32)
     }
 
     fn count(&self) -> i64 {
@@ -240,7 +312,7 @@ fn snap_signature(dependencies: &[(Point, f32)], origin: Point, phase: [f32; 2])
     for (point, unit) in dependencies {
         for (axis, value, origin) in [(0, point.x, origin.x), (1, point.y, origin.y)] {
             let phased = (value + phase[axis]) * unit;
-            if phased != libm::truncf(phased) && value + origin < 0. {
+            if on_pixel(phased).is_none() && value + origin < 0. {
                 snap[axis] += 1;
             }
         }
@@ -637,6 +709,41 @@ impl SgfxPaintEncoder {
         activity.direct
     }
 
+    /// How far a layer moved since the frame before, in pixels of the output.
+    fn moved(
+        &mut self,
+        list: &DisplayList,
+        scale: u32,
+        phase: [u32; 2],
+        offset: [f32; 2],
+    ) -> [f32; 2] {
+        let now = Motion {
+            cache_identity: list.cache_identity(),
+            scale,
+            phase,
+            offset,
+            used: self.frame_serial,
+        };
+        let motions = &mut self.raster_motions;
+        if let Some(before) =
+            (motions.iter_mut()).find(|motion| motion.cache_identity == now.cache_identity)
+        {
+            let same = before.scale == scale && before.phase == phase;
+            let moved = [0, 1].map(|axis| match same {
+                true => offset[axis] - before.offset[axis],
+                false => 0.,
+            });
+            *before = now;
+            return moved;
+        }
+        if motions.len() == MAX_ACTIVITIES {
+            let oldest = (0..MAX_ACTIVITIES).min_by_key(|index| motions[*index].used);
+            motions.swap_remove(oldest.unwrap_or(0));
+        }
+        motions.push(now);
+        [0.; 2]
+    }
+
     /// The plan for a layer. Look it up each time, as rendering layers inside of
     /// it can insert and retire plans.
     fn layer_plan(&mut self, list: &Arc<DisplayList>, scale: u32) -> &mut LayerPlan {
@@ -681,7 +788,7 @@ impl SgfxPaintEncoder {
             return Ok(None);
         }
         // Bake fractional offset phases into separate tiles and composite on
-        // the integer grid, preserving window-space physical text snapping.
+        // the physical grid, preserving window-space physical text snapping.
         // Fractional DPI retains the precise normal path.
         if self.tile_depth >= MAX_TILE_DEPTH
             || scale % 1000 != 0
@@ -707,8 +814,10 @@ impl SgfxPaintEncoder {
             origin.x - self.tile_translation.x,
             origin.y - self.tile_translation.y,
         );
-        let base = Point::new(libm::floorf(origin.x), libm::floorf(origin.y));
-        let phase_values = [origin.x - base.x, origin.y - base.y];
+        // On the grid of the output, so that all places on whole pixels share the
+        // same tiles.
+        let (base, phase) = pixel_grid_origin(origin, scale);
+        let phase_values = [phase.x, phase.y];
         let phase = phase_values.map(f32::to_bits);
         let unit = scale / 1000;
         let padding = if let Some(tile) = self
@@ -728,7 +837,7 @@ impl SgfxPaintEncoder {
         if side == 0 {
             return Ok(None);
         }
-        let offset = [base.x * factor, base.y * factor];
+        let offset = [base.x, base.y].map(|base| libm::roundf(base * factor));
         let bounds = FloatRect::new(
             (bounds.left() + origin.x) * factor,
             (bounds.top() + origin.y) * factor,
@@ -785,7 +894,18 @@ impl SgfxPaintEncoder {
         };
         let visible_tiles = grid.count() * i64::from(columns);
         if visible_tiles > BASE_TILES as i64 {
-            return Ok(None);
+            // A large window. Another row has to fit in as well, or the tiles that
+            // scroll out of view would be all there is for the ones that come.
+            let row = i64::from(grid.x[1] - grid.x[0]) * i64::from(columns);
+            let others = (self.raster_tiles.iter())
+                .filter(|tile| {
+                    tile.cache_identity != list.cache_identity()
+                        && tile.used + 1 >= self.frame_serial
+                })
+                .map(|tile| i64::from(tile.room));
+            if visible_tiles + row + others.sum::<i64>() > MAX_TILES as i64 {
+                return Ok(None);
+            }
         }
         // As much of the layer as the visible tiles cover.
         let covered = grid.covered(factor, phase_values);
@@ -850,8 +970,22 @@ impl SgfxPaintEncoder {
         tessellator.reserve(placed.min(1024) * 6);
         let mut draws = Vec::with_capacity(4);
         let separate = list.reads_backdrop();
-        for y in y0..y1 {
-            for x in x0..x1 {
+        // Filters reach into what is around, so their tiles are whole.
+        let gradual = !separate && !own_tiles && padding == 0;
+        // Drawing a row of whole tiles at once makes that one frame a heavy one.
+        // The next row is drawn a few tiles at a time before it is visible.
+        let (next, mut ahead) = if gradual || self.tile_depth > 0 {
+            (Grid { x: [x0; 2], ..grid }, 0)
+        } else {
+            let moved = self.moved(list, scale, phase, offset);
+            grid.next(moved, bounds, visible, offset)
+        };
+        let mut drew_visible = false;
+        for (grid, is_ahead) in [(grid, false), (next, true)] {
+            for (x, y) in grid.places() {
+                if is_ahead && (ahead == 0 || drew_visible) {
+                    break;
+                }
                 let tile_rect = FloatRect::new(
                     offset[0] + x as f32 * side[0] as f32,
                     offset[1] + y as f32 * side[1] as f32,
@@ -879,8 +1013,6 @@ impl SgfxPaintEncoder {
                     width: size[0],
                     height: size[1],
                 };
-                // Filters reach into what is around, so their tiles are whole.
-                let gradual = !separate && !own_tiles && padding == 0;
                 let existing = self.raster_tiles.iter().position(|tile| {
                     tile.cache_identity == list.cache_identity()
                         && tile.list != 0
@@ -894,6 +1026,9 @@ impl SgfxPaintEncoder {
                         && tile.x == x
                         && tile.y == y
                 });
+                if is_ahead && existing.is_some() {
+                    continue;
+                }
                 let slot = if let Some(slot) = existing.filter(|slot| {
                     let tile = &self.raster_tiles[*slot];
                     tile.list == list.identity()
@@ -907,10 +1042,13 @@ impl SgfxPaintEncoder {
                         .iter()
                         .enumerate()
                         .filter(|(_, tile)| tile.used != self.frame_serial && tile.room >= columns)
+                        .filter(|(_, tile)| {
+                            !is_ahead || tile.used + FRAMES_TO_KEEP <= self.frame_serial
+                        })
                         .min_by_key(|(_, tile)| tile.used)
                         .map(|(slot, _)| slot);
                     // Another width can have taken all the room.
-                    let limit = if candidate.is_some() || columns == 1 {
+                    let limit = if candidate.is_some() || columns == 1 || is_ahead {
                         pool_limit
                     } else {
                         MAX_TILES
@@ -955,6 +1093,8 @@ impl SgfxPaintEncoder {
                         self.raster_tiles.len() - 1
                     } else if let Some(slot) = candidate {
                         slot
+                    } else if is_ahead {
+                        break;
                     } else if columns > 1 {
                         self.layer_plan(list, scale).columns = 1;
                         return self.lower_cached_layer(executor, list, origin, scale, clips, full);
@@ -980,6 +1120,11 @@ impl SgfxPaintEncoder {
                     } else {
                         None
                     };
+                    if is_ahead {
+                        ahead -= 1;
+                    } else {
+                        drew_visible = true;
+                    }
                     // Commit identity only after successful rendering. Rejected
                     // submissions must never turn a partially drawn tile into a hit.
                     self.raster_tiles[slot].list = 0;
@@ -1130,10 +1275,9 @@ impl SgfxPaintEncoder {
                     let width = room as usize - 1;
                     core::mem::swap(&mut self.backdrop, &mut self.tile_backdrops[depth][width]);
                     let old_translation = self.tile_translation;
-                    self.tile_translation = Point::new(
-                        tile_offset.x - libm::floorf(scene_origin.x),
-                        tile_offset.y - libm::floorf(scene_origin.y),
-                    );
+                    let (scene_base, _) = pixel_grid_origin(scene_origin, scale);
+                    self.tile_translation =
+                        Point::new(tile_offset.x - scene_base.x, tile_offset.y - scene_base.y);
                     self.tile_depth += 1;
                     let budget = (
                         self.backdrop_pixels,
@@ -1239,6 +1383,9 @@ impl SgfxPaintEncoder {
                     };
                     slot
                 };
+                if is_ahead {
+                    continue;
+                }
                 let tile = &mut self.raster_tiles[slot];
                 tile.used = self.frame_serial;
                 // The rest of the texture can hold what it was used for before. A
@@ -1981,6 +2128,132 @@ mod tests {
         );
         assert_eq!(renderer.tile_depth, 0);
         assert_eq!(renderer.tile_translation, Point::ZERO);
+    }
+
+    /// A page with glass on it, whose tiles are always whole.
+    fn glass_page(width: f32, height: f32) -> Arc<DisplayList> {
+        let mut paint = PaintContext::new();
+        paint.fill_rect(Rect::from_xywh(0., 0., width, height), UiColor::WHITE);
+        for row in 0..(height / 50.) as usize {
+            let top = row as f32 * 50.;
+            paint.fill_rounded_rect(Rect::from_xywh(0., top, width, 30.), 3., UiColor::RED);
+        }
+        let glass = Rect::from_xywh(20., height - 90., 40., 40.);
+        paint.backdrop_filter_rounded_rect(glass, 8., 4., UiColor::WHITE);
+        paint.into_cached_layer(Rect::from_xywh(0., 0., width, height))
+    }
+
+    #[test]
+    fn a_page_on_whole_pixels_has_one_set_of_tiles() {
+        for scale in [1, 2, 3] {
+            let mut renderer = SgfxPaintEncoder::new(300, 300, false).unwrap();
+            let target = renderer.target_texture(0).unwrap();
+            let size = 300. / scale as f32;
+            let list = glass_page(size, 3000.);
+            let mut trace = Trace::default();
+            // Within one row of tiles, a pixel of the output at a time.
+            for pixel in [80, 81, 82, 83, 84, 91] {
+                let mut paint = PaintContext::new();
+                paint.push_rounded_clip(Rect::from_xywh(0., 0., size, size), 0.);
+                paint.draw_display_list(
+                    Point::new(0., -(pixel as f32) / scale as f32),
+                    list.clone(),
+                );
+                paint.pop_clip();
+                renderer
+                    .encode_frame(
+                        &mut trace,
+                        0,
+                        None,
+                        &paint,
+                        UiColor::WHITE,
+                        scale * 1000,
+                        &[(0, 0, 300, 300)],
+                    )
+                    .unwrap();
+                let tiles = trace.targets.iter().filter(|drawn| **drawn != target);
+                assert_eq!(tiles.count() == 0, pixel != 80, "{pixel} at {scale}");
+                trace.targets.clear();
+            }
+        }
+    }
+
+    /// Draw a page and get how many times something was drawn into a tile.
+    fn scrolled_tiles(
+        renderer: &mut SgfxPaintEncoder,
+        layers: &[(Point, &Arc<DisplayList>)],
+        size: (u32, u32),
+        scale: u32,
+    ) -> usize {
+        let target = renderer.target_texture(0).unwrap();
+        let mut trace = Trace::default();
+        let mut paint = PaintContext::new();
+        for (origin, list) in layers {
+            paint.draw_display_list(*origin, Arc::clone(list));
+        }
+        let damage = [(0, 0, size.0, size.1)];
+        renderer
+            .encode_frame(&mut trace, 0, None, &paint, UiColor::WHITE, scale, &damage)
+            .unwrap();
+        (trace.targets.iter())
+            .filter(|drawn| **drawn != target)
+            .count()
+    }
+
+    #[test]
+    fn a_page_in_a_large_window_has_tiles() {
+        let size = (5120, 2600);
+        let mut renderer = SgfxPaintEncoder::new(size.0, size.1, false).unwrap();
+        let list = glass_page(2560., 6000.);
+        let mut draw =
+            |y: f32| scrolled_tiles(&mut renderer, &[(Point::new(0., y), &list)], size, 2000);
+        assert!(draw(-20.) > BASE_TILES);
+        for step in 1..10 {
+            assert_eq!(draw(-20. - step as f32), 0, "nothing new is visible");
+        }
+        // Up and down again, which has to be there still.
+        draw(-320.);
+        draw(-20.);
+        assert_eq!(draw(-320.), 0);
+        assert!(renderer.raster_tiles.len() <= MAX_TILES);
+
+        // Two pages that do not fit in together do not take tiles from each other.
+        let mut renderer = SgfxPaintEncoder::new(size.0, size.1, false).unwrap();
+        let other = glass_page(2560., 6000.);
+        let mut drawn = Vec::new();
+        for step in 0..10 {
+            let origin = Point::new(0., -20. - step as f32);
+            let layers = [(origin, &list), (origin, &other)];
+            drawn.push(scrolled_tiles(&mut renderer, &layers, size, 2000));
+        }
+        assert_eq!(drawn[2..], [0; 8]);
+    }
+
+    #[test]
+    fn the_next_row_of_glass_tiles_is_not_drawn_at_once() {
+        let size = (2560, 1800);
+        let list = glass_page(1280., 6000.);
+        for direction in [-1., 1.] {
+            let mut renderer = SgfxPaintEncoder::new(size.0, size.1, false).unwrap();
+            let start = if direction < 0. { 0. } else { -5000. };
+            let mut draw = |distance: f32| {
+                let origin = Point::new(0., start + direction * distance);
+                scrolled_tiles(&mut renderer, &[(origin, &list)], size, 2000)
+            };
+            let first = draw(0.);
+            let row = 2560_usize.div_ceil(SIDE as usize);
+            assert!(first >= row * 4);
+            // Nothing more while nothing moves.
+            assert_eq!(draw(0.), 0);
+            // The first row can come before there was time for it.
+            let drawn: Vec<_> = (1..90).map(|step| draw(step as f32 * 40.)).collect();
+            let late = drawn.iter().skip(12).max().unwrap();
+            assert!(*late <= 2, "{direction} {drawn:?}");
+            // As many as before in all, but for one row that is ahead.
+            let rows = (89 * 80_usize).div_ceil(SIDE as usize - 64) + 2;
+            assert!(drawn.iter().sum::<usize>() <= rows * (row + 1), "{drawn:?}");
+            assert_eq!(draw(89. * 40.), 0, "nothing ahead when it stopped");
+        }
     }
 
     #[test]
