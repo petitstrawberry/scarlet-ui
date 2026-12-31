@@ -25,6 +25,44 @@ pub fn generate_element_id() -> u32 {
     ELEMENT_ID_COUNTER.fetch_add(1, Ordering::SeqCst)
 }
 
+/// The same as [`ElementTree::invalidate_layouts`] for a part of a tree.
+pub(crate) fn invalidate_layouts_below(
+    root: &mut dyn Element,
+    ids: &BTreeSet<ElementId>,
+    found: &mut dyn FnMut(&[ElementId]),
+) {
+    fn visit(
+        element: &mut dyn Element,
+        ids: &BTreeSet<ElementId>,
+        remaining: &mut usize,
+        path: &mut Vec<ElementId>,
+        found: &mut dyn FnMut(&[ElementId]),
+    ) -> bool {
+        let id = element.id();
+        path.push(id);
+        let mut changed = ids.contains(&id);
+        if changed {
+            *remaining -= 1;
+            found(path);
+        }
+        for child in element.visit_children_mut() {
+            if *remaining == 0 {
+                break;
+            }
+            changed |= visit(child.as_mut(), ids, remaining, path, found);
+        }
+        if changed {
+            element.invalidate_layout();
+        }
+        path.pop();
+        changed
+    }
+    let mut remaining = ids.len();
+    if remaining > 0 {
+        visit(root, ids, &mut remaining, &mut Vec::new(), found);
+    }
+}
+
 /// ElementTree - owns and manages the element tree
 ///
 /// ElementTree is responsible for:
@@ -109,6 +147,9 @@ impl ElementTree {
     pub fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         let pass = layout_state::begin_pass();
         let size = self.layout_reusing(constraints, false, pass);
+        if crate::pipeline::has_preference_readers(self.pipeline_id) {
+            self.resolve_preferences();
+        }
         crate::after_update::run_after_update();
         size
     }
@@ -121,6 +162,24 @@ impl ElementTree {
         pass: u32,
     ) -> Size {
         self.layout_reusing(constraints, true, pass)
+    }
+
+    /// Bring what shows preferences in line with the layout and with where
+    /// everything is. Returns what that laid out, each with whether the same
+    /// elements are still in it.
+    pub(crate) fn resolve_preferences(&mut self) -> Vec<(ElementId, bool)> {
+        let Some(root) = self.root.as_deref_mut() else {
+            return Vec::new();
+        };
+        // What is shown follows its anchor and does not glide after it.
+        crate::animation::clear_layout_animation(self.pipeline_id);
+        let pass = layout_state::begin_pass();
+        let mut result = crate::views::preference::ResolvePreferences::default();
+        root.resolve_preferences(&mut result);
+        for (id, _) in &result.laid_out {
+            self.flush_layout_notifications_for(*id, pass);
+        }
+        result.laid_out
     }
 
     /// Layout the tree in the middle of an update. The caller has to see to it
@@ -150,37 +209,8 @@ impl ElementTree {
         ids: &BTreeSet<ElementId>,
         found: &mut dyn FnMut(&[ElementId]),
     ) {
-        fn visit(
-            element: &mut dyn Element,
-            ids: &BTreeSet<ElementId>,
-            remaining: &mut usize,
-            path: &mut Vec<ElementId>,
-            found: &mut dyn FnMut(&[ElementId]),
-        ) -> bool {
-            let id = element.id();
-            path.push(id);
-            let mut changed = ids.contains(&id);
-            if changed {
-                *remaining -= 1;
-                found(path);
-            }
-            for child in element.visit_children_mut() {
-                if *remaining == 0 {
-                    break;
-                }
-                changed |= visit(child.as_mut(), ids, remaining, path, found);
-            }
-            if changed {
-                element.invalidate_layout();
-            }
-            path.pop();
-            changed
-        }
-        let mut remaining = ids.len();
-        if remaining > 0
-            && let Some(root) = self.root.as_deref_mut()
-        {
-            visit(root, ids, &mut remaining, &mut Vec::new(), found);
+        if let Some(root) = self.root.as_deref_mut() {
+            invalidate_layouts_below(root, ids, found);
         }
     }
 
@@ -761,7 +791,9 @@ impl ElementTree {
         let Some(render_object) = element.render_object() else {
             return true;
         };
-        if !render_object.allows_hit_testing() {
+        let position = element.position();
+        let local = crate::geometry::Point::new(point.x - position.x, point.y - position.y);
+        if !render_object.allows_hit_testing() || !render_object.accepts_point(local) {
             return false;
         }
         let Some((clip_rect, _radius)) = render_object.clip_bounds(element.position()) else {

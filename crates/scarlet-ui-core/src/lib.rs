@@ -131,6 +131,10 @@ pub use element::{
 pub use environment::{EnvironmentKey, EnvironmentView, IsEnabled};
 pub use error::{Error, RenderFailure, RenderFailureKind, Result};
 pub use event::{
+    DragEvent, DragGesture, GesturePhase, LongPressEvent, LongPressGesture, PointerKind, TapEvent,
+    TouchDragAxis,
+};
+pub use event::{
     Event, EventDispatcher, FocusEvent, GamepadButton, GamepadEvent, InputEvent, KeyCode, KeyEvent,
     LifecycleEvent, MouseButton, MouseEvent, ScrollSource, Shortcut, WheelPhase,
 };
@@ -188,6 +192,7 @@ pub use views::{
     TabPane, TabStyle, TabView, Table, TableColumn, TableSort, Toast, ToastTone, Toggle, TreeView,
     VectorImageData, VectorTriangle, VerticalSizeClass, WindowSizeClass,
 };
+pub use views::{Anchor, PreferenceKey};
 pub use views::{
     Button, ChromeStyle, ElevationRole, FlowStack, GeometryReader, GlassMaterial, HStack,
     LazyVStack, Rectangle, Spacer, SplitAxis, SplitAxisPolicy, SplitView, Surface, SurfaceRole,
@@ -199,6 +204,7 @@ pub use views::{
     DisclosureGroup, Gauge, GaugeStyle, NumberField, Picker, PickerStyle, RangeSlider, SearchField,
     Spinner, StepValue, Stepper, Time, TimeFormat, TimePicker,
 };
+pub use views::{DragMapping, EditPhase, ValueControl, ValueControlState, ValueKey};
 pub use views::{DraggableView, DropDestinationView};
 pub use views::{
     EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,
@@ -239,6 +245,10 @@ pub mod prelude {
     };
     pub use crate::environment::{EnvironmentKey, IsEnabled};
     pub use crate::error::{Error, Result};
+    pub use crate::event::{
+        DragEvent, DragGesture, GesturePhase, KeyCode, KeyModifiers, LongPressEvent,
+        LongPressGesture, PointerKind, TapEvent, TouchDragAxis,
+    };
     pub use crate::event::{
         Event, FocusEvent, GamepadButton, GamepadEvent, KeyEvent, LifecycleEvent, MouseButton,
         MouseEvent, ScrollSource, Shortcut, WheelPhase,
@@ -282,6 +292,7 @@ pub mod prelude {
         Alert, AlertButton, ImagePhase, Markdown, MarkdownView, RichText, TextAlignment, TextSpan,
         Toast, ToastTone,
     };
+    pub use crate::views::{Anchor, PreferenceKey};
     pub use crate::views::{
         Badge, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, Drawing,
         GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
@@ -302,6 +313,7 @@ pub mod prelude {
         DateTimePicker, DisclosureGroup, Gauge, GaugeStyle, NumberField, Picker, PickerStyle,
         RangeSlider, SearchField, Spinner, Stepper, Time, TimeFormat, TimePicker,
     };
+    pub use crate::views::{DragMapping, EditPhase, ValueControl, ValueControlState, ValueKey};
     pub use crate::views::{
         EditDelta, TabMode, TextDiagnosticSpan, TextDocument, TextInlayHint, TextPosition,
         TextSelection, TextStyleSpan, TextView, TextViewHit, TextViewRenderObject, TextViewScroll,

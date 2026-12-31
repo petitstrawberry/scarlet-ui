@@ -181,6 +181,7 @@ def normalize_api_docs(docs: Path) -> None:
         'trait.impl/scarlet_ui_core/preview/trait.PreviewLibrary.js',
         'trait.impl/scarlet_ui_core/views/containers/custom/trait.Layout.js',
         'trait.impl/scarlet_ui_core/views/containers/custom/trait.LayoutValueKey.js',
+        'trait.impl/scarlet_ui_core/views/preference/trait.PreferenceKey.js',
     }
     empty_implementors = '''(function() {
     const implementors = {};
