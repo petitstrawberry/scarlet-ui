@@ -75,8 +75,12 @@ fn a_drag_at_the_end_of_the_content_shows_no_bar() {
         y: 60.0,
         click_count: 1,
     });
-    // At the top there is nothing to scroll to.
+    // At the top there is nothing to scroll to. The row that was picked up
+    // grows for a moment, and then nothing changes any more.
     assert!(host.mouse(MouseEvent::Moved { x, y: 4.0 }) > 0);
+    for _ in 0..15 {
+        host.advance(40);
+    }
     for _ in 0..4 {
         assert_eq!(host.advance(40), 0);
     }
