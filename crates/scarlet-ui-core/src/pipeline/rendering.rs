@@ -1204,16 +1204,10 @@ impl RenderingPipeline {
         if self.paint_backend.supports_retained_display_lists() {
             for id in &self.dirty_scratch.ids {
                 // Popup bounds saved after the previous frame take precedence.
-                if self
-                    .pipeline_owner
-                    .last_self_paint_ids()
-                    .binary_search(id)
-                    .is_err()
-                    && !self.last_paint_bounds.contains_key(id)
+                if !self.last_paint_bounds.contains_key(id)
+                    && let Some(bounds) = self.retained_paint.bounds(*id)
                 {
-                    if let Some(bounds) = self.retained_paint.bounds(*id) {
-                        self.last_paint_bounds.insert(*id, bounds);
-                    }
+                    self.last_paint_bounds.insert(*id, bounds);
                 }
             }
         }
@@ -3253,9 +3247,14 @@ impl RenderingPipeline {
         )
     }
 
+    /// Bounds of what an element and everything inside it paints, which can be
+    /// more than the element itself.
     pub(super) fn presentation_subtree_bounds(element: &dyn Element, origin: Point) -> Rect {
         let mut bounds = Self::own_element_paint_bounds(element, origin);
         let clip = Self::clip_for_element(element, origin);
+        if clip.is_some_and(|(clip, _)| Self::contains_paint_bounds(bounds, clip)) {
+            return bounds;
+        }
         let transform = subtree_transform(element).map(|transform| transform.around(origin));
         for child in element.children() {
             let position = child.position();
@@ -3364,6 +3363,11 @@ impl RenderingPipeline {
                 continue;
             }
             let self_paint_only = self_paint_ids.binary_search(dirty_id).is_ok();
+            // Anything but a known part can have had other bounds before.
+            let is_part = self_paint_only
+                && element_tree
+                    .element_and_absolute_origin_for_path(path_scratch)
+                    .is_some_and(|(element, _)| Self::has_self_paint_bounds(element));
             let current_bounds = if self_paint_only {
                 Self::element_self_paint_bounds_for_path(element_tree, path_scratch)
             } else {
@@ -3372,7 +3376,7 @@ impl RenderingPipeline {
             if let Some(current_bounds) = current_bounds {
                 rects.push(current_bounds);
             }
-            if !self_paint_only
+            if !is_part
                 && let Some(old_bounds) = last_paint_bounds.get(dirty_id)
                 && !Self::paint_bounds_is_empty(*old_bounds)
                 && current_bounds != Some(*old_bounds)
@@ -3382,21 +3386,23 @@ impl RenderingPipeline {
         }
     }
 
+    /// Note where each element and everything inside it paints. Return that of
+    /// `element`.
     fn collect_paint_bounds(
         element: &dyn Element,
         around: Space,
         active_clip: Option<Rect>,
         bounds: &mut BTreeMap<ElementId, Rect>,
-    ) {
+    ) -> Rect {
         let space = around.enter(element);
         let abs = space.origin;
-        let paint_bounds = space.paint_to_window(Self::element_paint_bounds(element, abs));
+        let paint_bounds = space.paint_to_window(Self::own_element_paint_bounds(element, abs));
         let active_clip = if Self::shows_select_popup(element) {
             None
         } else {
             active_clip
         };
-        let visible_bounds = active_clip
+        let mut visible_bounds = active_clip
             .and_then(|clip| Self::intersect_paint_bounds(paint_bounds, clip))
             .unwrap_or_else(|| {
                 if active_clip.is_some() {
@@ -3405,8 +3411,6 @@ impl RenderingPipeline {
                     paint_bounds
                 }
             });
-        bounds.insert(element.id(), visible_bounds);
-
         let around = space.children_of(element);
         let clip =
             Self::clip_for_element(element, abs).map(|(clip, _)| space.paint_to_window(clip));
@@ -3421,8 +3425,20 @@ impl RenderingPipeline {
         };
 
         for child in element.children() {
-            Self::collect_paint_bounds(child.as_ref(), around, child_clip, bounds);
+            let inside = Self::collect_paint_bounds(child.as_ref(), around, child_clip, bounds);
+            if !Self::paint_bounds_is_empty(inside) {
+                let left = visible_bounds.left().min(inside.left());
+                let top = visible_bounds.top().min(inside.top());
+                visible_bounds = Rect::from_xywh(
+                    left,
+                    top,
+                    visible_bounds.right().max(inside.right()) - left,
+                    visible_bounds.bottom().max(inside.bottom()) - top,
+                );
+            }
         }
+        bounds.insert(element.id(), visible_bounds);
+        visible_bounds
     }
 
     fn collect_dirty_paint_rects(
@@ -3448,7 +3464,7 @@ impl RenderingPipeline {
                     .and_then(|r| r.self_paint_bounds(abs))
                     .unwrap_or_else(|| Self::element_paint_bounds(element, abs))
             } else {
-                Self::element_paint_bounds(element, abs)
+                Self::presentation_subtree_bounds(element, abs)
             };
             let paint_bounds = space.paint_to_window(paint_bounds);
             let visible_bounds = active_clip
@@ -3463,7 +3479,9 @@ impl RenderingPipeline {
             if !Self::paint_bounds_is_empty(visible_bounds) {
                 rects.push(visible_bounds);
             }
-            if self_paint_ids.binary_search(&element.id()).is_err()
+            let is_part = self_paint_ids.binary_search(&element.id()).is_ok()
+                && Self::has_self_paint_bounds(element);
+            if !is_part
                 && let Some(old) = old_bounds.get(&element.id())
                 && !Self::paint_bounds_is_empty(*old)
             {
@@ -3515,7 +3533,7 @@ impl RenderingPipeline {
             let space = around.enter(element);
             let abs = space.origin;
             if index + 1 == path.len() {
-                let paint_bounds = Self::element_paint_bounds(element, abs);
+                let paint_bounds = Self::presentation_subtree_bounds(element, abs);
                 let paint_bounds = space.paint_to_window(paint_bounds);
                 return match active_clip {
                     Some(clip) => Self::intersect_paint_bounds(paint_bounds, clip),
@@ -3586,6 +3604,20 @@ impl RenderingPipeline {
         let right_edge = left.right().min(right.right());
         let bottom = left.bottom().min(right.bottom());
         (right_edge > x && bottom > y).then(|| Rect::from_xywh(x, y, right_edge - x, bottom - y))
+    }
+
+    /// Whether painting only this element is limited to a part of it.
+    fn has_self_paint_bounds(element: &dyn Element) -> bool {
+        element
+            .render_object()
+            .is_some_and(|object| object.self_paint_bounds(Point::ZERO).is_some())
+    }
+
+    fn contains_paint_bounds(outer: Rect, inner: Rect) -> bool {
+        outer.left() <= inner.left()
+            && outer.top() <= inner.top()
+            && outer.right() >= inner.right()
+            && outer.bottom() >= inner.bottom()
     }
 
     fn paint_bounds_is_empty(bounds: Rect) -> bool {
