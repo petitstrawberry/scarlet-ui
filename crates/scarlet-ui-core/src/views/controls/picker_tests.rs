@@ -3,6 +3,7 @@
 use super::super::tests::{Host, state};
 use super::*;
 use crate::accessibility::AccessibilityRole::RadioButton;
+use crate::color::{ColorScheme, SystemColor};
 use crate::event::{
     Event, MouseButton, MouseEvent, TouchChange, TouchFrame, TouchPhase, TouchPhase::*,
 };
@@ -144,6 +145,30 @@ fn the_pill_follows_beside_the_picker_and_is_chosen_where_it_is_let_go() {
         assert_eq!(chosen.get(), 3, "touch: {by_touch}");
         settle(&mut host);
     }
+}
+
+#[test]
+fn a_fast_pill_stays_on_the_track() {
+    let chosen = state(1);
+    let mut host = Host::new(picker(&chosen));
+    let (one, four) = (segment(&host, "One"), segment(&host, "Four"));
+    let width = (four.x - one.x) / 3.0 * 4.0;
+    host.press_at(one);
+    for at in [four, one, four, one] {
+        move_to(&mut host, at);
+        for _ in 0..8 {
+            host.tick(16);
+            for command in drawn(&host).1 {
+                if let PaintCommand::FillRoundedRect { rect, .. } = command {
+                    assert!(
+                        rect.left() >= -1.01 && rect.right() <= width + 1.01,
+                        "{rect:?}"
+                    );
+                }
+            }
+        }
+    }
+    host.release_at(one);
 }
 
 #[test]
@@ -318,4 +343,36 @@ fn where_motion_is_reduced_a_press_is_lit_and_nothing_moves() {
     host.release_at(four);
     assert_eq!(chosen.get(), 4);
     settle(&mut host);
+}
+
+#[test]
+fn a_held_label_stands_out_from_the_lens() {
+    let luminance = |color: Color| {
+        let linear = |part: f32| match part {
+            part if part <= 0.04045 => part / 12.92,
+            part => libm::powf((part + 0.055) / 1.055, 2.4),
+        };
+        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    };
+    for scheme in [ColorScheme::Light, ColorScheme::Dark] {
+        let page = picker(&state(1)).padding(20.0);
+        let page = page.background(SystemColor::Background);
+        let mut host = Host::new(page.color_scheme(scheme));
+        let two = host.find(RadioButton, "Two").bounds;
+        host.press_at(two.center());
+        settle(&mut host);
+        let ink = luminance(ColorPalette::of(scheme).text_primary());
+        // At both ends of a long label, where its letters are. The glint above
+        // and the light along the lower edge are brighter: in dark there is a
+        // contrast of about 4 there.
+        let row = |down: i32| (two.center().y as i32 + down) as usize;
+        let ends = [two.left() + 9.0, two.right() - 9.0].map(|x| x as usize);
+        for (x, y) in (-6..=6).flat_map(|down| ends.map(|x| (x, row(down)))) {
+            let pixel = host.screen[y * 360 + x];
+            let part = |shift: u32| ((pixel >> shift) & 0xff) as f32 / 255.0;
+            let ground = luminance(Color::rgb_f32(part(16), part(8), part(0)));
+            let contrast = (ink.max(ground) + 0.05) / (ink.min(ground) + 0.05);
+            assert!(contrast >= 4.5, "{scheme:?}: {contrast} at {x}, {y}");
+        }
+    }
 }

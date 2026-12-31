@@ -12,7 +12,7 @@ use crate::geometry::{EdgeInsets, Offset, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
-use crate::views::selection_mark::core::{Cells, Look, MarkCore, shifted, union};
+use crate::views::selection_mark::core::{Cells, Look, MarkCore, Shape, shifted, union};
 use crate::views::{Select, SelectStyle, motion, style};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -291,14 +291,27 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ChoicesControl<T> {
         self.mark.begin(&segments, self.picker.chosen());
     }
 
+    /// The pill now. However fast it is, it does not leave the track by more
+    /// than its rim.
+    fn shape(&self, segments: &Cells, look: &Look) -> Option<Shape> {
+        let mut shape = self.mark.shape(segments, self.chosen, look)?;
+        let (rim, track) = (PILL_GROWTH / 2.0 - PILL_GAP, segments.first);
+        let start = track.left() - rim;
+        let end = track.left() + track.size.width * segments.count as f32 + rim;
+        let (left, right) = (shape.rect.left(), shape.rect.right());
+        if left < start || right > end {
+            shape.rect.origin.x = left.max(start);
+            shape.rect.size.width = (right.min(end) - left.max(start)).max(0.0);
+        }
+        Some(shape)
+    }
+
     /// All that the pill covers now and covered before, unless it is at rest.
     fn changed_by_mark(&self) -> Option<Rect> {
         let look = look();
         let segments = self.segments(NOWHERE);
-        let shape = (!self.mark.is_at_rest())
-            .then(|| self.mark.shape(&segments, self.chosen, &look))
-            .flatten();
-        self.mark.changed_bounds(shape.as_ref(), &look)
+        let shape = self.shape(&segments, &look);
+        self.mark.changed_bounds(&segments, shape.as_ref(), &look)
     }
 
     fn cell_at(&self, at: Point) -> Option<usize> {
@@ -336,7 +349,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ChoicesControl<T> {
         } else {
             (bounds.origin, self.segments(NOWHERE))
         };
-        let shape = self.mark.shape(&segments, self.chosen, &look);
+        let shape = self.shape(&segments, &look);
         // The segments that the ends of the pill are in.
         let start = bounds.left() - origin.x;
         let segment = |x: f32| (x - start) / self.cell.width;
