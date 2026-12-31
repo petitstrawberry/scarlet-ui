@@ -1,6 +1,6 @@
 //! Outlines are one even line, whatever is inside them.
 
-use scarlet_ui_core::{pipeline::RenderingPipeline, prelude::*};
+use scarlet_ui_core::{MarkdownView, pipeline::RenderingPipeline, prelude::*};
 
 const SCALES: [u32; 4] = [1000, 1500, 2000, 3000];
 
@@ -94,4 +94,26 @@ fn a_border_hides_the_edge_of_what_it_goes_around() {
             }
         }
     }
+}
+
+#[test]
+fn the_title_of_a_table_fills_its_corners_and_its_lines_end_at_the_outline() {
+    let table = MarkdownView::new("| A | B |\n|---|---|\n| 1 | 2 |\n");
+    let pixel = drawn(table, Size::new(200.0, 100.0), 2000);
+    let white = Color::WHITE.to_bgra();
+    // Down along the outline, then beside it.
+    let outline = pixel(0.0, 24.0);
+    assert_ne!(outline, white);
+    let title = pixel(8.0, 24.0);
+    assert_ne!(title, white);
+    let end = (24..200)
+        .find(|y| pixel(3.0, *y as f32) != title)
+        .expect("the line below the title");
+    for y in 24..end {
+        assert_eq!(pixel(0.0, y as f32), outline, "at {y}");
+    }
+    let line = pixel(20.0, end as f32);
+    assert_eq!(pixel(3.0, end as f32), line, "the title ends at its line");
+    // The outline goes past the line without a darker spot.
+    assert_eq!(pixel(0.0, end as f32), pixel(0.0, end as f32 + 4.0));
 }
