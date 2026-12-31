@@ -800,6 +800,7 @@ impl EventDispatcher {
     pub(super) fn cancel_touch(&mut self, element_tree: &mut ElementTree, id: u64) {
         self.end_gesture(element_tree, Some(id), GesturePhase::Cancelled);
         self.disarm_gestures(Some(id));
+        self.disarm_drag(Some(id));
     }
 
     /// The touch arena has decided that a finger on a view with a drag gesture

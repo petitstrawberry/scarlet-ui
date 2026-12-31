@@ -748,3 +748,21 @@ fn a_finger_that_rests_beside_them_keeps_nobody_from_a_field_or_a_tab() {
     host.touch(&[(2, Up, at.x, at.y)]);
     assert_eq!(tab.get(), 1);
 }
+
+#[test]
+fn two_fingers_on_one_item_do_not_lift_it() {
+    for fingers in [1, 2] {
+        let dropped = Rc::new(Cell::new(false));
+        let item = AnyView::new(tile().draggable(String::from("item")));
+        let drop = dropped.clone();
+        let target = tile().drop_destination(move |_: String, _| drop.set(true));
+        let mut host = Host::row(vec![item, AnyView::new(target)]);
+        // They come down in one frame.
+        let down = [(1, Down, 30.0, 50.0), (2, Down, 70.0, 50.0)];
+        host.touch(&down[..fingers]);
+        host.tick(1000);
+        host.touch(&[(1, Move, 150.0, 50.0)]);
+        host.touch(&[(1, Up, 150.0, 50.0)]);
+        assert_eq!(dropped.get(), fingers == 1);
+    }
+}
