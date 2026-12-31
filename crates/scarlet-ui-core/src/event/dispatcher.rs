@@ -185,6 +185,18 @@ struct TouchRoute {
     press_activated: bool,
 }
 
+/// Whether a finger that moves along `axis` scrolls one of the views in `path`.
+fn scrolls_along(element_tree: &ElementTree, path: &[ElementId], axis: TouchDragAxis) -> bool {
+    path.iter().any(|id| {
+        let element = element_tree.find_element(*id);
+        let object = element.and_then(|element| element.render_object());
+        object.is_some_and(|object| {
+            (axis != TouchDragAxis::Vertical && object.scrolls_sideways())
+                || (axis != TouchDragAxis::Horizontal && object.scrolls_up_and_down())
+        })
+    })
+}
+
 fn accepts_touch_scroll(element: &dyn Element) -> bool {
     element
         .render_object()
@@ -637,7 +649,8 @@ impl EventDispatcher {
                 let spaces = Self::path_spaces(element_tree, &path);
                 let (mut scrolls_sideways, mut is_swipe) = (false, false);
                 let (mut scrolls, mut dragged, mut dragger) = (false, None, None);
-                let drag_axis = path.iter().zip(&spaces).rev().find_map(|(id, space)| {
+                let mut around = path.iter().zip(&spaces).enumerate().rev();
+                let drag_axis = around.find_map(|(depth, (id, space))| {
                     let object = element_tree.find_event_target(*id)?.render_object()?;
                     if object.can_be_swiped() && scrolls_sideways {
                         return None;
@@ -648,9 +661,16 @@ impl EventDispatcher {
                     let scrolls_inside = scrolls;
                     scrolls |= object.accepts_touch_scroll();
                     let axis = object.touch_drag_axis(local)?;
-                    is_swipe = object.can_be_swiped();
+                    let can_be_swiped = object.can_be_swiped();
+                    let takes_drags = gestures::takes_drags(object);
+                    if object.yields_drag_to_scroll()
+                        && scrolls_along(element_tree, &path[..depth], axis)
+                    {
+                        return None;
+                    }
+                    is_swipe = can_be_swiped;
                     dragger = Some(*id);
-                    if gestures::takes_drags(object) {
+                    if takes_drags {
                         dragger = None;
                         // A list in a view that can be dragged still scrolls.
                         if scrolls_inside && axis == TouchDragAxis::Both {

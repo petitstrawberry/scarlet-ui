@@ -200,6 +200,13 @@ Every view has the methods `focused` and `initial_focus`, see [Focus](FOCUS.md).
 a trait of your own has a method with one of these names, the compiler asks which
 one is meant: call it as `YourTrait::focused(view)`.
 
+## Leaving a segmented picker
+
+A press on a `Picker` with `PickerStyle::Segmented` picks its pill up. While the
+button or the finger is down, the pill follows, also beside the picker, and letting go
+chooses the closest option. Before, leaving the picker gave the press up. A finger that
+rests on an option for a while now chooses it when it is lifted.
+
 ## Fonts of text grids
 
 A `TextGrid` without a font of its own uses the monospaced default font, and no longer

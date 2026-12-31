@@ -7,6 +7,10 @@ the marker behind the chosen tab, a panel at a row, a line between two boxes.
 
 ## A marker behind the chosen view
 
+This shows how anchors work. To choose one of several views, use
+[`selection_mark`](CUSTOM_CONTROLS.md#a-choice-with-your-own-views), which has such a
+marker and takes the input as well.
+
 A key names the value and tells how several of them become one:
 
 ```rust

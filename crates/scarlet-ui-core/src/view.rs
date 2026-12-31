@@ -765,6 +765,73 @@ pub trait ViewExt: View {
         crate::views::AnchorPreference::new(self, anchor, value)
     }
 
+    /// Make this view a choice of the closest
+    /// [`selection_mark`](Self::selection_mark) around it for values of this
+    /// type. Without one it is a plain view.
+    ///
+    /// The mark covers the bounds of this view, so give it some padding first. It
+    /// takes the clicks: the view needs no action of its own, and must contain
+    /// no control. `disabled` works around the mark, but not on one item alone.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let choice = Text::new("Week").padding(8.0).selection_item(7);
+    /// ```
+    fn selection_item<T>(self, value: T) -> crate::views::SelectionItem<Self, T>
+    where
+        Self: Sized,
+        T: Clone + PartialEq + Send + Sync + 'static,
+    {
+        crate::views::SelectionItem::new(self, value)
+    }
+
+    /// Mark the chosen one of the [`selection_item`](Self::selection_item)s in
+    /// this view with a background that glides to another one.
+    ///
+    /// A click or a tap on an item chooses it. The mark can also be picked up,
+    /// moved over the items like a drop of glass, and let go on one. The arrow
+    /// keys move it as well. The items can be in a row, in a column or in
+    /// several rows, and can have different sizes.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// #[derive(Clone, Copy, PartialEq)]
+    /// enum Page {
+    ///     Inbox,
+    ///     Sent,
+    /// }
+    ///
+    /// let page = State::new(StateId::new(1), Page::Inbox);
+    /// let row = |title, page| {
+    ///     let title = Text::new(title).padding_insets(EdgeInsets::new(14.0, 9.0, 14.0, 9.0));
+    ///     title.selection_item(page)
+    /// };
+    /// let bar = VStack::new((row("Inbox", Page::Inbox), row("Sent", Page::Sent)))
+    ///     .spacing(4.0)
+    ///     .selection_mark(page)
+    ///     .accessibility_label("Pages");
+    /// ```
+    ///
+    /// `selection` is a `State` or a [`Binding`](crate::state::Binding). It is
+    /// written when the mark is let go. If no item has its value, there is no
+    /// mark.
+    ///
+    /// The held mark is larger than its item and has a shadow. A clip around it
+    /// has to leave 8 points for the mark, and 22 beside, 16 above and 28 below
+    /// for all of its shadow.
+    fn selection_mark<T>(
+        self,
+        selection: impl Into<crate::state::Binding<T>>,
+    ) -> crate::views::SelectionMark<Self, T>
+    where
+        Self: Sized,
+        T: Clone + PartialEq + Send + Sync + 'static,
+    {
+        crate::views::SelectionMark::new(self, selection.into())
+    }
+
     /// Show a view over this one that is made from what the views inside it
     /// give.
     ///

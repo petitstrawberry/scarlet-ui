@@ -7,10 +7,12 @@ use crate::animation::{AnimatedValue, Animation};
 use crate::color::{Color, ColorPalette};
 use crate::element::{ComponentElement, Element, LayoutConstraints};
 use crate::event::KeyCode;
-use crate::geometry::{Offset, Point, Rect, Size};
+use crate::event::{GesturePhase, TouchDragAxis};
+use crate::geometry::{EdgeInsets, Offset, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
+use crate::views::selection_mark::core::{Cells, Look, MarkCore, Shape, shifted, union};
 use crate::views::{Select, SelectStyle, motion, style};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -194,7 +196,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ControlView for Choices<T> {
         ChoicesControl {
             picker: self.0.clone(),
             chosen,
-            pill: [0, 1].map(|_| AnimatedValue::new(chosen.unwrap_or(0) as f32)),
+            mark: MarkCore::default(),
             dot: AnimatedValue::new(1.0),
             left: None,
             cell: Size::ZERO,
@@ -228,9 +230,8 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Picker<T> {
 pub(super) struct ChoicesControl<T: Clone + PartialEq + Send + Sync + 'static> {
     picker: Picker<T>,
     chosen: Option<usize>,
-    /// The segments that the left and the right end of the pill of a segmented
-    /// picker are in. The end in front moves faster, so the pill stretches.
-    pill: [AnimatedValue<f32>; 2],
+    /// The pill of a segmented picker, which can be picked up.
+    mark: MarkCore,
     /// How much of the chosen radio button is filled, from 0 to 1.
     dot: AnimatedValue<f32>,
     /// The radio button that was chosen before, which empties meanwhile.
@@ -244,24 +245,73 @@ const TRACK_HEIGHT: f32 = 24.0;
 const TRACK_RADIUS: f32 = 7.0;
 const ROW_HEIGHT: f32 = 24.0;
 const CIRCLE: f32 = 16.0;
+/// Between the pill and the edge of the track.
+const PILL_GAP: f32 = 2.0;
+/// How much the pill grows when it is held. It stays in the cell, and the bent
+/// rim of the lens stays off the letters.
+const PILL_GROWTH: f32 = 6.0;
+const PILL_STRENGTH: f32 = 0.5;
+/// For what does not depend on where the picker is.
+const NOWHERE: Rect = Rect::from_xywh(0.0, 0.0, 0.0, 0.0);
+
+/// How the pill of a segmented picker looks.
+fn look() -> Look {
+    let palette = ColorPalette::current();
+    Look {
+        fill: match palette.scheme() {
+            crate::color::ColorScheme::Dark => palette.text_primary().with_opacity(0.26),
+            _ => palette.surface(),
+        },
+        // A white drop would hardly be seen.
+        gel: palette.primary(),
+        radius: TRACK_RADIUS - PILL_GAP,
+        inset: Size::new(PILL_GAP, PILL_GAP),
+        growth: Size::new(PILL_GROWTH, PILL_GROWTH),
+        strength: PILL_STRENGTH,
+    }
+}
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> ChoicesControl<T> {
     fn is_radio(&self) -> bool {
         self.picker.style == PickerStyle::Radio
     }
 
-    fn slide_to(&mut self, segment: f32, animates: bool) {
-        let front = Animation::spring(Duration::from_millis(200), 0.9);
-        let back = Animation::spring(Duration::from_millis(280), 0.9);
-        let goes_right = segment > *self.pill[0].target();
-        let ends = if goes_right {
-            [back, front]
-        } else {
-            [front, back]
-        };
-        for (end, animation) in self.pill.iter_mut().zip(ends) {
-            motion::move_to(end, segment, animates.then_some(animation));
+    /// The segments, each as high as the track.
+    fn segments(&self, bounds: Rect) -> Cells {
+        let top = bounds.top() + (self.cell.height - TRACK_HEIGHT) / 2.0;
+        Cells {
+            first: Rect::from_xywh(bounds.left(), top, self.cell.width, TRACK_HEIGHT),
+            count: self.picker.options.len(),
         }
+    }
+
+    /// Begin a motion that was just caused.
+    fn begin(&mut self) {
+        let segments = self.segments(NOWHERE);
+        self.mark.begin(&segments, self.picker.chosen());
+    }
+
+    /// The pill now. However fast it is, it does not leave the track by more
+    /// than its rim.
+    fn shape(&self, segments: &Cells, look: &Look) -> Option<Shape> {
+        let mut shape = self.mark.shape(segments, self.chosen, look)?;
+        let (rim, track) = (PILL_GROWTH / 2.0 - PILL_GAP, segments.first);
+        let start = track.left() - rim;
+        let end = track.left() + track.size.width * segments.count as f32 + rim;
+        let (left, right) = (shape.rect.left(), shape.rect.right());
+        if left < start || right > end {
+            shape.rect.origin.x = left.max(start);
+            shape.rect.size.width = (right.min(end) - left.max(start)).max(0.0);
+        }
+        Some(shape)
+    }
+
+    /// All that the pill covers now and covered before, unless it is at rest.
+    fn changed_by_mark(&self) -> Option<Rect> {
+        let look = look();
+        let segments = self.segments(NOWHERE);
+        let shape = self.shape(&segments, &look);
+        self.mark.changed_bounds(&segments, shape.as_ref(), &look)
     }
 
     fn cell_at(&self, at: Point) -> Option<usize> {
@@ -291,55 +341,58 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ChoicesControl<T> {
         let ink = palette.text_primary();
         ctx.fill_rounded_rect(track, TRACK_RADIUS, ink.with_opacity(0.08));
         let count = self.picker.options.len();
-        // It may swing past the track, but does not leave it.
-        let first = self.pill[0].value().max(0.0);
-        let end = (self.pill[1].value() + 1.0).min(count as f32);
+        let look = look();
+        // At rest it is always at the same fraction of a pixel, wherever the
+        // picker is.
+        let (origin, segments) = if self.mark.is_at_rest() {
+            (Point::ZERO, self.segments(bounds))
+        } else {
+            (bounds.origin, self.segments(NOWHERE))
+        };
+        let shape = self.shape(&segments, &look);
+        // The segments that the ends of the pill are in.
+        let start = bounds.left() - origin.x;
+        let segment = |x: f32| (x - start) / self.cell.width;
+        let ends = shape.map_or((0.0, 1.0), |shape| {
+            let (first, end) = (shape.rect.left() - PILL_GAP, shape.rect.right() + PILL_GAP);
+            (segment(first).max(0.0), segment(end).min(count as f32))
+        });
         for index in 1..count {
             // No line next to the pill.
-            if index as f32 > first - 0.99 && (index as f32) < end + 0.99 {
+            if index as f32 > ends.0 - 0.99 && (index as f32) < ends.1 + 0.99 {
                 continue;
             }
             let x = bounds.left() + index as f32 * self.cell.width - 0.5;
             let line = Rect::from_xywh(x, top + 6.0, 1.0, TRACK_HEIGHT - 12.0);
             ctx.fill_rect(line, ink.with_opacity(0.14));
         }
-        if let Some(chosen) = self.chosen {
-            // It fills the track while it is held.
-            let is_held = self.cell_rect(bounds, chosen).contains(state.give_at);
-            let gap = 2.0 - if is_held { 1.5 * state.give } else { 0.0 };
-            let pill = Rect::from_xywh(
-                bounds.left() + first * self.cell.width + gap,
-                top + gap,
-                (end - first) * self.cell.width - 2.0 * gap,
-                TRACK_HEIGHT - 2.0 * gap,
-            );
-            let shadow = Color::BLACK.with_opacity(0.12);
-            let offset = Offset::new(0.0, 0.5);
-            ctx.draw_rounded_rect_shadow(pill, TRACK_RADIUS - 2.0, offset, 2.0, 0.0, shadow);
-            let face = match palette.scheme() {
-                crate::color::ColorScheme::Dark => ink.with_opacity(0.26),
-                _ => palette.surface(),
-            };
-            ctx.fill_rounded_rect(pill, TRACK_RADIUS - 2.0, face);
+        if let Some(shape) = shape.filter(|shape| shape.lift < 1.0) {
+            // The one of the lens takes its place.
+            let shadow = Color::BLACK.with_opacity(0.12 * (1.0 - shape.lift.max(0.0)));
+            let (pill, offset) = (shifted(shape.rect, origin), Offset::new(0.0, 0.5));
+            ctx.draw_rounded_rect_shadow(pill, shape.radius, offset, 2.0, 0.0, shadow);
         }
+        self.mark
+            .paint_below(ctx, origin, &segments, shape.as_ref(), &look);
         for (index, (_, label)) in self.picker.options.iter().enumerate() {
             let cell = self.cell_rect(bounds, index);
             let is_in = |at: Option<Point>| at.is_some_and(|at| cell.contains(at));
-            if self.chosen != Some(index) && is_in(state.hovered) {
+            let is_free = self.chosen != Some(index) && !self.mark.is_held();
+            if is_free && is_in(state.hovered) {
                 let glow = Rect::from_xywh(
                     cell.left() + 2.0,
                     top + 2.0,
                     cell.size.width - 4.0,
                     TRACK_HEIGHT - 4.0,
                 );
-                let strength = if is_in(state.pressed) { 0.10 } else { 0.05 };
-                ctx.fill_rounded_rect(glow, TRACK_RADIUS - 2.0, ink.with_opacity(strength));
+                ctx.fill_rounded_rect(glow, TRACK_RADIUS - 2.0, ink.with_opacity(0.05));
             }
             let label = fitting(label, cell.size.width - 8.0);
             let x = cell.left() + (cell.size.width - label_width(&label)) / 2.0;
             let color = state.text_color(&palette);
             draw_label(ctx, x, cell.top(), cell.size.height, &label, color);
         }
+        self.mark.paint_above(ctx, origin, shape.as_ref(), &look);
         if state.focus_ring {
             let ring = Rect::from_xywh(
                 track.left() - 2.0,
@@ -480,18 +533,90 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Control for ChoicesControl<T>
     }
 
     fn gives_way(&self) -> bool {
+        self.is_radio()
+    }
+
+    fn press(&mut self, at: Point) {
+        if let Some(index) = self.cell_at(at).filter(|_| !self.is_radio()) {
+            let segments = self.segments(NOWHERE);
+            let chosen = self.picker.chosen();
+            self.mark.press(&segments, chosen, index, at);
+            self.begin();
+        }
+    }
+
+    fn release(&mut self, is_dropped: bool) {
+        if self.mark.is_held() {
+            if is_dropped {
+                self.mark.drop_press();
+            } else {
+                self.mark.release();
+            }
+            self.begin();
+        }
+    }
+
+    fn takes_long_press(&self) -> bool {
+        !self.is_radio()
+    }
+
+    fn drag_axis(&self, at: Point) -> Option<TouchDragAxis> {
+        let is_on_one = !self.is_radio() && self.cell_at(at).is_some();
+        is_on_one.then_some(TouchDragAxis::Horizontal)
+    }
+
+    fn yields_drag_to_scroll(&self) -> bool {
         true
     }
 
+    fn drag(&mut self, at: Point, phase: GesturePhase) {
+        match phase {
+            GesturePhase::Started => self.press(at),
+            GesturePhase::Moved => {
+                self.mark.drag(&self.segments(NOWHERE), at);
+            }
+            GesturePhase::Ended => {
+                self.mark.drag(&self.segments(NOWHERE), at);
+                if let Some(index) = self.mark.release() {
+                    self.picker.choose(index);
+                    self.begin();
+                }
+            }
+            GesturePhase::Cancelled => self.release(false),
+        }
+    }
+
+    fn outsets(&self) -> EdgeInsets {
+        let mut outsets = EdgeInsets::all(4.0);
+        if let Some(mark) = self.changed_by_mark() {
+            let width = self.cell.width * self.picker.options.len() as f32;
+            let bounds = Rect::from_xywh(0.0, 0.0, width, self.cell.height);
+            let all = union(bounds, mark);
+            outsets.left = outsets.left.max(-all.left());
+            outsets.top = outsets.top.max(-all.top());
+            outsets.right = outsets.right.max(all.right() - bounds.right());
+            outsets.bottom = outsets.bottom.max(all.bottom() - bounds.bottom());
+        }
+        outsets
+    }
+
+    fn reads_backdrop(&self) -> bool {
+        self.mark.shows_lens(&look())
+    }
+
     fn is_moving(&self) -> bool {
-        self.dot.is_active() || self.pill.iter().any(AnimatedValue::is_active)
+        self.dot.is_active() || self.mark.is_moving()
     }
 
     fn advance(&mut self, elapsed: Option<Duration>) -> bool {
         let mut moved = motion::advance(&mut self.dot, elapsed);
-        for end in &mut self.pill {
-            moved |= motion::advance(end, elapsed);
-        }
+        moved |= match elapsed {
+            Some(elapsed) => {
+                let (segments, chosen) = (self.segments(NOWHERE), self.picker.chosen());
+                self.mark.advance(elapsed, &segments, chosen)
+            }
+            None => self.mark.finish(),
+        };
         if !self.dot.is_active() {
             self.left = None;
         }
@@ -506,6 +631,9 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Control for ChoicesControl<T>
             || !same_options
             || !same_style
             || self.picker.label != new.picker.label;
+        if !same_style || !same_options {
+            self.mark = MarkCore::default();
+        }
         if !same_style {
             // What moved in the other style has no place in this one.
             self.left = None;
@@ -520,12 +648,19 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Control for ChoicesControl<T>
                     let fill = Animation::spring(Duration::from_millis(220), 0.75);
                     motion::move_to(&mut self.dot, 1.0, Some(fill));
                 }
-            } else {
-                self.slide_to(chosen as f32, animates);
             }
         }
-        self.chosen = new.chosen;
+        let before = core::mem::replace(&mut self.chosen, new.chosen);
         self.picker = new.picker;
+        if !self.is_radio() && same_style && same_options && before != self.chosen {
+            let segments = self.segments(NOWHERE);
+            self.mark.selection_changed(&segments, before, self.chosen);
+            self.begin();
+        }
         changed
     }
 }
+
+#[cfg(test)]
+#[path = "picker_tests.rs"]
+mod tests;
