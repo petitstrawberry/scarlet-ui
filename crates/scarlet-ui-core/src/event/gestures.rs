@@ -481,8 +481,11 @@ impl EventDispatcher {
                 self.disarm_gestures(None);
             }
             Event::TouchFrame(frame) => {
-                for change in &frame.changes {
-                    if matches!(change.phase, TouchPhase::Up | TouchPhase::Cancel) {
+                for (index, change) in frame.changes.iter().enumerate() {
+                    // The next finger can have the same number.
+                    let is_last =
+                        (frame.changes[index + 1..].iter()).all(|later| later.id != change.id);
+                    if is_last && matches!(change.phase, TouchPhase::Up | TouchPhase::Cancel) {
                         self.disarm_gestures(Some(change.id));
                     }
                 }
