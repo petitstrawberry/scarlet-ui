@@ -816,6 +816,7 @@ impl RenderingPipeline {
                     }
                 }
                 self.event_dispatcher.forget_missing_gestures(tree);
+                self.event_dispatcher.land_drag(tree);
                 self.overlays.apply(tree);
             },
         );
@@ -4033,6 +4034,7 @@ impl RenderingPipeline {
                     }
                 }
                 self.event_dispatcher.forget_missing_gestures(tree);
+                self.event_dispatcher.land_drag(tree);
                 focus_us = input_started.map_or(0, |start| start.elapsed().as_micros());
                 self.overlays.apply(tree);
                 overlays_us =
@@ -4281,6 +4283,7 @@ impl RenderingPipeline {
         }
         self.event_dispatcher.hide_tooltip(&self.element_tree);
         // The menu takes the rest of the input, the release included.
+        self.event_dispatcher.cancel_drag(&mut self.element_tree);
         self.event_dispatcher
             .cancel_gestures(&mut self.element_tree);
         self.context_menu = Some(context_menu::ContextMenuPopup::new(
@@ -4365,6 +4368,11 @@ impl RenderingPipeline {
     #[cfg(test)]
     pub(crate) fn has_drag_preview(&self) -> bool {
         self.event_dispatcher.drag_preview().is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn drag_preview(&self) -> Option<&crate::views::drag_drop::DragPreview> {
+        self.event_dispatcher.drag_preview()
     }
 
     fn sync_drag_preview(&mut self) {

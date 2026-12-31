@@ -1597,7 +1597,9 @@ pub trait ViewExt: View {
     ///
     /// The mouse drags once it moves with its button down, a finger after
     /// resting on the view. Clicks still work, and sliders, text fields and
-    /// other controls inside that are dragged themselves keep doing so.
+    /// other controls inside that are dragged themselves keep doing so. The
+    /// view answers to the press like a button of its size, unless a button in
+    /// it takes the press.
     ///
     /// ```no_run
     /// use scarlet_ui_core::prelude::*;

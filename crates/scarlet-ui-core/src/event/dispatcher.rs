@@ -298,6 +298,7 @@ impl EventDispatcher {
         let mut advanced = self.advance_scroll_momentum(element_tree, elapsed);
         advanced |= self.advance_drag(element_tree, elapsed);
         advanced |= self.advance_long_press(element_tree, elapsed);
+        self.show_drag_press(element_tree);
         if let Some(id) = self.pointer_drag_animation.take()
             && self.left_button_down
             && self.captured_id == Some(id)
@@ -428,6 +429,7 @@ impl EventDispatcher {
             self.keyboard_navigation = false;
         }
         let handled = self.dispatch_event(element_tree, event);
+        self.show_drag_press(element_tree);
         if matches!(event, Event::TouchFrame(frame) if frame.changes.iter().any(|change| change.phase == TouchPhase::Up))
         {
             self.grant_within_touch(element_tree);
@@ -859,6 +861,8 @@ impl EventDispatcher {
             self.touch_routes[route_index].path = path;
             handled |= used;
             if used && change.phase == TouchPhase::Down {
+                let path = self.touch_routes[route_index].path.clone();
+                self.share_touch(element_tree, &path, change.id, user);
                 match user {
                     None => self.disarm_gestures(Some(change.id)),
                     Some(id) => {
