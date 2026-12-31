@@ -511,7 +511,9 @@ impl Samples {
             .spacing(8.0)
             .padding_insets(EdgeInsets::new(12.0, 0.0, 12.0, 0.0)),
         )
-        .height(36.0);
+        // The corners of the shell go around those of the header.
+        .corner_radius(8.0)
+        .padding(4.0);
         let sidebar = vstack![line("Inbox"), line("Drafts"), line("Sent")]
             .spacing(10.0)
             .alignment(Alignment::Leading)
