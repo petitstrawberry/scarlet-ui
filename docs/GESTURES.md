@@ -81,13 +81,14 @@ axis is.
 ### Several fingers
 
 A finger belongs to the view that it comes down on until it is lifted, if that view
-can be dragged, clicked, held or scrolled. So people move two faders at once, hold
+can be dragged, clicked, held or scrolled, or takes the keyboard. So people move two faders at once, hold
 a button while they drag, or scroll a list beside all that. Nothing has to be turned
 on, and the actions of each view hear only of their own finger.
 
 - **Two fingers on the same view** drag, tap and hold nothing there. What the first
   one did is cancelled, and `on_event` gets `TouchGesture::Pinch` for both. Other
-  views do not notice. In a `RangeSlider`, each of the two moves a thumb.
+  views do not notice. In a `RangeSlider`, each of the two moves a thumb, and a third
+  one ends what the first one does.
   Two fingers on two buttons that lie on a drawing with `on_event` do not pinch it.
 - **A finger that moves on a button** drags or scrolls what is around the button,
   and belongs to that view from then on. If another finger is there already, they

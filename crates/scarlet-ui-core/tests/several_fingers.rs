@@ -720,3 +720,31 @@ fn the_mouse_goes_beside_a_finger_but_not_on_the_same_view() {
     host.touch(&[(1, Move, 50.0, 10.0)]);
     near(&a, 0.5);
 }
+
+#[test]
+fn a_finger_that_rests_beside_them_keeps_nobody_from_a_field_or_a_tab() {
+    let (name, tab) = (state(String::from("bc")), state(0_usize));
+    let field = TextField::new(name.clone()).frame(100.0, 100.0);
+    let mut host = Host::row(vec![AnyView::new(field)]);
+    host.touch(&[(1, Down, 350.0, 150.0)]);
+    // The tap puts the caret before the text.
+    host.touch(&[(2, Down, 1.0, 50.0)]);
+    host.touch(&[(2, Up, 1.0, 50.0)]);
+    host.send(Event::Keyboard(KeyEvent::Char { c: 'a' }));
+    assert_eq!(name.get(), "abc");
+
+    let items = vec![TabItem::new("One", tile), TabItem::new("Two", tile)];
+    let tabs = TabView::with_selected_index(items, tab.clone());
+    let mut host = Host::new(HStack::new((tabs.frame(300.0, 200.0), tile())).spacing(0.0));
+    let nodes = host.pipeline.accessibility_tree().nodes;
+    let at = nodes
+        .iter()
+        .find(|node| node.properties.label == "Two")
+        .expect("a tab")
+        .bounds
+        .center();
+    host.touch(&[(1, Down, 350.0, 50.0)]);
+    host.touch(&[(2, Down, at.x, at.y)]);
+    host.touch(&[(2, Up, at.x, at.y)]);
+    assert_eq!(tab.get(), 1);
+}

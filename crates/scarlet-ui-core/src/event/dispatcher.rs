@@ -682,6 +682,7 @@ impl EventDispatcher {
                         || !object.gestures().is_empty()
                         || press_repeat.is_some_and(|repeat| repeat.target == id)
                         || drag::only_clicks(element)
+                        || element.accepts_keyboard_focus()
                     {
                         let fingers = object.touch_drags_at_once();
                         let free = (0..fingers).find(|finger| {
