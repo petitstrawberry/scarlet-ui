@@ -3135,6 +3135,10 @@ impl CpuPaintRenderer {
             return;
         }
         let pixels = pixels as usize;
+        // One kept picture stands for all colors that round to the same.
+        let [r, g, b, a] = [color.r, color.g, color.b, color.a]
+            .map(|channel| libm::roundf(channel.clamp(0.0, 1.0) * 255.0) as u8);
+        let color = Color::rgba(r, g, b, a);
         let local = Rect::from_xywh(
             rect.left() - x as f32,
             rect.top() - y as f32,
@@ -3149,7 +3153,7 @@ impl CpuPaintRenderer {
             radius.to_bits(),
             blur.to_bits(),
             spread.to_bits(),
-            color.to_bgra(),
+            u32::from_be_bytes([a, r, g, b]),
         ];
         let index = if let Some(index) = self.shadow_cache.iter().position(|entry| entry.key == key)
         {
@@ -5253,6 +5257,31 @@ mod tests {
         );
         renderer.resize(Size::new(120.0, 80.0), 2000);
         assert!(renderer.shadow_cache.is_empty());
+    }
+
+    #[test]
+    fn cpu_kept_shadow_has_the_pixels_of_a_new_one() {
+        let shadow = |alpha: f32| {
+            let mut ctx = PaintContext::new();
+            ctx.draw_rounded_rect_shadow(
+                Rect::from_xywh(10.0, 10.0, 60.0, 40.0),
+                5.0,
+                Offset::new(0.0, 2.0),
+                8.0,
+                0.0,
+                Color::rgba_f32(0.0, 0.0, 0.0, alpha),
+            );
+            ctx
+        };
+        // Colors in an animation that share one kept shadow.
+        let (first, second) = (120.0 / 255.0, 120.45 / 255.0);
+        let new = || CpuPaintRenderer::new(Size::new(120.0, 80.0), 1000, Color::WHITE);
+        let (mut kept, mut other) = (new(), new());
+        kept.execute(&shadow(first));
+        kept.execute(&shadow(second));
+        assert_eq!(kept.shadow_cache.len(), 1);
+        other.execute(&shadow(second));
+        assert!(kept.buffer().as_slice() == other.buffer().as_slice());
     }
 
     #[test]
