@@ -156,3 +156,13 @@ focus on a view, disable only what is inside it:
 ```rust
 content.disabled(true).focusable(focused)
 ```
+
+## Pages of tabs and navigation
+
+Two pages of a `TabView` or a `NavigationView` are always different views, even
+when they have the same type. A page that is opened starts at its top, and none of
+its controls has the keyboard focus. Before, a page of the same type kept the
+scroll position of the page before it, and a control could get the focus because
+one at the same place of the other page had it. An application that gave its pages
+a `key` for this no longer needs it. What a page has to remember belongs into the
+state of the application, as before.
