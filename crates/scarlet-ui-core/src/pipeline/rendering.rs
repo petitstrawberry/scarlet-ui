@@ -16,6 +16,7 @@ use crate::pipeline::backing::Ground;
 use crate::pipeline::layers::{
     LayerChild, LayerClip, LayerId, LayerPrimitive, LayerPrimitiveKind, LayerStore, PictureChunk,
 };
+use crate::pipeline::retained_paint::touched_pixels;
 use crate::pipeline::{PipelineId, PipelineOwner, damage};
 use crate::renderer::{
     BackendFrame, CpuPaintBackend, CpuPaintRenderer, CpuRenderer, PaintBackend, PaintContext,
@@ -3486,7 +3487,7 @@ impl RenderingPipeline {
             });
         let around = space.children_of(element);
         let clip =
-            Self::clip_for_element(element, abs).map(|(clip, _)| space.paint_to_window(clip));
+            Self::clip_for_element(element, abs).map(|(clip, _)| Self::clip_in_window(space, clip));
         let child_clip = match (active_clip, clip) {
             (Some(active), Some(clip)) => Some(
                 Self::intersect_paint_bounds(active, clip)
@@ -3564,7 +3565,7 @@ impl RenderingPipeline {
 
         let around = space.children_of(element);
         let clip =
-            Self::clip_for_element(element, abs).map(|(clip, _)| space.paint_to_window(clip));
+            Self::clip_for_element(element, abs).map(|(clip, _)| Self::clip_in_window(space, clip));
         let child_clip = match (active_clip, clip) {
             (Some(active), Some(clip)) => Some(
                 Self::intersect_paint_bounds(active, clip)
@@ -3616,7 +3617,7 @@ impl RenderingPipeline {
             }
 
             if !is_overlay && let Some((clip, _)) = Self::clip_for_element(element, abs) {
-                let clip = space.paint_to_window(clip);
+                let clip = Self::clip_in_window(space, clip);
                 active_clip = match active_clip {
                     Some(active) => Self::intersect_paint_bounds(active, clip),
                     None => Some(clip),
@@ -3660,7 +3661,7 @@ impl RenderingPipeline {
             }
 
             if !is_overlay && let Some((clip, _)) = Self::clip_for_element(element, abs) {
-                let clip = space.paint_to_window(clip);
+                let clip = Self::clip_in_window(space, clip);
                 active_clip = match active_clip {
                     Some(active) => Self::intersect_paint_bounds(active, clip),
                     None => Some(clip),
@@ -3671,6 +3672,12 @@ impl RenderingPipeline {
             element = element_tree.child_on_path(element, index, path[index + 1])?;
         }
         None
+    }
+
+    /// The part of the window in which something shows through a clip.
+    fn clip_in_window(space: Space, clip: Rect) -> Rect {
+        let scale = crate::graphics::current_scale_milli().max(1) as f32 / 1000.0;
+        touched_pixels(space.paint_to_window(clip), Some(scale))
     }
 
     fn intersect_paint_bounds(left: Rect, right: Rect) -> Option<Rect> {

@@ -1106,7 +1106,7 @@ fn owns_viewport(element: &dyn Element) -> bool {
 
 /// A clip shows every pixel that it touches, so also what is only there.
 /// Without a scale it is not known where the pixels are.
-fn touched_pixels(clip: Rect, scale: Option<f32>) -> Rect {
+pub(super) fn touched_pixels(clip: Rect, scale: Option<f32>) -> Rect {
     let outward = |edge: f32, sign: f32| {
         let Some(scale) = scale else {
             return edge + sign;
