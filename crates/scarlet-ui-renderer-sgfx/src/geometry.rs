@@ -733,6 +733,20 @@ impl Tessellator {
         Ok(())
     }
 
+    /// Fade every channel of white vertices as their alpha, for blending that
+    /// adds. A clip fades the alpha alone.
+    pub(crate) fn spread_alpha(&mut self, geometry: GeometryRange) -> Result<()> {
+        let start = geometry.first_vertex as usize;
+        let vertices = self
+            .vertices
+            .get_mut(start..start + geometry.vertex_count as usize)
+            .ok_or(Error::InvalidFrame)?;
+        for vertex in vertices {
+            vertex.color = [vertex.color[3]; 4];
+        }
+        Ok(())
+    }
+
     pub(crate) fn color_geometry(
         &mut self,
         geometry: GeometryRange,
