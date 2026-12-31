@@ -1,5 +1,6 @@
 use super::date::days_in_month;
 use super::field::{self, PopupRenderObject};
+use super::steady::Room;
 use super::{
     CalendarFormat, Control, ControlView, Date, Interaction, draw_label, fitting, label_width,
 };
@@ -521,6 +522,7 @@ impl ControlView for DateField {
         let options = &self.0.options;
         DateFieldControl {
             text: (options.format.date)(options.date.get()),
+            room: Room::default(),
             view: self.0.clone(),
         }
     }
@@ -533,11 +535,21 @@ impl ControlView for DateField {
 struct DateFieldControl {
     view: DatePicker,
     text: String,
+    /// For the widest day.
+    room: Room,
+}
+
+impl DateFieldControl {
+    fn room(&mut self) -> f32 {
+        let format = &self.view.options.format;
+        self.room.in_control(|width| format.widest_date(width))
+    }
 }
 
 impl Control for DateFieldControl {
     fn measure(&mut self, constraints: LayoutConstraints) -> Size {
-        field::measure(&self.text, constraints)
+        let room = self.room();
+        field::measure(&self.text, room, constraints)
     }
 
     fn paint(&self, ctx: &mut PaintContext, bounds: Rect, state: &Interaction) {
@@ -578,9 +590,15 @@ impl Control for DateFieldControl {
     }
 
     fn replace(&mut self, new: Self) -> bool {
-        let changed = self.text != new.text;
-        self.text = new.text;
-        self.view = new.view;
+        let mut changed = self.text != new.text;
+        let same = (self.view.options.format).writes_as(&new.view.options.format);
+        let room = self.room();
+        let kept = core::mem::replace(self, new).room;
+        if same {
+            self.room = kept;
+        } else {
+            changed |= self.room() != room;
+        }
         changed
     }
 }

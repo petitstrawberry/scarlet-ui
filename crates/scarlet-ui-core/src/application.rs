@@ -627,6 +627,9 @@ impl ApplicationRunner {
                 // wait for them is not part of it.
                 slot.animation_tick = cycle_started;
             }
+            if was_parked && !slot.pipeline.has_visual_animation() {
+                slot.visual_animation_tick = cycle_started;
+            }
             let mut pending_mouse_motion = None;
             let mut slot_closing = false;
             for _ in 0..MAX_EVENTS_PER_WINDOW_PER_TICK {
@@ -3456,6 +3459,24 @@ mod tests {
         idle.app.label.set("waiting".into());
         idle.settle();
         assert!(idle.slots[0].pipeline.has_dirty());
+    }
+
+    #[test]
+    fn what_begins_to_move_after_a_long_wait_is_not_there_at_once() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut idle = IdleFixture::new();
+        idle.settle();
+        idle.slots[0].visual_animation_tick = Instant::now()
+            .checked_sub(Duration::from_secs(5))
+            .expect("the monotonic clock started earlier");
+        idle.queue(Event::Mouse(MouseEvent::ButtonPressed {
+            button: crate::event::MouseButton::Left,
+            click_count: 1,
+            x: 60.0,
+            y: 40.0,
+        }));
+        idle.cycle();
+        assert!(idle.slots[0].pipeline.has_visual_animation());
     }
 
     #[test]

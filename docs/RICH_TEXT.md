@@ -1,7 +1,7 @@
 # Rich text
 
 `RichText` shows text whose parts look different, with links. For text with one
-look, `Text` has `weight`, `bold`, `italic` and `monospaced`.
+look, `Text` has `weight`, `bold`, `italic`, `monospaced` and `monospaced_digits`.
 
 ```rust
 use scarlet_ui_core::prelude::*;
@@ -13,13 +13,31 @@ let hint = RichText::new("Press ")
 ```
 
 A `TextSpan` can set its `weight`, `font_size`, `color` and `background`, and be
-`bold`, `italic`, `monospaced`, `code`, `underline` or `strikethrough`. What it
-does not set comes from the whole text, which has `text_style`, `font_size`,
+`bold`, `italic`, `monospaced`, `monospaced_digits`, `code`, `underline` or
+`strikethrough`. What it does not set comes from the whole text, which has `text_style`, `font_size`,
 `weight`, `color` and `tone`. Pieces of different sizes stand on one baseline.
 
 The text wraps onto as many lines as it needs. `line_limit(Some(2))` ends it in
 an ellipsis after two. `alignment` lines the lines up within the text; use a
 frame to place the text within more room.
+
+## Text that changes
+
+In most fonts a 1 is narrower than an 8, so a text gets another width when a number
+in it changes, and what is beside it moves. `monospaced_digits` gives all digits the
+same width and leaves the letters as they are. It uses the font's own digits for
+tables if there are any. `reserve_width_for` is for the rest: the text takes at least
+the width of the widest of the texts that you name.
+
+```rust
+Text::new(format!("{percent}%"))
+    .monospaced_digits()
+    .reserve_width_for(["100%"]);
+Text::new(if is_on { "On" } else { "Off" }).reserve_width_for(["On", "Off"]);
+```
+
+The text begins at the leading edge of its room, and a frame around it still decides.
+A text with nothing beside it needs neither of them.
 
 ## Markdown
 

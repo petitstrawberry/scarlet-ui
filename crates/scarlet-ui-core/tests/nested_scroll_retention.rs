@@ -319,7 +319,7 @@ fn exercise(depth: u8, check_retention: bool) {
     let parent_lineage = check_retention.then(|| parent_cache(&initial, depth).cache_identity);
     let mut previous_origin = first.origin;
     let mut previous_pixels = retained.captured.borrow().pixels.clone().unwrap();
-    let mut offsets = vec![0.; usize::from(depth + 1)];
+    let mut offsets = vec![0.0_f32; usize::from(depth + 1)];
 
     assert!(
         full.captured.borrow().recordings.is_empty(),
@@ -350,7 +350,11 @@ fn exercise(depth: u8, check_retention: bool) {
             retained.scroll(hit, delta);
             full.pipeline.request_redraw();
             full.scroll(hit, delta);
-            offsets[usize::from(level)] -= delta * 0.25;
+            let offset = &mut offsets[usize::from(level)];
+            let shown = offset.round();
+            *offset -= delta * 0.25;
+            // Content is shown on whole pixels.
+            let moved_by = shown - offset.round();
             let current = retained.captured.borrow();
             let pixels = current.pixels.as_ref().unwrap();
             assert!(
@@ -363,7 +367,7 @@ fn exercise(depth: u8, check_retention: bool) {
             );
             let moved = paint_record(&current.recordings, 0);
             assert_ne!(moved.origin, previous_origin);
-            let total_offset: f32 = offsets.iter().sum();
+            let total_offset: f32 = offsets.iter().map(|offset| offset.round()).sum();
             assert_eq!(
                 moved.origin,
                 Point::new(first.origin.x, first.origin.y - total_offset)
@@ -386,7 +390,7 @@ fn exercise(depth: u8, check_retention: bool) {
                     assert_eq!(parent.raster_bounds, old.raster_bounds);
                     assert_eq!(
                         parent.origin,
-                        Point::new(old.origin.x, old.origin.y + delta * 0.25)
+                        Point::new(old.origin.x, old.origin.y + moved_by)
                     );
                 }
                 for old in initial_units {
@@ -408,7 +412,8 @@ fn exercise(depth: u8, check_retention: bool) {
                     let new = paint_record(&current.recordings, index);
                     assert_eq!(new.id, old.id, "unchanged marker {index} was rerecorded");
                     let owner_level = if index < 5 { 1 } else { 2 + (index - 5) / 2 };
-                    let expected_offset: f32 = offsets[usize::from(owner_level)..].iter().sum();
+                    let owners = &offsets[usize::from(owner_level)..];
+                    let expected_offset: f32 = owners.iter().map(|offset| offset.round()).sum();
                     assert_eq!(
                         new.origin,
                         Point::new(old.origin.x, old.origin.y - expected_offset),

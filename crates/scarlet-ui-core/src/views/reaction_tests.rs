@@ -11,7 +11,10 @@ use crate::state::{State, generate_state_id};
 use crate::testing::layout_probe::LayoutProbe;
 use crate::view::{View, ViewExt};
 use crate::views::navigation::{NavigationLink, NavigationPresentation, NavigationView};
-use crate::views::{Button, Rectangle, Spacer, TabItem, TabView, VStack, Window};
+use crate::views::{
+    Button, ChromeStyle, Rectangle, ScrollView, Spacer, TabBarPlacement, TabItem, TabView, VStack,
+    Window,
+};
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -550,4 +553,134 @@ fn the_color_of_a_released_lens_melts_into_the_resting_mark() {
         let last = apart(colors[colors.len() - 2], rest);
         assert!(last <= 2, "{kind:?}: {colors:?}");
     }
+}
+
+/// A tab view of 300 x 100 with an opaque page, 40 below and beside the edges.
+fn tab_view(placement: TabBarPlacement, style: ChromeStyle, start: usize) -> (Host, State<usize>) {
+    let page = || Rectangle::new().fill(Color::rgb(60, 160, 200));
+    let tab = |name: &str| TabItem::new(String::from(name), page);
+    let tabs = alloc::vec![tab("One"), tab("Second"), tab("Three")];
+    let selected = State::new(generate_state_id(), start);
+    let view = TabView::with_selected_index(tabs, selected.clone())
+        .chrome_style(style)
+        .tab_bar_placement(placement)
+        .frame(300.0, 100.0);
+    // Of exactly its size, at the top of a page that scrolls.
+    let page = VStack::new((view, Spacer::new().frame(300.0, 400.0))).padding(40.0);
+    (Host::new(ScrollView::new(page)), selected)
+}
+
+fn tab_bar(host: &Host) -> Rect {
+    let tree = host.pipeline.accessibility_tree();
+    let mut nodes = tree.nodes.iter();
+    nodes
+        .find(|node| node.properties.role == AccessibilityRole::TabList)
+        .unwrap()
+        .bounds
+}
+
+#[test]
+fn the_lens_of_a_tab_rises_out_of_its_bar_above_an_opaque_page() {
+    for placement in [TabBarPlacement::Top, TabBarPlacement::Bottom] {
+        let (mut host, selected) = tab_view(placement, ChromeStyle::BubbleGlass, 0);
+        host.settle();
+        let bar = tab_bar(&host);
+        for (index, label) in ["One", "Second", "Three"].into_iter().enumerate() {
+            let what = alloc::format!("{placement:?} {label}");
+            let (x, y) = host.tab(label);
+            host.move_to(x, y);
+            crate::animation::without_animation(|| selected.set(index));
+            host.settle();
+            let rest = host.screen.clone();
+            host.down(x, y);
+            // Every frame checks that its damage covers all that changes.
+            host.run(60);
+            assert!(!host.is_moving(), "{what}: a held lens needs no frames");
+            let (left, top, right, bottom) = host.changed_since(&rest).unwrap();
+            let above = bar.top() - top as f32;
+            let below = bottom as f32 + 1.0 - bar.bottom();
+            assert!((4.0..=14.0).contains(&above), "{what}: {above}");
+            assert!((10.0..=26.0).contains(&below), "{what}: {below}");
+
+            // Its face is as high beyond the bar on both sides, whatever is
+            // there, and so not only a shadow.
+            let at = |y: f32| y as usize * WIDTH + x as usize;
+            for y in [bar.top() - 3.0, bar.bottom() + 2.0] {
+                let colors = [&host.screen, &rest].map(|screen| screen[at(y)].to_le_bytes());
+                let apart = (0..3).map(|c| colors[0][c].abs_diff(colors[1][c])).max();
+                assert!(apart.unwrap() >= 12, "{what}: nothing at {y} {colors:?}");
+            }
+            // And it goes around the ends of the bar.
+            if index == 0 {
+                assert!((left as f32) < bar.left() - 3.0, "{what}: {left} {bar:?}");
+            }
+            if index == 2 {
+                let right = right as f32;
+                assert!(right > bar.right() + 2.0, "{what}: {right} {bar:?}");
+            }
+
+            // It is only seen there. Nothing can be hit beyond the bar.
+            assert_eq!(tab_bar(&host), bar);
+            host.up(x, y);
+            host.settle();
+            assert!(host.screen == rest, "{what}: a trace is left");
+            let beyond = [bar.top() - 2.0, bar.bottom() + 2.0];
+            for y in beyond {
+                host.down(x, y);
+                assert!(!host.is_moving(), "{what}: pressed at {y}");
+                host.up(x, y);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_dragged_lens_leaves_nothing_beside_its_bar() {
+    for placement in [TabBarPlacement::Top, TabBarPlacement::Bottom] {
+        let (mut host, selected) = tab_view(placement, ChromeStyle::BubbleGlass, 0);
+        let (one, third) = (host.tab("One"), host.tab("Three"));
+        host.down(one.0, one.1);
+        host.run(4);
+        for step in 1..=12 {
+            host.move_to(one.0 + (third.0 - one.0) * step as f32 / 12.0, one.1);
+            host.run(1);
+        }
+        host.up(third.0, third.1);
+        assert_eq!(selected.get(), 2);
+        host.settle();
+        let (mut fresh, _) = tab_view(placement, ChromeStyle::BubbleGlass, 2);
+        fresh.move_to(third.0, third.1);
+        fresh.settle();
+        assert!(
+            host.screen == fresh.screen,
+            "{placement:?}: a trace is left"
+        );
+
+        // The lens is on the screen when its tabs stop moving at once.
+        host.down(third.0, third.1);
+        host.run(20);
+        host.up(third.0, third.1);
+        crate::animation::without_animation(|| selected.set(0));
+        host.settle();
+        let (mut fresh, _) = tab_view(placement, ChromeStyle::BubbleGlass, 0);
+        fresh.move_to(third.0, third.1);
+        fresh.settle();
+        assert!(
+            host.screen == fresh.screen,
+            "{placement:?}: a trace is left"
+        );
+    }
+}
+
+#[test]
+fn only_a_glass_lens_leaves_the_tab_bar() {
+    let (mut host, _) = tab_view(TabBarPlacement::Top, ChromeStyle::Simple, 0);
+    host.settle();
+    let (bar, rest) = (tab_bar(&host), host.screen.clone());
+    let (x, y) = host.tab("Second");
+    host.down(x, y);
+    host.run(60);
+    let (_, top, _, bottom) = host.changed_since(&rest).unwrap();
+    assert!(top as f32 >= bar.top(), "{top} {bar:?}");
+    assert!((bottom as f32) < bar.bottom(), "{bottom} {bar:?}");
 }
