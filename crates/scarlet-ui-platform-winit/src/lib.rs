@@ -17,7 +17,7 @@ use scarlet_ui_core::error::{Error, Result};
 use scarlet_ui_core::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, ScrollSource,
     TouchChange as UiTouchChange, TouchFrame as UiTouchFrame, TouchPhase as UiTouchPhase,
-    WheelPhase,
+    WHEEL_LINE, WheelPhase,
 };
 use scarlet_ui_core::geometry::{Point, Size};
 use scarlet_ui_core::input_environment::{
@@ -2613,16 +2613,30 @@ fn finite(value: f64) -> Option<f32> {
     value.is_finite().then_some(value)
 }
 
+/// How many notches of a wheel some lines are. Windows, X11 and Wayland give a line
+/// for each notch, and the first two give parts of one for finer wheels. For a plain
+/// mouse, macOS gives an event for each notch, with 0.1 lines if it was a slow one
+/// and ten or more if it was quick. So there each is a notch at least, and only a few
+/// if it is quick.
+fn wheel_notches(lines: f32, accelerated: bool) -> f32 {
+    if !accelerated || lines == 0.0 || !lines.is_finite() {
+        return lines;
+    }
+    lines.abs().sqrt().round().max(1.0).copysign(lines)
+}
+
 /// The distance of a wheel event in logical pixels. An axis without a finite one
 /// does not move.
 fn map_winit_wheel_delta(delta: MouseScrollDelta, scale: f64) -> (f32, f32, ScrollSource) {
     let distance = |value| finite(value).unwrap_or(0.0);
     match delta {
-        MouseScrollDelta::LineDelta(x, y) => (
-            distance(f64::from(x) * 32.0),
-            distance(f64::from(y) * 32.0),
-            ScrollSource::Wheel,
-        ),
+        MouseScrollDelta::LineDelta(x, y) => {
+            let lines = |lines| {
+                let notches = wheel_notches(lines, cfg!(target_os = "macos"));
+                distance(f64::from(notches * WHEEL_LINE))
+            };
+            (lines(x), lines(y), ScrollSource::Wheel)
+        }
         MouseScrollDelta::PixelDelta(delta) => {
             let scale = if scale.is_finite() && scale > 0.0 {
                 scale
@@ -3040,9 +3054,28 @@ mod tests {
     #[test]
     fn line_wheel_mapping_preserves_platform_direction() {
         assert_eq!(
-            map_winit_wheel_delta(MouseScrollDelta::LineDelta(1.0, -2.0), 1.0),
-            (32.0, -64.0, ScrollSource::Wheel)
+            map_winit_wheel_delta(MouseScrollDelta::LineDelta(1.0, -1.0), 1.0),
+            (60.0, -60.0, ScrollSource::Wheel)
         );
+    }
+
+    #[test]
+    fn parts_of_a_notch_add_up_and_accelerated_lines_are_whole_notches() {
+        let parts: f32 = (0..8).map(|_| wheel_notches(0.125, false)).sum();
+        assert_eq!(parts, 1.0);
+        assert_eq!(wheel_notches(-3.0, false), -3.0);
+        for (lines, notches) in [
+            (0.0, 0.0),
+            (0.1, 1.0),
+            (-0.1, -1.0),
+            (1.0, 1.0),
+            (-3.0, -2.0),
+            (10.0, 3.0),
+            (-30.0, -5.0),
+        ] {
+            assert_eq!(wheel_notches(lines, true), notches, "{lines}");
+        }
+        assert!(wheel_notches(f32::NAN, true).is_nan());
     }
 
     #[test]
@@ -3221,9 +3254,10 @@ mod tests {
             assert_eq!(map(0.4, 0.0), 0.4);
         }
         // Wheels with a high resolution turn by parts of a notch.
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(
             map_winit_wheel_delta(MouseScrollDelta::LineDelta(f32::NAN, 0.125), 2.0),
-            (0.0, 4.0, ScrollSource::Wheel)
+            (0.0, 7.5, ScrollSource::Wheel)
         );
     }
 

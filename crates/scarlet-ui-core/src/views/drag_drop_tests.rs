@@ -495,7 +495,8 @@ fn holding_a_drag_at_the_edge_scrolls() {
             source: ScrollSource::Wheel,
         }));
     }
-    host.frame();
+    // Once the content has glided there.
+    host.tick(500);
     host.release(150.0, 110.0);
     assert_eq!(taken(&log), ["17 on 2"]);
 }

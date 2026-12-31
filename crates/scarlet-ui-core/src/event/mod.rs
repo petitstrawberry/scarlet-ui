@@ -290,7 +290,8 @@ pub enum WheelPhase {
 /// Physical source of a scroll event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScrollSource {
-    /// A discrete mouse wheel or wheel-like device.
+    /// A discrete mouse wheel or wheel-like device. One notch is 60 logical pixels,
+    /// and parts of one are parts of that.
     Wheel,
     /// A high-resolution touchpad gesture.
     Trackpad,
@@ -302,9 +303,11 @@ pub enum ScrollSource {
     Notches,
 }
 
-/// How far one line of a wheel is in the events of [`ScrollSource::Wheel`].
+/// How far one notch of a wheel goes in the events of [`ScrollSource::Wheel`], in
+/// logical pixels. Window systems call a notch a line, however many lines of text
+/// it stands for.
 #[doc(hidden)]
-pub const WHEEL_LINE: f32 = 32.0;
+pub const WHEEL_LINE: f32 = 60.0;
 
 impl ScrollSource {
     /// Returns whether this source should keep a single scroll transaction target.
