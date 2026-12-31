@@ -826,3 +826,77 @@ fn a_list_at_its_end_stays_as_well() {
     host.touch(&[(1, Move, 50.0, 100.0)]);
     assert_eq!(host.scrolled()[1], 0.0, "a finger drags a control in it");
 }
+
+#[test]
+fn views_around_one_that_goes_away_hear_of_the_end() {
+    let log = Log::default();
+    let step = state(0);
+    let notes = log.clone();
+    let photo = |tag: i32| {
+        live(&step, move |step| match step {
+            // Another kind of view, so that the first one goes.
+            1 if tag == 0 => AnyView::new(Text::new("gone").frame(100.0, 100.0)),
+            _ => AnyView::new(tile()),
+        })
+    };
+    let photos = HStack::new((photo(0), photo(1)))
+        .spacing(0.0)
+        .on_event(move |event| {
+            if let Event::TouchGesture(
+                TouchGesture::Pinch { phase, .. } | TouchGesture::Scroll { phase, .. },
+            ) = event
+            {
+                notes.note(format!("{phase:?}"));
+            }
+            matches!(event, Event::TouchGesture(_))
+        });
+    let mut host = Host::new(photos);
+    for gone in [1, 2] {
+        step.set(0);
+        host.frame();
+        let (x, y) = if gone == 1 {
+            (50.0, 150.0)
+        } else {
+            (150.0, 50.0)
+        };
+        host.touch(&[(1, Down, x, 50.0), (2, Down, y, 50.0)]);
+        host.touch(&[(1, Move, x, 60.0)]);
+        log.expect(&["Moved"]);
+        step.set(1);
+        host.frame();
+        host.touch(&[(1, Move, x, 70.0), (2, Move, y, 40.0)]);
+        host.touch(&[(1, Up, x, 70.0), (2, Up, y, 40.0)]);
+        if gone == 1 {
+            log.expect(&["Cancelled"]);
+        } else {
+            log.expect(&["Moved", "Cancelled"]);
+        }
+    }
+}
+
+#[test]
+fn a_pulled_list_comes_back_when_its_row_goes_away() {
+    let (step, refreshing) = (state(0), state(false));
+    let row = live(&step, |step| match step {
+        0 => AnyView::new(tile()),
+        _ => AnyView::new(Text::new("gone").frame(100.0, 100.0)),
+    });
+    let content = VStack::new((row, long())).spacing(0.0);
+    let page = ScrollView::new(AnyView::new(content))
+        .content_size(100.0, 1100.0)
+        .refreshable(refreshing.clone(), || {});
+    let mut host = Host::new(page.frame(100.0, 200.0));
+    host.touch(&[(1, Down, 50.0, 20.0)]);
+    host.touch(&[(1, Move, 50.0, 60.0)]);
+    step.set(1);
+    host.frame();
+    host.touch(&[(1, Move, 50.0, 62.0)]);
+    host.touch(&[(1, Up, 50.0, 62.0)]);
+    host.tick(1000);
+    assert!(!refreshing.get());
+    // The next finger can pull it.
+    host.touch(&[(2, Down, 50.0, 20.0)]);
+    host.touch(&[(2, Move, 50.0, 190.0)]);
+    host.touch(&[(2, Up, 50.0, 190.0)]);
+    assert!(refreshing.get());
+}
