@@ -12,7 +12,7 @@ use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Rect, Size};
-use crate::graphics::{self, FontStack};
+use crate::graphics::{self, FontStack, FontVariant, FontWeight};
 use crate::renderer::PaintContext;
 use crate::state::State;
 use crate::view::View;
@@ -509,8 +509,14 @@ impl TextGrid {
 
     /// Set a view-local font stack.
     ///
-    /// When unset, [`TextGrid`] uses the system-wide ScarletUI default font
-    /// stack.
+    /// When unset, [`TextGrid`] uses the monospaced variant of the default font,
+    /// with its bold weight for bold cells. Bold cells of a stack set here are
+    /// painted twice, one pixel apart.
+    ///
+    /// An application that brings its own fonts, as in a browser, has to bring a
+    /// monospaced one too, with
+    /// [`set_default_font_variant`](crate::graphics::set_default_font_variant).
+    /// Otherwise the letters are those of its ordinary font.
     ///
     /// # Arguments
     ///
@@ -612,6 +618,10 @@ pub struct TextGridRenderObject {
     cell_height: f32,
     font_size: f32,
     font_stack: Option<Arc<FontStack>>,
+    /// The default font for plain and for bold cells, without a `font_stack`.
+    default_fonts: [Option<Arc<FontStack>>; 2],
+    /// The revision of the default font that `default_fonts` were made from.
+    font_revision: Option<usize>,
     background_color: Color,
     cursor: Option<TextGridCursor>,
     cursor_color: Color,
@@ -661,6 +671,8 @@ impl TextGridRenderObject {
             cell_height: cell_height.max(1.0),
             font_size: font_size.max(1.0),
             font_stack: font_stack.map(Arc::new),
+            default_fonts: [None, None],
+            font_revision: None,
             background_color,
             cursor,
             cursor_color,
@@ -669,8 +681,40 @@ impl TextGridRenderObject {
         }
     }
 
+    /// Find the default fonts for the characters of the grid.
+    fn update_default_fonts(&mut self) {
+        if self.font_stack.is_some() {
+            return;
+        }
+        // Only these can need another fallback font.
+        let mut rare = String::new();
+        let mut has_bold = false;
+        for cell in self.grid.cells() {
+            has_bold |= cell.bold;
+            if !cell.ch.is_ascii() && !text_grid_boxdraw::is_drawn(cell.ch) {
+                rare.push(cell.ch);
+            }
+        }
+        if rare.is_empty()
+            && self.font_revision == Some(graphics::text_font_revision())
+            && (!has_bold || self.default_fonts[1].is_some())
+        {
+            return;
+        }
+        let plain = FontVariant::new().monospaced();
+        let bold = plain.weight(FontWeight::Bold);
+        self.default_fonts = [
+            graphics::font_variant_stack(&rare, plain),
+            has_bold
+                .then(|| graphics::font_variant_stack(&rare, bold))
+                .flatten(),
+        ];
+        self.font_revision = Some(graphics::text_font_revision());
+    }
+
     fn cell_metrics(&self) -> CellMetrics {
-        let line_height = match &self.font_stack {
+        let font = self.font_stack.as_ref().or(self.default_fonts[0].as_ref());
+        let line_height = match font {
             Some(font) => graphics::line_height_sized_with_font_stack(self.font_size, font),
             None => graphics::line_height_sized(self.font_size),
         };
@@ -774,8 +818,13 @@ impl TextGridRenderObject {
                 let mut encoded = [0u8; 4];
                 let text = String::from(&*cell.ch.encode_utf8(&mut encoded));
                 let at = Point::new(origin.x + x as f32, origin.y + y as f32 + metrics.text_top);
-                let font = self.font_stack.as_ref();
-                if cell.bold {
+                let real_bold = self.default_fonts[1].as_ref().filter(|_| cell.bold);
+                let font = self
+                    .font_stack
+                    .as_ref()
+                    .or(real_bold)
+                    .or(self.default_fonts[0].as_ref());
+                if cell.bold && (self.font_stack.is_some() || real_bold.is_none()) {
                     let shifted = Point::new(at.x + 1.0, at.y);
                     self.paint_text(ctx, shifted, text.clone(), foreground, font);
                 }
@@ -944,6 +993,7 @@ impl ElementRenderObject for TextGridRenderObject {
         if needs_resize {
             self.buffer = Some(Buffer::from_logical_dimensions(w, h));
         }
+        self.update_default_fonts();
 
         self.size
     }
@@ -1054,6 +1104,7 @@ impl ElementRenderObject for TextGridRenderObject {
         }
 
         if changed {
+            self.update_default_fonts();
             UpdateResult::Updated
         } else {
             UpdateResult::NoChange

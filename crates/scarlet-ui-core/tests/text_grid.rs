@@ -1,7 +1,7 @@
 //! Lines of neighbouring cells of a text grid meet, whatever fonts there are.
 
 use scarlet_ui_core::element::ElementRenderObject;
-use scarlet_ui_core::graphics::{FontStack, set_current_scale_milli};
+use scarlet_ui_core::graphics::{FontStack, set_current_scale_milli, set_default_font};
 use scarlet_ui_core::prelude::*;
 use scarlet_ui_core::renderer::{CpuPaintRenderer, PaintCommand, PaintContext};
 use scarlet_ui_core::views::TextGridRenderObject;
@@ -138,6 +138,7 @@ LIGHT UP AND HEAVY DOWN
 HEAVY LEFT AND LIGHT RIGHT
 HEAVY UP AND LIGHT DOWN";
 
+const FONT: &[u8] = include_bytes!("../src/testing/fonts/metrics-primary.ttf");
 const SCALES: [u32; 4] = [1000, 1250, 1500, 2000];
 /// Sizes of cells with even, odd and broken numbers.
 const CELLS: [(f32, f32); 5] = [
@@ -460,6 +461,53 @@ fn blocks_fill_their_cells_once() {
             assert!(picture.ink.iter().any(|ink| *ink > 0.02), "{text}");
         }
     }
+}
+
+/// The font and the place of each text.
+fn letters(object: &TextGridRenderObject) -> Vec<(f32, String, String, Option<usize>)> {
+    let mut paint = PaintContext::new();
+    object.paint(&mut paint, Point::ZERO);
+    let letter = |command: &PaintCommand| match command {
+        PaintCommand::DrawText {
+            position,
+            text,
+            font_stack,
+            ..
+        } => {
+            let font = font_stack.as_deref();
+            let id = font.map(FontStack::cache_id);
+            Some((position.x, text.clone(), format!("{font:?}"), id))
+        }
+        _ => None,
+    };
+    paint.commands().iter().filter_map(letter).collect()
+}
+
+#[test]
+fn letters_are_monospaced_and_begin_at_their_cells() {
+    set_default_font(FONT).unwrap();
+    let cells = |cell: TextGridCell| cell.bold(cell.ch == 'M');
+    let found = letters(&object(grid(&["il─M"], cells), (8.0, 17.0), None));
+    let places: Vec<_> = found.iter().map(|(x, text, ..)| (*x, &**text)).collect();
+    assert_eq!(places, [(0.0, "i"), (8.0, "l"), (24.0, "M")]);
+    for (_, text, font, _) in &found {
+        assert!(font.contains("monospaced: true"), "{text}: {font}");
+        assert_eq!(font.contains("weight: Bold"), text == "M", "{font}");
+    }
+    // Another repaint makes no other fonts.
+    let again = letters(&object(grid(&["il─M"], cells), (8.0, 17.0), None));
+    let ids = |letters: &[(f32, String, String, Option<usize>)]| -> Vec<_> {
+        letters.iter().map(|letter| letter.3).collect()
+    };
+    assert_eq!(ids(&again), ids(&found));
+
+    // A stack of the application's own may have no bold face.
+    let own = FontStack::new(FONT).unwrap();
+    let id = Some(own.cache_id());
+    let found = letters(&object(grid(&["iM"], cells), (8.0, 17.0), Some(own)));
+    let mut places: Vec<_> = found.iter().map(|(x, .., font)| (*x, *font)).collect();
+    places.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(places, [(0.0, id), (8.0, id), (9.0, id)]);
 }
 
 #[test]
