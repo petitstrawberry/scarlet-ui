@@ -485,9 +485,12 @@ impl SelectRenderObject {
     }
 
     /// Scroll an open popup by the rows that are within the distance of a wheel or
-    /// a touchpad, and keep the rest for the next one.
+    /// a touchpad, and keep the rest for the next one the same way.
     pub(crate) fn scroll_by_wheel(&mut self, delta: f32) {
         let row_height = self.option_row_height().max(1.0);
+        if self.wheel_rest * delta < 0.0 {
+            self.wheel_rest = 0.0;
+        }
         self.wheel_rest += delta;
         let rows = libm::truncf(self.wheel_rest / row_height);
         self.wheel_rest -= rows * row_height;
@@ -1519,6 +1522,8 @@ mod tests {
         // Three notches, and the same in parts.
         assert_eq!(after(&[crate::event::WHEEL_LINE; 3]), 5 * row);
         assert_eq!(after(&[crate::event::WHEEL_LINE / -8.0; 24]), 0);
+        // What is left of one way does not hold up the way back.
+        assert_eq!(after(&[27.0, -crate::event::WHEEL_LINE]), -row);
     }
 
     #[test]

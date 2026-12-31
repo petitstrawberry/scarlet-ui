@@ -358,8 +358,8 @@ struct ColumnsControl {
     /// The first digit of a number that can still get another one.
     typed: Option<u8>,
     hold: Option<Hold>,
-    /// How far a wheel or a touchpad has moved since the last row.
-    scrolled: f32,
+    /// The column that a wheel or a touchpad moved, and how far since the last row.
+    scrolled: (usize, f32),
 }
 
 impl ColumnsControl {
@@ -390,7 +390,7 @@ impl ColumnsControl {
             active: 0,
             typed: None,
             hold: None,
-            scrolled: 0.0,
+            scrolled: (0, 0.0),
             view,
         }
     }
@@ -747,9 +747,13 @@ impl Control for ColumnsControl {
         let column = self.column_at(at.x);
         // As everywhere else, up brings what is above.
         let row = if in_steps { WHEEL_LINE } else { row_height() };
-        self.scrolled -= delta;
-        let rows = libm::truncf(self.scrolled / row);
-        self.scrolled -= rows * row;
+        // What is left of a row is not for another column, nor for the way back.
+        let far = match self.scrolled {
+            (last, rest) if last == column && rest * delta <= 0.0 => rest - delta,
+            _ => -delta,
+        };
+        let rows = libm::truncf(far / row);
+        self.scrolled = (column, far - rows * row);
         let rows = rows as i32;
         if rows != 0 {
             self.activate_column(column);
