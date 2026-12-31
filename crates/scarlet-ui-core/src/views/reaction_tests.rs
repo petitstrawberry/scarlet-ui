@@ -2,8 +2,8 @@ use super::*;
 use crate::accessibility::AccessibilityRole;
 use crate::color::Color;
 use crate::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, TouchChange, TouchFrame,
-    TouchPhase,
+    Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, TouchChange,
+    TouchFrame, TouchPhase,
 };
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
@@ -825,6 +825,62 @@ fn a_cancelled_touch_drops_the_sidebar_lens() {
     host.settle();
     assert_eq!(selected.get(), 0);
     assert!(host.screen == rest, "a trace is left");
+}
+
+#[test]
+fn a_touch_that_slips_to_the_next_row_chooses_nothing() {
+    for frames in [2, 60] {
+        let (mut host, selected) = floating(0);
+        host.settle();
+        let rest = host.screen.clone();
+        let (x, y) = host.tab("Second");
+        // Too short for a drag, but across the gap between two rows.
+        host.touch(TouchPhase::Down, x, y + 17.0);
+        for _ in 0..frames {
+            host.run(1);
+            host.touch(TouchPhase::Move, x, y + 17.0);
+        }
+        host.touch(TouchPhase::Up, x, y + 23.0);
+        host.settle();
+        assert_eq!(selected.get(), 0, "after {frames} frames");
+        assert!(host.screen == rest, "a trace is left");
+    }
+}
+
+#[test]
+fn a_sidebar_that_loses_the_focus_lights_the_row_below_the_pointer() {
+    let (mut host, selected) = floating(0);
+    let (second, fourth) = (host.tab("Second"), host.tab("Fourth"));
+    host.move_to(fourth.0, fourth.1);
+    host.settle();
+    let rest = host.screen.clone();
+    host.down(second.0, second.1);
+    host.run(4);
+    host.move_to(fourth.0, fourth.1);
+    host.settle();
+    assert!(host.screen != rest, "that row is not next");
+    host.pipeline.handle_event(&Event::Focus(FocusEvent::Lost));
+    host.settle();
+    assert!(host.screen == rest);
+    // The press is over, so nothing is lifted any more.
+    host.move_to(second.0, second.1);
+    assert!(!host.is_moving());
+    assert_eq!(selected.get(), 0);
+}
+
+#[test]
+fn a_sidebar_press_that_ends_outside_is_over() {
+    let (mut host, selected) = floating(0);
+    let second = host.tab("Second");
+    host.down(second.0, second.1);
+    host.run(4);
+    host.move_to(390.0, second.1);
+    host.up(390.0, second.1);
+    host.settle();
+    host.move_to(second.0, second.1);
+    assert!(!host.is_moving(), "no button is down");
+    host.settle();
+    assert_eq!(selected.get(), 0);
 }
 
 #[test]

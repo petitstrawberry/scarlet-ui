@@ -3405,6 +3405,13 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 use crate::event::{GesturePhase, TouchGesture};
                 use crate::views::navigation::Holder;
                 match *gesture {
+                    // A finger can slip to the next row and still tap.
+                    TouchGesture::Tap { id, x, y } | TouchGesture::LongPress { id, x, y }
+                        if bar.has_left(Point::new(x, y), Holder::Touch(id)) =>
+                    {
+                        bar.release(Holder::Touch(id));
+                        return true;
+                    }
                     TouchGesture::CancelPress { id } | TouchGesture::Tap { id, .. } => {
                         bar.release(Holder::Touch(id));
                     }
@@ -4294,7 +4301,10 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     button: MouseButton::Left,
                     ..
                 } => {
-                    render_object.release(Holder::Mouse);
+                    if render_object.release(Holder::Mouse) {
+                        // The row below the pointer lights up again.
+                        crate::pipeline::mark_element_needs_self_paint(self.pipeline_id, self.id);
+                    }
                 }
                 MouseEvent::ButtonReleased {
                     button: MouseButton::Left,

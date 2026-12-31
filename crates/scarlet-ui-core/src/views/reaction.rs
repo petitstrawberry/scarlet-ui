@@ -631,10 +631,11 @@ pub(crate) fn covers(mark: Span, item: Span) -> bool {
     (mark.center - item.center).abs() <= (mark.length - item.length) * 0.5 + MARGIN
 }
 
-/// How far the shadows of a lens go beyond it.
+/// How far the shadows of a lens go beyond it, of any strength: a weak one is
+/// blurred as far as a strong one, but does not lie as far below.
 pub(crate) const LENS_SHADOW: EdgeInsets = EdgeInsets {
     left: 14.0,
-    top: 8.0,
+    top: 14.0,
     right: 14.0,
     bottom: 20.0,
 };
