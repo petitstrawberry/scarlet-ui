@@ -8,11 +8,14 @@ fingers, the keyboard and screen readers, and follow light and dark.
 | Yes or no | `Checkbox`, or `Toggle` for what takes effect at once |
 | One of a few values | `Picker` |
 | A number | `NumberField`, `Stepper`, or `Slider` where the exact value does not matter |
+| A number, with a look of your own | [`ValueControl`](CUSTOM_CONTROLS.md) |
 | A smallest and a largest number | `RangeSlider` |
 | A day | `DatePicker`, or `Calendar` to show the month |
 | A time | `TimePicker`, or `DateTimePicker` for a day and a time |
 | A color | `ColorPicker` |
 | Text | `TextField`, `SearchField`, `TextView` for several lines |
+
+Buttons and toggles can get [a look of your own](CUSTOM_CONTROLS.md#buttons-and-toggles).
 
 ```rust
 let form = VStack::new((

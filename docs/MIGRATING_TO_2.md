@@ -136,6 +136,14 @@ gives them another width. The function that writes the text for a `Stepper`, a
 `FontVariant` has the new field `monospaced_digits`. Code that names all fields has to
 name this one too. `FontVariant::new()` with its methods works as before.
 
+## Gesture recognisers
+
+`TapGestureRecognizer`, `DragGestureRecognizer`, `LongPressGestureRecognizer`,
+`GestureManager`, `GestureRecognizer` and `Gesture` of the module `event` are gone.
+Nothing in ScarletUI used them, and an application had to give them every event
+itself. Use the modifiers `on_tap_gesture`, `on_drag_gesture` and
+`on_long_press_gesture` instead. [Gestures](GESTURES.md) describes them.
+
 ## New paths for drawing and renderers
 
 The modules `drawing` and `backend` are new. For now these are second paths to the
@@ -183,3 +191,13 @@ focus on a view, disable only what is inside it:
 ```rust
 content.disabled(true).focusable(focused)
 ```
+
+## Pages of tabs and navigation
+
+Two pages of a `TabView` or a `NavigationView` are always different views, even
+when they have the same type. A page that is opened starts at its top, and none of
+its controls has the keyboard focus. Before, a page of the same type kept the
+scroll position of the page before it, and a control could get the focus because
+one at the same place of the other page had it. An application that gave its pages
+a `key` for this no longer needs it. What a page has to remember belongs into the
+state of the application, as before.

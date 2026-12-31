@@ -710,6 +710,139 @@ pub trait ViewExt: View {
         crate::views::modifiers::LayoutValue::new(self, value)
     }
 
+    /// Give a value to the views around this one that read `K`. It takes the
+    /// place of what views inside this one give.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// /// What the window is called while a page is shown.
+    /// struct PageTitle;
+    ///
+    /// impl PreferenceKey for PageTitle {
+    ///     type Value = String;
+    ///
+    ///     fn default_value() -> String {
+    ///         String::from("Untitled")
+    ///     }
+    ///
+    ///     fn reduce(title: &mut String, next: String) {
+    ///         *title = next;
+    ///     }
+    /// }
+    ///
+    /// let title = State::new(StateId::new(1), String::new());
+    /// let page = Text::new("Hello").preference::<PageTitle>(String::from("Letter"));
+    /// let window = page.on_preference_change::<PageTitle>(move |new| {
+    ///     title.set(new.clone());
+    /// });
+    /// ```
+    fn preference<K: crate::views::PreferenceKey>(
+        self,
+        value: K::Value,
+    ) -> crate::views::Preference<Self, K>
+    where
+        Self: Sized,
+    {
+        crate::views::Preference::new(self, value)
+    }
+
+    /// Tell the views around this one that read `K` where it is.
+    ///
+    /// `value` gets the rectangle in the coordinates of the view that reads, as
+    /// it is drawn: scrolled, and within animations. For a turned view that is
+    /// the rectangle around it. The value is added to what views inside this one
+    /// give, and comes before it. See
+    /// [`overlay_preference`](Self::overlay_preference) for an example.
+    fn anchor_preference<K: crate::views::PreferenceKey>(
+        self,
+        anchor: crate::views::Anchor,
+        value: impl Fn(crate::geometry::Rect) -> K::Value + 'static,
+    ) -> crate::views::AnchorPreference<Self, K>
+    where
+        Self: Sized,
+    {
+        crate::views::AnchorPreference::new(self, anchor, value)
+    }
+
+    /// Show a view over this one that is made from what the views inside it
+    /// give.
+    ///
+    /// It is offered the size of this view and starts at its top left. It does
+    /// not change the size of this view, and takes input only where its own views
+    /// do. The view follows in the same frame when what it is made from moves.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// /// Where the view that matters is.
+    /// struct Spot;
+    ///
+    /// impl PreferenceKey for Spot {
+    ///     type Value = Option<Rect>;
+    ///
+    ///     fn default_value() -> Option<Rect> {
+    ///         None
+    ///     }
+    ///
+    ///     fn reduce(spot: &mut Option<Rect>, next: Option<Rect>) {
+    ///         *spot = next.or(*spot);
+    ///     }
+    /// }
+    ///
+    /// let form = VStack::new((
+    ///     Text::new("Name"),
+    ///     Text::new("Address").anchor_preference::<Spot>(Anchor::bounds(), Some),
+    /// ))
+    /// .overlay_preference::<Spot, _>(|spot, _| {
+    ///     spot.map(|spot| {
+    ///         Text::new("Missing").offset(spot.right() + 8.0, spot.top())
+    ///     })
+    /// });
+    /// ```
+    ///
+    /// `content` runs again for another value, another size of this view, and
+    /// whenever this view is described again. It does not run when a `State` that
+    /// it reads changes.
+    fn overlay_preference<K: crate::views::PreferenceKey, W: View>(
+        self,
+        content: impl Fn(&K::Value, crate::geometry::GeometryProxy) -> W + 'static,
+    ) -> crate::views::PreferenceReader<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::PreferenceReader::showing::<K, W>(self, content, false)
+    }
+
+    /// Like [`overlay_preference`](Self::overlay_preference), but below this
+    /// view.
+    fn background_preference<K: crate::views::PreferenceKey, W: View>(
+        self,
+        content: impl Fn(&K::Value, crate::geometry::GeometryProxy) -> W + 'static,
+    ) -> crate::views::PreferenceReader<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::PreferenceReader::showing::<K, W>(self, content, true)
+    }
+
+    /// Run `action` with what the views inside this one give, at first and
+    /// whenever it is different.
+    ///
+    /// It runs after the layout, so a `State` that it sets is shown in the next
+    /// frame. To draw something from the value, use
+    /// [`overlay_preference`](Self::overlay_preference), which needs no `State`
+    /// and is in time.
+    fn on_preference_change<K: crate::views::PreferenceKey>(
+        self,
+        action: impl Fn(&K::Value) + 'static,
+    ) -> crate::views::PreferenceReader<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::PreferenceReader::telling::<K>(self, action)
+    }
+
     /// Set size constraints for this view
     ///
     /// # Arguments
@@ -1207,6 +1340,136 @@ pub trait ViewExt: View {
         crate::environment::EnvironmentView::changing(self, move |outer| {
             outer.with_panel_style(style)
         })
+    }
+
+    /// Draw the buttons in this view with a [`ButtonStyle`](crate::ButtonStyle).
+    /// They act as before.
+    ///
+    /// It also reaches buttons in what opens above the window from inside, but
+    /// not those of alerts, nor buttons with
+    /// [`header_style`](crate::Button::header_style). Of several surrounding
+    /// styles the closest one counts, and
+    /// [`AutomaticButtonStyle`](crate::AutomaticButtonStyle) brings the standard
+    /// look back.
+    fn button_style<S: crate::ButtonStyle + PartialEq>(
+        self,
+        style: S,
+    ) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        let change = crate::views::provide_button_style(style);
+        crate::environment::EnvironmentView::changing(self, change)
+    }
+
+    /// Draw the toggles in this view with a [`ToggleStyle`](crate::ToggleStyle),
+    /// as [`button_style`](Self::button_style) does for buttons.
+    fn toggle_style<S: crate::ToggleStyle + PartialEq>(
+        self,
+        style: S,
+    ) -> crate::environment::EnvironmentView<Self>
+    where
+        Self: Sized + Clone,
+    {
+        let change = crate::views::provide_toggle_style(style);
+        crate::environment::EnvironmentView::changing(self, change)
+    }
+
+    /// Follow a drag that begins in this view, with a mouse or a finger.
+    ///
+    /// `action` gets [`GesturePhase::Started`], any number of `Moved`, and then
+    /// exactly one of `Ended` and `Cancelled`. Cancelled means that the drag did
+    /// not happen: set back what it changed. That is so when Escape is pressed,
+    /// the window loses the focus, a second finger comes down, or this view is
+    /// disabled or removed.
+    ///
+    /// Buttons in this view can still be clicked. Sliders and other controls that
+    /// are dragged themselves keep their own drag, and a text keeps that of the
+    /// mouse. To carry a value to another view, use [`draggable`](Self::draggable).
+    /// A drag cannot be made with the keyboard or a screen reader, so offer the
+    /// same in another way as well.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let width = State::new(StateId::new(1), 200.0_f32);
+    /// let before = State::new(StateId::new(2), 200.0_f32);
+    /// let handle = Rectangle::new().frame(6.0, 40.0).on_drag_gesture(
+    ///     DragGesture::new().axis(TouchDragAxis::Horizontal),
+    ///     move |drag| match drag.phase {
+    ///         GesturePhase::Started => before.set(width.get()),
+    ///         GesturePhase::Moved => width.set(before.get() + drag.translation.dx),
+    ///         GesturePhase::Cancelled => width.set(before.get()),
+    ///         GesturePhase::Ended => {}
+    ///     },
+    /// );
+    /// ```
+    ///
+    /// [`GesturePhase::Started`]: crate::event::GesturePhase::Started
+    fn on_drag_gesture(
+        self,
+        gesture: crate::event::DragGesture,
+        action: impl Fn(crate::event::DragEvent) + 'static,
+    ) -> crate::views::modifiers::GestureView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::GestureView::drag(self, gesture, action)
+    }
+
+    /// Run `action` when this view is clicked or tapped `count` times in a row.
+    ///
+    /// With a count of 2 it runs for the second click. Nothing waits to see
+    /// whether more clicks follow, so an action for one click runs before one
+    /// for two. A click on a button inside does not count.
+    ///
+    /// For what a single click does, use a [`Button`](crate::views::Button) or
+    /// [`on_click`](Self::on_click). Those can be used with a screen reader, and
+    /// a button also with the keyboard. A gesture cannot, so offer what several
+    /// clicks do in another way as well.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let zoom = State::new(StateId::new(1), 2.0_f32);
+    /// let map = Text::new("Map").on_tap_gesture(2, move |_| zoom.set(1.0));
+    /// ```
+    fn on_tap_gesture(
+        self,
+        count: u8,
+        action: impl Fn(crate::event::TapEvent) + 'static,
+    ) -> crate::views::modifiers::GestureView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::GestureView::tap(self, count, action)
+    }
+
+    /// Run `action` when this view is held down without moving, while it is
+    /// still down. Nothing else follows from that press, a click included.
+    ///
+    /// On a [`draggable`](Self::draggable) view a finger lifts the item after
+    /// 0.4 seconds, which is earlier than the default here. Choose a shorter
+    /// time, or do not put both on one view. Few people find a long press by
+    /// themselves, and a screen reader cannot make one, so offer the same in
+    /// another way as well.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let editing = State::new(StateId::new(1), false);
+    /// let title = Text::new("Title")
+    ///     .on_long_press_gesture(LongPressGesture::new(), move |_| editing.set(true));
+    /// ```
+    fn on_long_press_gesture(
+        self,
+        gesture: crate::event::LongPressGesture,
+        action: impl Fn(crate::event::LongPressEvent) + 'static,
+    ) -> crate::views::modifiers::GestureView<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::GestureView::long_press(self, gesture, action)
     }
 
     /// Let the user drag this view onto a
