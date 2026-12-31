@@ -263,7 +263,7 @@ binding_methods!(Binding, bound);
 
 impl<T> State<T> {
     /// Another handle, also for values that cannot be cloned.
-    fn clone_handle(&self) -> Self {
+    pub(super) fn clone_handle(&self) -> Self {
         Self {
             id: self.id,
             inner: self.inner.clone(),

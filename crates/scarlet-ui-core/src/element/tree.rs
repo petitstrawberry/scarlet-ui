@@ -15,7 +15,61 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use crate::element::{Element, ElementId, Space, TextInputElementState, layout_state};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::pipeline::{MountContext, PipelineId};
+use crate::state::Binding;
+use crate::views::modifiers::FocusedRenderObject;
 use crate::views::section_headers::HeaderLayerElement;
+
+/// What a view with [`Focused`](crate::views::modifiers::Focused) asks for.
+pub(crate) struct FocusRequest {
+    pub id: ElementId,
+    pub binding: Binding<bool>,
+    /// Whether it asks for the focus, and not to give it up.
+    pub wanted: bool,
+    /// The first control in it that Tab can reach.
+    pub target: Option<ElementId>,
+}
+
+/// What a walk through the controls that Tab can reach finds.
+#[derive(Default)]
+struct Candidates {
+    ids: Vec<ElementId>,
+    /// Only if they are looked for.
+    requests: Option<Vec<FocusRequest>>,
+    /// Which of the requests are around the current element.
+    open: Vec<usize>,
+}
+
+impl Candidates {
+    /// Returns whether `element` asks for something.
+    fn enter(&mut self, element: &dyn Element) -> bool {
+        let Some(requests) = &mut self.requests else {
+            return false;
+        };
+        let Some(object) = FocusedRenderObject::of(element) else {
+            return false;
+        };
+        let Some(wanted) = object.request() else {
+            return false;
+        };
+        self.open.push(requests.len());
+        requests.push(FocusRequest {
+            id: element.id(),
+            binding: object.binding().clone(),
+            wanted,
+            target: None,
+        });
+        true
+    }
+
+    fn add(&mut self, id: ElementId) {
+        self.ids.push(id);
+        if let Some(requests) = &mut self.requests {
+            for index in &self.open {
+                requests[*index].target.get_or_insert(id);
+            }
+        }
+    }
+}
 
 /// Global counter for generating unique Element IDs
 static ELEMENT_ID_COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -505,17 +559,33 @@ impl ElementTree {
     /// come into view by scrolling. Only the currently mounted branch
     /// participates, so of a virtual list only the rows near the visible ones.
     pub(crate) fn keyboard_focus_candidates(&self) -> Vec<ElementId> {
-        let mut candidates = Vec::new();
+        let mut found = Candidates::default();
+        self.find_keyboard_focus_candidates(&mut found);
+        found.ids
+    }
+
+    /// The views that report the focus inside them and ask for something, in
+    /// declaration order, each with the first control in it that Tab can reach.
+    /// Those behind a modal or leaving are not among them.
+    pub(crate) fn focus_requests(&self) -> Vec<FocusRequest> {
+        let mut found = Candidates {
+            requests: Some(Vec::new()),
+            ..Candidates::default()
+        };
+        self.find_keyboard_focus_candidates(&mut found);
+        found.requests.unwrap_or_default()
+    }
+
+    fn find_keyboard_focus_candidates(&self, found: &mut Candidates) {
         if let Some(root) = self.root.as_deref() {
             Self::collect_keyboard_focus_candidates(
                 root,
                 Point::ZERO,
                 root.bounds(),
                 &mut Vec::new(),
-                &mut candidates,
+                found,
             );
         }
-        candidates
     }
 
     /// Text that is only selectable takes focus from a click, not from Tab.
@@ -529,10 +599,10 @@ impl ElementTree {
         viewport: Rect,
         // What comes before an element although it is somewhere else.
         before: &mut Vec<(ElementId, Vec<ElementId>)>,
-        candidates: &mut Vec<ElementId>,
+        found: &mut Candidates,
     ) {
         while let Some(index) = before.iter().position(|it| it.0 == element.id()) {
-            candidates.extend(before.remove(index).1);
+            found.ids.extend(before.remove(index).1);
         }
         if element.is_leaving() {
             return;
@@ -577,8 +647,9 @@ impl ElementTree {
         } else {
             viewport
         };
+        let asks = found.enter(element);
         if Self::is_tab_stop(element) && bounds.overlaps(&viewport) {
-            candidates.push(element.id());
+            found.add(element.id());
         }
         let around = before.len();
         let layer = element.children().get(1);
@@ -586,14 +657,15 @@ impl ElementTree {
         if let Some(layer) = layer {
             // Section headers come before the items below them.
             for (header, item) in layer.headers() {
-                let mut inside = Vec::new();
+                let outside = core::mem::take(&mut found.ids);
                 Self::collect_keyboard_focus_candidates(
                     header,
                     origin,
                     viewport,
                     &mut Vec::new(),
-                    &mut inside,
+                    found,
                 );
+                let inside = core::mem::replace(&mut found.ids, outside);
                 if !inside.is_empty() {
                     before.push((item, inside));
                 }
@@ -606,13 +678,16 @@ impl ElementTree {
                     origin,
                     viewport,
                     before,
-                    candidates,
+                    found,
                 );
             }
         }
         if layer.is_some() {
             let left = before.split_off(around.min(before.len()));
-            candidates.extend(left.into_iter().flat_map(|(_, inside)| inside));
+            (found.ids).extend(left.into_iter().flat_map(|(_, inside)| inside));
+        }
+        if asks {
+            found.open.pop();
         }
     }
 

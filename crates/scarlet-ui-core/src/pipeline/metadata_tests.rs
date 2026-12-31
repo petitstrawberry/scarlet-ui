@@ -160,6 +160,84 @@ fn slider_motion_and_noop_rebuild_do_not_rescan_focus_popups_or_sibling_metadata
     p.teardown();
 }
 
+#[test]
+fn only_a_request_for_the_focus_looks_for_its_control() {
+    let focus = FocusState::new();
+    let text = State::new(generate_state_id(), String::new());
+    let field = || TextField::new(text.clone()).frame(200., 30.);
+    let other = Rectangle::new()
+        .frame(200., 30.)
+        .focusable(State::new(generate_state_id(), false));
+    let press = |p: &mut RenderingPipeline, y| {
+        for event in [
+            MouseEvent::ButtonPressed {
+                button: MouseButton::Left,
+                x: 120.,
+                y,
+                click_count: 1,
+            },
+            MouseEvent::ButtonReleased {
+                button: MouseButton::Left,
+                x: 120.,
+                y,
+                click_count: 1,
+            },
+        ] {
+            p.handle_event(&Event::Mouse(event));
+            p.render_for_present().unwrap();
+        }
+    };
+    let touch = |p: &mut RenderingPipeline, phase| {
+        use crate::event::{TouchChange, TouchFrame};
+        let change = TouchChange::new(0, 1, 1, 1, phase, 120., 45., None, None);
+        p.handle_event(&Event::TouchFrame(TouchFrame::new(0, 1, 1, vec![change])));
+    };
+    use crate::event::TouchPhase::{Down, Up};
+
+    // Without `focused`, nothing new runs and nothing is allocated.
+    let mut p = pipeline(VStack::new((field(), other.clone())).spacing(0.));
+    let mut idle = 0;
+    for _ in 0..2 {
+        press(&mut p, 15.);
+        p.handle_event(&Event::Keyboard(crate::event::KeyEvent::Char { c: 'x' }));
+        p.render_for_present().unwrap();
+        press(&mut p, 45.);
+        touch(&mut p, Down);
+        touch(&mut p, Up);
+        idle = crate::testing::alloc_counter::measure_allocations(|| {
+            p.render_for_present().unwrap();
+        })
+        .allocations;
+    }
+    assert_eq!(p.event_dispatcher.mark_walks(), 0);
+    assert_eq!(p.scene_metadata.focus_marks().total, 0);
+    p.teardown();
+
+    // With it, a request is dealt with once, and one that stays leaves no trace.
+    let once = other.initial_focus();
+    let marked = field().focused(focus.on(1));
+    let mut p = pipeline(VStack::new((marked, once)).spacing(0.));
+    assert_eq!(p.event_dispatcher.mark_walks(), 1);
+    assert_eq!(p.scene_metadata.focus_marks().total, 2);
+    assert_eq!(p.scene_metadata.focus_marks().requests, 0);
+    focus.set(1);
+    for _ in 0..3 {
+        p.render_for_present().unwrap();
+    }
+    assert!(p.focused_text_input_state().is_some());
+    assert_eq!(p.event_dispatcher.mark_walks(), 2);
+    assert_eq!(p.scene_metadata.focus_marks().requests, 0);
+    press(&mut p, 45.);
+    p.render_for_present().unwrap();
+    assert_eq!(focus.get(), None);
+    assert_eq!(p.event_dispatcher.mark_walks(), 2);
+    let work = crate::testing::alloc_counter::measure_allocations(|| {
+        p.render_for_present().unwrap();
+    });
+    assert_eq!(work.allocations, idle);
+    p.teardown();
+}
+
 #[derive(Clone)]
 struct Material(State<[bool; 3]>);
 impl View for Material {
