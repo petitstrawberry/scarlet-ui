@@ -653,6 +653,13 @@ pub trait RenderObject: Any {
         None
     }
 
+    /// How many fingers can drag parts of this at the same time. One more than
+    /// that is told as if a second finger were on any other view.
+    #[doc(hidden)]
+    fn touch_drags_at_once(&self) -> usize {
+        1
+    }
+
     /// Handle an input event dispatched to this render object.
     ///
     /// # Arguments

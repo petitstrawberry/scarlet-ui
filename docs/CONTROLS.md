@@ -49,7 +49,7 @@ field bring it to the range, and anything that is no number back to the last val
 arrow keys take a step, except in a browser, which keeps them to itself.
 
 A `RangeSlider` has two values, which do not pass each other. Tab goes from one thumb
-to the other:
+to the other, and two fingers move a thumb each:
 
 ```rust
 let price = RangeSlider::new(lowest, highest)

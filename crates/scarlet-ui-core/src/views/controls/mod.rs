@@ -149,6 +149,19 @@ pub(crate) trait Control: Any {
     /// motion of a finger.
     fn drag(&mut self, _at: Point, _phase: GesturePhase) {}
 
+    /// How many pointers can drag parts of this at the same time, at most
+    /// [`MAX_HANDS`]. If that is more than one, it follows them with
+    /// [`Self::drag_by`].
+    fn hands(&self) -> usize {
+        1
+    }
+
+    /// Like [`Self::drag`], for one of several pointers that are told apart by
+    /// their numbers.
+    fn drag_by(&mut self, _hand: usize, at: Point, phase: GesturePhase) {
+        self.drag(at, phase);
+    }
+
     /// Take a turn of the wheel at a point, in pixels. `in_steps` is for a wheel
     /// that has notches, each of [`WHEEL_LINE`](crate::event::WHEEL_LINE). Above
     /// zero is towards what is above.
@@ -236,6 +249,9 @@ pub(crate) trait ControlView: View + Clone {
     }
 }
 
+/// How many pointers a control follows at most.
+pub(crate) const MAX_HANDS: usize = 2;
+
 /// What drags a part of a control.
 #[derive(Clone, Copy, PartialEq)]
 enum Holder {
@@ -254,7 +270,7 @@ pub(crate) struct ControlRenderObject {
     /// Where the pointer or a finger was last while the control is held.
     held_at: Point,
     pressed: PressSources,
-    dragged_by: Option<Holder>,
+    dragged_by: [Option<Holder>; MAX_HANDS],
     give: Animated<f32>,
     /// How long a press that repeats still waits.
     repeat_in: Option<Duration>,
@@ -274,7 +290,7 @@ impl ControlRenderObject {
             hovered: None,
             held_at: Point::ZERO,
             pressed: PressSources::default(),
-            dragged_by: None,
+            dragged_by: [None; MAX_HANDS],
             give: Animated::new(0.0),
             repeat_in: None,
             activation_key: None,
@@ -288,7 +304,7 @@ impl ControlRenderObject {
     }
 
     pub(crate) fn is_dragging(&self) -> bool {
-        self.dragged_by.is_some()
+        self.dragged_by.iter().any(Option::is_some)
     }
 
     pub(crate) fn is_focused(&self) -> bool {
@@ -305,8 +321,11 @@ impl ControlRenderObject {
     fn release(&mut self) {
         self.hovered = None;
         self.pressed = PressSources::default();
-        if self.dragged_by.take().is_some() {
-            self.control.drag(self.held_at, GesturePhase::Cancelled);
+        for hand in 0..MAX_HANDS {
+            if self.dragged_by[hand].take().is_some() {
+                self.control
+                    .drag_by(hand, self.held_at, GesturePhase::Cancelled);
+            }
         }
         self.follow_press();
         self.repeat_in = None;
@@ -315,7 +334,7 @@ impl ControlRenderObject {
 
     fn follow_press(&mut self) {
         if self.control.gives_way() {
-            let pressed = self.pressed.is_pressed() || self.dragged_by.is_some();
+            let pressed = self.pressed.is_pressed() || self.is_dragging();
             let give = if pressed { 1.0 } else { 0.0 };
             let press = motion::press_animation(pressed);
             motion::move_to(&mut self.give, give, Some(press));
@@ -332,19 +351,21 @@ impl ControlRenderObject {
 
     /// Let `holder` drag what is at a point.
     fn drag(&mut self, holder: Holder, at: Point, phase: GesturePhase) -> bool {
-        if phase == GesturePhase::Started {
-            if self.dragged_by.is_some() || self.control.drag_axis(at).is_none() {
-                return false;
-            }
-            self.dragged_by = Some(holder);
-        } else if self.dragged_by != Some(holder) {
+        let begins = phase == GesturePhase::Started;
+        let wanted = if begins { None } else { Some(holder) };
+        let hand = (self.dragged_by.iter())
+            .take(self.control.hands())
+            .position(|by| *by == wanted);
+        let Some(hand) = hand else {
+            return false;
+        };
+        if begins && self.control.drag_axis(at).is_none() {
             return false;
         }
         self.held_at = at;
-        if matches!(phase, GesturePhase::Ended | GesturePhase::Cancelled) {
-            self.dragged_by = None;
-        }
-        self.control.drag(at, phase);
+        let goes_on = matches!(phase, GesturePhase::Started | GesturePhase::Moved);
+        self.dragged_by[hand] = goes_on.then_some(holder);
+        self.control.drag_by(hand, at, phase);
         self.follow_press();
         true
     }
@@ -564,6 +585,10 @@ impl ElementRenderObject for ControlRenderObject {
 
     fn touch_drag_axis(&self, at: Point) -> Option<TouchDragAxis> {
         self.control.drag_axis(at).filter(|_| self.enabled)
+    }
+
+    fn touch_drags_at_once(&self) -> usize {
+        self.control.hands()
     }
 
     fn handle_event(&mut self, event: &Event, phase: Phase) -> bool {

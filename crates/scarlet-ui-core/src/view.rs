@@ -1380,8 +1380,8 @@ pub trait ViewExt: View {
     /// `action` gets [`GesturePhase::Started`], any number of `Moved`, and then
     /// exactly one of `Ended` and `Cancelled`. Cancelled means that the drag did
     /// not happen: set back what it changed. That is so when Escape is pressed,
-    /// the window loses the focus, a second finger comes down, or this view is
-    /// disabled or removed.
+    /// the window loses the focus, a second finger comes down on this view, or it
+    /// is disabled or removed. Fingers on other views do not matter.
     ///
     /// Buttons in this view can still be clicked. Sliders and other controls that
     /// are dragged themselves keep their own drag, and a text keeps that of the

@@ -322,9 +322,10 @@ impl<B: Behaviour> ElementRenderObject for HostRenderObject<B> {
         let focused = focused && self.state.enabled;
         if !focused {
             self.held_key = None;
-            // Like the standard button. A switch keeps a press of the pointer.
+            // Like the standard button. A switch keeps a press of the pointer,
+            // and both keep that of a finger.
             if self.behaviour.activates() && !self.behaviour.activates_on_key_down() {
-                self.held = Default::default();
+                self.held.set_mouse(false);
             }
             self.show_press();
         }

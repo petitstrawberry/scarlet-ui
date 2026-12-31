@@ -4209,13 +4209,23 @@ mod tests {
         send(1, TouchPhase::Move, 100.0, 100.0);
         assert_eq!(app.strokes.get(), released);
 
-        // A second finger outside the paper must cancel even a pending stroke.
+        // A finger on a color has nothing to do with the stroke.
         send(2, TouchPhase::Down, start.0, start.1);
         send(3, TouchPhase::Down, 20.0, 250.0);
+        let begun = app.strokes.get();
+        send(2, TouchPhase::Move, 150.0, 120.0);
+        assert!(app.active.get());
+        assert_ne!(app.strokes.get(), begun);
+        send(3, TouchPhase::Up, 20.0, 250.0);
+        send(2, TouchPhase::Up, 150.0, 120.0);
+
+        // A second finger on the paper must cancel even a pending stroke.
+        send(2, TouchPhase::Down, start.0, start.1);
+        send(3, TouchPhase::Down, start.0 + 60.0, start.1);
         assert!(!app.active.get());
         let interrupted = app.strokes.get();
         send(2, TouchPhase::Move, 150.0, 120.0);
-        send(3, TouchPhase::Up, 20.0, 250.0);
+        send(3, TouchPhase::Up, start.0 + 60.0, start.1);
         send(2, TouchPhase::Up, 150.0, 120.0);
         assert_eq!(app.strokes.get(), interrupted);
         send(4, TouchPhase::Down, 40.0, 80.0);

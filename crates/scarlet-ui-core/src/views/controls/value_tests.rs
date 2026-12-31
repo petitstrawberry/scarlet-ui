@@ -128,10 +128,14 @@ fn a_finger_drags_what_a_pointer_does() {
     assert!(touch(1, GesturePhase::Moved, 180));
     let moved = upper.get();
     assert!(moved > 0.5 && moved < 0.7, "{moved}");
-    assert!(!touch(2, GesturePhase::Started, 60), "one at a time");
+    assert!(touch(2, GesturePhase::Started, 90), "one for each thumb");
+    let other = lower.get();
+    assert!(other > 0.2 && other < 0.4, "{other}");
+    assert!(!touch(3, GesturePhase::Started, 60), "and no more");
     assert!(touch(1, GesturePhase::Ended, 180));
     assert!(!touch(1, GesturePhase::Moved, 60));
-    assert_eq!((lower.get(), upper.get()), (0.2, moved));
+    assert!(touch(2, GesturePhase::Cancelled, 60));
+    assert_eq!((lower.get(), upper.get()), (other, moved));
 }
 
 #[test]
