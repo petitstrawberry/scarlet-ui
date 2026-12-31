@@ -358,3 +358,33 @@ fn a_button_of_a_swiped_row() {
     assert_eq!(ran.get(), 1);
     assert_eq!(difference(&tapped, &shut), None);
 }
+
+#[test]
+fn an_item_of_the_plain_sidebar_and_bar() {
+    use NavigationPresentation::{BottomBar, Sidebar};
+    for (presentation, at) in [
+        (Sidebar, Point::new(60.0, 75.0)),
+        (BottomBar, Point::new(230.0, 270.0)),
+    ] {
+        let view = || {
+            let page = |name: &'static str| NavigationLink::new(name, move || Text::new(name));
+            NavigationView::new((page("One"), page("Two")))
+                .sidebar_style(NavigationSidebarStyle::Simple)
+                .sidebar_width(120.0)
+                .minimum_content_size(Size::new(10.0, 10.0))
+                .presentation(presentation)
+                .frame(280.0, 260.0)
+        };
+        let (rest, held) = follows_a_finger(view, |_| at);
+        let lit = difference(&held, &rest).unwrap();
+        assert!(lit.contains(at) && lit.size.width > 100.0, "{lit:?}");
+        // The mouse adds its light to that of the pointer.
+        let mut mouse = Host::new(view());
+        let hovered = mouse.move_mouse(at);
+        let pressed = mouse.press_mouse(at);
+        assert!(difference(&pressed, &hovered).is_some());
+        mouse.move_mouse(AWAY);
+        mouse.release_mouse(AWAY);
+        assert_eq!(difference(&mouse.rest(), &rest), None);
+    }
+}
