@@ -900,3 +900,19 @@ fn a_pulled_list_comes_back_when_its_row_goes_away() {
     host.touch(&[(2, Up, 50.0, 190.0)]);
     assert!(refreshing.get());
 }
+
+#[test]
+fn a_number_that_is_used_again_in_the_same_frame_is_a_new_finger() {
+    let log = Log::default();
+    let notes = log.clone();
+    let held = tile().on_long_press_gesture(LongPressGesture::new(), move |_| notes.note("held"));
+    let handle = tile().on_drag_gesture(DragGesture::new(), log.drags("b"));
+    let mut host = Host::row(vec![AnyView::new(held), AnyView::new(handle)]);
+    host.touch(&[(1, Down, 50.0, 50.0)]);
+    host.touch(&[(1, Up, 50.0, 50.0), (1, Down, 150.0, 50.0)]);
+    host.touch(&[(1, Move, 150.0, 70.0)]);
+    log.expect(&["b starts", "b 0,20"]);
+    host.touch(&[(1, Up, 150.0, 70.0), (1, Down, 50.0, 50.0)]);
+    host.tick(1000);
+    log.expect(&["b ends", "held"]);
+}
