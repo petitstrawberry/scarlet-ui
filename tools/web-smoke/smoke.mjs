@@ -78,6 +78,10 @@ async function controlsEnd(name) {
   const area=factoryContentArea();
   await page.mouse.move(area.x+20,300);
   await page.mouse.wheel(0,10000);
+  return controlsSettled(name);
+}
+async function controlsSettled(name) {
+  const area=factoryContentArea();
   await page.mouse.move(page.viewportSize().width-2,30);
   let previous=await screenshot(name+'-scrolling');
   return untilPixels(name,image=>{
@@ -87,9 +91,20 @@ async function controlsEnd(name) {
   });
 }
 async function visibleToggle(name) {
-  await controlsEnd(name+'-end');
-  const frame=await untilPixels(name,image=>togglePixels(image,factoryContentArea())!==null);
-  return {frame,toggle:togglePixels(frame,factoryContentArea())};
+  // In a small window the rows after the toggle fill the screen. Go back from
+  // the end until all of it is below the header.
+  let frame=await controlsEnd(name+'-end');
+  const visible=image=>{
+    const toggle=togglePixels(image,factoryContentArea());
+    return toggle&&toggle.area.y>=factoryBodyTop ? toggle : null;
+  };
+  for(let step=1;step<=10&&!visible(frame);step++) {
+    await page.mouse.move(factoryContentArea().x+20,300);
+    await page.mouse.wheel(0,-60);
+    frame=await controlsSettled(name+'-back-'+step);
+  }
+  frame=await untilPixels(name,image=>visible(image)!==null);
+  return {frame,toggle:visible(frame)};
 }
 
 // The 28px menu and measured 64px navigation header precede page controls.
