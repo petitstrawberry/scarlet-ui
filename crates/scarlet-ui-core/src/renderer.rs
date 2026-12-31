@@ -2491,12 +2491,13 @@ impl CpuPaintRenderer {
     }
 
     fn scale_rect(&self, rect: Rect) -> Rect {
-        Rect::new(
-            self.scale_point(rect.origin),
-            Size::new(
-                self.scale_f32(rect.size.width),
-                self.scale_f32(rect.size.height),
-            ),
+        let edge = |value| whole_pixel(self.scale_f32(value));
+        let (left, top) = (edge(rect.left()), edge(rect.top()));
+        Rect::from_xywh(
+            left,
+            top,
+            edge(rect.right()) - left,
+            edge(rect.bottom()) - top,
         )
     }
 
@@ -3732,8 +3733,8 @@ impl CpuPaintRenderer {
                 PaintCommand::DrawBuffer { dst, buffer_idx } => {
                     if let Some(src) = ctx.buffer(BufferHandle(*buffer_idx)) {
                         let dst = self.scale_rect(*dst);
-                        let dst_x = dst.origin.x as i32;
-                        let dst_y = dst.origin.y as i32;
+                        let dst_x = libm::floorf(dst.origin.x) as i32;
+                        let dst_y = libm::floorf(dst.origin.y) as i32;
                         match self.rebuild_effective_clip_rects(damage_rects) {
                             EffectiveClipRects::Unclipped => {
                                 self.current_buffer_mut()
@@ -3743,16 +3744,9 @@ impl CpuPaintRenderer {
                             EffectiveClipRects::Rects => {
                                 for index in 0..self.scratch.clip_rects.len() {
                                     let rect = self.scratch.clip_rects[index];
-                                    let clip = self.scale_rect(rect);
+                                    let (x, y, width, height) = clip_pixels(self.scale_rect(rect));
                                     self.current_buffer_mut().composite_clipped(
-                                        src,
-                                        dst_x,
-                                        dst_y,
-                                        opacity,
-                                        clip.origin.x as i32,
-                                        clip.origin.y as i32,
-                                        clip.size.width as i32,
-                                        clip.size.height as i32,
+                                        src, dst_x, dst_y, opacity, x, y, width, height,
                                     );
                                 }
                             }
@@ -3950,12 +3944,11 @@ impl CpuPaintRenderer {
     }
 
     fn rect_to_u32(&self, rect: Rect) -> (u32, u32, u32, u32) {
-        let x0 = libm::floorf(rect.origin.x * self.scale_milli as f32 / 1000.0).max(0.0);
-        let y0 = libm::floorf(rect.origin.y * self.scale_milli as f32 / 1000.0).max(0.0);
-        let x1 = libm::ceilf((rect.origin.x + rect.size.width) * self.scale_milli as f32 / 1000.0)
-            .min(self.buffer.width() as f32);
-        let y1 = libm::ceilf((rect.origin.y + rect.size.height) * self.scale_milli as f32 / 1000.0)
-            .min(self.buffer.height() as f32);
+        let rect = self.scale_rect(rect);
+        let x0 = libm::floorf(rect.left()).max(0.0);
+        let y0 = libm::floorf(rect.top()).max(0.0);
+        let x1 = libm::ceilf(rect.right()).min(self.buffer.width() as f32);
+        let y1 = libm::ceilf(rect.bottom()).min(self.buffer.height() as f32);
         let w = (x1 - x0).max(0.0);
         let h = (y1 - y0).max(0.0);
         (x0 as u32, y0 as u32, w as u32, h as u32)
@@ -4351,10 +4344,10 @@ fn composite_scaled_buffer(
     clip: Option<Rect>,
 ) {
     let (dx, dy, dw, dh) = (
-        dst.origin.x as i32,
-        dst.origin.y as i32,
-        dst.size.width as i32,
-        dst.size.height as i32,
+        libm::floorf(dst.origin.x) as i32,
+        libm::floorf(dst.origin.y) as i32,
+        whole_pixel(dst.size.width) as i32,
+        whole_pixel(dst.size.height) as i32,
     );
     let (sx, sy, sw, sh) = (
         src.origin.x as i32,
@@ -4371,6 +4364,7 @@ fn composite_scaled_buffer(
         target.width() as f32,
         target.height() as f32,
     ));
+    let (clip_x, clip_y, clip_width, clip_height) = clip_pixels(clip);
     if dw == sw && dh == sh {
         target.composite_rect_clipped(
             source,
@@ -4381,21 +4375,21 @@ fn composite_scaled_buffer(
             dx,
             dy,
             opacity,
-            clip.origin.x as i32,
-            clip.origin.y as i32,
-            clip.size.width as i32,
-            clip.size.height as i32,
+            clip_x,
+            clip_y,
+            clip_width,
+            clip_height,
         );
         return;
     }
-    let left = dx.max(0).max(clip.origin.x as i32);
-    let top = dy.max(0).max(clip.origin.y as i32);
+    let left = dx.max(0).max(clip_x);
+    let top = dy.max(0).max(clip_y);
     let right = (dx + dw)
         .min(target.width() as i32)
-        .min((clip.origin.x + clip.size.width) as i32);
+        .min(clip_x + clip_width);
     let bottom = (dy + dh)
         .min(target.height() as i32)
-        .min((clip.origin.y + clip.size.height) as i32);
+        .min(clip_y + clip_height);
     let stride = target.width() as usize;
     let pixels = target.as_mut_slice();
     for y in top..bottom {
@@ -4483,6 +4477,30 @@ fn composite_transformed(
             pixels[index] = Buffer::blend_pixels(pixels[index], color, 1.0);
         }
     }
+}
+
+/// An edge between two pixels, such as that of a repainted area, stays there
+/// although the rounding of a fractional scale moves it a little. Otherwise the
+/// area reaches one more row than the one that was cleared.
+pub(crate) fn whole_pixel(edge: f32) -> f32 {
+    let whole = libm::roundf(edge);
+    if libm::fabsf(edge - whole) < 1.0 / 512.0 {
+        whole
+    } else {
+        edge
+    }
+}
+
+/// Position and size of all pixels that a clip touches.
+fn clip_pixels(clip: Rect) -> (i32, i32, i32, i32) {
+    let left = libm::floorf(clip.left()) as i32;
+    let top = libm::floorf(clip.top()) as i32;
+    (
+        left,
+        top,
+        libm::ceilf(clip.right()) as i32 - left,
+        libm::ceilf(clip.bottom()) as i32 - top,
+    )
 }
 
 fn raster_bounds(buffer: &Buffer, rect: Rect, clip: Option<Rect>) -> (i32, i32, i32, i32) {
