@@ -1144,22 +1144,7 @@ impl KnobFace {
     }
 }
 
-/// Where the chosen one of several views is.
-struct Chosen;
-
-impl PreferenceKey for Chosen {
-    type Value = Option<Rect>;
-
-    fn default_value() -> Option<Rect> {
-        None
-    }
-
-    fn reduce(chosen: &mut Option<Rect>, next: Option<Rect>) {
-        *chosen = next.or(*chosen);
-    }
-}
-
-/// Words of several sizes with one marker, which glides to the chosen word.
+/// Words of several sizes with one mark, which can be moved to another word.
 #[derive(View, Clone)]
 #[view(body = content)]
 struct SizePicker {
@@ -1175,31 +1160,19 @@ impl SizePicker {
     ];
 
     fn content(&self) -> impl View + Clone + use<> {
-        let chosen = self.chosen.get();
         let words = Self::SIZES.into_iter().enumerate().map(|(index, size)| {
-            let state = self.chosen.clone();
             Text::new(size.0)
                 .font_size(size.1)
                 .padding_insets(EdgeInsets::new(10.0, 5.0, 10.0, 5.0))
-                .on_click(move || state.set(index))
-                .accessibility_role(AccessibilityRole::Button)
-                .accessibility_selected(index == chosen)
-                .anchor_preference::<Chosen>(Anchor::bounds(), move |rect| {
-                    (index == chosen).then_some(rect)
-                })
+                .selection_item(index)
         });
         FlowStack::new(words.collect::<Vec<_>>())
             .spacing(6.0)
             .alignment(Alignment::Center)
-            .background_preference::<Chosen, _>(move |place, _| {
-                let place = place.unwrap_or_default();
-                Rectangle::new()
-                    .fill(SystemColor::Primary.with_opacity(0.22))
-                    .corner_radius(9.0)
-                    .frame(place.size.width, place.size.height)
-                    .offset(place.left(), place.top())
-                    .animation(Animation::spring(Duration::from_millis(450), 0.75), chosen)
-            })
+            .selection_mark(self.chosen.clone())
+            .fill(SystemColor::Primary.with_opacity(0.22))
+            .corner_radius(9.0)
+            .accessibility_label("Text size")
     }
 }
 
