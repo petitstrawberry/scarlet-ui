@@ -294,5 +294,64 @@ fn what_left_wrong_pixels_before() {
         Mode::Recordings,
         2000,
     );
+    let frames = vec![
+        vec![Row(2, 6, false)],
+        vec![Row(4, 6, true)],
+        vec![Row(5, 2, false), Size(6, 36.0, 15.0)],
+        vec![Row(12, 5, true)],
+        vec![Row(5, 1, false), Row(8, 2, false)],
+        vec![Row(3, 8, true)],
+        vec![Reverse(true), Row(7, 9, true)],
+        vec![Reverse(true)],
+        vec![Row(12, 12, true)],
+        vec![Row(2, 7, true), Reverse(true)],
+        vec![Advance(16)],
+        vec![Advance(16)],
+        vec![Reverse(false)],
+        vec![Advance(16)],
+        vec![Advance(16)],
+        vec![Move(24.0)],
+    ];
+    run(
+        "a change in a pixel that a clip cuts",
+        &[],
+        frames,
+        Mode::Commands,
+        1250,
+    );
+    let frames = vec![vec![Row(11, 3, true)], vec![Size(11, 43.0, 14.0)]];
+    let parts = [Part::Plain];
+    run(
+        "another size of a picture in a picture",
+        &parts,
+        frames,
+        Mode::Pictures,
+        1000,
+    );
+    let frames = vec![vec![Row(1, 5, false)], vec![Move(6.25)]];
+    run(
+        "one row too many of a shadow",
+        &[],
+        frames,
+        Mode::Recordings,
+        1250,
+    );
+    let frames = vec![
+        vec![Row(9, 4, false)],
+        vec![Row(4, 10, false)],
+        vec![Row(9, 9, true)],
+        vec![Turn(84.0, 0.75)],
+        vec![Move(39.5)],
+        vec![Row(13, 0, false), Reverse(false)],
+        vec![Color(0)],
+    ];
+    let parts = [Part::Turned];
+    run(
+        "an edge just where it is sampled",
+        &parts,
+        frames,
+        Mode::Commands,
+        1500,
+    );
     assert!(wrongs.is_empty(), "{wrongs:#?}");
 }
