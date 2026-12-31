@@ -243,6 +243,20 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_without_time_changes_nothing() {
+        let mut fling = ScrollMomentum::new(0.0, 1_200.0);
+        let mut same = ScrollMomentum::new(0.0, 1_200.0);
+        assert_eq!(fling.advance(Duration::ZERO), (0, 0, true));
+        assert_eq!(fling.advance(FRAME), same.advance(FRAME));
+        let mut glide = WheelGlide::default();
+        glide.start([0.0, 40.0]);
+        let left = glide.left();
+        glide.advance(Duration::ZERO);
+        assert_eq!(glide.left(), left);
+        assert!(glide.is_active());
+    }
+
+    #[test]
     fn a_fling_moves_in_every_frame_until_it_stops() {
         let mut fling = ScrollMomentum::new(0.0, 1_200.0);
         let mut distance = 0;
