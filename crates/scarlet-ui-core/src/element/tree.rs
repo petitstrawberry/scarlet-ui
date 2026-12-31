@@ -61,11 +61,11 @@ impl Candidates {
         true
     }
 
-    fn add(&mut self, id: ElementId) {
-        self.ids.push(id);
-        if let Some(requests) = &mut self.requests {
+    fn add(&mut self, ids: &[ElementId]) {
+        self.ids.extend(ids);
+        if let (Some(requests), Some(first)) = (&mut self.requests, ids.first()) {
             for index in &self.open {
-                requests[*index].target.get_or_insert(id);
+                requests[*index].target.get_or_insert(*first);
             }
         }
     }
@@ -602,7 +602,7 @@ impl ElementTree {
         found: &mut Candidates,
     ) {
         while let Some(index) = before.iter().position(|it| it.0 == element.id()) {
-            found.ids.extend(before.remove(index).1);
+            found.add(&before.remove(index).1);
         }
         if element.is_leaving() {
             return;
@@ -649,7 +649,7 @@ impl ElementTree {
         };
         let asks = found.enter(element);
         if Self::is_tab_stop(element) && bounds.overlaps(&viewport) {
-            found.add(element.id());
+            found.add(&[element.id()]);
         }
         let around = before.len();
         let layer = element.children().get(1);
@@ -657,7 +657,9 @@ impl ElementTree {
         if let Some(layer) = layer {
             // Section headers come before the items below them.
             for (header, item) in layer.headers() {
+                // What is around the list hears of them only where they belong.
                 let outside = core::mem::take(&mut found.ids);
+                let around = core::mem::take(&mut found.open);
                 Self::collect_keyboard_focus_candidates(
                     header,
                     origin,
@@ -666,6 +668,7 @@ impl ElementTree {
                     found,
                 );
                 let inside = core::mem::replace(&mut found.ids, outside);
+                found.open = around;
                 if !inside.is_empty() {
                     before.push((item, inside));
                 }
@@ -684,7 +687,9 @@ impl ElementTree {
         }
         if layer.is_some() {
             let left = before.split_off(around.min(before.len()));
-            (found.ids).extend(left.into_iter().flat_map(|(_, inside)| inside));
+            for (_, inside) in left {
+                found.add(&inside);
+            }
         }
         if asks {
             found.open.pop();

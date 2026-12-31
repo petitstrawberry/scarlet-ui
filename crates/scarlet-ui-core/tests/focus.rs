@@ -1141,3 +1141,30 @@ fn tab_shows_the_field_that_it_moves_to() {
     let caret = host.caret();
     assert!(caret.top() >= 0.0 && caret.bottom() <= HEIGHT, "{caret:?}");
 }
+
+#[test]
+fn the_first_control_of_a_list_is_that_of_tab() {
+    let list = state(false);
+    let texts: Vec<_> = (0..3).map(|_| state(String::new())).collect();
+    let (rows, header) = (texts.clone(), texts[2].clone());
+    // Only the second row has a header, which has a field too.
+    let content = LazyVStack::fitting(2, LINE, move |index| {
+        line(TextField::new(rows[index].clone()))
+    })
+    .section_headers([1], LINE, move |_| line(TextField::new(header.clone())));
+    let host = &mut Host::new(
+        ScrollView::new(content)
+            .sticky_headers(true)
+            .vertical()
+            .frame(200.0, 300.0)
+            .focused(list.clone()),
+    );
+    list.set(true);
+    host.rest();
+    host.write('x');
+    let typed = texts.iter().position(|text| !text.get().is_empty());
+    assert_eq!(typed, Some(0));
+    host.press(KeyCode::Tab);
+    host.write('x');
+    assert_eq!(texts[2].get(), "x", "the header comes second");
+}
