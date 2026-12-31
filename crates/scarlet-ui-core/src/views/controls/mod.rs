@@ -149,8 +149,9 @@ pub(crate) trait Control: Any {
     /// motion of a finger.
     fn drag(&mut self, _at: Point, _phase: GesturePhase) {}
 
-    /// Take a turn of the wheel at a point, in pixels, or a whole step for a
-    /// wheel that has steps. Above zero is towards what is above.
+    /// Take a turn of the wheel at a point, in pixels. `in_steps` is for a wheel
+    /// that has notches, each of [`WHEEL_LINE`](crate::event::WHEEL_LINE). Above
+    /// zero is towards what is above.
     fn wheel(&mut self, _at: Point, _delta: f32, _in_steps: bool) -> bool {
         false
     }
