@@ -37,8 +37,16 @@ pub trait StepValue: Copy + PartialEq + PartialOrd + Send + 'static {
     fn is_near(self, other: Self, _start: Option<Self>) -> bool {
         self == other
     }
+    /// `step` more or less, not beyond what the type can hold.
+    #[doc(hidden)]
+    fn offset(self, step: Self, up: bool) -> Self;
     #[doc(hidden)]
     fn to_f32(self) -> f32;
+    #[doc(hidden)]
+    fn to_f64(self) -> f64;
+    /// The nearest value of this type.
+    #[doc(hidden)]
+    fn from_f64(value: f64) -> Self;
 }
 
 macro_rules! integers {
@@ -46,10 +54,19 @@ macro_rules! integers {
         impl StepValue for $type {
             const ONE: Self = 1;
             fn stepped(self, step: Self, _start: Option<Self>, up: bool) -> Self {
+                self.offset(step, up)
+            }
+            fn offset(self, step: Self, up: bool) -> Self {
                 if up { self.saturating_add(step) } else { self.saturating_sub(step) }
             }
             fn to_f32(self) -> f32 {
                 self as f32
+            }
+            fn to_f64(self) -> f64 {
+                self as f64
+            }
+            fn from_f64(value: f64) -> Self {
+                libm::round(value) as Self
             }
         }
     )*};
@@ -75,8 +92,17 @@ macro_rules! fractions {
                 let size = self.abs() + start.unwrap_or(0.0).abs();
                 (self - other).abs() <= 4.0 * <$type>::EPSILON * size
             }
+            fn offset(self, step: Self, up: bool) -> Self {
+                if up { self + step } else { self - step }
+            }
             fn to_f32(self) -> f32 {
                 self as f32
+            }
+            fn to_f64(self) -> f64 {
+                f64::from(self)
+            }
+            fn from_f64(value: f64) -> Self {
+                value as Self
             }
         }
     )*};

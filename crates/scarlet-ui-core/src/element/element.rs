@@ -728,6 +728,12 @@ pub trait Element {
         false
     }
 
+    /// Take a gesture that was recognized for this element.
+    #[doc(hidden)]
+    fn handle_gesture(&mut self, _gesture: &crate::event::GestureInput) -> bool {
+        false
+    }
+
     /// Timing requested by a press-activated repeating control.
     fn press_repeat_timing(&self) -> Option<(core::time::Duration, core::time::Duration)> {
         None
