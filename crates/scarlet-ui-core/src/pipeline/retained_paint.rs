@@ -6,7 +6,7 @@ use crate::{
     color::Color,
     element::{Element, ElementId, ElementTree, layout_state, subtree_transform},
     geometry::{Affine, Point, Rect},
-    renderer::{DisplayList, PaintContext, whole_pixel},
+    renderer::{DisplayList, PaintContext, snap_edge},
 };
 use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use core::cell::RefCell;
@@ -1111,7 +1111,7 @@ pub(super) fn touched_pixels(clip: Rect, scale: Option<f32>) -> Rect {
         let Some(scale) = scale else {
             return edge + sign;
         };
-        let pixel = whole_pixel(edge * scale) * sign;
+        let pixel = snap_edge(edge * scale) * sign;
         let outer = libm::ceilf(pixel);
         if outer == pixel {
             edge

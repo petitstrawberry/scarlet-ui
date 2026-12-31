@@ -2514,7 +2514,7 @@ impl CpuPaintRenderer {
     }
 
     fn scale_rect(&self, rect: Rect) -> Rect {
-        let edge = |value| whole_pixel(self.scale_f32(value));
+        let edge = |value| snap_edge(self.scale_f32(value));
         let (left, top) = (edge(rect.left()), edge(rect.top()));
         Rect::from_xywh(
             left,
@@ -2669,10 +2669,12 @@ impl CpuPaintRenderer {
     fn rebuild_scaled_points(&mut self, path: &[Point]) {
         self.scratch.scaled_points.clear();
         let scale_milli = self.scale_milli as f32;
-        self.scratch.scaled_points.extend(
-            path.iter()
-                .map(|p| Point::new(p.x * scale_milli / 1000.0, p.y * scale_milli / 1000.0)),
-        );
+        self.scratch.scaled_points.extend(path.iter().map(|p| {
+            Point::new(
+                p.x * scale_milli / 1000.0,
+                snap_edge(p.y * scale_milli / 1000.0),
+            )
+        }));
     }
 
     fn paint_rounded_rect(
@@ -3228,10 +3230,14 @@ impl CpuPaintRenderer {
             EffectiveClipRects::Rects => {
                 let scale = self.scale_milli as f32 / 1000.0;
                 for clip in &self.scratch.clip_rects {
-                    let left = (libm::floorf(clip.left() * scale) as i32).max(real_scissor.0);
-                    let top = (libm::floorf(clip.top() * scale) as i32).max(real_scissor.1);
-                    let right = (libm::ceilf(clip.right() * scale) as i32).min(real_scissor.2);
-                    let bottom = (libm::ceilf(clip.bottom() * scale) as i32).min(real_scissor.3);
+                    let left =
+                        (libm::floorf(snap_edge(clip.left() * scale)) as i32).max(real_scissor.0);
+                    let top =
+                        (libm::floorf(snap_edge(clip.top() * scale)) as i32).max(real_scissor.1);
+                    let right =
+                        (libm::ceilf(snap_edge(clip.right() * scale)) as i32).min(real_scissor.2);
+                    let bottom =
+                        (libm::ceilf(snap_edge(clip.bottom() * scale)) as i32).min(real_scissor.3);
                     target.composite_clipped(
                         source,
                         x,
@@ -4373,8 +4379,8 @@ fn composite_scaled_buffer(
     let (dx, dy, dw, dh) = (
         libm::floorf(dst.origin.x) as i32,
         libm::floorf(dst.origin.y) as i32,
-        whole_pixel(dst.size.width) as i32,
-        whole_pixel(dst.size.height) as i32,
+        snap_edge(dst.size.width) as i32,
+        snap_edge(dst.size.height) as i32,
     );
     let (sx, sy, sw, sh) = (
         src.origin.x as i32,
@@ -4506,16 +4512,11 @@ fn composite_transformed(
     }
 }
 
-/// An edge between two pixels, such as that of a repainted area, stays there
-/// although the rounding of a fractional scale moves it a little. Otherwise the
-/// area reaches one more row than the one that was cleared.
-pub(crate) fn whole_pixel(edge: f32) -> f32 {
-    let whole = libm::roundf(edge);
-    if libm::fabsf(edge - whole) < 1.0 / 512.0 {
-        whole
-    } else {
-        edge
-    }
+/// An edge without the last bits, which depend on how it was calculated. With
+/// them a repainted area can reach one more row than was cleared, and an edge
+/// that is just where a pixel is sampled is on another side of it each time.
+pub(crate) fn snap_edge(edge: f32) -> f32 {
+    libm::roundf(edge * 256.0) / 256.0
 }
 
 /// Position and size of all pixels that a clip touches.

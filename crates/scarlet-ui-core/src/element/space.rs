@@ -2,7 +2,7 @@
 
 use super::Element;
 use crate::geometry::{Affine, Point, Rect, Size};
-use crate::renderer::whole_pixel;
+use crate::renderer::snap_edge;
 
 pub(crate) fn subtree_transform(element: &dyn Element) -> Option<Affine> {
     element
@@ -81,7 +81,7 @@ impl Space {
                 .is_some_and(|object| object.repaint_boundary_size().is_some())
         {
             let before = |value: f32| {
-                let pixel = whole_pixel(value * scale);
+                let pixel = snap_edge(value * scale);
                 (pixel - libm::floorf(pixel)) / scale
             };
             shift = Point::new(before(origin.x), before(origin.y));
