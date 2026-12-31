@@ -485,7 +485,8 @@ impl SelectRenderObject {
     }
 
     /// Scroll an open popup by the rows that are within the distance of a wheel or
-    /// a touchpad, and keep the rest for the next one the same way.
+    /// a touchpad, and keep the rest for the next one the same way. As everywhere
+    /// else, up brings what is above.
     pub(crate) fn scroll_by_wheel(&mut self, delta: f32) {
         let row_height = self.option_row_height().max(1.0);
         if self.wheel_rest * delta < 0.0 {
@@ -495,7 +496,7 @@ impl SelectRenderObject {
         let rows = libm::truncf(self.wheel_rest / row_height);
         self.wheel_rest -= rows * row_height;
         if rows != 0.0 {
-            self.scroll_rows(rows as i32);
+            self.scroll_rows(-(rows as i32));
         }
     }
 
@@ -1511,8 +1512,9 @@ mod tests {
             select.scroll_offset as i32 - start
         };
         // The rows are 36 high.
+        // Up brings the rows above.
         let row = after(&[36.0]);
-        assert_eq!(row.abs(), 1);
+        assert_eq!(row, -1);
         assert_eq!(after(&[-36.0]), 0);
         assert_eq!(after(&[9.0; 3]), 0);
         assert_eq!(after(&[9.0]), row);

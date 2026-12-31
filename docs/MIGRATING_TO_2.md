@@ -124,6 +124,7 @@ lines of 32, it has to count 60 for a notch now.
 A `Select` scrolls by as many rows as the distance has, and not by one for each
 event. The columns of a time go on by one value for each notch, also if a finer wheel
 reports it in parts.
+Up now brings the rows above, as in every other view that scrolls.
 
 ## Controls that keep their width
 
