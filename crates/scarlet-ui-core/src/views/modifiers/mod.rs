@@ -35,7 +35,7 @@ pub use border::{Border, BorderRenderObject};
 pub(crate) use chain::ChainRenderObject;
 #[doc(hidden)]
 pub use chain::{LayoutModifier, LayoutStep};
-pub use clip::{Clip, ClipRenderObject};
+pub use clip::{Clip, ClipRenderObject, ClipShape, ClipShapeRenderObject};
 pub use events::{
     Focusable, FocusableRenderObject, OnClick, OnClickRenderObject, OnEvent, OnEventRenderObject,
     OnExit, OnExitRenderObject, OnHover, OnHoverRenderObject, OnKey, OnKeyRenderObject,

@@ -29,3 +29,5 @@
 pub use crate::renderer::{
     PaintContext, Path, path_circle, path_rect, path_rounded_rect, path_triangle,
 };
+#[doc(inline)]
+pub use crate::shape::Outline;

@@ -47,6 +47,37 @@ the ratio is not animated; a change of the `frame` around it is.
 
 For the picture within an `Image`, `fit_mode` is enough; see [Images](IMAGES.md#size).
 
+## Clipping to a shape
+
+`clip` cuts a view off at its bounds, `clip_radius` rounds the corners, and
+`clip_shape` takes a shape:
+
+```rust
+use scarlet_ui::prelude::*;
+
+let avatar = photo.frame(48.0, 48.0).clip_shape(Circle);
+let tag = label.padding(6.0).background(SystemColor::Accent).clip_shape(Capsule);
+```
+
+- `Circle` is the largest circle in the middle of the view.
+- `Capsule` is the whole view with half circles at both ends.
+- `RoundedRectangle::new(radius)` is the same as `clip_radius(radius)`.
+
+The view keeps its size and its place. What is cut off is not seen, and clicks,
+touches and hover there go to what is behind. A clip can be inside another one,
+scrolled, scaled and turned. It follows a size that is animated. Another shape
+applies at once. Shadows and glass inside are cut as well, so put a shadow around
+the clip and not into it.
+
+A finger that goes down inside, slides into a corner and is lifted there still taps,
+as long as it stays within the bounds.
+
+For another place or size, implement `Shape` for a small value and return an
+`Outline`, as in the documentation of `Shape`. An outline is a rectangle with four
+equal corners for now. Ellipses, corners of different radii and free paths are not
+there yet: they need more than the renderers can cut out exactly today. They can
+be added later without a change to the shapes that you write now.
+
 ## Layouts of your own
 
 Stacks, `FlowStack` and grids arrange most things. For another arrangement,

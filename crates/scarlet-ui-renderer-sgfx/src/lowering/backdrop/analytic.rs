@@ -197,7 +197,10 @@ impl Resources {
                 Some(
                     VertexBufferLayout::new(
                         PAINT_VERTEX_STRIDE,
-                        alloc::vec![VertexAttribute::new(0, VertexFormat::Float32x4, 0)],
+                        alloc::vec![
+                            VertexAttribute::new(0, VertexFormat::Float32x4, 0),
+                            VertexAttribute::new(1, VertexFormat::Float32x4, 16),
+                        ],
                     )
                     .map_err(stage)?,
                 )

@@ -3074,11 +3074,13 @@ impl RenderingPipeline {
             let at = Point::new(origin.x + rect.origin.x, origin.y + rect.origin.y);
             ctx.push_rounded_clip(Rect::new(at, rect.size), radius);
         };
-        if let Some((rect, radius)) = clip.around {
+        let mut count = 1;
+        for (rect, radius) in clip.around.into_iter().rev().flatten() {
             push(rect, radius);
+            count += 1;
         }
         push(clip.rect, clip.corner_radius);
-        1 + usize::from(clip.around.is_some())
+        count
     }
 
     fn paint_select_overlays<'a>(

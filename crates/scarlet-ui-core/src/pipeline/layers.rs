@@ -17,20 +17,23 @@ pub(crate) enum LayerId {
 pub struct LayerClip {
     pub(crate) rect: Rect,
     pub(crate) corner_radius: f32,
-    /// A clip around this one, if one rectangle cannot stand for both.
-    pub(crate) around: Option<(Rect, f32)>,
+    /// The clips around this one that its rectangle does not stand for, from the
+    /// inside out.
+    pub(crate) around: [Option<(Rect, f32)>; MAX_CLIPS_AROUND],
 }
+
+/// More clips that cut each other's round corners are not kept.
+const MAX_CLIPS_AROUND: usize = 4;
 
 impl LayerClip {
     /// The clip of an element that is itself inside of `outer`.
     pub(crate) fn inside(outer: Option<Self>, rect: Rect, corner_radius: f32) -> Self {
-        let inner = Self {
-            rect,
-            corner_radius,
-            around: None,
-        };
         let Some(outer) = outer else {
-            return inner;
+            return Self {
+                rect,
+                corner_radius,
+                around: [None; MAX_CLIPS_AROUND],
+            };
         };
         let left = rect.left().max(outer.rect.left());
         let top = rect.top().max(outer.rect.top());
@@ -40,22 +43,17 @@ impl LayerClip {
             (rect.right().min(outer.rect.right()) - left).max(0.0),
             (rect.bottom().min(outer.rect.bottom()) - top).max(0.0),
         );
-        let around = if outer.corner_radius > 0.0 {
-            Some((outer.rect, outer.corner_radius))
-        } else {
-            outer.around
-        };
-        if corner_radius <= 0.0 || shown == rect {
-            return Self {
-                rect: shown,
-                around,
-                ..inner
-            };
+        // Round corners that are cut stay those of the whole element.
+        let is_cut = corner_radius > 0.0 && shown != rect;
+        let mut around = outer.around;
+        if is_cut || outer.corner_radius > 0.0 {
+            around.rotate_right(1);
+            around[0] = Some((outer.rect, outer.corner_radius));
         }
-        // The corners stay those of the whole element.
         Self {
-            around: Some((outer.rect, outer.corner_radius)),
-            ..inner
+            rect: if is_cut { rect } else { shown },
+            corner_radius,
+            around,
         }
     }
 }

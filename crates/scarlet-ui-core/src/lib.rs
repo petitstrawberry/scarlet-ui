@@ -77,6 +77,7 @@ pub mod render;
 pub mod renderer;
 pub mod scene;
 mod schedule;
+mod shape;
 pub mod state;
 pub mod system_preferences;
 #[cfg(test)]
@@ -172,6 +173,7 @@ pub use renderer::{
 };
 pub use scene::{Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId};
 pub use schedule::{TimerHandle, after, every, run_on_ui_thread};
+pub use shape::{Capsule, Circle, RoundedRectangle, Shape};
 pub use state::{
     Binding, FocusState, InvalidationKind, Listenable, State, StateId, SubscriptionId,
     generate_state_id,
@@ -284,6 +286,7 @@ pub mod prelude {
         Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId,
     };
     pub use crate::schedule::{TimerHandle, after, every, run_on_ui_thread};
+    pub use crate::shape::{Capsule, Circle, RoundedRectangle, Shape};
     pub use crate::state::{
         Binding, FocusState, InvalidationKind, Listenable, State, StateId, SubscriptionId,
     };
