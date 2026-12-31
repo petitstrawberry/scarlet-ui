@@ -139,9 +139,9 @@ that of a scroll area or of a `TabPane`, so leave 12 pixels of room above the ba
 18 beside it and 24 below.
 
 The floating sidebar has a restrained lens. It is only a little larger than its
-row, has half the glass and shadow of the one in a bar, and does not follow the
-pointer. It shows during a press and while the mark is on its way to a near row.
-A press that leaves its row lets it go home and chooses nothing.
+row and has half the glass and shadow of the one in a bar. It shows during a
+press, follows the pointer along the column, and chooses the row where it is let
+go. It also shows while the mark is on its way to a near row.
 `NavigationSidebarStyle::Simple` has no lens.
 
 A lens bends far more than a panel, most of all at its two ends, and parts the

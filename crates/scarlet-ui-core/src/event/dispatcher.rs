@@ -626,7 +626,7 @@ impl EventDispatcher {
 
     fn dispatch_touch_frame(&mut self, element_tree: &mut ElementTree, frame: &TouchFrame) -> bool {
         let mut handled = false;
-        for &change in &frame.changes {
+        for &(mut change) in &frame.changes {
             self.follow_touch(element_tree, change);
             if change.phase == TouchPhase::Down {
                 let point = Point::new(change.x, change.y);
@@ -796,7 +796,7 @@ impl EventDispatcher {
                 route.truncate(depth + 1);
             }
             // Taken out for the time that it is used, and not copied.
-            let path = core::mem::take(route);
+            let mut path = core::mem::take(route);
             if element_tree
                 .element_and_absolute_origin_for_path(&path)
                 .is_none()
@@ -804,11 +804,15 @@ impl EventDispatcher {
                     .last()
                     .is_none_or(|id| element_tree.find_path_ids(*id).is_none())
             {
-                let mut cancel = change;
-                cancel.phase = TouchPhase::Cancel;
-                self.touch_arena.process(cancel, false);
-                self.touch_routes.remove(route_index);
-                continue;
+                // The views around it that are left hear that the finger is done.
+                change.phase = TouchPhase::Cancel;
+                while !path.is_empty()
+                    && element_tree
+                        .element_and_absolute_origin_for_path(&path)
+                        .is_none()
+                {
+                    path.pop();
+                }
             }
             let claim = self.touch_routes[route_index].claim;
             if change.phase == TouchPhase::Move {
