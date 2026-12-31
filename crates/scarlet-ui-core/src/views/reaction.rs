@@ -486,8 +486,8 @@ impl Slide {
     }
 
     /// Lift the mark at the item that was pressed. It goes there from `home` if
-    /// that is near, and does not follow the pointer.
-    pub(crate) fn press_from(&mut self, home: Span, item: Span) {
+    /// that is near. `at` is where along the bar.
+    pub(crate) fn press_from(&mut self, home: Span, item: Span, at: f32) {
         if rests() {
             return;
         }
@@ -495,13 +495,12 @@ impl Slide {
             let [center, length] = motion.span.value();
             Span { center, length }
         });
-        self.press(home, item, item.center);
-        if let Some(motion) = &mut self.0 {
-            motion.pressed_at = None;
-            if from != item {
-                motion.put(from);
-                motion.go_to(item);
-            }
+        self.press(home, item, at);
+        if let Some(motion) = &mut self.0
+            && from != item
+        {
+            motion.put(from);
+            motion.go_to(item);
         }
     }
 

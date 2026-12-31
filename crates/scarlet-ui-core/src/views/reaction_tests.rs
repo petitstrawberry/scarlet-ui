@@ -345,7 +345,7 @@ fn dragging_along_a_bar_selects_on_release() {
 }
 
 #[test]
-fn leaving_a_sidebar_selects_nothing() {
+fn a_sidebar_press_that_is_cancelled_beside_it_selects_nothing() {
     let (mut host, selected) = floating(0);
     host.settle();
     let rest = host.screen.clone();
@@ -356,9 +356,10 @@ fn leaving_a_sidebar_selects_nothing() {
     host.run(5);
     host.move_to(390.0, 150.0);
     host.settle();
-    assert_eq!(host.changed_since(&rest), None);
-    host.up(390.0, 150.0);
+    assert!(host.changed_since(&rest).is_some(), "it is still held");
+    host.pipeline.handle_event(&Event::Focus(FocusEvent::Lost));
     host.settle();
+    assert_eq!(host.changed_since(&rest), None);
     assert_eq!(selected.get(), 0);
 }
 
@@ -777,7 +778,7 @@ fn a_sidebar_at_rest_costs_nothing_and_returns_there_from_every_way_out() {
 }
 
 #[test]
-fn a_sidebar_lens_is_not_dragged_along_the_column() {
+fn a_sidebar_lens_is_dragged_along_the_column() {
     for by_touch in [false, true] {
         let go = |host: &mut Host, phase, (x, y): (f32, f32)| match (by_touch, phase) {
             (true, _) => host.touch(phase, x, y),
@@ -796,12 +797,13 @@ fn a_sidebar_lens_is_not_dragged_along_the_column() {
             host.run(1);
         }
         assert_eq!(selected.get(), 0, "{what}: nothing is chosen yet");
+        // Beside the sidebar only the place along it counts.
         let beside = (380.0, fourth.1);
         go(&mut host, TouchPhase::Move, beside);
         host.run(60);
         assert!(!host.is_moving(), "{what}");
         go(&mut host, TouchPhase::Up, beside);
-        assert_eq!(selected.get(), 0, "{what}");
+        assert_eq!(selected.get(), 3, "{what}");
         host.settle();
 
         // A tap chooses the item below it.
@@ -829,11 +831,10 @@ fn a_cancelled_touch_drops_the_sidebar_lens() {
 }
 
 #[test]
-fn a_touch_that_slips_to_the_next_row_chooses_nothing() {
+fn a_touch_that_slips_to_the_next_row_chooses_that() {
     for frames in [2, 60] {
         let (mut host, selected) = floating(0);
         host.settle();
-        let rest = host.screen.clone();
         let (x, y) = host.tab("Second");
         // Too short for a drag, but across the gap between two rows.
         host.touch(TouchPhase::Down, x, y + 17.0);
@@ -843,8 +844,10 @@ fn a_touch_that_slips_to_the_next_row_chooses_nothing() {
         }
         host.touch(TouchPhase::Up, x, y + 23.0);
         host.settle();
-        assert_eq!(selected.get(), 0, "after {frames} frames");
-        assert!(host.screen == rest, "a trace is left");
+        assert_eq!(selected.get(), 2, "after {frames} frames");
+        let (mut fresh, _) = floating(2);
+        fresh.settle();
+        assert!(host.screen == fresh.screen, "a trace is left");
     }
 }
 
@@ -859,7 +862,7 @@ fn a_sidebar_that_loses_the_focus_lights_the_row_below_the_pointer() {
     host.run(4);
     host.move_to(fourth.0, fourth.1);
     host.settle();
-    assert!(host.screen != rest, "that row is not next");
+    assert!(host.screen != rest, "the lens is there");
     host.pipeline.handle_event(&Event::Focus(FocusEvent::Lost));
     host.settle();
     assert!(host.screen == rest);
@@ -878,10 +881,9 @@ fn a_sidebar_press_that_ends_outside_is_over() {
     host.move_to(390.0, second.1);
     host.up(390.0, second.1);
     host.settle();
+    assert_eq!(selected.get(), 1);
     host.move_to(second.0, second.1);
     assert!(!host.is_moving(), "no button is down");
-    host.settle();
-    assert_eq!(selected.get(), 0);
 }
 
 #[test]
@@ -890,7 +892,7 @@ fn a_sidebar_lens_slides_to_a_near_row_and_melts_there() {
     host.settle();
     selected.set(1);
     host.frame();
-    let (rest, second) = (host.screen.clone(), host.tab("Second"));
+    let rest = host.screen.clone();
     host.run(6);
     let (_, top, _, bottom) = host.changed_since(&rest).expect("it is on its way");
     assert!(bottom > top + 36, "it is higher than a row: {top} {bottom}");
@@ -898,37 +900,25 @@ fn a_sidebar_lens_slides_to_a_near_row_and_melts_there() {
     let (mut fresh, _) = floating(1);
     fresh.settle();
     assert!(host.screen == fresh.screen);
-    // A press that leaves its row goes home and chooses nothing.
-    let third = host.tab("Three");
+    // While it is held it stays under the pointer, also between two rows.
+    let (third, fourth) = (host.tab("Three"), host.tab("Fourth"));
     host.down(third.0, third.1);
     host.run(10);
-    host.move_to(390.0, second.1);
+    let middle = (third.1 + fourth.1) * 0.5;
+    host.move_to(third.0, middle);
     host.settle();
-    host.up(390.0, second.1);
-    assert_eq!(selected.get(), 1);
-    assert!(host.screen == fresh.screen);
-    // Neither does one that ends on another row, or it would hop there from home.
-    let fourth = host.tab("Fourth");
-    host.down(third.0, third.1);
-    host.run(10);
+    let (_, top, _, bottom) = host.changed_since(&fresh.screen).expect("it is held");
+    assert!((top as f32) < middle && bottom as f32 > middle);
+    assert_eq!(selected.get(), 1, "nothing is chosen yet");
     host.move_to(fourth.0, fourth.1);
-    host.settle();
-    assert!(
-        host.screen == fresh.screen,
-        "no row looks as if it was next"
-    );
+    host.run(10);
     host.up(fourth.0, fourth.1);
-    assert_eq!(selected.get(), 1);
+    assert_eq!(selected.get(), 3);
     host.settle();
-    assert!(host.screen != fresh.screen, "the pointer is over a row");
-    // One that comes back to its row counts.
-    host.down(third.0, third.1);
-    host.move_to(fourth.0, fourth.1);
-    host.run(4);
-    host.move_to(third.0, third.1);
-    host.run(4);
-    host.up(third.0, third.1);
-    assert_eq!(selected.get(), 2);
+    let (mut fresh, _) = floating(3);
+    fresh.move_to(fourth.0, fourth.1);
+    fresh.settle();
+    assert!(host.screen == fresh.screen, "a trace is left");
 }
 
 #[test]
@@ -949,12 +939,12 @@ fn a_sidebar_without_motion_lights_the_row_and_selects() {
     host.up(second.0, second.1);
     assert_eq!(selected.get(), 1);
     host.settle();
-    // A press that leaves its row chooses nothing here either.
+    // It can still be dragged to choose.
     host.down(second.0, second.1);
     host.move_to(one.0, one.1);
     host.frame();
     host.up(one.0, one.1);
-    assert_eq!(selected.get(), 1);
+    assert_eq!(selected.get(), 0);
     host.settle();
     selected.set(3);
     host.frame();
@@ -1004,13 +994,13 @@ fn a_short_window_does_not_throw_the_sidebar_lens_out_of_the_panel() {
     host.run(4);
     assert_eq!(host.changed_since(&before), None);
     host.settle();
-    // And a press that goes to the end chooses nothing.
+    // And dragging to the end chooses the last that can be seen.
     let first = host.tab("Item 0");
     host.down(first.0, first.1);
     host.move_to(first.0, 299.0);
     host.run(4);
     host.up(first.0, 299.0);
-    assert_eq!(selected.get(), 11);
+    assert_eq!(selected.get(), 6);
     host.settle();
 }
 
