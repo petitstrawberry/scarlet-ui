@@ -1704,7 +1704,7 @@ impl EventDispatcher {
                 }
             }
 
-            // A divider or scrollbar can claim a press during bubbling even
+            // A divider can claim a press during bubbling even
             // though a child was hit first. Deliver the whole drag to that
             // handler; otherwise the child can consume release and leave the
             // ancestor dragging after the physical button is up.

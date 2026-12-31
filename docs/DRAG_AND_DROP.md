@@ -30,8 +30,8 @@ To move a view about, or to change a value by dragging, use a
 - With a finger, the view lifts after a short rest, so that moving at once still
   scrolls. Another finger that comes down in the meantime keeps it from lifting.
   Afterwards other fingers can use the controls, but not lift a second view.
-- Controls that use the drag themselves, such as sliders, text fields, scroll
-  bars and selectable text, keep it.
+- Controls that use the drag themselves, such as sliders, text fields and
+  selectable text, keep it.
 - Letting go over a destination drops the value there. Anywhere else, or with
   Escape, a right click, a menu that opens, or when the window loses the focus,
   nothing is dropped and the preview returns to its view, also if `on_drag` puts
