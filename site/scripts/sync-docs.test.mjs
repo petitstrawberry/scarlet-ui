@@ -77,3 +77,10 @@ test('image references retain query fragments and use packaged assets or raw byt
   assert.equal(rewriteDestination('site/public/assets/project-card.png?raw=1', 'README.md'), '/assets/project-card.png?raw=1');
   assert.equal(rewriteDestination('docs/PREVIEW_PROTOCOL.md#protocol-v1', 'README.md'), '/reference/preview-protocol/#protocol-v1');
 });
+
+test('HTML pictures of the overview point to the published assets', () => {
+  const markdown = '# Docs\n<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="site/public/assets/a-dark.webp">\n  <img src="site/public/assets/a.webp" alt="A">\n</picture>\n';
+  const result = importMarkdown(markdown, 'README.md');
+  assert.ok(result.includes('srcset="/assets/a-dark.webp"'));
+  assert.ok(result.includes('<img src="/assets/a.webp" alt="A">'));
+});
