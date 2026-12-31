@@ -128,6 +128,11 @@ impl TextInput {
             let weak = Rc::downgrade(&this);
             let callback = Closure::wrap(Box::new(move |event: web_sys::Event| {
                 if let Some(this) = weak.upgrade() {
+                    // The page may have moved the canvas without scrolling, and
+                    // the browser scrolls to the editor when text is entered.
+                    if matches!(kind, "keydown" | "beforeinput") && this.focused() {
+                        this.position();
+                    }
                     this.handle(kind, event);
                     this.wake();
                 }
