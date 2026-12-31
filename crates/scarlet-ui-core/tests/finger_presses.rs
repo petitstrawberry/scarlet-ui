@@ -303,3 +303,24 @@ fn the_thumbs_of_a_color_picker() {
         assert_eq!(difference(&cancelled, &open), None);
     }
 }
+
+#[derive(Clone, Copy)]
+struct File(u32);
+
+#[test]
+fn a_title_and_an_edge_of_a_column() {
+    let view = || {
+        let column = |title: &str| {
+            TableColumn::text(title, |file: &File| file.0.to_string())
+                .sort_by_key(|file| file.0)
+                .width(120.0)
+        };
+        let files = state(vec![File(1), File(2)]);
+        Table::new(files, |file: &File| file.0, [column("One"), column("Two")]).frame(260.0, 160.0)
+    };
+    for x in [40.0, 140.0] {
+        let at = Point::new(x, 30.0);
+        let (_, held) = follows_a_finger(view, |_| at);
+        looks_like_the_mouse(view(), &held, at);
+    }
+}

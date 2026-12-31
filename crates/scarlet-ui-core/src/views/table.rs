@@ -15,7 +15,7 @@ use crate::element::{
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
     Event, GesturePhase, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase,
-    TouchDragAxis, TouchGesture,
+    TouchDragAxis, TouchGesture, TouchPhase,
 };
 use crate::geometry::{Alignment, Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -569,6 +569,7 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> View for Table<T, K> {
                     size: Size::ZERO,
                     hovered: None,
                     pressed: None,
+                    touched: None,
                     resizing: None,
                     widths_changed: false,
                 }
@@ -640,6 +641,8 @@ struct TableRenderObject<T: 'static, K> {
     size: Size,
     hovered: Option<Header>,
     pressed: Option<usize>,
+    /// What a finger is on, until it does something with it.
+    touched: Option<(u64, Header)>,
     resizing: Option<Resizing>,
     /// By the last event.
     widths_changed: bool,
@@ -704,10 +707,34 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> TableRenderObject<T, K> {
 
     /// A header part that does something.
     fn control_at(&self, point: Point) -> Option<Header> {
-        self.header_at(point, EDGE_REACH).filter(|part| match part {
+        self.control_within(point, EDGE_REACH)
+    }
+
+    fn control_within(&self, point: Point, reach: f32) -> Option<Header> {
+        self.header_at(point, reach).filter(|part| match part {
             Header::Title(column) => self.columns[*column].compare.is_some(),
             Header::Edge(_) => true,
         })
+    }
+
+    /// Show what a finger is on. Return whether anything looks different.
+    fn show_touch(&mut self, event: &Event) -> bool {
+        let (id, down) = match event {
+            Event::Touch(change) if change.phase != TouchPhase::Move => {
+                let down = change.phase == TouchPhase::Down;
+                (change.id, down.then(|| Point::new(change.x, change.y)))
+            }
+            Event::TouchGesture(TouchGesture::CancelPress { id }) => (*id, None),
+            _ => return false,
+        };
+        let Some(at) = down else {
+            return self.touched.take_if(|(by, _)| *by == id).is_some();
+        };
+        if self.touched.is_none() {
+            let part = self.control_within(at, EDGE_REACH_TOUCH);
+            self.touched = part.map(|part| (id, part));
+        }
+        self.touched.is_some_and(|(by, _)| by == id)
     }
 
     fn sort_by(&self, column: usize) -> bool {
@@ -928,7 +955,8 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TableR
             Event::TouchGesture(gesture) => self.handle_touch(gesture),
             _ => false,
         };
-        if handled && !self.widths_changed {
+        let shown = self.show_touch(event);
+        if (handled || shown) && !self.widths_changed {
             // Only the titles changed, and this has them drawn again.
             self.shared.scroll_x.0.update(|_| {});
         }
@@ -996,12 +1024,10 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TableR
             if title.right() < header.left() || title.left() > header.right() {
                 continue;
             }
-            if self.hovered == Some(Header::Title(index)) || self.pressed == Some(index) {
-                let strength = if self.pressed == Some(index) {
-                    0.07
-                } else {
-                    0.035
-                };
+            let touched = self.touched.map(|(_, part)| part);
+            let pressed = self.pressed == Some(index) || touched == Some(Header::Title(index));
+            if self.hovered == Some(Header::Title(index)) || pressed {
+                let strength = if pressed { 0.07 } else { 0.035 };
                 ctx.fill_rect(title, palette.text().with_opacity(strength));
             }
             let sorted = sort.filter(|sort| sort.column == index && column.compare.is_some());
@@ -1044,6 +1070,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TableR
                 ctx.fill_triangle(at(-3.5, -tip), at(3.5, -tip), at(0.0, tip), color);
             }
             let active = self.hovered == Some(Header::Edge(index))
+                || touched == Some(Header::Edge(index))
                 || self.resizing.as_ref().is_some_and(|by| by.column == index);
             if active {
                 ctx.fill_rect(line(title.right() - 1.0, 0.0, 2.0), palette.primary());
