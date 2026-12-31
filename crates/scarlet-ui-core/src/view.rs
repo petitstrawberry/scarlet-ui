@@ -1016,6 +1016,102 @@ pub trait ViewExt: View {
         crate::views::modifiers::OnMouseMove::new(self, callback)
     }
 
+    /// Follow the pointer over this view together with the modifier keys, also
+    /// while it stands still.
+    ///
+    /// `action` gets [`HoverPhase::Active`] when the pointer comes in, when it
+    /// moves, when a modifier key goes down or up, and when the view moves below
+    /// it. It gets [`HoverPhase::Ended`] once when the pointer is not over the view
+    /// any more: it has left the view or the window, the view is gone, or a sheet
+    /// or a menu has covered it. Nothing is told twice.
+    ///
+    /// A line that shows where a click with Alt, or Option, would cut:
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// fn clip(cut: &State<Option<f32>>) -> impl View + Clone + use<> {
+    ///     let (at, cut) = (cut.get(), cut.clone());
+    ///     let line = at.map(|at| {
+    ///         Rectangle::new()
+    ///             .fill(SystemColor::Error)
+    ///             .frame(1.0, 60.0)
+    ///             .offset(at, 0.0)
+    ///     });
+    ///     ZStack::new((Rectangle::new().frame(300.0, 60.0), line))
+    ///         .alignment(Alignment::TopLeading)
+    ///         .on_pointer_hover(move |hover| {
+    ///             cut.set(match hover {
+    ///                 HoverPhase::Active(hover) if hover.modifiers.alt => Some(hover.position.x),
+    ///                 _ => None,
+    ///             });
+    ///         })
+    /// }
+    /// ```
+    ///
+    /// - The position is in this view's own coordinates, in logical pixels with
+    ///   fractions.
+    /// - This only watches. It hears of the pointer whatever the views inside do
+    ///   with an event, and takes none from them. The pointer is over the view if
+    ///   it is over anything inside, or between the views inside.
+    /// - A pressed button changes nothing: the hover goes to what is below the
+    ///   pointer. While a [drag gesture](Self::on_drag_gesture) has the pointer,
+    ///   the hover stays with the views where the drag began, as it does for
+    ///   [`on_hover`](Self::on_hover). The position is then outside of the view if
+    ///   the pointer is. While something is dragged and dropped, nothing is
+    ///   hovered.
+    /// - A finger does not hover.
+    /// - A [`disabled`](Self::disabled) view is told as well, as with `on_hover`.
+    /// - The keys are known while the window has the keyboard. When it loses that,
+    ///   none is held.
+    ///
+    /// `action` runs after the event or the layout, so it can set states. It does
+    /// not run when the window is closed.
+    ///
+    /// [`HoverPhase::Active`]: crate::event::HoverPhase::Active
+    /// [`HoverPhase::Ended`]: crate::event::HoverPhase::Ended
+    fn on_pointer_hover(
+        self,
+        action: impl Fn(crate::event::HoverPhase) + 'static,
+    ) -> crate::views::modifiers::OnPointerHover<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::OnPointerHover::new(self, action)
+    }
+
+    /// Run `action` with the modifier keys that are held while the keyboard focus
+    /// is on this view or inside it, whenever they change.
+    ///
+    /// When the focus comes in while a key is held, that is a change as well. When
+    /// it leaves, or the window loses it, `action` gets the empty set. So a view
+    /// never keeps showing a key that was released elsewhere.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let snaps = State::new(StateId::new(1), true);
+    /// let focused = State::new(StateId::new(2), false);
+    /// let editor = Text::new("Notes")
+    ///     .focusable(focused)
+    ///     .on_modifiers_changed(move |held| snaps.set(!held.shift));
+    /// ```
+    ///
+    /// This only watches, so a text field inside still gets its keys, and a
+    /// [`disabled`](Self::disabled) view is told as well. `action` runs after the
+    /// event or the layout and can set states. For the keys at a place below the
+    /// pointer, wherever the focus is, use
+    /// [`on_pointer_hover`](Self::on_pointer_hover).
+    fn on_modifiers_changed(
+        self,
+        action: impl Fn(crate::event::KeyModifiers) + 'static,
+    ) -> crate::views::modifiers::OnModifiersChanged<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::OnModifiersChanged::new(self, action)
+    }
+
     /// Observe relative pointer motion delivered while OS pointer lock is active.
     ///
     /// The most recently pressed view carrying this modifier becomes the

@@ -135,6 +135,50 @@ follows from that press: no click, no tap and no drag. `minimum_duration` and
 On a `draggable` view a finger lifts the item after 0.4 seconds, so a long press
 there needs a shorter time.
 
+## Following the pointer without a press
+
+`on_pointer_hover` tells a view where the pointer is over it and which modifier keys
+are held, also when a key goes down or up while the pointer stands still:
+
+```rust
+use scarlet_ui_core::prelude::*;
+
+/// Where a click with Alt, or Option, would cut the clip.
+fn clip(cut: &State<Option<f32>>) -> impl View + Clone + use<> {
+    let (at, cut) = (cut.get(), cut.clone());
+    let line = at.map(|at| {
+        Rectangle::new()
+            .fill(SystemColor::Error)
+            .frame(1.0, 60.0)
+            .offset(at, 0.0)
+    });
+    ZStack::new((Rectangle::new().frame(300.0, 60.0), line))
+        .alignment(Alignment::TopLeading)
+        .on_pointer_hover(move |hover| {
+            cut.set(match hover {
+                HoverPhase::Active(hover) if hover.modifiers.alt => Some(hover.position.x),
+                _ => None,
+            });
+        })
+}
+```
+
+- `HoverPhase::Active` comes when the pointer enters, when it moves, when the keys
+  change, and when the view moves below the pointer, by scrolling for example.
+- `HoverPhase::Ended` comes once, when the pointer leaves the view or the window, when
+  the view goes away, and when a sheet or a menu covers it.
+- It only watches. The views inside and around it get all their events, and it hears of
+  the pointer whatever they do with one. A disabled view is told as well.
+- A pressed button changes nothing: the hover goes to what is below the pointer. During
+  a drag gesture it stays with the views where the drag began, and during drag and drop
+  nothing is hovered.
+- A finger does not hover.
+- The keys are known only while the window has the keyboard. When it loses that, none
+  is held.
+
+For the keys while a view has the focus, wherever the pointer is, use
+[`on_modifiers_changed`](KEYBOARD.md#modifier-keys).
+
 ## Which view gets the pointer
 
 - Of two gestures of one kind, the view closest to the pointer has it. Taps of

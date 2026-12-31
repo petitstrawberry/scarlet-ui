@@ -425,6 +425,12 @@ impl EventDispatcher {
             .position(|session| session.contact == finger)
     }
 
+    /// Whether the mouse belongs to a drag gesture, or to what is left of its
+    /// press.
+    pub(super) fn gesture_has_mouse(&self) -> bool {
+        self.gestures.spent || self.running(None).is_some()
+    }
+
     /// Give a running gesture, or a press that can become one, the event before
     /// anything else. Returns whether that is all there is to do with it.
     pub(super) fn dispatch_gesture(

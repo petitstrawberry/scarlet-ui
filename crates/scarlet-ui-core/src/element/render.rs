@@ -790,6 +790,13 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// What this watches without taking part in any event. It has to be of the
+    /// same kind as long as this object lives.
+    #[doc(hidden)]
+    fn input_observer(&self) -> Option<&crate::event::InputObserver> {
+        None
+    }
+
     /// The element has left the tree for good.
     #[doc(hidden)]
     fn unmounted(&mut self) {}

@@ -79,6 +79,23 @@ MenuItem::new("Save").shortcut(SAVE)
 
 To take a key before the focused view does, use `on_event_capture`.
 
+## Modifier keys
+
+`on_modifiers_changed` tells which modifier keys are held while the focus is on a view
+or inside it:
+
+```rust
+TextView::new(document, selection)
+    .on_modifiers_changed(move |held| links_open.set(held.primary()))
+```
+
+When the focus comes in while a key is held, that is a change as well. When it leaves,
+or the window loses the keyboard, the action gets the empty set, so no view keeps showing
+a key that was released elsewhere. The focused view still gets all its keys.
+
+For the keys at the pointer, wherever the focus is, use
+[`on_pointer_hover`](GESTURES.md#following-the-pointer-without-a-press).
+
 ## Lists and grids
 
 ```rust

@@ -12,11 +12,12 @@ pub use gamepad::{GamepadButton, GamepadEvent};
 
 pub(crate) use dispatcher::WHEEL_DIRECTION_DISTANCE;
 pub use dispatcher::{
-    DragEvent, DragGesture, LongPressEvent, LongPressGesture, PointerKind, TapEvent,
+    DragEvent, DragGesture, HoverPhase, LongPressEvent, LongPressGesture, PointerHover,
+    PointerKind, TapEvent,
 };
 pub use dispatcher::{EventDispatcher, HitResult, Phase, wheel_gesture_begins};
 #[doc(hidden)]
-pub use dispatcher::{GestureInput, GestureSpec};
+pub use dispatcher::{GestureInput, GestureSpec, InputObserver, ObserverAction};
 pub(crate) use shortcut::Registration;
 pub use shortcut::{Shortcut, shortcut_is_registered};
 pub use touch::{
