@@ -2,6 +2,7 @@
 
 use super::Element;
 use crate::geometry::{Affine, Point, Rect, Size};
+use crate::renderer::snap_edge;
 
 pub(crate) fn subtree_transform(element: &dyn Element) -> Option<Affine> {
     element
@@ -48,19 +49,46 @@ pub(crate) fn is_hit(element: &dyn Element, point: Point) -> bool {
 pub(crate) struct Space {
     pub origin: Point,
     pub outer: Option<Affine>,
+    /// Pixels per point if parts of the window are drawn from kept pictures.
+    pictures: Option<f32>,
+    /// How far such a picture is drawn before its place, to be on whole pixels.
+    shift: Point,
 }
 
 impl Space {
     pub const WINDOW: Self = Self {
         origin: Point::ZERO,
         outer: None,
+        pictures: None,
+        shift: Point::ZERO,
     };
+
+    /// The window, if repaint boundaries are drawn from kept pictures.
+    pub fn of_pictures(scale_milli: u32) -> Self {
+        Self {
+            pictures: Some(scale_milli.max(1) as f32 / 1000.0),
+            ..Self::WINDOW
+        }
+    }
 
     /// The space of `element`, when `self` is the space around it.
     pub fn enter(self, element: &dyn Element) -> Self {
         let position = element.position();
+        let origin = Point::new(self.origin.x + position.x, self.origin.y + position.y);
+        let mut shift = self.shift;
+        if let Some(scale) = self.pictures
+            && (element.render_object())
+                .is_some_and(|object| object.repaint_boundary_size().is_some())
+        {
+            let before = |value: f32| {
+                let pixel = snap_edge(value * scale);
+                (pixel - libm::floorf(pixel)) / scale
+            };
+            shift = Point::new(before(origin.x), before(origin.y));
+        }
         Self {
-            origin: Point::new(self.origin.x + position.x, self.origin.y + position.y),
+            origin,
+            shift,
             ..self
         }
     }
@@ -87,6 +115,12 @@ impl Space {
 
     /// Window bounds of paint given in the flat space.
     pub fn paint_to_window(self, rect: Rect) -> Rect {
+        let rect = Rect::from_xywh(
+            rect.left() - self.shift.x,
+            rect.top() - self.shift.y,
+            rect.size.width + self.shift.x,
+            rect.size.height + self.shift.y,
+        );
         self.outer.map_or(rect, |outer| outer.map_paint(rect))
     }
 

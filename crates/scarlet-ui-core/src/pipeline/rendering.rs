@@ -16,6 +16,7 @@ use crate::pipeline::backing::Ground;
 use crate::pipeline::layers::{
     LayerChild, LayerClip, LayerId, LayerPrimitive, LayerPrimitiveKind, LayerStore, PictureChunk,
 };
+use crate::pipeline::retained_paint::touched_pixels;
 use crate::pipeline::{PipelineId, PipelineOwner, damage};
 use crate::renderer::{
     BackendFrame, CpuPaintBackend, CpuPaintRenderer, CpuRenderer, PaintBackend, PaintContext,
@@ -124,6 +125,8 @@ pub struct RenderingPipeline {
     paint_renderer: Option<CpuPaintRenderer>,
     paint_backend: Box<dyn PaintBackend>,
     last_paint_bounds: BTreeMap<ElementId, Rect>,
+    /// Elements whose content was moved without noting where it all is now.
+    moved_ids: Vec<ElementId>,
     paint_damage: Option<Vec<DamageRect>>,
     paint_needs_full: bool,
     /// Whether that is only for another window size. What was recorded then
@@ -188,6 +191,7 @@ impl RenderingPipeline {
                 crate::color::Color::TRANSPARENT,
             )),
             last_paint_bounds: BTreeMap::new(),
+            moved_ids: Vec::new(),
             paint_damage: None,
             paint_needs_full: true,
             only_resized: false,
@@ -800,8 +804,16 @@ impl RenderingPipeline {
                     {
                         self.paint_test_counters.focus_reconciliations += 1;
                     }
-                    self.event_dispatcher
-                        .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
+                    self.event_dispatcher.reconcile_known_focus(
+                        tree,
+                        self.scene_metadata.focus_claims(),
+                        self.scene_metadata.focus_marks(),
+                    );
+                    for id in self.event_dispatcher.take_settled_marks() {
+                        if let Some(element) = tree.find_element(id) {
+                            self.scene_metadata.refresh_focus_mark(element);
+                        }
+                    }
                 }
                 self.event_dispatcher.forget_missing_gestures(tree);
                 self.event_dispatcher.land_drag(tree);
@@ -870,6 +882,7 @@ impl RenderingPipeline {
         }
         let size = self.window_size;
         let scale = self.scale_milli;
+        let window = Space::of_pictures(scale);
         let creating_renderer = self.paint_renderer.is_none();
         let has_paint_extensions = self.scene_has_extensions;
         let deferred_window_backdrop = self.deferred_window_backdrop();
@@ -910,6 +923,7 @@ impl RenderingPipeline {
             && menu_damage.is_empty()
             && self.pipeline_owner.last_paint_ids().is_empty()
             && !self.pipeline_owner.last_composite_ids().is_empty()
+            && self.only_pictures_moved()
         {
             if crate::debug::repaint_boundary_log_enabled() {
                 crate::logln!(
@@ -959,7 +973,9 @@ impl RenderingPipeline {
 
         let mut has_dirty_rects = !force_full;
         if has_dirty_rects {
+            self.widen_moved_paint_bounds();
             Self::paint_dirty_rects_into(
+                window,
                 &self.element_tree,
                 &self.last_paint_bounds,
                 &self.dirty_scratch.ids,
@@ -1090,8 +1106,9 @@ impl RenderingPipeline {
         self.only_resized = false;
         self.paint_background_color = Some(background_color);
         self.last_paint_bounds.clear();
+        self.moved_ids.clear();
         if let Some(root) = self.element_tree.root() {
-            Self::collect_paint_bounds(root, Space::WINDOW, None, &mut self.last_paint_bounds);
+            Self::collect_paint_bounds(root, window, None, &mut self.last_paint_bounds);
         }
 
         // Rebuilt/clipped views can paint commands while dirtying no visible
@@ -1206,16 +1223,10 @@ impl RenderingPipeline {
         if self.paint_backend.supports_retained_display_lists() {
             for id in &self.dirty_scratch.ids {
                 // Popup bounds saved after the previous frame take precedence.
-                if self
-                    .pipeline_owner
-                    .last_self_paint_ids()
-                    .binary_search(id)
-                    .is_err()
-                    && !self.last_paint_bounds.contains_key(id)
+                if !self.last_paint_bounds.contains_key(id)
+                    && let Some(bounds) = self.retained_paint.bounds(*id)
                 {
-                    if let Some(bounds) = self.retained_paint.bounds(*id) {
-                        self.last_paint_bounds.insert(*id, bounds);
-                    }
+                    self.last_paint_bounds.insert(*id, bounds);
                 }
             }
         }
@@ -1234,6 +1245,7 @@ impl RenderingPipeline {
             self.paint_damage = None;
         } else {
             Self::paint_dirty_rects_into(
+                Space::WINDOW,
                 &self.element_tree,
                 &self.last_paint_bounds,
                 &self.dirty_scratch.ids,
@@ -1544,6 +1556,7 @@ impl RenderingPipeline {
             }
             return false;
         };
+        let window = Space::of_pictures(self.scale_milli);
         self.dirty_scratch.rects.clear();
         for index in 0..self.dirty_scratch.ids.len() {
             self.dirty_scratch.path.clear();
@@ -1573,9 +1586,11 @@ impl RenderingPipeline {
                 }
                 return false;
             }
-            if let Some(current_bounds) =
-                Self::element_paint_bounds_for_path(&self.element_tree, &self.dirty_scratch.path)
-            {
+            if let Some(current_bounds) = Self::element_paint_bounds_for_path(
+                window,
+                &self.element_tree,
+                &self.dirty_scratch.path,
+            ) {
                 self.dirty_scratch.rects.push(current_bounds);
             }
             if let Some(old_bounds) = self.last_paint_bounds.get(&dirty_id)
@@ -1678,13 +1693,37 @@ impl RenderingPipeline {
         self.only_resized = false;
         self.paint_background_color = Some(background_color);
         Self::update_paint_bounds_for_ids(
+            window,
             &self.element_tree,
             &self.dirty_scratch.ids,
             &mut self.dirty_scratch.path,
             &mut self.last_paint_bounds,
         );
+        for id in &self.dirty_scratch.ids {
+            if !self.moved_ids.contains(id) {
+                self.moved_ids.push(*id);
+            }
+        }
 
         true
+    }
+
+    /// Where a dirty element was is not known if what it is in was moved since.
+    /// It can only have been where that shows its content.
+    fn widen_moved_paint_bounds(&mut self) {
+        if self.moved_ids.is_empty() {
+            return;
+        }
+        for id in &self.dirty_scratch.ids {
+            let path = &mut self.dirty_scratch.path;
+            if self.element_tree.find_path_ids_into(*id, path)
+                && let Some(around) = (path.iter()).find(|id| self.moved_ids.contains(id))
+                && let Some(bounds) = self.last_paint_bounds.get(around)
+            {
+                self.last_paint_bounds.insert(*id, *bounds);
+            }
+        }
+        self.moved_ids.clear();
     }
 
     fn render_prepared_retained_composite(
@@ -1721,6 +1760,25 @@ impl RenderingPipeline {
             BackendFrame::External => PresentedFrame::External,
         };
         Ok(frame)
+    }
+
+    /// Whether what moved is drawn from pictures of its own. Otherwise it is part
+    /// of the picture around it, which shows it at its old place.
+    fn only_pictures_moved(&self) -> bool {
+        fn is_picture(element: &dyn Element) -> bool {
+            match element.render_object() {
+                Some(object) => object.repaint_boundary_size().is_some(),
+                None => element.children().iter().all(|child| is_picture(&**child)),
+            }
+        }
+        let mut only_pictures = true;
+        self.element_tree.visit_elements(
+            self.pipeline_owner.last_composite_ids(),
+            &mut |element| {
+                only_pictures &= element.children().iter().all(|child| is_picture(&**child));
+            },
+        );
+        only_pictures
     }
 
     fn last_paint_ids_require_full_refresh(&self) -> bool {
@@ -2118,10 +2176,7 @@ impl RenderingPipeline {
         let mut child_clip = active_clip;
         if let Some((rect, radius)) = clip {
             chunk_ctx.push_rounded_clip(rect, radius);
-            child_clip = Some(LayerClip {
-                rect,
-                corner_radius: radius,
-            });
+            child_clip = Some(LayerClip::inside(active_clip, rect, radius));
         }
 
         for child in element.children() {
@@ -2250,8 +2305,13 @@ impl RenderingPipeline {
         layer_generation: u64,
         next_ordinal: &mut u16,
     ) -> bool {
-        if chunk_ctx.is_empty() {
+        if chunk_ctx.is_empty() || (*next_ordinal > 0 && chunk_ctx.only_opens_clips()) {
             return false;
+        }
+        // What follows in the next picture is still inside of these clips.
+        let open_clips = chunk_ctx.open_clips();
+        for _ in &open_clips {
+            chunk_ctx.pop_clip();
         }
         let bounds = chunk_ctx.raster_bounds(container_size, scale_milli);
         // Align translation to integer logical AND physical pixels. This keeps
@@ -2308,6 +2368,9 @@ impl RenderingPipeline {
                 },
             );
             chunk_ctx.clear();
+            for (rect, radius) in open_clips {
+                chunk_ctx.push_rounded_clip(rect, radius);
+            }
             return true;
         }
 
@@ -2349,6 +2412,9 @@ impl RenderingPipeline {
             },
         );
         chunk_ctx.clear();
+        for (rect, radius) in open_clips {
+            chunk_ctx.push_rounded_clip(rect, radius);
+        }
         true
     }
 
@@ -2435,17 +2501,33 @@ impl RenderingPipeline {
             return false;
         };
         let mut painted = false;
+        // Neighbours in the same clip share it, or each of them would blend
+        // with the edge of a round corner once more.
+        let mut open_clip = None;
+        let mut clips = 0;
         for child in &container.children {
+            if let LayerChild::Chunk { id, .. } = *child
+                && let Some(chunk) = layer_store.chunk(id)
+                && Self::paint_bounds_is_empty(chunk.logical_bounds)
+            {
+                // An empty retained picture is still a valid cache hit.
+                painted = true;
+                continue;
+            }
+            let clip = match *child {
+                LayerChild::Chunk { clip, .. } | LayerChild::Boundary { clip, .. } => clip,
+                LayerChild::Primitive(primitive) => primitive.clip,
+            };
+            if clip != open_clip {
+                for _ in 0..clips {
+                    ctx.pop_clip();
+                }
+                clips = Self::push_layer_clip(ctx, clip, origin);
+                open_clip = clip;
+            }
             match *child {
                 LayerChild::Chunk { id, offset, .. } => {
                     if let Some(chunk) = layer_store.chunk(id) {
-                        // An empty retained picture is still a valid cache hit.
-                        painted = true;
-                        if chunk.logical_bounds.size.width <= 0.0
-                            || chunk.logical_bounds.size.height <= 0.0
-                        {
-                            continue;
-                        }
                         let dst = Rect::new(
                             Point::new(
                                 origin.x + offset.x + chunk.logical_bounds.origin.x,
@@ -2462,19 +2544,7 @@ impl RenderingPipeline {
                         painted = true;
                     }
                 }
-                LayerChild::Boundary { id, offset, clip } => {
-                    if let Some(clip) = clip {
-                        ctx.push_rounded_clip(
-                            Rect::new(
-                                Point::new(
-                                    origin.x + clip.rect.origin.x,
-                                    origin.y + clip.rect.origin.y,
-                                ),
-                                clip.rect.size,
-                            ),
-                            clip.corner_radius,
-                        );
-                    }
+                LayerChild::Boundary { id, offset, .. } => {
                     if Self::composite_layer_container(
                         ctx,
                         layer_store,
@@ -2483,15 +2553,15 @@ impl RenderingPipeline {
                     ) {
                         painted = true;
                     }
-                    if clip.is_some() {
-                        ctx.pop_clip();
-                    }
                 }
                 LayerChild::Primitive(primitive) => {
                     Self::paint_layer_primitive(ctx, primitive, origin);
                     painted = true;
                 }
             }
+        }
+        for _ in 0..clips {
+            ctx.pop_clip();
         }
         painted
     }
@@ -2597,10 +2667,7 @@ impl RenderingPipeline {
 
         let mut child_clip = active_clip;
         if let Some((rect, radius)) = Self::clip_for_element(element, abs) {
-            child_clip = Some(LayerClip {
-                rect,
-                corner_radius: radius,
-            });
+            child_clip = Some(LayerClip::inside(active_clip, rect, radius));
         }
         for child in element.children() {
             Self::append_root_layer_refs(child.as_ref(), abs, child_clip, layer_store);
@@ -2677,10 +2744,7 @@ impl RenderingPipeline {
 
         let mut child_clip = active_clip;
         if let Some((rect, radius)) = Self::clip_for_element(element, abs) {
-            child_clip = Some(LayerClip {
-                rect,
-                corner_radius: radius,
-            });
+            child_clip = Some(LayerClip::inside(active_clip, rect, radius));
         }
         if let Some(next_id) = path.get(path_index + 1).copied() {
             let Some(child) = element
@@ -2704,20 +2768,14 @@ impl RenderingPipeline {
         }
 
         for child in element.children() {
-            if child
-                .render_object()
-                .and_then(|render_object| render_object.repaint_boundary_size())
-                .is_some()
-            {
-                if !Self::sync_retained_boundary_child(
-                    child.as_ref(),
-                    abs,
-                    child_clip,
-                    parent_container,
-                    layer_store,
-                ) {
-                    return false;
-                }
+            if !Self::sync_retained_boundary_child(
+                child.as_ref(),
+                abs,
+                child_clip,
+                parent_container,
+                layer_store,
+            ) {
+                return false;
             }
         }
         Self::sync_retained_overlay_primitives(
@@ -2795,26 +2853,18 @@ impl RenderingPipeline {
 
             let mut child_clip = active_clip;
             if let Some((rect, radius)) = Self::clip_for_element(element, abs) {
-                child_clip = Some(LayerClip {
-                    rect,
-                    corner_radius: radius,
-                });
+                child_clip = Some(LayerClip::inside(active_clip, rect, radius));
             }
 
             if path_index + 1 == path.len() {
                 for child in element.children() {
-                    if child
-                        .render_object()
-                        .and_then(|render_object| render_object.repaint_boundary_size())
-                        .is_some()
-                        && !Self::sync_retained_boundary_child(
-                            child.as_ref(),
-                            abs,
-                            child_clip,
-                            parent_container,
-                            layer_store,
-                        )
-                    {
+                    if !Self::sync_retained_boundary_child(
+                        child.as_ref(),
+                        abs,
+                        child_clip,
+                        parent_container,
+                        layer_store,
+                    ) {
                         return false;
                     }
                 }
@@ -2891,6 +2941,20 @@ impl RenderingPipeline {
             origin.x + element.position().x,
             origin.y + element.position().y,
         );
+        let Some(object) = element.render_object() else {
+            return element.children().iter().all(|child| {
+                Self::sync_retained_boundary_child(
+                    child.as_ref(),
+                    offset,
+                    active_clip,
+                    parent_container,
+                    layer_store,
+                )
+            });
+        };
+        if object.repaint_boundary_size().is_none() {
+            return true;
+        }
         Self::sync_retained_boundary_ref(
             element.id(),
             offset,
@@ -2992,24 +3056,29 @@ impl RenderingPipeline {
             } => {
                 rect.origin.x += origin.x;
                 rect.origin.y += origin.y;
-                if let Some(clip) = primitive.clip {
-                    ctx.push_rounded_clip(
-                        Rect::new(
-                            Point::new(
-                                origin.x + clip.rect.origin.x,
-                                origin.y + clip.rect.origin.y,
-                            ),
-                            clip.rect.size,
-                        ),
-                        clip.corner_radius,
-                    );
-                    ctx.fill_rounded_rect(rect, corner_radius, primitive.color);
-                    ctx.pop_clip();
-                } else {
-                    ctx.fill_rounded_rect(rect, corner_radius, primitive.color);
-                }
+                ctx.fill_rounded_rect(rect, corner_radius, primitive.color);
             }
         }
+    }
+
+    /// Returns how many clips to pop again.
+    fn push_layer_clip(
+        ctx: &mut PaintContext<'_>,
+        clip: Option<LayerClip>,
+        origin: Point,
+    ) -> usize {
+        let Some(clip) = clip else {
+            return 0;
+        };
+        let mut push = |rect: Rect, radius| {
+            let at = Point::new(origin.x + rect.origin.x, origin.y + rect.origin.y);
+            ctx.push_rounded_clip(Rect::new(at, rect.size), radius);
+        };
+        if let Some((rect, radius)) = clip.around {
+            push(rect, radius);
+        }
+        push(clip.rect, clip.corner_radius);
+        1 + usize::from(clip.around.is_some())
     }
 
     fn paint_select_overlays<'a>(
@@ -3155,13 +3224,15 @@ impl RenderingPipeline {
         if self.dirty_scratch.ids.len() > MAX_PARTIAL_PAINT_IDS
             && !crate::debug::repaint_boundary_log_enabled()
         {
+            /// Returns whether what is around `element` has to be drawn again.
             fn invalidate(
                 element: &dyn Element,
                 owner: LayerId,
                 ids: &[ElementId],
                 caches: &mut BTreeMap<ElementId, PaintCache>,
                 layers: &mut LayerStore,
-            ) {
+            ) -> bool {
+                let is_resized = RenderingPipeline::is_resized_picture(element, layers);
                 let owner = if element
                     .render_object()
                     .and_then(|object| object.repaint_boundary_size())
@@ -3171,7 +3242,12 @@ impl RenderingPipeline {
                 } else {
                     owner
                 };
-                if ids.binary_search(&element.id()).is_ok() {
+                let is_dirty = ids.binary_search(&element.id()).is_ok();
+                let mut moved = false;
+                for child in element.children() {
+                    moved |= invalidate(child.as_ref(), owner, ids, caches, layers);
+                }
+                if is_dirty || moved {
                     layers.invalidate_layer(owner, element.id());
                     if let LayerId::Boundary(id) = owner {
                         if let Some(cache) = caches.get_mut(&id) {
@@ -3180,9 +3256,7 @@ impl RenderingPipeline {
                         }
                     }
                 }
-                for child in element.children() {
-                    invalidate(child.as_ref(), owner, ids, caches, layers);
-                }
+                is_resized
             }
             if let Some(root) = self.element_tree.root() {
                 invalidate(
@@ -3206,39 +3280,68 @@ impl RenderingPipeline {
                 continue;
             }
 
-            let layer_id = self
-                .element_tree
-                .find_nearest_repaint_boundary_in_path(&self.dirty_scratch.path)
-                .map(LayerId::Boundary)
-                .unwrap_or(LayerId::Root);
+            // Nested repaint boundaries are child layers, not pixels of the layer
+            // around them. So only the nearest one must be invalidated, unless it
+            // has another size and moves what is around it.
+            loop {
+                let layer_id = self
+                    .element_tree
+                    .find_nearest_repaint_boundary_in_path(&self.dirty_scratch.path)
+                    .map(LayerId::Boundary)
+                    .unwrap_or(LayerId::Root);
 
-            let legacy_id = match layer_id {
-                LayerId::Boundary(id) => Some(id),
-                LayerId::Root | LayerId::Chunk { .. } => None,
-            };
-            if crate::debug::repaint_boundary_log_enabled() {
-                crate::logln!(
-                    "[RepaintBoundary] invalidate id={} dirty_id={} retained_layer={:?} path_len={}",
-                    legacy_id.map_or(0, ElementId::get),
-                    dirty_id.get(),
-                    layer_id,
-                    self.dirty_scratch.path.len(),
-                );
-            }
-
-            // Phase 4 stores nested repaint boundaries as child layers, not as
-            // pixels flattened into the ancestor picture chunk. Therefore only
-            // the nearest owning boundary must be invalidated for descendant
-            // content changes. Ancestor overlay/chrome retention (for example,
-            // scrollbars painted over child boundaries) remains a Phase 7 item.
-            self.layer_store.invalidate_layer(layer_id, dirty_id);
-            if let Some(id) = legacy_id
-                && let Some(cache) = self.paint_caches.get_mut(&id)
-            {
-                cache.valid = false;
-                cache.invalidated_by = Some(dirty_id);
+                let legacy_id = match layer_id {
+                    LayerId::Boundary(id) => Some(id),
+                    LayerId::Root | LayerId::Chunk { .. } => None,
+                };
+                if crate::debug::repaint_boundary_log_enabled() {
+                    crate::logln!(
+                        "[RepaintBoundary] invalidate id={} dirty_id={} retained_layer={:?} path_len={}",
+                        legacy_id.map_or(0, ElementId::get),
+                        dirty_id.get(),
+                        layer_id,
+                        self.dirty_scratch.path.len(),
+                    );
+                }
+                self.layer_store.invalidate_layer(layer_id, dirty_id);
+                let Some(id) = legacy_id else {
+                    break;
+                };
+                if let Some(cache) = self.paint_caches.get_mut(&id) {
+                    cache.valid = false;
+                    cache.invalidated_by = Some(dirty_id);
+                }
+                let path = &mut self.dirty_scratch.path;
+                while path.last().is_some_and(|last| *last != id) {
+                    path.pop();
+                }
+                let is_resized = (self.element_tree)
+                    .element_and_absolute_origin_for_path(path)
+                    .is_some_and(|(element, _)| {
+                        Self::is_resized_picture(element, &self.layer_store)
+                    });
+                path.pop();
+                // A dirty element is where the layout began. It moves nothing
+                // around itself.
+                if !is_resized
+                    || (path.last())
+                        .is_none_or(|around| self.dirty_scratch.ids.binary_search(around).is_ok())
+                {
+                    break;
+                }
             }
         }
+    }
+
+    /// Whether an element has another size than the picture that is kept of it.
+    fn is_resized_picture(element: &dyn Element, layers: &LayerStore) -> bool {
+        element
+            .render_object()
+            .and_then(|object| object.repaint_boundary_size())
+            .is_some_and(|size| {
+                (layers.container(LayerId::Boundary(element.id())))
+                    .is_some_and(|kept| kept.logical_size != size)
+            })
     }
 
     pub(crate) fn element_paint_bounds(element: &dyn Element, absolute_origin: Point) -> Rect {
@@ -3255,9 +3358,14 @@ impl RenderingPipeline {
         )
     }
 
+    /// Bounds of what an element and everything inside it paints, which can be
+    /// more than the element itself.
     pub(super) fn presentation_subtree_bounds(element: &dyn Element, origin: Point) -> Rect {
         let mut bounds = Self::own_element_paint_bounds(element, origin);
         let clip = Self::clip_for_element(element, origin);
+        if clip.is_some_and(|(clip, _)| Self::contains_paint_bounds(bounds, clip)) {
+            return bounds;
+        }
         let transform = subtree_transform(element).map(|transform| transform.around(origin));
         for child in element.children() {
             let position = child.position();
@@ -3332,6 +3440,7 @@ impl RenderingPipeline {
     }
 
     fn paint_dirty_rects_into(
+        window: Space,
         element_tree: &crate::element::ElementTree,
         last_paint_bounds: &BTreeMap<ElementId, Rect>,
         dirty_ids: &[ElementId],
@@ -3350,7 +3459,7 @@ impl RenderingPipeline {
             if let Some(root) = element_tree.root() {
                 Self::collect_dirty_paint_rects(
                     root,
-                    Space::WINDOW,
+                    window,
                     None,
                     dirty_ids,
                     self_paint_ids,
@@ -3366,15 +3475,20 @@ impl RenderingPipeline {
                 continue;
             }
             let self_paint_only = self_paint_ids.binary_search(dirty_id).is_ok();
+            // Anything but a known part can have had other bounds before.
+            let is_part = self_paint_only
+                && element_tree
+                    .element_and_absolute_origin_for_path(path_scratch)
+                    .is_some_and(|(element, _)| Self::has_self_paint_bounds(element));
             let current_bounds = if self_paint_only {
-                Self::element_self_paint_bounds_for_path(element_tree, path_scratch)
+                Self::element_self_paint_bounds_for_path(window, element_tree, path_scratch)
             } else {
-                Self::element_paint_bounds_for_path(element_tree, path_scratch)
+                Self::element_paint_bounds_for_path(window, element_tree, path_scratch)
             };
             if let Some(current_bounds) = current_bounds {
                 rects.push(current_bounds);
             }
-            if !self_paint_only
+            if !is_part
                 && let Some(old_bounds) = last_paint_bounds.get(dirty_id)
                 && !Self::paint_bounds_is_empty(*old_bounds)
                 && current_bounds != Some(*old_bounds)
@@ -3384,21 +3498,23 @@ impl RenderingPipeline {
         }
     }
 
+    /// Note where each element and everything inside it paints. Return that of
+    /// `element`.
     fn collect_paint_bounds(
         element: &dyn Element,
         around: Space,
         active_clip: Option<Rect>,
         bounds: &mut BTreeMap<ElementId, Rect>,
-    ) {
+    ) -> Rect {
         let space = around.enter(element);
         let abs = space.origin;
-        let paint_bounds = space.paint_to_window(Self::element_paint_bounds(element, abs));
+        let paint_bounds = space.paint_to_window(Self::own_element_paint_bounds(element, abs));
         let active_clip = if Self::shows_select_popup(element) {
             None
         } else {
             active_clip
         };
-        let visible_bounds = active_clip
+        let mut visible_bounds = active_clip
             .and_then(|clip| Self::intersect_paint_bounds(paint_bounds, clip))
             .unwrap_or_else(|| {
                 if active_clip.is_some() {
@@ -3407,11 +3523,9 @@ impl RenderingPipeline {
                     paint_bounds
                 }
             });
-        bounds.insert(element.id(), visible_bounds);
-
         let around = space.children_of(element);
         let clip =
-            Self::clip_for_element(element, abs).map(|(clip, _)| space.paint_to_window(clip));
+            Self::clip_for_element(element, abs).map(|(clip, _)| Self::clip_in_window(space, clip));
         let child_clip = match (active_clip, clip) {
             (Some(active), Some(clip)) => Some(
                 Self::intersect_paint_bounds(active, clip)
@@ -3423,8 +3537,20 @@ impl RenderingPipeline {
         };
 
         for child in element.children() {
-            Self::collect_paint_bounds(child.as_ref(), around, child_clip, bounds);
+            let inside = Self::collect_paint_bounds(child.as_ref(), around, child_clip, bounds);
+            if !Self::paint_bounds_is_empty(inside) {
+                let left = visible_bounds.left().min(inside.left());
+                let top = visible_bounds.top().min(inside.top());
+                visible_bounds = Rect::from_xywh(
+                    left,
+                    top,
+                    visible_bounds.right().max(inside.right()) - left,
+                    visible_bounds.bottom().max(inside.bottom()) - top,
+                );
+            }
         }
+        bounds.insert(element.id(), visible_bounds);
+        visible_bounds
     }
 
     fn collect_dirty_paint_rects(
@@ -3450,7 +3576,7 @@ impl RenderingPipeline {
                     .and_then(|r| r.self_paint_bounds(abs))
                     .unwrap_or_else(|| Self::element_paint_bounds(element, abs))
             } else {
-                Self::element_paint_bounds(element, abs)
+                Self::presentation_subtree_bounds(element, abs)
             };
             let paint_bounds = space.paint_to_window(paint_bounds);
             let visible_bounds = active_clip
@@ -3465,7 +3591,9 @@ impl RenderingPipeline {
             if !Self::paint_bounds_is_empty(visible_bounds) {
                 rects.push(visible_bounds);
             }
-            if self_paint_ids.binary_search(&element.id()).is_err()
+            let is_part = self_paint_ids.binary_search(&element.id()).is_ok()
+                && Self::has_self_paint_bounds(element);
+            if !is_part
                 && let Some(old) = old_bounds.get(&element.id())
                 && !Self::paint_bounds_is_empty(*old)
             {
@@ -3475,7 +3603,7 @@ impl RenderingPipeline {
 
         let around = space.children_of(element);
         let clip =
-            Self::clip_for_element(element, abs).map(|(clip, _)| space.paint_to_window(clip));
+            Self::clip_for_element(element, abs).map(|(clip, _)| Self::clip_in_window(space, clip));
         let child_clip = match (active_clip, clip) {
             (Some(active), Some(clip)) => Some(
                 Self::intersect_paint_bounds(active, clip)
@@ -3500,6 +3628,7 @@ impl RenderingPipeline {
     }
 
     fn element_paint_bounds_for_path(
+        window: Space,
         element_tree: &crate::element::ElementTree,
         path: &[ElementId],
     ) -> Option<Rect> {
@@ -3507,7 +3636,7 @@ impl RenderingPipeline {
             .find_element(*path.last()?)
             .is_some_and(Self::shows_select_popup);
         let mut element = element_tree.root()?;
-        let mut around = Space::WINDOW;
+        let mut around = window;
         let mut active_clip = None;
 
         for (index, id) in path.iter().copied().enumerate() {
@@ -3517,7 +3646,7 @@ impl RenderingPipeline {
             let space = around.enter(element);
             let abs = space.origin;
             if index + 1 == path.len() {
-                let paint_bounds = Self::element_paint_bounds(element, abs);
+                let paint_bounds = Self::presentation_subtree_bounds(element, abs);
                 let paint_bounds = space.paint_to_window(paint_bounds);
                 return match active_clip {
                     Some(clip) => Self::intersect_paint_bounds(paint_bounds, clip),
@@ -3526,7 +3655,7 @@ impl RenderingPipeline {
             }
 
             if !is_overlay && let Some((clip, _)) = Self::clip_for_element(element, abs) {
-                let clip = space.paint_to_window(clip);
+                let clip = Self::clip_in_window(space, clip);
                 active_clip = match active_clip {
                     Some(active) => Self::intersect_paint_bounds(active, clip),
                     None => Some(clip),
@@ -3540,6 +3669,7 @@ impl RenderingPipeline {
     }
 
     fn element_self_paint_bounds_for_path(
+        window: Space,
         element_tree: &crate::element::ElementTree,
         path: &[ElementId],
     ) -> Option<Rect> {
@@ -3547,7 +3677,7 @@ impl RenderingPipeline {
             .find_element(*path.last()?)
             .is_some_and(Self::shows_select_popup);
         let mut element = element_tree.root()?;
-        let mut around = Space::WINDOW;
+        let mut around = window;
         let mut active_clip = None;
 
         for (index, id) in path.iter().copied().enumerate() {
@@ -3569,7 +3699,7 @@ impl RenderingPipeline {
             }
 
             if !is_overlay && let Some((clip, _)) = Self::clip_for_element(element, abs) {
-                let clip = space.paint_to_window(clip);
+                let clip = Self::clip_in_window(space, clip);
                 active_clip = match active_clip {
                     Some(active) => Self::intersect_paint_bounds(active, clip),
                     None => Some(clip),
@@ -3582,6 +3712,12 @@ impl RenderingPipeline {
         None
     }
 
+    /// The part of the window in which something shows through a clip.
+    fn clip_in_window(space: Space, clip: Rect) -> Rect {
+        let scale = crate::graphics::current_scale_milli().max(1) as f32 / 1000.0;
+        touched_pixels(space.paint_to_window(clip), Some(scale))
+    }
+
     fn intersect_paint_bounds(left: Rect, right: Rect) -> Option<Rect> {
         let x = left.left().max(right.left());
         let y = left.top().max(right.top());
@@ -3590,11 +3726,26 @@ impl RenderingPipeline {
         (right_edge > x && bottom > y).then(|| Rect::from_xywh(x, y, right_edge - x, bottom - y))
     }
 
+    /// Whether painting only this element is limited to a part of it.
+    fn has_self_paint_bounds(element: &dyn Element) -> bool {
+        element
+            .render_object()
+            .is_some_and(|object| object.self_paint_bounds(Point::ZERO).is_some())
+    }
+
+    fn contains_paint_bounds(outer: Rect, inner: Rect) -> bool {
+        outer.left() <= inner.left()
+            && outer.top() <= inner.top()
+            && outer.right() >= inner.right()
+            && outer.bottom() >= inner.bottom()
+    }
+
     fn paint_bounds_is_empty(bounds: Rect) -> bool {
         bounds.size.width <= 0.0 || bounds.size.height <= 0.0
     }
 
     fn update_paint_bounds_for_ids(
+        window: Space,
         element_tree: &crate::element::ElementTree,
         ids: &[ElementId],
         path_scratch: &mut Vec<ElementId>,
@@ -3605,12 +3756,14 @@ impl RenderingPipeline {
             if !element_tree.find_path_ids_into(*id, path_scratch) {
                 continue;
             }
-            let visible_bounds = Self::element_paint_bounds_for_path(element_tree, path_scratch)
-                .or_else(|| {
-                    element_tree
-                        .element_and_absolute_origin_for_path(path_scratch)
-                        .map(|(_, origin)| Rect::from_xywh(origin.x, origin.y, 0.0, 0.0))
-                });
+            let visible_bounds =
+                Self::element_paint_bounds_for_path(window, element_tree, path_scratch).or_else(
+                    || {
+                        element_tree
+                            .element_and_absolute_origin_for_path(path_scratch)
+                            .map(|(_, origin)| Rect::from_xywh(origin.x, origin.y, 0.0, 0.0))
+                    },
+                );
             if let Some(visible_bounds) = visible_bounds {
                 bounds.insert(*id, visible_bounds);
             }
@@ -3869,8 +4022,16 @@ impl RenderingPipeline {
                     {
                         self.paint_test_counters.focus_reconciliations += 1;
                     }
-                    self.event_dispatcher
-                        .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
+                    self.event_dispatcher.reconcile_known_focus(
+                        tree,
+                        self.scene_metadata.focus_claims(),
+                        self.scene_metadata.focus_marks(),
+                    );
+                    for id in self.event_dispatcher.take_settled_marks() {
+                        if let Some(element) = tree.find_element(id) {
+                            self.scene_metadata.refresh_focus_mark(element);
+                        }
+                    }
                 }
                 self.event_dispatcher.forget_missing_gestures(tree);
                 self.event_dispatcher.land_drag(tree);
@@ -5180,6 +5341,7 @@ mod tests {
         let mut dense = Vec::new();
         let mut path = Vec::new();
         RenderingPipeline::paint_dirty_rects_into(
+            Space::WINDOW,
             &pipeline.element_tree,
             &old,
             &ids,
@@ -5191,6 +5353,7 @@ mod tests {
         for id in &ids {
             let mut one = Vec::new();
             RenderingPipeline::paint_dirty_rects_into(
+                Space::WINDOW,
                 &pipeline.element_tree,
                 &old,
                 &[*id],
@@ -7505,6 +7668,7 @@ mod tests {
         pipeline.dirty_scratch.ids.clear();
         pipeline.dirty_scratch.ids.push(dirty_id);
         RenderingPipeline::paint_dirty_rects_into(
+            Space::WINDOW,
             &pipeline.element_tree,
             &pipeline.last_paint_bounds,
             &pipeline.dirty_scratch.ids,
@@ -7515,6 +7679,7 @@ mod tests {
 
         let snapshot = measure_allocations(|| {
             RenderingPipeline::paint_dirty_rects_into(
+                Space::WINDOW,
                 &pipeline.element_tree,
                 &pipeline.last_paint_bounds,
                 &pipeline.dirty_scratch.ids,
@@ -7582,9 +7747,12 @@ mod tests {
                 .element_tree
                 .find_path_ids_into(boundary_id, &mut path)
         );
-        let bounds =
-            RenderingPipeline::element_paint_bounds_for_path(&pipeline.element_tree, &path)
-                .expect("scroll content should intersect its viewport");
+        let bounds = RenderingPipeline::element_paint_bounds_for_path(
+            Space::WINDOW,
+            &pipeline.element_tree,
+            &path,
+        )
+        .expect("scroll content should intersect its viewport");
 
         assert_eq!(bounds, Rect::from_xywh(300.0, 40.0, 200.0, 150.0));
     }

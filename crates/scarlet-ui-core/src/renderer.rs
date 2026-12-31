@@ -1598,6 +1598,29 @@ impl<'a> PaintContext<'a> {
         });
     }
 
+    /// Whether clips were opened, but nothing else happened yet.
+    pub(crate) fn only_opens_clips(&self) -> bool {
+        (self.commands.iter()).all(|command| matches!(command, PaintCommand::PushClip { .. }))
+    }
+
+    /// The clips that what is painted next is in, from the outside in.
+    pub(crate) fn open_clips(&self) -> Vec<(Rect, f32)> {
+        let mut open = Vec::new();
+        for command in &self.commands {
+            match command {
+                PaintCommand::PushClip {
+                    rect,
+                    corner_radius,
+                } => open.push((*rect, *corner_radius)),
+                PaintCommand::PopClip => {
+                    open.pop();
+                }
+                _ => {}
+            }
+        }
+        open
+    }
+
     /// Bound CPU raster work by the painted geometry, not a virtual list's
     /// full layout extent. Clip commands do not paint any pixels themselves.
     pub(crate) fn raster_bounds(&self, size: Size, scale_milli: u32) -> Rect {
@@ -2490,12 +2513,13 @@ impl CpuPaintRenderer {
     }
 
     fn scale_rect(&self, rect: Rect) -> Rect {
-        Rect::new(
-            self.scale_point(rect.origin),
-            Size::new(
-                self.scale_f32(rect.size.width),
-                self.scale_f32(rect.size.height),
-            ),
+        let edge = |value| snap_edge(self.scale_f32(value));
+        let (left, top) = (edge(rect.left()), edge(rect.top()));
+        Rect::from_xywh(
+            left,
+            top,
+            edge(rect.right()) - left,
+            edge(rect.bottom()) - top,
         )
     }
 
@@ -2644,10 +2668,12 @@ impl CpuPaintRenderer {
     fn rebuild_scaled_points(&mut self, path: &[Point]) {
         self.scratch.scaled_points.clear();
         let scale_milli = self.scale_milli as f32;
-        self.scratch.scaled_points.extend(
-            path.iter()
-                .map(|p| Point::new(p.x * scale_milli / 1000.0, p.y * scale_milli / 1000.0)),
-        );
+        self.scratch.scaled_points.extend(path.iter().map(|p| {
+            Point::new(
+                p.x * scale_milli / 1000.0,
+                snap_edge(p.y * scale_milli / 1000.0),
+            )
+        }));
     }
 
     fn paint_rounded_rect(
@@ -3133,6 +3159,10 @@ impl CpuPaintRenderer {
             return;
         }
         let pixels = pixels as usize;
+        // One kept picture stands for all colors that round to the same.
+        let [r, g, b, a] = [color.r, color.g, color.b, color.a]
+            .map(|channel| libm::roundf(channel.clamp(0.0, 1.0) * 255.0) as u8);
+        let color = Color::rgba(r, g, b, a);
         let local = Rect::from_xywh(
             rect.left() - x as f32,
             rect.top() - y as f32,
@@ -3147,7 +3177,7 @@ impl CpuPaintRenderer {
             radius.to_bits(),
             blur.to_bits(),
             spread.to_bits(),
-            color.to_bgra(),
+            u32::from_be_bytes([a, r, g, b]),
         ];
         let index = if let Some(index) = self.shadow_cache.iter().position(|entry| entry.key == key)
         {
@@ -3199,10 +3229,14 @@ impl CpuPaintRenderer {
             EffectiveClipRects::Rects => {
                 let scale = self.scale_milli as f32 / 1000.0;
                 for clip in &self.scratch.clip_rects {
-                    let left = (libm::floorf(clip.left() * scale) as i32).max(real_scissor.0);
-                    let top = (libm::floorf(clip.top() * scale) as i32).max(real_scissor.1);
-                    let right = (libm::ceilf(clip.right() * scale) as i32).min(real_scissor.2);
-                    let bottom = (libm::ceilf(clip.bottom() * scale) as i32).min(real_scissor.3);
+                    let left =
+                        (libm::floorf(snap_edge(clip.left() * scale)) as i32).max(real_scissor.0);
+                    let top =
+                        (libm::floorf(snap_edge(clip.top() * scale)) as i32).max(real_scissor.1);
+                    let right =
+                        (libm::ceilf(snap_edge(clip.right() * scale)) as i32).min(real_scissor.2);
+                    let bottom =
+                        (libm::ceilf(snap_edge(clip.bottom() * scale)) as i32).min(real_scissor.3);
                     target.composite_clipped(
                         source,
                         x,
@@ -3742,16 +3776,9 @@ impl CpuPaintRenderer {
                             EffectiveClipRects::Rects => {
                                 for index in 0..self.scratch.clip_rects.len() {
                                     let rect = self.scratch.clip_rects[index];
-                                    let clip = self.scale_rect(rect);
+                                    let (x, y, width, height) = clip_pixels(self.scale_rect(rect));
                                     self.current_buffer_mut().composite_clipped(
-                                        src,
-                                        dst_x,
-                                        dst_y,
-                                        opacity,
-                                        clip.origin.x as i32,
-                                        clip.origin.y as i32,
-                                        clip.size.width as i32,
-                                        clip.size.height as i32,
+                                        src, dst_x, dst_y, opacity, x, y, width, height,
                                     );
                                 }
                             }
@@ -3949,12 +3976,11 @@ impl CpuPaintRenderer {
     }
 
     fn rect_to_u32(&self, rect: Rect) -> (u32, u32, u32, u32) {
-        let x0 = libm::floorf(rect.origin.x * self.scale_milli as f32 / 1000.0).max(0.0);
-        let y0 = libm::floorf(rect.origin.y * self.scale_milli as f32 / 1000.0).max(0.0);
-        let x1 = libm::ceilf((rect.origin.x + rect.size.width) * self.scale_milli as f32 / 1000.0)
-            .min(self.buffer.width() as f32);
-        let y1 = libm::ceilf((rect.origin.y + rect.size.height) * self.scale_milli as f32 / 1000.0)
-            .min(self.buffer.height() as f32);
+        let rect = self.scale_rect(rect);
+        let x0 = libm::floorf(rect.left()).max(0.0);
+        let y0 = libm::floorf(rect.top()).max(0.0);
+        let x1 = libm::ceilf(rect.right()).min(self.buffer.width() as f32);
+        let y1 = libm::ceilf(rect.bottom()).min(self.buffer.height() as f32);
         let w = (x1 - x0).max(0.0);
         let h = (y1 - y0).max(0.0);
         (x0 as u32, y0 as u32, w as u32, h as u32)
@@ -4352,8 +4378,8 @@ fn composite_scaled_buffer(
     let (dx, dy, dw, dh) = (
         crate::graphics::pixel_below(dst.origin.x) as i32,
         crate::graphics::pixel_below(dst.origin.y) as i32,
-        dst.size.width as i32,
-        dst.size.height as i32,
+        snap_edge(dst.size.width) as i32,
+        snap_edge(dst.size.height) as i32,
     );
     let (sx, sy, sw, sh) = (
         src.origin.x as i32,
@@ -4370,6 +4396,7 @@ fn composite_scaled_buffer(
         target.width() as f32,
         target.height() as f32,
     ));
+    let (clip_x, clip_y, clip_width, clip_height) = clip_pixels(clip);
     if dw == sw && dh == sh {
         target.composite_rect_clipped(
             source,
@@ -4380,21 +4407,21 @@ fn composite_scaled_buffer(
             dx,
             dy,
             opacity,
-            clip.origin.x as i32,
-            clip.origin.y as i32,
-            clip.size.width as i32,
-            clip.size.height as i32,
+            clip_x,
+            clip_y,
+            clip_width,
+            clip_height,
         );
         return;
     }
-    let left = dx.max(0).max(clip.origin.x as i32);
-    let top = dy.max(0).max(clip.origin.y as i32);
+    let left = dx.max(0).max(clip_x);
+    let top = dy.max(0).max(clip_y);
     let right = (dx + dw)
         .min(target.width() as i32)
-        .min((clip.origin.x + clip.size.width) as i32);
+        .min(clip_x + clip_width);
     let bottom = (dy + dh)
         .min(target.height() as i32)
-        .min((clip.origin.y + clip.size.height) as i32);
+        .min(clip_y + clip_height);
     let stride = target.width() as usize;
     let pixels = target.as_mut_slice();
     for y in top..bottom {
@@ -4482,6 +4509,25 @@ fn composite_transformed(
             pixels[index] = Buffer::blend_pixels(pixels[index], color, 1.0);
         }
     }
+}
+
+/// An edge without the last bits, which depend on how it was calculated. With
+/// them a repainted area can reach one more row than was cleared, and an edge
+/// that is just where a pixel is sampled is on another side of it each time.
+pub(crate) fn snap_edge(edge: f32) -> f32 {
+    libm::roundf(edge * 256.0) / 256.0
+}
+
+/// Position and size of all pixels that a clip touches.
+fn clip_pixels(clip: Rect) -> (i32, i32, i32, i32) {
+    let left = libm::floorf(clip.left()) as i32;
+    let top = libm::floorf(clip.top()) as i32;
+    (
+        left,
+        top,
+        libm::ceilf(clip.right()) as i32 - left,
+        libm::ceilf(clip.bottom()) as i32 - top,
+    )
 }
 
 fn raster_bounds(buffer: &Buffer, rect: Rect, clip: Option<Rect>) -> (i32, i32, i32, i32) {
@@ -5234,6 +5280,31 @@ mod tests {
         );
         renderer.resize(Size::new(120.0, 80.0), 2000);
         assert!(renderer.shadow_cache.is_empty());
+    }
+
+    #[test]
+    fn cpu_kept_shadow_has_the_pixels_of_a_new_one() {
+        let shadow = |alpha: f32| {
+            let mut ctx = PaintContext::new();
+            ctx.draw_rounded_rect_shadow(
+                Rect::from_xywh(10.0, 10.0, 60.0, 40.0),
+                5.0,
+                Offset::new(0.0, 2.0),
+                8.0,
+                0.0,
+                Color::rgba_f32(0.0, 0.0, 0.0, alpha),
+            );
+            ctx
+        };
+        // Colors in an animation that share one kept shadow.
+        let (first, second) = (120.0 / 255.0, 120.45 / 255.0);
+        let new = || CpuPaintRenderer::new(Size::new(120.0, 80.0), 1000, Color::WHITE);
+        let (mut kept, mut other) = (new(), new());
+        kept.execute(&shadow(first));
+        kept.execute(&shadow(second));
+        assert_eq!(kept.shadow_cache.len(), 1);
+        other.execute(&shadow(second));
+        assert!(kept.buffer().as_slice() == other.buffer().as_slice());
     }
 
     #[test]

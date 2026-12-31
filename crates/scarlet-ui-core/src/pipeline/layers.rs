@@ -17,6 +17,47 @@ pub(crate) enum LayerId {
 pub struct LayerClip {
     pub(crate) rect: Rect,
     pub(crate) corner_radius: f32,
+    /// A clip around this one, if one rectangle cannot stand for both.
+    pub(crate) around: Option<(Rect, f32)>,
+}
+
+impl LayerClip {
+    /// The clip of an element that is itself inside of `outer`.
+    pub(crate) fn inside(outer: Option<Self>, rect: Rect, corner_radius: f32) -> Self {
+        let inner = Self {
+            rect,
+            corner_radius,
+            around: None,
+        };
+        let Some(outer) = outer else {
+            return inner;
+        };
+        let left = rect.left().max(outer.rect.left());
+        let top = rect.top().max(outer.rect.top());
+        let shown = Rect::from_xywh(
+            left,
+            top,
+            (rect.right().min(outer.rect.right()) - left).max(0.0),
+            (rect.bottom().min(outer.rect.bottom()) - top).max(0.0),
+        );
+        let around = if outer.corner_radius > 0.0 {
+            Some((outer.rect, outer.corner_radius))
+        } else {
+            outer.around
+        };
+        if corner_radius <= 0.0 || shown == rect {
+            return Self {
+                rect: shown,
+                around,
+                ..inner
+            };
+        }
+        // The corners stay those of the whole element.
+        Self {
+            around: Some((outer.rect, outer.corner_radius)),
+            ..inner
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

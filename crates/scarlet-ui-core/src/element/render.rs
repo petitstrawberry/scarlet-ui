@@ -1870,7 +1870,9 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
         let _environment = self.environment.enter_for_motion();
         if let Some(transition) = self.transition_mut() {
             transition.cancel_removal();
-            self.sync_visual_animation();
+            // Without an animation it is back at once.
+            let is_back = !self.render_object.has_visual_animation();
+            self.visual_animation_changed(is_back);
         } else if self.render_object.forwards_transitions()
             && let Some(child) = self.children.first_mut()
         {
@@ -3412,13 +3414,6 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 use crate::event::{GesturePhase, TouchGesture};
                 use crate::views::navigation::Holder;
                 match *gesture {
-                    // A finger can slip to the next row and still tap.
-                    TouchGesture::Tap { id, x, y } | TouchGesture::LongPress { id, x, y }
-                        if bar.has_left(Point::new(x, y), Holder::Touch(id)) =>
-                    {
-                        bar.release(Holder::Touch(id));
-                        return true;
-                    }
                     TouchGesture::CancelPress { id } | TouchGesture::Tap { id, .. } => {
                         bar.release(Holder::Touch(id));
                     }
@@ -3432,24 +3427,28 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     }
                     TouchGesture::Drag {
                         id, phase, x, y, ..
-                    } if bar.has_loose_lens() => {
+                    } if bar.has_lens() => {
                         let holder = Holder::Touch(id);
                         let at = Point::new(x, y);
-                        match phase {
-                            GesturePhase::Started => {
-                                bar.press(at, holder);
-                            }
-                            GesturePhase::Moved => {
-                                bar.drag(at, holder);
-                            }
+                        let is_lit = match phase {
+                            GesturePhase::Started => bar.press(at, holder),
+                            GesturePhase::Moved => bar.drag(at, holder),
                             GesturePhase::Cancelled => {
                                 bar.release(holder);
+                                false
                             }
                             GesturePhase::Ended => {
                                 if let Some(index) = bar.drop_lens(at, holder) {
                                     choose_sidebar_item(bar, index, self.pipeline_id, self.id);
                                 }
+                                false
                             }
+                        };
+                        if is_lit {
+                            crate::pipeline::mark_element_needs_self_paint(
+                                self.pipeline_id,
+                                self.id,
+                            );
                         }
                         return true;
                     }
@@ -4286,7 +4285,6 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     return true;
                 }
                 MouseEvent::Exited { .. } => {
-                    render_object.leave();
                     if render_object.hovered_index().is_some() {
                         render_object.set_hovered_index(None);
                         crate::pipeline::mark_element_needs_self_paint(self.pipeline_id, self.id);
@@ -4320,12 +4318,6 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     ..
                 } => {
                     let at = Point::new(*x, *y);
-                    if render_object.has_left(at, Holder::Mouse) {
-                        render_object.release(Holder::Mouse);
-                        // The row below the pointer lights up again.
-                        crate::pipeline::mark_element_needs_self_paint(self.pipeline_id, self.id);
-                        return false;
-                    }
                     if let Some(index) = render_object.drop_lens(at, Holder::Mouse) {
                         choose_sidebar_item(render_object, index, self.pipeline_id, self.id);
                         return true;

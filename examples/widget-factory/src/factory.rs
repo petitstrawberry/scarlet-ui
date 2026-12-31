@@ -1515,6 +1515,59 @@ impl OrderForm {
     }
 }
 
+/// The fields of a sign-in form, in the order in which Return visits them.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SignInField {
+    Name,
+    Password,
+}
+
+/// Return goes on to the next field, and the button to the first empty one.
+#[derive(Clone, Default)]
+struct SignIn {
+    name: State<String>,
+    password: State<String>,
+    focus: FocusState<SignInField>,
+    toasts: State<Vec<Toast>>,
+}
+
+impl SignIn {
+    fn form(&self, width: f32) -> impl View + Clone + use<> {
+        let next = self.focus.clone();
+        let (by_key, by_button) = (self.clone(), self.clone());
+        vstack![
+            TextField::new(self.name.clone())
+                .placeholder("Name")
+                .on_submit(move || next.set(SignInField::Password))
+                .focused(self.focus.on(SignInField::Name))
+                .frame_width(width),
+            TextField::new(self.password.clone())
+                .placeholder("Password")
+                .secure(true)
+                .on_submit(move || by_key.submit())
+                .focused(self.focus.on(SignInField::Password))
+                .frame_width(width),
+            Button::new("Sign In").on_click(move || by_button.submit()),
+        ]
+        .spacing(8.0)
+        .alignment(Alignment::Leading)
+        .toasts(self.toasts.clone())
+    }
+
+    fn submit(&self) {
+        if self.name.get().is_empty() {
+            self.focus.set(SignInField::Name);
+        } else if self.password.get().is_empty() {
+            self.focus.set(SignInField::Password);
+        } else {
+            self.focus.set(None);
+            let name = self.name.get();
+            self.toasts
+                .update(|toasts| toasts.push(Toast::success(format!("Signed in as {name}"))));
+        }
+    }
+}
+
 /// An entry of a calendar.
 #[derive(Clone)]
 struct Appointment {
@@ -1597,6 +1650,7 @@ pub(crate) struct WidgetFactory {
     square_marked: State<bool>,
     notified: State<String>,
     order: State<Order>,
+    sign_in: SignIn,
     appointment: State<Appointment>,
     toasts: State<Vec<Toast>>,
     query: State<String>,
@@ -1662,6 +1716,7 @@ impl WidgetFactory {
             square_before: State::new(StateId::new(127), Offset::new(0.0, 0.0)),
             square_marked: State::new(StateId::new(128), false),
             notified: State::new(StateId::new(68), String::new()),
+            sign_in: SignIn::default(),
             order: State::new(
                 StateId::new(44),
                 Order {
@@ -2546,6 +2601,7 @@ impl WidgetFactory {
                     width: self.demo_width(320.0),
                 },
             ),
+            self.row_top("Focus", self.sign_in.form(self.demo_width(240.0))),
             self.row_top(
                 "Times, colors, ranges",
                 AppointmentForm {
@@ -5000,5 +5056,58 @@ mod tests {
             .map(|node| (&*node.properties.value, node.properties.disabled))
             .collect();
         assert_eq!(texts, [("0 dB", false), ("0 dB", true)]);
+    }
+
+    #[test]
+    fn return_goes_on_and_sign_in_goes_to_the_empty_field() {
+        use scarlet_ui::event::MouseButton;
+        let form = WidgetFactory::new().sign_in;
+        let mut pipeline = scarlet_ui::pipeline::RenderingPipeline::new();
+        let row = vstack![hstack![form.form(240.0), Spacer::new()], Spacer::new()];
+        let window = Window::new("Sign in", row).decorated(false).shadow(false);
+        pipeline.set_root(window.size(Size::new(300.0, 300.0)).create_element());
+        pipeline.layout_initial();
+        let sign_in = |pipeline: &mut scarlet_ui::pipeline::RenderingPipeline| {
+            let tree = pipeline.accessibility_tree();
+            let button = tree.nodes.iter();
+            let button = button.filter(|node| node.properties.label == "Sign In");
+            let bounds = button.last().unwrap().bounds;
+            let (x, y) = (bounds.left() + 5.0, bounds.top() + 5.0);
+            for event in [
+                MouseEvent::ButtonPressed {
+                    button: MouseButton::Left,
+                    x,
+                    y,
+                    click_count: 1,
+                },
+                MouseEvent::ButtonReleased {
+                    button: MouseButton::Left,
+                    x,
+                    y,
+                    click_count: 1,
+                },
+            ] {
+                pipeline.handle_event(&Event::Mouse(event));
+            }
+            pipeline.render_with_damage();
+            form.focus.get()
+        };
+        assert_eq!(sign_in(&mut pipeline), Some(SignInField::Name));
+        for key in [
+            KeyEvent::Char { c: 'a' },
+            KeyEvent::Pressed {
+                keycode: KeyCode::Enter,
+                modifiers: Default::default(),
+            },
+        ] {
+            pipeline.handle_event(&Event::Keyboard(key));
+        }
+        pipeline.render_with_damage();
+        assert_eq!(form.focus.get(), Some(SignInField::Password));
+        assert_eq!(sign_in(&mut pipeline), Some(SignInField::Password));
+        pipeline.handle_event(&Event::Keyboard(KeyEvent::Char { c: 'b' }));
+        assert_eq!((&*form.name.get(), &*form.password.get()), ("a", "b"));
+        assert_eq!(sign_in(&mut pipeline), None);
+        assert_eq!(form.toasts.get().len(), 1);
     }
 }

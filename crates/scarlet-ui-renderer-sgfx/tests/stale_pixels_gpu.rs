@@ -1,0 +1,228 @@
+//! A frame that paints only what changed, from recordings and tiles that are
+//! kept, looks like one that draws every command.
+#![cfg(not(target_arch = "wasm32"))]
+
+#[path = "../../scarlet-ui-core/tests/random_scene/mod.rs"]
+mod random_scene;
+
+use random_scene::{CLIP, Change, Host, Part, SIZE, Script};
+use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::prelude::*;
+use scarlet_ui_core::renderer::{BackendFrame, PaintBackend};
+use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
+use sgfx::ir::{TextureFormat, TextureId};
+use sgfx_backend_wgpu::{Context, Device, Resources};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+fn context() -> Option<Context> {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::from_env_or_default());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        force_fallback_adapter: true,
+        ..Default::default()
+    }))
+    .or_else(|| pollster::block_on(instance.request_adapter(&Default::default())))
+    .filter(|adapter| {
+        adapter
+            .get_downlevel_capabilities()
+            .flags
+            .contains(wgpu::DownlevelFlags::VIEW_FORMATS)
+    });
+    let device = adapter.and_then(|adapter| {
+        pollster::block_on(adapter.request_device(&Default::default(), None)).ok()
+    });
+    if device.is_none() {
+        assert!(
+            std::env::var_os("SCARLET_REQUIRE_GPU_TESTS").is_none(),
+            "GPU comparison requested but no usable WGPU adapter"
+        );
+        eprintln!("SKIP: no usable WGPU adapter; repainted pixels unverified");
+    }
+    device.map(|(device, queue)| Device::new(device, queue).create_context())
+}
+
+/// A window that is kept between frames.
+struct Target {
+    context: Context,
+    encoder: SgfxPaintEncoder,
+    resources: Resources,
+    texture: TextureId,
+    size: (u32, u32),
+    scale: u32,
+}
+
+impl Target {
+    fn new(context: &Context, scale: u32) -> Self {
+        let pixels = |points: f32| (points as u32 * scale).div_ceil(1000);
+        let size = (pixels(SIZE.width), pixels(SIZE.height));
+        let encoder = SgfxPaintEncoder::new(size.0, size.1, false).unwrap();
+        let texture = encoder.target_texture(0).unwrap();
+        let mut resources = context.create_resources(encoder.resource_table());
+        let image = context
+            .create_image(size.0, size.1, TextureFormat::Bgra8Unorm)
+            .unwrap();
+        resources.map_image(texture, image).unwrap();
+        Self {
+            context: context.clone(),
+            encoder,
+            resources,
+            texture,
+            size,
+            scale,
+        }
+    }
+
+    fn pixels(&mut self) -> Vec<u8> {
+        self.resources.read_texture(self.texture).unwrap()
+    }
+}
+
+struct Backend {
+    target: Rc<RefCell<Target>>,
+    /// Whether recordings, their tiles and the last picture are kept.
+    keeps: bool,
+}
+
+impl PaintBackend for Backend {
+    fn repairs_backdrops_locally(&self) -> bool {
+        true
+    }
+
+    fn supports_retained_display_lists(&self) -> bool {
+        self.keeps
+    }
+
+    fn resize(&mut self, _: Size, _: u32) {}
+
+    fn render<'a>(
+        &'a mut self,
+        paint: &PaintContext<'_>,
+        background: Color,
+        _: Option<&[Rect]>,
+        damage: Option<&[DamageRect]>,
+    ) -> Result<BackendFrame<'a>> {
+        let target = &mut *self.target.borrow_mut();
+        let all = [(0, 0, target.size.0, target.size.1)];
+        let areas = damage.filter(|_| self.keeps).unwrap_or(&all);
+        target
+            .encoder
+            .encode_frame(
+                &mut target
+                    .context
+                    .create_queue()
+                    .executor(&mut target.resources),
+                0,
+                None,
+                paint,
+                background,
+                target.scale,
+                areas,
+            )
+            .unwrap();
+        Ok(BackendFrame::External)
+    }
+}
+
+/// The first frame with wrong pixels and where they are.
+fn wrong(context: &Context, script: &Script, scale: u32) -> Option<String> {
+    let host = |keeps| {
+        let target = Rc::new(RefCell::new(Target::new(context, scale)));
+        let backend = Backend {
+            target: target.clone(),
+            keeps,
+        };
+        (Host::new(&script.parts, scale, Box::new(backend)), target)
+    };
+    let (mut partial, shown) = host(true);
+    let (mut whole, expected) = host(false);
+    let is_clipped = script.parts.contains(&Part::Clip);
+    let nothing: &[Change] = &[];
+    let frames = script.frames.iter().map(Vec::as_slice);
+    for (index, changes) in std::iter::once(nothing).chain(frames).enumerate() {
+        for change in changes {
+            partial.change(*change);
+            whole.change(*change);
+        }
+        partial.pipeline.render_for_present().unwrap();
+        whole.pipeline.request_redraw();
+        whole.pipeline.render_for_present().unwrap();
+        let (shown, expected) = (shown.borrow_mut().pixels(), expected.borrow_mut().pixels());
+        let width = (SIZE.width as u32 * scale).div_ceil(1000) as usize;
+        let differs = |at: &usize| {
+            let point = |pixel: usize| (pixel as f32 + 0.5) * 1000.0 / scale as f32;
+            shown[*at].abs_diff(expected[*at]) > TOLERANCE
+                && !(is_clipped && is_on_corner(point(at / 4 % width), point(at / 4 / width)))
+        };
+        let places: Vec<_> = (0..shown.len())
+            .filter(differs)
+            .map(|at| (at / 4 % width, at / 4 / width))
+            .collect();
+        if let Some((x, y)) = places.first() {
+            let worst = (shown.iter().zip(&expected)).map(|(a, b)| a.abs_diff(*b));
+            let columns = places.iter().map(|(x, _)| *x);
+            return Some(format!(
+                "frame {index}: {} values from row {y} to {}, columns {} to {}, first at {x}, by up to {}",
+                places.len(),
+                places.last().unwrap().1,
+                columns.clone().min().unwrap(),
+                columns.max().unwrap(),
+                worst.max().unwrap(),
+            ));
+        }
+    }
+    None
+}
+
+/// Whether a round corner of [`CLIP`] cuts this pixel. Where shapes on top of each
+/// other are cut there, drawing each of them alone lets a little of the lower one
+/// through, but not a tile with all of them.
+fn is_on_corner(x: f32, y: f32) -> bool {
+    let (clip, radius) = CLIP;
+    let [across, down] = [
+        (clip.left() + radius - x).max(x - clip.right() + radius),
+        (clip.top() + radius - y).max(y - clip.bottom() + radius),
+    ];
+    across > 0.0 && down > 0.0 && (across.hypot(down) - radius).abs() < 1.0
+}
+
+/// Tiles and kept meshes round a little differently.
+const TOLERANCE: u8 = 4;
+
+/// More than this is run with STALE_FIRST, STALE_SEEDS and STALE_FRAMES.
+#[test]
+fn a_partial_frame_has_the_pixels_of_a_whole_one() {
+    let Some(context) = context() else {
+        return;
+    };
+    let number =
+        |name: &str, other: u32| std::env::var(name).map_or(other, |value| value.parse().unwrap());
+    let (first, count) = (number("STALE_FIRST", 1), number("STALE_SEEDS", 4));
+    let frames = number("STALE_FRAMES", 20) as usize;
+    let mut found = Vec::new();
+    for seed in first..first + count {
+        let scale = [1000, 1250, 1500, 2000][seed as usize % 4];
+        let script = Script::random(seed, frames, false);
+        if wrong(&context, &script, scale).is_none() {
+            continue;
+        }
+        let script = script.reduce(&|script| wrong(&context, script, scale).is_some());
+        let wrong = wrong(&context, &script, scale).unwrap();
+        println!("seed {seed} at {scale}: {wrong}\n{script:?}");
+        found.push(seed);
+    }
+    assert!(found.is_empty(), "wrong with {found:?}");
+}
+
+/// A kept mesh of a turned view had edges of another width than one of this
+/// frame, if something in it was turned as well.
+#[test]
+fn edges_in_a_kept_turned_view_are_as_wide() {
+    let Some(context) = context() else {
+        return;
+    };
+    let script = Script {
+        parts: vec![Part::Field, Part::Turned],
+        frames: vec![vec![Change::Turn(84.0, 1.375)], vec![Change::Type('l')]],
+    };
+    assert_eq!(wrong(&context, &script, 1000), None);
+}
