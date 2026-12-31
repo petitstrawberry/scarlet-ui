@@ -4225,9 +4225,10 @@ fn fractional(value: f32) -> f32 {
     value - libm::truncf(value)
 }
 
+/// The pixel that an image or an icon begins at. The fraction is cut off the same
+/// way outside of the window, so that it moves with what is around it.
 fn truncated_scaled(value: f32, scale: f32) -> f32 {
-    let physical = value * scale;
-    scarlet_ui_core::graphics::on_pixel(physical).unwrap_or(truncated(physical))
+    scarlet_ui_core::graphics::pixel_below(value * scale)
 }
 
 fn truncated(value: f32) -> f32 {

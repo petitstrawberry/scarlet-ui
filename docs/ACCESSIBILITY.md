@@ -95,5 +95,7 @@ nothing by default: `accessibility_active`, `sync_accessibility` and
   the total number are stated, and scrolling brings in the others.
 - The positions of single characters on the screen are not exposed, so a
   magnifier cannot follow the caret within a text field.
+- A [gesture](GESTURES.md) offers no action to a screen reader. Offer what it
+  does in another way as well, such as a button or a menu command.
 - AT-SPI has no value in words. On Linux it is read as part of the name.
 - On Wayland a window does not know its position, so bounds are relative to it.

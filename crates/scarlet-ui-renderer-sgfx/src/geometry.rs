@@ -2,7 +2,10 @@
 
 use alloc::{rc::Rc, vec::Vec};
 
-use scarlet_ui_core::geometry::{Affine, Point, Rect};
+use scarlet_ui_core::{
+    geometry::{Affine, Point, Rect},
+    graphics::on_pixel,
+};
 
 use crate::error::{Error, Result};
 use crate::lowering::text_runs::Quad;
@@ -2651,14 +2654,29 @@ fn polygon_bounds(points: impl Iterator<Item = Point2>) -> [f32; 4] {
     )
 }
 
+/// The pixel that an area begins in. One that only a rounding error reaches is
+/// not a part of it.
+pub(crate) fn floor_pixel(value: f32) -> f32 {
+    on_pixel(value)
+        .unwrap_or_else(|| libm::floorf(value))
+        .max(0.0)
+}
+
+/// The end of the last pixel that an area reaches.
+pub(crate) fn ceil_pixel(value: f32) -> f32 {
+    on_pixel(value)
+        .unwrap_or_else(|| libm::ceilf(value))
+        .max(0.0)
+}
+
 fn pixel_bounds(rect: FloatRect, frame_width: u32, frame_height: u32) -> Option<PixelBounds> {
     if rect.is_empty() {
         return None;
     }
-    let left = floor_i32(rect.x).max(0) as u32;
-    let top = floor_i32(rect.y).max(0) as u32;
-    let right = ceil_i32(rect.right()).max(0) as u32;
-    let bottom = ceil_i32(rect.bottom()).max(0) as u32;
+    let left = floor_pixel(rect.x) as u32;
+    let top = floor_pixel(rect.y) as u32;
+    let right = ceil_pixel(rect.right()) as u32;
+    let bottom = ceil_pixel(rect.bottom()) as u32;
     let left = left.min(frame_width);
     let top = top.min(frame_height);
     let right = right.min(frame_width);
@@ -2869,24 +2887,6 @@ fn is_upright(points: &[Point2], closed: bool) -> bool {
 
 fn points_near(left: Point2, right: Point2) -> bool {
     (left.x - right.x).abs() <= 0.0001 && (left.y - right.y).abs() <= 0.0001
-}
-
-fn floor_i32(value: f32) -> i32 {
-    let integer = value as i32;
-    if (integer as f32) > value {
-        integer - 1
-    } else {
-        integer
-    }
-}
-
-fn ceil_i32(value: f32) -> i32 {
-    let integer = value as i32;
-    if (integer as f32) < value {
-        integer + 1
-    } else {
-        integer
-    }
 }
 
 fn inverse_sqrt(value: f32) -> f32 {

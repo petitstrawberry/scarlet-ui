@@ -244,6 +244,9 @@ pub struct SelectRenderObject {
     options: Vec<String>,
     selected_index: usize,
     expanded: bool,
+    /// The option that was chosen when the list was opened, which a menu stays
+    /// in place for.
+    placed_for: Option<usize>,
     /// The selection and the state that `expanded` follows, if it was made for a
     /// view.
     followed: Option<(State<usize>, State<bool>)>,
@@ -253,7 +256,7 @@ pub struct SelectRenderObject {
     max_visible_rows: usize,
     select_style: SelectStyle,
     scroll_offset: usize,
-    /// What the wheel moved since the last row.
+    /// How far the wheel moved since the last row.
     wheel_rest: f32,
     popup_viewport: Option<Rect>,
     buffer_origin: Point,
@@ -298,6 +301,7 @@ impl SelectRenderObject {
             options,
             selected_index,
             expanded,
+            placed_for: None,
             followed: None,
             width,
             row_height: Some(row_height),
@@ -382,6 +386,7 @@ impl SelectRenderObject {
         }
         // What is chosen from now on must not change what only fades away.
         self.leaving = (!open).then(|| self.popup_face());
+        self.placed_for = open.then(|| self.clamped_selected_index());
         self.expanded = open;
         self.wheel_rest = 0.0;
         self.reveal.set_open(open, self.animates);
@@ -479,13 +484,19 @@ impl SelectRenderObject {
             .min(self.options.len().saturating_sub(visible));
     }
 
-    /// Scroll an open popup by a row each time the wheel or the fingers on a
-    /// touchpad moved by at least a pixel.
+    /// Scroll an open popup by the rows that are within the distance of a wheel or
+    /// a touchpad, and keep the rest for the next one the same way. As everywhere
+    /// else, up brings what is above.
     pub(crate) fn scroll_by_wheel(&mut self, delta: f32) {
+        let row_height = self.option_row_height().max(1.0);
+        if self.wheel_rest * delta < 0.0 {
+            self.wheel_rest = 0.0;
+        }
         self.wheel_rest += delta;
-        if self.wheel_rest.abs() >= 1.0 {
-            self.scroll_rows(if self.wheel_rest > 0.0 { 1 } else { -1 });
-            self.wheel_rest %= 1.0;
+        let rows = libm::truncf(self.wheel_rest / row_height);
+        self.wheel_rest -= rows * row_height;
+        if rows != 0.0 {
+            self.scroll_rows(-(rows as i32));
         }
     }
 
@@ -600,6 +611,12 @@ impl SelectRenderObject {
         Some(self.clamped_selected_index()).filter(|index| *index < self.options.len())
     }
 
+    /// The option that the place of a menu depends on.
+    fn place_index(&self) -> usize {
+        self.placed_for
+            .unwrap_or_else(|| self.clamped_selected_index())
+    }
+
     /// The row that the keyboard goes on from, if there is one.
     pub(crate) fn active_index(&self) -> Option<usize> {
         self.hovered_index.or(self.chosen())
@@ -631,7 +648,8 @@ impl SelectRenderObject {
     fn menu_placement(&self) -> (usize, usize, f32) {
         let count = self.options.len();
         let wanted = count.min(self.max_visible_rows).max(1);
-        let selected = self.chosen().unwrap_or(0);
+        let selected = self.place_index();
+        let selected = if selected < count { selected } else { 0 };
         let center = self.effective_row_height() * 0.5;
         let (above_capacity, below_capacity) = if let Some(viewport) = self.popup_viewport {
             (
@@ -693,7 +711,7 @@ impl SelectRenderObject {
             SelectStyle::Menu => {
                 let label = self
                     .options
-                    .get(self.clamped_selected_index())
+                    .get(self.place_index())
                     .map_or(self.placeholder.as_str(), String::as_str);
                 let label_width =
                     crate::graphics::measure_text_sized(label, style::CONTROL_FONT_SIZE).0 as f32;
@@ -1244,6 +1262,22 @@ mod tests {
     }
 
     #[test]
+    fn an_open_menu_stays_in_place_when_another_option_is_chosen() {
+        let options = ["One", "Two words", "A longer third one"].map(String::from);
+        let mut select =
+            SelectRenderObject::new(options.to_vec(), 0, false, 260.0, 32.0, String::new(), 6);
+        select.select_style = SelectStyle::Menu;
+        select.layout(LayoutConstraints::loose(260.0, 100.0));
+        select.set_expanded(true);
+        let place = select.popup_rect();
+        select.selected_index = 2;
+        assert_eq!(select.popup_rect(), place);
+        select.set_expanded(false);
+        select.set_expanded(true);
+        assert_ne!(select.popup_rect(), place, "opened at the new option");
+    }
+
+    #[test]
     fn select_labels_are_pixel_clipped_inside_control_and_popup_indicator_gutter() {
         for expanded in [false, true] {
             let mut select = sample_select(expanded);
@@ -1457,7 +1491,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wheel_scrolls_a_row_at_a_time_and_a_touchpad_does_not_run_ahead() {
+    fn a_popup_scrolls_by_the_rows_that_a_wheel_or_a_touchpad_moved() {
         let mut select = SelectRenderObject::new(
             (0..100).map(|i| alloc::format!("Option {i}")).collect(),
             0,
@@ -1477,14 +1511,21 @@ mod tests {
                 .for_each(|delta| select.scroll_by_wheel(*delta));
             select.scroll_offset as i32 - start
         };
-        let row = after(&[32.0]);
-        assert_eq!(row.abs(), 1);
-        assert_eq!(after(&[-32.0]), 0);
-        assert_eq!(after(&[0.25; 3]), 0);
-        assert_eq!(after(&[0.25]), row);
-        assert_eq!(after(&[0.25; 8]), 3 * row);
-        assert_eq!(after(&[-0.25; 12]), 0);
+        // The rows are 36 high.
+        // Up brings the rows above.
+        let row = after(&[36.0]);
+        assert_eq!(row, -1);
+        assert_eq!(after(&[-36.0]), 0);
+        assert_eq!(after(&[9.0; 3]), 0);
+        assert_eq!(after(&[9.0]), row);
+        assert_eq!(after(&[9.0; 8]), 3 * row);
+        assert_eq!(after(&[-9.0; 12]), 0);
         assert_eq!(after(&[0.0]), 0);
+        // Three notches, and the same in parts.
+        assert_eq!(after(&[crate::event::WHEEL_LINE; 3]), 5 * row);
+        assert_eq!(after(&[crate::event::WHEEL_LINE / -8.0; 24]), 0);
+        // What is left of one way does not hold up the way back.
+        assert_eq!(after(&[27.0, -crate::event::WHEEL_LINE]), -row);
     }
 
     #[test]

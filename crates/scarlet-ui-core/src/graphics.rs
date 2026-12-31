@@ -52,15 +52,31 @@ pub fn set_current_scale_milli(scale_milli: u32) {
 /// invariant even when retained content crosses the window origin.
 #[doc(hidden)]
 pub fn text_origin_physical(value: f32, scale_milli: u32) -> i32 {
-    libm::floorf(value * (scale_milli.max(1) as f32 / 1000.) + 0.5) as i32
+    half_up(value * (scale_milli.max(1) as f32 / 1000.)) as i32
 }
 
-/// The pixel that a physical coordinate is on but for rounding errors, which come
-/// from the way through several origins.
+/// How far rounding errors, which come from the way through several origins, can
+/// move a physical coordinate.
+const PIXEL_SLACK: f32 = 1. / 128.;
+
+/// The nearest pixel, and the next one from halfway on. At scales such as 1.25,
+/// a distance that is a whole number can be on half a pixel. Where it is drawn
+/// must not depend on rounding errors then, which are others after each scroll.
+pub(crate) fn half_up(physical: f32) -> f32 {
+    libm::floorf(physical + 0.5 + PIXEL_SLACK)
+}
+
+/// The pixel that a physical coordinate is on but for rounding errors.
 #[doc(hidden)]
 pub fn on_pixel(physical: f32) -> Option<f32> {
     let nearest = libm::roundf(physical);
-    ((physical - nearest).abs() < 1. / 128.).then_some(nearest)
+    ((physical - nearest).abs() < PIXEL_SLACK).then_some(nearest)
+}
+
+/// The pixel that an image or an icon at a physical coordinate begins at.
+#[doc(hidden)]
+pub fn pixel_below(physical: f32) -> f32 {
+    on_pixel(physical).unwrap_or_else(|| libm::floorf(physical))
 }
 
 /// Where to put a picture that is drawn on its own, on the output pixel grid, and
@@ -97,7 +113,7 @@ pub fn text_origin_y_physical(
         Some(stack) => font_metrics_sized_with_font_stack(font_size * scale, stack),
         None => font_metrics_sized(font_size * scale),
     };
-    (libm::floorf(top * scale + metrics.ascent + 0.5) - libm::floorf(metrics.ascent + 0.5)) as i32
+    (half_up(top * scale + metrics.ascent) - libm::floorf(metrics.ascent + 0.5)) as i32
 }
 
 #[cfg(test)]
@@ -568,6 +584,10 @@ struct FontFace {
     id: usize,
     shaping: Arc<once_cell::race::OnceBox<shaping::OwnedFace>>,
     facts: Arc<once_cell::race::OnceBox<shaping::FaceFacts>>,
+    /// The id and the facts of this face with digits of equal width.
+    even_id: usize,
+    even_facts: Arc<once_cell::race::OnceBox<shaping::FaceFacts>>,
+    has_even_digits: bool,
     synthesis: variants::Synthesis,
     /// The installed font this is, to find others of its family.
     #[cfg(not(target_arch = "wasm32"))]
@@ -587,6 +607,9 @@ impl FontFace {
             id: next_font_stack_id(),
             shaping: Arc::new(once_cell::race::OnceBox::new()),
             facts: Arc::new(once_cell::race::OnceBox::new()),
+            even_id: next_font_stack_id(),
+            even_facts: Arc::new(once_cell::race::OnceBox::new()),
+            has_even_digits: false,
             synthesis: variants::Synthesis::default(),
             #[cfg(not(target_arch = "wasm32"))]
             source: None,
@@ -1235,6 +1258,16 @@ impl TextMeasure {
         }
     }
 
+    /// The width of a text that is not going to be shown, so that it takes no
+    /// place among those that are.
+    pub(crate) fn width_once(&self, text: &str) -> f32 {
+        let width = match self.stack() {
+            Some(stack) => ceil_i32(shaping::width_once(text, self.font_size, stack)),
+            None => fallback_text_metrics(text, self.font_size).0 as i32,
+        };
+        width.max(0) as f32
+    }
+
     pub(crate) fn font_size(&self) -> f32 {
         self.font_size
     }
@@ -1250,10 +1283,11 @@ impl TextMeasure {
         if let Some(stack) = self.stack() {
             let (font, slot, render_ch) = select_font_for_char(ch, stack);
             if slot == provided::SLOT {
-                let advance = provided::advance(ch, stack.variant);
+                let advance = provided::room(ch, stack.variant);
                 return advance.unwrap_or(0.0) * self.font_size;
             }
-            em_advance(&font, render_ch, self.font_size)
+            let even = font.digit_advance(render_ch, self.font_size);
+            even.unwrap_or_else(|| em_advance(font, render_ch, self.font_size))
         } else {
             ceil_i32(self.font_size.max(1.0) * 0.60).max(1) as f32
         }

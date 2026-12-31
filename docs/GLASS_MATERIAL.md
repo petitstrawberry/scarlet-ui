@@ -132,6 +132,18 @@ while it is held. `set_glass_lens` chooses which one for the whole application:
   and the color follows without a step.
 - `GlassLens::SoapBubble`: clear, with the colors of a soap film around it.
 
+A held lens is a little higher than its bar. In a `TabView` it is drawn above the
+page next to the bar, with its shadow, and is only seen there: the layout and
+what can be pressed stay the same. A clip around the view still cuts it, such as
+that of a scroll area or of a `TabPane`, so leave 12 pixels of room above the bar,
+18 beside it and 24 below.
+
+The floating sidebar has a restrained lens. It is only a little larger than its
+row, has half the glass and shadow of the one in a bar, and does not follow the
+pointer. It shows during a press and while the mark is on its way to a near row.
+A press that leaves its row lets it go home and chooses nothing.
+`NavigationSidebarStyle::Simple` has no lens.
+
 A lens bends far more than a panel, most of all at its two ends, and parts the
 colors there. The shader and the CPU renderer draw the same. Renderers without
 shaders draw ordinary refractive glass on the same body, and in `Frosted` and

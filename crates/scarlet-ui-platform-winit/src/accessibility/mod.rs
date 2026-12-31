@@ -15,6 +15,7 @@ use accesskit::{
 use scarlet_ui_core::accessibility::{
     AccessibilityActionRequest, AccessibilityId, AccessibilityNode, AccessibilityTree,
 };
+use scarlet_ui_core::wake_application;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -41,6 +42,7 @@ impl ActivationHandler for Handler {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
         self.0.full.store(true, Ordering::Release);
         self.0.active.store(true, Ordering::Release);
+        wake_application();
         None
     }
 }
@@ -52,12 +54,14 @@ impl ActionHandler for Handler {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push_back(request);
+        wake_application();
     }
 }
 
 impl DeactivationHandler for Handler {
     fn deactivate_accessibility(&mut self) {
         self.0.active.store(false, Ordering::Release);
+        wake_application();
     }
 }
 
@@ -194,6 +198,12 @@ impl WindowAccessibility {
             let (tree, scale) = waiting.take().expect("checked above");
             published.update(tree, scale, full)
         });
+    }
+
+    /// Whether a tree has to be offered again. The adapter only takes it once it
+    /// has handled the request for it, and does not tell when.
+    pub fn is_waiting(&self) -> bool {
+        self.waiting.is_some()
     }
 
     pub fn poll_action(&mut self) -> Option<AccessibilityActionRequest> {

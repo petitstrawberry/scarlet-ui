@@ -1,5 +1,6 @@
 //! Native direct-touch contacts and a surface-local gesture arena.
 
+use crate::element::ElementId;
 use crate::geometry::{Point, Rect};
 use alloc::vec::Vec;
 
@@ -162,6 +163,23 @@ enum Mode {
     Suppressed,
 }
 
+/// A view that fingers belong to, and which of the fingers it can tell apart.
+pub(crate) type Owner = (ElementId, usize);
+
+/// What the views below a contact can make of it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct TouchClaim {
+    pub scrollable: bool,
+    pub drag_axis: Option<TouchDragAxis>,
+    pub press_bounds: Option<Rect>,
+    /// The innermost view with a use for a finger. Only fingers of one owner
+    /// have to do with each other.
+    pub owner: Option<Owner>,
+    /// Whose the contact becomes if it drags, or scrolls.
+    pub drag_owner: Option<Owner>,
+    pub scroll_owner: Option<Owner>,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Contact {
     id: u64,
@@ -170,9 +188,7 @@ struct Contact {
     x: f32,
     y: f32,
     start_ns: u64,
-    scrollable: bool,
-    drag_axis: Option<TouchDragAxis>,
-    press_bounds: Option<Rect>,
+    claim: TouchClaim,
     press_cancelled: bool,
     mode: Mode,
 }
@@ -180,7 +196,8 @@ struct Contact {
 #[derive(Default)]
 pub struct TouchArena {
     contacts: Vec<Contact>,
-    pinch: Option<(u64, u64, f32, f32)>,
+    /// Two contacts of one owner, their first distance and their last scale.
+    pinches: Vec<(u64, u64, f32, f32)>,
 }
 
 impl TouchArena {
@@ -208,21 +225,58 @@ impl TouchArena {
         drag_axis: Option<TouchDragAxis>,
         press_bounds: Option<Rect>,
     ) -> Vec<TouchGesture> {
+        let claim = TouchClaim {
+            scrollable,
+            drag_axis,
+            press_bounds,
+            ..TouchClaim::default()
+        };
+        let mut gestures = Vec::new();
+        self.resolve(change, claim, true, &mut gestures);
+        gestures
+    }
+
+    /// Add what a change means to `gestures`. The claim counts when the contact
+    /// begins. It does not begin to scroll unless it `may_scroll`.
+    pub(crate) fn resolve(
+        &mut self,
+        change: TouchChange,
+        claim: TouchClaim,
+        may_scroll: bool,
+        gestures: &mut Vec<TouchGesture>,
+    ) {
         match change.phase {
-            TouchPhase::Down => self.down(change, scrollable, drag_axis, press_bounds),
-            TouchPhase::Move => self.moved(change),
-            TouchPhase::Up | TouchPhase::Cancel => self.ended(change),
+            TouchPhase::Down => self.down(change, claim, gestures),
+            TouchPhase::Move => self.moved(change, may_scroll, gestures),
+            TouchPhase::Up | TouchPhase::Cancel => self.ended(change, gestures),
         }
     }
 
-    fn down(
-        &mut self,
-        change: TouchChange,
-        scrollable: bool,
-        drag_axis: Option<TouchDragAxis>,
-        press_bounds: Option<Rect>,
-    ) -> Vec<TouchGesture> {
+    fn contact(&self, id: u64) -> Option<&Contact> {
+        self.contacts.iter().find(|contact| contact.id == id)
+    }
+
+    /// Whether another contact than `id` belongs to `owner`.
+    pub(crate) fn is_taken(&self, owner: Option<Owner>, id: u64) -> bool {
+        self.contacts
+            .iter()
+            .any(|contact| contact.id != id && contact.claim.owner == owner)
+    }
+
+    pub(crate) fn is_pinching(&self, id: u64) -> bool {
+        self.contact(id)
+            .is_some_and(|contact| contact.mode == Mode::Pinch)
+    }
+
+    pub(crate) fn is_dragging(&self, id: u64) -> bool {
+        self.contact(id)
+            .is_some_and(|contact| contact.mode == Mode::Drag)
+    }
+
+    fn down(&mut self, change: TouchChange, claim: TouchClaim, gestures: &mut Vec<TouchGesture>) {
         self.contacts.retain(|contact| contact.id != change.id);
+        self.pinches
+            .retain(|(first, second, ..)| *first != change.id && *second != change.id);
         self.contacts.push(Contact {
             id: change.id,
             start_x: change.x,
@@ -230,221 +284,247 @@ impl TouchArena {
             x: change.x,
             y: change.y,
             start_ns: change.time_ns,
-            scrollable,
-            drag_axis,
-            press_bounds,
+            claim,
             press_cancelled: false,
             mode: Mode::Pending,
         });
-        if self.contacts.len() == 2 {
-            let first = self.contacts[0];
-            let second = self.contacts[1];
-            self.pinch = Some((first.id, second.id, distance(first, second).max(1.0), 1.0));
-            self.contacts
-                .iter_mut()
-                .for_each(|contact| contact.mode = Mode::Pinch);
-            let mut gestures = alloc::vec![
-                TouchGesture::CancelPress { id: first.id },
-                TouchGesture::CancelPress { id: second.id },
-            ];
-            if first.mode == Mode::Scroll {
-                gestures.push(TouchGesture::Scroll {
-                    id: first.id,
-                    phase: GesturePhase::Cancelled,
-                    delta_x: 0.0,
-                    delta_y: 0.0,
-                });
-            } else if first.mode == Mode::Drag {
-                gestures.push(TouchGesture::Drag {
-                    id: first.id,
-                    phase: GesturePhase::Cancelled,
-                    x: first.x,
-                    y: first.y,
-                    delta_x: 0.0,
-                    delta_y: 0.0,
-                });
-            }
-            return gestures;
-        }
-        if self.contacts.len() > 2 {
-            self.contacts.last_mut().unwrap().mode = Mode::Suppressed;
-            return alloc::vec![TouchGesture::CancelPress { id: change.id }];
-        }
-        Vec::new()
+        self.meet(self.contacts.len() - 1, gestures);
     }
 
-    fn moved(&mut self, change: TouchChange) -> Vec<TouchGesture> {
+    /// Two contacts with one owner are a pinch, and a third one is nothing.
+    /// Returns whether this one has met another.
+    fn meet(&mut self, index: usize, gestures: &mut Vec<TouchGesture>) -> bool {
+        let this = self.contacts[index];
+        let mut others = (0..self.contacts.len())
+            .filter(|other| *other != index)
+            .filter(|other| self.contacts[*other].claim.owner == this.claim.owner);
+        let Some(other) = others.next() else {
+            return false;
+        };
+        if others.next().is_some() {
+            self.contacts[index].mode = Mode::Suppressed;
+            gestures.push(TouchGesture::CancelPress { id: this.id });
+            return true;
+        }
+        let first = self.contacts[index.min(other)];
+        let second = self.contacts[index.max(other)];
+        self.pinches
+            .push((first.id, second.id, distance(first, second).max(1.0), 1.0));
+        gestures.push(TouchGesture::CancelPress { id: first.id });
+        gestures.push(TouchGesture::CancelPress { id: second.id });
+        let before = core::mem::replace(&mut self.contacts[other].mode, Mode::Pinch);
+        self.contacts[index].mode = Mode::Pinch;
+        let other = self.contacts[other];
+        if before == Mode::Scroll {
+            gestures.push(TouchGesture::Scroll {
+                id: other.id,
+                phase: GesturePhase::Cancelled,
+                delta_x: 0.0,
+                delta_y: 0.0,
+            });
+        } else if before == Mode::Drag {
+            gestures.push(TouchGesture::Drag {
+                id: other.id,
+                phase: GesturePhase::Cancelled,
+                x: other.x,
+                y: other.y,
+                delta_x: 0.0,
+                delta_y: 0.0,
+            });
+        }
+        true
+    }
+
+    fn moved(&mut self, change: TouchChange, may_scroll: bool, gestures: &mut Vec<TouchGesture>) {
         let Some(index) = self
             .contacts
             .iter()
             .position(|contact| contact.id == change.id)
         else {
-            return Vec::new();
+            return;
         };
         let previous = self.contacts[index];
         self.contacts[index].x = change.x;
         self.contacts[index].y = change.y;
-        if let Some((first_id, second_id, baseline, _)) = self.pinch
-            && (change.id == first_id || change.id == second_id)
-            && let (Some(first), Some(second)) = (
-                self.contacts.iter().find(|contact| contact.id == first_id),
-                self.contacts.iter().find(|contact| contact.id == second_id),
-            )
-        {
-            let scale = distance(*first, *second) / baseline;
-            if let Some((_, _, _, last_scale)) = self.pinch.as_mut() {
-                *last_scale = scale;
+        let pinch = self
+            .pinches
+            .iter()
+            .position(|(first, second, ..)| *first == change.id || *second == change.id);
+        if let Some(pinch) = pinch {
+            let (first_id, second_id, baseline, _) = self.pinches[pinch];
+            if let (Some(first), Some(second)) = (self.contact(first_id), self.contact(second_id)) {
+                let scale = distance(*first, *second) / baseline;
+                gestures.push(TouchGesture::Pinch {
+                    first_id,
+                    second_id,
+                    phase: GesturePhase::Moved,
+                    center_x: (first.x + second.x) / 2.0,
+                    center_y: (first.y + second.y) / 2.0,
+                    scale,
+                });
+                self.pinches[pinch].3 = scale;
+                return;
             }
-            return alloc::vec![TouchGesture::Pinch {
-                first_id,
-                second_id,
-                phase: GesturePhase::Moved,
-                center_x: (first.x + second.x) / 2.0,
-                center_y: (first.y + second.y) / 2.0,
-                scale,
-            }];
         }
         let delta_x = change.x - previous.x;
         let delta_y = change.y - previous.y;
+        let claim = previous.claim;
         match previous.mode {
             Mode::Pending => {
-                if let Some(bounds) = previous.press_bounds {
+                if let Some(bounds) = claim.press_bounds {
                     if !bounds.contains(Point::new(change.x, change.y)) {
                         self.contacts[index].press_cancelled = true;
-                        if !previous.scrollable && previous.drag_axis.is_none() {
+                        if !claim.scrollable && claim.drag_axis.is_none() {
                             self.contacts[index].mode = Mode::Suppressed;
-                            return alloc::vec![TouchGesture::CancelPress { id: change.id }];
+                            gestures.push(TouchGesture::CancelPress { id: change.id });
+                            return;
                         }
                     }
-                    if !previous.scrollable && previous.drag_axis.is_none() {
-                        return Vec::new();
+                    if !claim.scrollable && claim.drag_axis.is_none() {
+                        return;
                     }
                 }
                 let total_x = change.x - previous.start_x;
                 let total_y = change.y - previous.start_y;
                 if total_x * total_x + total_y * total_y < MOVE_SLOP_SQUARED {
-                    return if self.contacts[index].press_cancelled {
-                        alloc::vec![TouchGesture::CancelPress { id: change.id }]
-                    } else {
-                        Vec::new()
-                    };
+                    if self.contacts[index].press_cancelled {
+                        gestures.push(TouchGesture::CancelPress { id: change.id });
+                    }
+                    return;
                 }
-                let drag_claimed = !previous.scrollable
-                    || match previous.drag_axis {
+                let drag_claimed = !claim.scrollable
+                    || match claim.drag_axis {
                         Some(TouchDragAxis::Horizontal) => total_x.abs() > total_y.abs(),
                         Some(TouchDragAxis::Vertical) => total_y.abs() > total_x.abs(),
                         Some(TouchDragAxis::Both) => true,
                         None => false,
                     };
-                self.contacts[index].mode = if drag_claimed {
-                    Mode::Drag
+                let owner = if drag_claimed {
+                    claim.drag_owner
                 } else {
-                    Mode::Scroll
+                    claim.scroll_owner
                 };
-                let gesture = if !drag_claimed {
-                    TouchGesture::Scroll {
-                        id: change.id,
-                        phase: GesturePhase::Started,
-                        delta_x: change.x - previous.start_x,
-                        delta_y: change.y - previous.start_y,
-                    }
-                } else {
-                    TouchGesture::Drag {
+                let owner = owner.or(claim.owner);
+                // A finger that slips off the way of a control must not end the
+                // scrolling of another one.
+                let slips = claim.drag_axis.is_some() && self.is_taken(owner, change.id);
+                if !drag_claimed && (!may_scroll || slips) {
+                    self.contacts[index].mode = Mode::Suppressed;
+                    gestures.push(TouchGesture::CancelPress { id: change.id });
+                    return;
+                }
+                self.contacts[index].claim.owner = owner;
+                if self.meet(index, gestures) {
+                    return;
+                }
+                gestures.push(TouchGesture::CancelPress { id: change.id });
+                if drag_claimed {
+                    self.contacts[index].mode = Mode::Drag;
+                    gestures.push(TouchGesture::Drag {
                         id: change.id,
                         phase: GesturePhase::Started,
                         x: change.x,
                         y: change.y,
-                        delta_x: change.x - previous.start_x,
-                        delta_y: change.y - previous.start_y,
-                    }
-                };
-                alloc::vec![TouchGesture::CancelPress { id: change.id }, gesture]
+                        delta_x: total_x,
+                        delta_y: total_y,
+                    });
+                } else {
+                    self.contacts[index].mode = Mode::Scroll;
+                    gestures.push(TouchGesture::Scroll {
+                        id: change.id,
+                        phase: GesturePhase::Started,
+                        delta_x: total_x,
+                        delta_y: total_y,
+                    });
+                }
             }
-            Mode::Scroll => alloc::vec![TouchGesture::Scroll {
+            Mode::Scroll => gestures.push(TouchGesture::Scroll {
                 id: change.id,
                 phase: GesturePhase::Moved,
                 delta_x,
                 delta_y,
-            }],
-            Mode::Drag => alloc::vec![TouchGesture::Drag {
+            }),
+            Mode::Drag => gestures.push(TouchGesture::Drag {
                 id: change.id,
                 phase: GesturePhase::Moved,
                 x: change.x,
                 y: change.y,
                 delta_x,
                 delta_y,
-            }],
-            Mode::Pinch | Mode::Suppressed => Vec::new(),
+            }),
+            Mode::Pinch | Mode::Suppressed => {}
         }
     }
 
-    fn ended(&mut self, change: TouchChange) -> Vec<TouchGesture> {
+    fn ended(&mut self, change: TouchChange, gestures: &mut Vec<TouchGesture>) {
         let Some(index) = self
             .contacts
             .iter()
             .position(|contact| contact.id == change.id)
         else {
-            return Vec::new();
+            return;
         };
         let contact = self.contacts.remove(index);
-        if let Some((first_id, second_id, _, last_scale)) = self.pinch
-            && (change.id == first_id || change.id == second_id)
-        {
-            self.pinch = None;
-            self.contacts
-                .iter_mut()
-                .for_each(|contact| contact.mode = Mode::Suppressed);
-            return alloc::vec![TouchGesture::Pinch {
-                first_id,
-                second_id,
-                phase: if change.phase == TouchPhase::Cancel {
-                    GesturePhase::Cancelled
-                } else {
-                    GesturePhase::Ended
-                },
-                center_x: change.x,
-                center_y: change.y,
-                scale: last_scale,
-            }];
-        }
         let terminal_phase = if change.phase == TouchPhase::Cancel {
             GesturePhase::Cancelled
         } else {
             GesturePhase::Ended
         };
+        let pinch = self
+            .pinches
+            .iter()
+            .position(|(first, second, ..)| *first == change.id || *second == change.id);
+        if let Some(pinch) = pinch {
+            let (first_id, second_id, _, scale) = self.pinches.swap_remove(pinch);
+            for contact in &mut self.contacts {
+                if contact.id == first_id || contact.id == second_id {
+                    contact.mode = Mode::Suppressed;
+                }
+            }
+            gestures.push(TouchGesture::Pinch {
+                first_id,
+                second_id,
+                phase: terminal_phase,
+                center_x: change.x,
+                center_y: change.y,
+                scale,
+            });
+            return;
+        }
+        let claim = contact.claim;
         match contact.mode {
             Mode::Pending if change.phase == TouchPhase::Cancel => {
-                alloc::vec![TouchGesture::CancelPress { id: change.id }]
+                gestures.push(TouchGesture::CancelPress { id: change.id });
             }
             Mode::Pending => {
                 let total_x = change.x - contact.start_x;
                 let total_y = change.y - contact.start_y;
-                let button = contact.press_bounds.is_some();
+                let button = claim.press_bounds.is_some();
                 if contact.press_cancelled
-                    || contact
+                    || claim
                         .press_bounds
                         .is_some_and(|bounds| !bounds.contains(Point::new(change.x, change.y)))
-                    || ((!button || contact.scrollable || contact.drag_axis.is_some())
+                    || ((!button || claim.scrollable || claim.drag_axis.is_some())
                         && total_x * total_x + total_y * total_y >= MOVE_SLOP_SQUARED)
                 {
-                    return alloc::vec![TouchGesture::CancelPress { id: change.id }];
-                }
-                if !button && change.time_ns.saturating_sub(contact.start_ns) >= LONG_PRESS_NS {
-                    alloc::vec![TouchGesture::LongPress {
+                    gestures.push(TouchGesture::CancelPress { id: change.id });
+                } else if !button
+                    && change.time_ns.saturating_sub(contact.start_ns) >= LONG_PRESS_NS
+                {
+                    gestures.push(TouchGesture::LongPress {
                         id: change.id,
                         x: change.x,
-                        y: change.y
-                    }]
+                        y: change.y,
+                    });
                 } else {
-                    alloc::vec![TouchGesture::Tap {
+                    gestures.push(TouchGesture::Tap {
                         id: change.id,
                         x: change.x,
-                        y: change.y
-                    }]
+                        y: change.y,
+                    });
                 }
             }
             Mode::Scroll => {
-                let mut gestures = Vec::new();
                 let delta_x = change.x - contact.x;
                 let delta_y = change.y - contact.y;
                 if change.phase == TouchPhase::Up && (delta_x != 0.0 || delta_y != 0.0) {
@@ -461,17 +541,16 @@ impl TouchArena {
                     delta_x: 0.0,
                     delta_y: 0.0,
                 });
-                gestures
             }
-            Mode::Drag => alloc::vec![TouchGesture::Drag {
+            Mode::Drag => gestures.push(TouchGesture::Drag {
                 id: change.id,
                 phase: terminal_phase,
                 x: change.x,
                 y: change.y,
                 delta_x: 0.0,
                 delta_y: 0.0,
-            }],
-            Mode::Pinch | Mode::Suppressed => Vec::new(),
+            }),
+            Mode::Pinch | Mode::Suppressed => {}
         }
     }
 }

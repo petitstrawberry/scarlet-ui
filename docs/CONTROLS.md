@@ -8,11 +8,14 @@ fingers, the keyboard and screen readers, and follow light and dark.
 | Yes or no | `Checkbox`, or `Toggle` for what takes effect at once |
 | One of a few values | `Picker` |
 | A number | `NumberField`, `Stepper`, or `Slider` where the exact value does not matter |
+| A number, with a look of your own | [`ValueControl`](CUSTOM_CONTROLS.md) |
 | A smallest and a largest number | `RangeSlider` |
 | A day | `DatePicker`, or `Calendar` to show the month |
 | A time | `TimePicker`, or `DateTimePicker` for a day and a time |
 | A color | `ColorPicker` |
 | Text | `TextField`, `SearchField`, `TextView` for several lines |
+
+Buttons and toggles can get [a look of your own](CUSTOM_CONTROLS.md#buttons-and-toggles).
 
 ```rust
 let form = VStack::new((
@@ -46,7 +49,7 @@ field bring it to the range, and anything that is no number back to the last val
 arrow keys take a step, except in a browser, which keeps them to itself.
 
 A `RangeSlider` has two values, which do not pass each other. Tab goes from one thumb
-to the other:
+to the other, and two fingers move a thumb each:
 
 ```rust
 let price = RangeSlider::new(lowest, highest)
@@ -148,6 +151,22 @@ copied nor read by assistive technology.
 something is going on when it is not known for how long; `ProgressView` is for when it
 is. To tell about something that has happened, see
 [toasts](SHEETS_AND_ALERTS.md#toasts).
+
+## Text that changes
+
+The controls stay in place while their value changes. All digits in them have the same
+width. A `TimePicker` and a `DatePicker` have room for the widest time or day of their
+format, and a `Stepper` for the widest label in its range. Without a range, a `Stepper`
+only gets wider. A `frame` around a control still decides about its width.
+
+To find the widest text, a `TimeFormat`, a `CalendarFormat` or a `Stepper` calls your
+function with other values than the current one, so the function should do nothing but
+make the text.
+
+An open popover or menu stays where it is when the view it belongs to gets another
+size. It follows the view when that is scrolled or the window gets another size.
+
+For text of your own, see [text that changes](RICH_TEXT.md#text-that-changes).
 
 ## Gauges
 

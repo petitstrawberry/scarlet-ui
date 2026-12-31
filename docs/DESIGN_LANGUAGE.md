@@ -118,11 +118,9 @@ On Winit/macOS, `SCARLET_TABLET_MODE=tablet` (also `1`, `true`, `yes`, or `on`)
 forces the initial tablet environment. `laptop` (also `0`, `false`, `no`, or
 `off`) forces pointer/laptop behavior. Matching is case-insensitive; invalid or
 unset values leave tablet state unknown. A native Winit touch event also
-advertises direct-touch capability dynamically. Until the core event model
-gains contact-aware multi-touch, Winit maps the first active contact to the
-logical primary-pointer press, movement, and release stream; additional
-contacts are ignored for activation and remain available for a future gesture
-layer.
+advertises direct-touch capability dynamically. All platforms pass every contact
+on, and [several fingers](GESTURES.md#several-fingers) can use several controls at
+once.
 
 ## State roles
 
@@ -157,7 +155,8 @@ an animation. Before adding one, check these rules.
   at once. Menus, lists of options and popovers fade in where they are, without
   growing or sliding, since people already look for an item in them.
 - **The answer is where the pointer is.** Pressing a tab shows the lens on that
-  tab. It does not come over from the selected one.
+  tab. It does not come over from the selected one. In the sidebar it may, from
+  a row that is near.
 - **Nothing travels far.** The mark of a selection slides to a neighbor, but
   appears at a more distant item.
 - **What is dragged stays under the finger**, one to one. No spring in between.

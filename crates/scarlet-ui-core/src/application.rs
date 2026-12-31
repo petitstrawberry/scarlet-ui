@@ -431,9 +431,10 @@ impl ApplicationRunner {
 
         let mut state = RunnerLoopState::new();
         state.applied_preferences = preferences;
-        let driven = self
-            .backend
-            .run_event_loop(&mut |backend| Self::run_cycle(backend, app, &mut slots, &mut state))?;
+        let driven = self.backend.run_event_loop(&mut |backend| {
+            let delay = Self::run_cycle(backend, app, &mut slots, &mut state)?;
+            Ok(delay.map(|delay| state.rest().unwrap_or(delay)))
+        })?;
         if driven {
             return Ok(());
         }
@@ -443,6 +444,10 @@ impl ApplicationRunner {
     /// Own an application and prepare a non-blocking tick callback.
     ///
     /// Event-driven platforms call it once per frame and stop on `None` or error.
+    /// A window with a [`waker`](PlatformWindow::waker) lets them rest instead:
+    /// the callback returns how long nothing is due unless that waker is called
+    /// or the platform has an event. That is `Duration::MAX` if nothing is, and
+    /// zero while something waits for the next frame.
     /// Initialization and scene subscriptions match [`Self::run`], but this path
     /// never enters the backend's blocking event loop. The callback owns the
     /// application, windows, and dialog cleanup guard until it is dropped.
@@ -475,7 +480,13 @@ impl ApplicationRunner {
             }
             let result = Self::run_cycle(self.backend.as_mut(), &mut app, &mut slots, &mut state);
             finished = !matches!(result, Ok(Some(_)));
-            result
+            let Some(rest) = state.rest() else {
+                return result;
+            };
+            if slots.iter().any(WindowSlot::wants_frame) {
+                return Ok(Some(Duration::ZERO));
+            }
+            Ok(Some(rest))
         })
     }
 
@@ -615,6 +626,7 @@ impl ApplicationRunner {
     ) -> Result<Option<Duration>> {
         let cycle_started = Instant::now();
         let mut any_event = false;
+        let mut only_grants = true;
         let mut any_presented = false;
         let mut application_paced_present = false;
         let mut close_ids = Vec::new();
@@ -627,6 +639,9 @@ impl ApplicationRunner {
                 // wait for them is not part of it.
                 slot.animation_tick = cycle_started;
             }
+            if was_parked && !slot.pipeline.has_visual_animation() {
+                slot.visual_animation_tick = cycle_started;
+            }
             let mut pending_mouse_motion = None;
             let mut slot_closing = false;
             for _ in 0..MAX_EVENTS_PER_WINDOW_PER_TICK {
@@ -634,6 +649,7 @@ impl ApplicationRunner {
                     break;
                 };
                 any_event = true;
+                only_grants &= matches!(event, Event::FrameReady { .. });
                 let Some(event) = coalesce_trackpad_moved_for_batch(
                     &mut pending_mouse_motion,
                     event,
@@ -662,12 +678,14 @@ impl ApplicationRunner {
             }
             while !slot_closing && let Some(drag) = slot.window.poll_file_drag() {
                 any_event = true;
+                only_grants = false;
                 slot.pipeline.handle_file_drag(drag);
                 slot_closing = handle_emitted_window_events(app, slot, &mut close_ids)?;
                 sync_after_event(slot)?;
             }
             while !slot_closing && let Some(request) = slot.window.poll_accessibility_action() {
                 any_event = true;
+                only_grants = false;
                 slot.pipeline.perform_accessibility_action(&request);
                 slot.accessibility_stale = true;
                 slot_closing = handle_emitted_window_events(app, slot, &mut close_ids)?;
@@ -826,18 +844,22 @@ impl ApplicationRunner {
         // stream of changes must not run the loop faster than the tick.
         let generation = crate::activity::generation();
         let changed = core::mem::replace(&mut state.activity, generation) != generation;
-        let delay = if !any_event && !any_presented {
+        // A frame that was granted and not needed is no reason to look again.
+        if only_grants
+            && !any_presented
+            && !changed
+            && !slots.iter().any(WindowSlot::has_pending_work)
+        {
+            state.parked = state
+                .waker_for(slots)
+                .and_then(|waker| crate::activity::park(waker, generation));
+        }
+        let delay = if state.parked.is_some() {
             state.spin_without_present = 0;
-            if !changed && !slots.iter().any(WindowSlot::has_pending_work) {
-                state.parked = state
-                    .waker_for(slots)
-                    .and_then(|waker| crate::activity::park(waker, generation));
-            }
-            if state.parked.is_some() {
-                PARKED_WAIT
-            } else {
-                IDLE_TICK
-            }
+            PARKED_WAIT
+        } else if !any_event && !any_presented {
+            state.spin_without_present = 0;
+            IDLE_TICK
         } else if application_paced_present {
             state.spin_without_present = 0;
             PRESENT_INTERVAL.saturating_sub(cycle_started.elapsed())
@@ -986,6 +1008,14 @@ impl RunnerLoopState {
         }
     }
 
+    /// How long nothing is due, if the last cycle left a runner that is woken for
+    /// everything else.
+    fn rest(&self) -> Option<Duration> {
+        self.parked.as_ref()?;
+        let due = crate::schedule::next_due();
+        Some(due.map_or(Duration::MAX, |due| due.max(MIN_TIMER_WAIT)))
+    }
+
     /// Waker of the window that the loop waits on, unless that window has been
     /// replaced since the waker was taken.
     fn waker_for<A: Application>(&self, slots: &[WindowSlot<A>]) -> Option<ApplicationWaker> {
@@ -1023,16 +1053,21 @@ impl<A: Application> WindowSlot<A> {
     /// Rendering that waits for the compositor does not count: resuming the
     /// window and granting a frame are events.
     fn has_pending_work(&self) -> bool {
-        let may_render = !self.suspended && (!self.frame_pacing_enabled || self.frame_ready);
+        let is_granted = !self.frame_pacing_enabled || self.frame_ready;
         self.file_dialog.is_some()
             || self.menu_sync.needs_publish()
             || self.pipeline.has_pending_text_clipboard()
             || self.window.has_pending_work()
             || (!self.suspended && self.pipeline.has_interaction_animation())
-            || (may_render
-                && (self.retry_render
-                    || self.pipeline.has_dirty()
-                    || self.pipeline.has_visual_animation()))
+            || (is_granted && self.wants_frame())
+    }
+
+    /// Whether this window has something to draw as soon as it may.
+    fn wants_frame(&self) -> bool {
+        !self.suspended
+            && (self.retry_render
+                || self.pipeline.has_dirty()
+                || self.pipeline.has_visual_animation())
     }
 }
 
@@ -2642,6 +2677,8 @@ mod tests {
         applied_resizes: [Vec<(u32, u32)>; 2],
         native_drive: bool,
         native_ticks: usize,
+        /// What the last tick told the native loop.
+        native_delay: Option<Duration>,
         in_native_tick: bool,
         native_created: Vec<usize>,
         wait_calls: usize,
@@ -2728,7 +2765,9 @@ mod tests {
                 self.probe.borrow_mut().in_native_tick = true;
                 let result = tick(self);
                 self.probe.borrow_mut().in_native_tick = false;
-                if result?.is_none() {
+                let delay = result?;
+                self.probe.borrow_mut().native_delay = delay;
+                if delay.is_none() {
                     return Ok(true);
                 }
             }
@@ -3307,6 +3346,32 @@ mod tests {
     }
 
     #[test]
+    fn a_native_loop_is_told_how_long_nothing_is_due() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        // The loop of the test gives up after some ticks.
+        let rest = || {
+            let mut app = IdleApp {
+                label: crate::state::State::new(StateId::new(8303), "one".into()),
+                presses: Rc::new(Cell::new(0)),
+                platform_waker: Rc::default(),
+            };
+            let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe {
+                native_drive: true,
+                ..EnvironmentRunnerProbe::default()
+            }));
+            let mut runner = menu_runtime_runner(probe.clone());
+            assert!(runner.run(&mut app).is_err());
+            probe.borrow().native_delay.unwrap()
+        };
+        assert_eq!(rest(), Duration::MAX);
+
+        let minute = Duration::from_secs(60);
+        let _timer = crate::after(minute, || {});
+        let wait = rest();
+        assert!(wait > PARKED_WAIT && wait <= minute, "{wait:?}");
+    }
+
+    #[test]
     fn changes_wake_an_idle_runner_and_get_a_follow_up_cycle() {
         let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
         let mut idle = IdleFixture::new();
@@ -3386,6 +3451,65 @@ mod tests {
     }
 
     #[test]
+    fn an_owned_tick_tells_how_long_the_page_can_rest() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let app = IdleApp {
+            label: crate::state::State::new(StateId::new(8302), "one".into()),
+            presses: Rc::new(Cell::new(0)),
+            platform_waker: Rc::default(),
+        };
+        let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe::default()));
+        let runner = menu_runtime_runner(probe.clone());
+        let mut tick = runner.into_tick(app.clone()).unwrap();
+        let mut rest = || {
+            (0..10)
+                .filter_map(|_| tick().unwrap())
+                .find(|wait| *wait > PRESENT_INTERVAL)
+                .expect("the runner never became idle")
+        };
+        assert_eq!(rest(), Duration::MAX);
+
+        let minute = Duration::from_secs(60);
+        let timer = crate::after(minute, || {});
+        let wait = rest();
+        assert!(wait > PARKED_WAIT && wait <= minute, "{wait:?}");
+        drop(timer);
+        assert_eq!(rest(), Duration::MAX);
+
+        let presents = probe.borrow().presents[0].len();
+        app.label.set("two".into());
+        assert_eq!(rest(), Duration::MAX);
+        assert_eq!(probe.borrow().presents[0].len(), presents + 1);
+    }
+
+    #[test]
+    fn a_granted_frame_that_nothing_needs_ends_no_rest() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut idle = IdleFixture::new();
+        idle.settle();
+        idle.slots[0].frame_pacing_enabled = true;
+        idle.slots[0].frame_ready = false;
+        idle.slots[0].frame_request_outstanding = true;
+        let grant = || Event::FrameReady {
+            presentation_time_ns: 1,
+        };
+        idle.queue(grant());
+        assert_eq!(idle.cycle(), PARKED_WAIT);
+        assert!(idle.slots[0].frame_ready);
+
+        // One that something waits for draws it.
+        idle.slots[0].frame_ready = false;
+        idle.slots[0].frame_request_outstanding = true;
+        idle.app.label.set("two".into());
+        idle.settle();
+        assert!(idle.slots[0].wants_frame());
+        let presents = idle.probe.borrow().presents[0].len();
+        idle.queue(grant());
+        idle.cycle();
+        assert_eq!(idle.probe.borrow().presents[0].len(), presents + 1);
+    }
+
+    #[test]
     fn completion_callbacks_run_on_the_runner() {
         let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
         let mut idle = IdleFixture::new();
@@ -3456,6 +3580,24 @@ mod tests {
         idle.app.label.set("waiting".into());
         idle.settle();
         assert!(idle.slots[0].pipeline.has_dirty());
+    }
+
+    #[test]
+    fn what_begins_to_move_after_a_long_wait_is_not_there_at_once() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut idle = IdleFixture::new();
+        idle.settle();
+        idle.slots[0].visual_animation_tick = Instant::now()
+            .checked_sub(Duration::from_secs(5))
+            .expect("the monotonic clock started earlier");
+        idle.queue(Event::Mouse(MouseEvent::ButtonPressed {
+            button: crate::event::MouseButton::Left,
+            click_count: 1,
+            x: 60.0,
+            y: 40.0,
+        }));
+        idle.cycle();
+        assert!(idle.slots[0].pipeline.has_visual_animation());
     }
 
     #[test]

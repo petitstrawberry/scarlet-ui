@@ -52,6 +52,8 @@ pub struct FontVariant {
     pub italic: bool,
     /// Whether all letters are equally wide, as for code.
     pub monospaced: bool,
+    /// Whether the digits are equally wide, while the letters are not.
+    pub monospaced_digits: bool,
 }
 
 impl FontVariant {
@@ -68,6 +70,7 @@ impl FontVariant {
             weight: FontWeight::Regular,
             italic: false,
             monospaced: false,
+            monospaced_digits: false,
         }
     }
 
@@ -86,6 +89,21 @@ impl FontVariant {
     /// Make all letters equally wide.
     pub const fn monospaced(mut self) -> Self {
         self.monospaced = true;
+        self
+    }
+
+    /// Make the digits equally wide, so that a number keeps its width while it
+    /// changes. The letters stay as they are.
+    ///
+    /// The font's own digits for tables are used if it has them. Otherwise each
+    /// digit gets the room of the widest one.
+    pub const fn monospaced_digits(mut self) -> Self {
+        self.monospaced_digits = true;
+        self
+    }
+
+    pub(super) const fn with_own_digits(mut self) -> Self {
+        self.monospaced_digits = false;
         self
     }
 
@@ -199,7 +217,10 @@ pub fn set_default_font_variant(variant: FontVariant, fonts: FontStack) {
 
 /// The default fonts for `text` in a variant.
 pub(crate) fn font_variant_stack(text: &str, variant: FontVariant) -> Option<Arc<FontStack>> {
-    let base = default_font_stack_for_text(text)?;
+    variant_of(default_font_stack_for_text(text)?, variant)
+}
+
+fn variant_of(base: FontStack, variant: FontVariant) -> Option<Arc<FontStack>> {
     if variant.is_regular() {
         return Some(Arc::new(base));
     }
@@ -222,6 +243,13 @@ pub(crate) fn font_variant_stack(text: &str, variant: FontVariant) -> Option<Arc
     if let Some(stack) = chosen(&variants, variant) {
         fonts.push(stack.primary);
         fonts.extend(stack.fallbacks);
+    } else if variant.monospaced_digits {
+        // The same fonts as with their own digits.
+        drop(variants);
+        let stack = variant_of(base.clone(), variant.with_own_digits())?;
+        variants = VARIANTS.lock();
+        let faces = core::iter::once(&stack.primary).chain(&stack.fallbacks);
+        return variants.keep(&base, variant, faces.map(FontFace::with_even_digits));
     } else if variant.monospaced {
         let plain = FontVariant {
             monospaced: true,
@@ -239,25 +267,33 @@ pub(crate) fn font_variant_stack(text: &str, variant: FontVariant) -> Option<Arc
     for face in core::iter::once(&base.primary).chain(&base.fallbacks) {
         fonts.extend(variants.faces_for(Some(face), variant));
     }
-    // Font slots are bytes.
-    fonts.truncate(provided::SLOT as usize);
-    let mut fonts = fonts.into_iter();
-    let stack = Arc::new(FontStack {
-        primary: fonts.next()?,
-        fallbacks: fonts.collect(),
-        variant,
-        cache_id: next_font_stack_id(),
-    });
-    variants.made.retain(|made| made.base == base.cache_id);
-    variants.made.push(Variant {
-        base: base.cache_id,
-        variant,
-        stack: Arc::clone(&stack),
-    });
-    Some(stack)
+    variants.keep(&base, variant, fonts)
 }
 
 impl Variants {
+    fn keep(
+        &mut self,
+        base: &FontStack,
+        variant: FontVariant,
+        fonts: impl IntoIterator<Item = FontFace>,
+    ) -> Option<Arc<FontStack>> {
+        // Font slots are bytes.
+        let mut fonts = fonts.into_iter().take(provided::SLOT as usize);
+        let stack = Arc::new(FontStack {
+            primary: fonts.next()?,
+            fallbacks: fonts.collect(),
+            variant,
+            cache_id: next_font_stack_id(),
+        });
+        self.made.retain(|made| made.base == base.cache_id);
+        self.made.push(Variant {
+            base: base.cache_id,
+            variant,
+            stack: Arc::clone(&stack),
+        });
+        Some(stack)
+    }
+
     /// The faces that show `face` in a variant, best first, or the monospaced
     /// face of the system.
     fn faces_for(&mut self, face: Option<&FontFace>, variant: FontVariant) -> Vec<FontFace> {
@@ -320,6 +356,17 @@ impl FontFace {
             ..self.clone()
         }
     }
+
+    /// The same face with digits of equal width. It counts as another one for
+    /// all that is kept about shaped text.
+    fn with_even_digits(&self) -> Self {
+        Self {
+            id: self.even_id,
+            facts: Arc::clone(&self.even_facts),
+            has_even_digits: true,
+            ..self.clone()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -334,7 +381,7 @@ mod tests {
         let variant = FontVariant {
             weight,
             italic,
-            monospaced: false,
+            ..FontVariant::default()
         };
         FontStack {
             primary: font().primary.synthesized(variant),
@@ -346,6 +393,88 @@ mod tests {
 
     fn ink(glyph: &RasterizedGlyph) -> usize {
         glyph.mask.iter().map(|&value| value as usize).sum()
+    }
+
+    const DIGIT_FONTS: [&[u8]; 2] = [
+        include_bytes!("../testing/fonts/digits.ttf"),
+        include_bytes!("../testing/fonts/digits-tabular.ttf"),
+    ];
+
+    /// The same face with its own digits and with those of equal width.
+    fn digit_stacks(bytes: &'static [u8]) -> [FontStack; 2] {
+        let own = FontStack::new(bytes).unwrap();
+        let even = FontStack {
+            primary: own.primary.with_even_digits(),
+            fallbacks: Vec::new(),
+            variant: FontVariant::new().monospaced_digits(),
+            cache_id: next_font_stack_id(),
+        };
+        [own, even]
+    }
+
+    #[test]
+    fn digits_get_equal_room_with_and_without_a_table_for_it() {
+        for bytes in DIGIT_FONTS {
+            let [own, even] = digit_stacks(bytes);
+            let prefix = |text: &str, stack: &FontStack| {
+                TextMeasure::with_font_stack(20.0, stack).prefix_widths(text)
+            };
+            let expected = prefix("P00:00 0.0A0", &even);
+            for digit in '0'..='9' {
+                let text = "P00:00 0.0A0".replace('0', digit.encode_utf8(&mut [0; 4]));
+                let found = prefix(&text, &even);
+                for (a, b) in found.iter().zip(&expected) {
+                    assert!((a - b).abs() < 0.01, "{text}: {found:?} {expected:?}");
+                }
+                let measure = TextMeasure::with_font_stack(20.0, &even);
+                assert!((measure.advance(digit) - measure.advance('0')).abs() < 0.01);
+            }
+            let width = |text, stack| *prefix(text, stack).last().unwrap();
+            assert!(width("11:11", &own) < width("00:00", &own), "as before");
+            assert!((width("AMP:", &own) - width("AMP:", &even)).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn what_is_kept_of_the_two_kinds_of_digits_is_apart() {
+        for bytes in DIGIT_FONTS {
+            let [own, even] = digit_stacks(bytes);
+            let width = |stack| measure_text_sized_with_font_stack("1111 11", 20.0, stack).0;
+            let first = width(&own);
+            let second = width(&even);
+            assert!(second > first);
+            // The face was used in between, and so was the plan for the script.
+            assert_eq!(width(&own), first);
+            assert_eq!(width(&even), second);
+            let [_, again] = digit_stacks(bytes);
+            assert_eq!(width(&again), second);
+            assert_ne!(own.primary.id, even.primary.id);
+            let ids = |stack| -> Vec<u16> {
+                (rasterize_text_with_font_stack("1", 20.0, 1000, stack).iter())
+                    .map(|glyph| glyph.key.glyph_id)
+                    .collect()
+            };
+            let has_table = bytes.len() == DIGIT_FONTS[1].len();
+            assert_eq!(ids(&own) != ids(&even), has_table, "its own glyphs if any");
+        }
+    }
+
+    #[test]
+    fn digits_are_a_variant_beside_weight_and_slant() {
+        let digits = FontVariant::new().monospaced_digits();
+        for variant in [digits, digits.weight(FontWeight::Bold), digits.italic()] {
+            let Some(even) = font_variant_stack("0", variant) else {
+                return;
+            };
+            let own = font_variant_stack("0", variant.with_own_digits()).unwrap();
+            assert_ne!(own.cache_id(), even.cache_id());
+            assert_eq!(even.fallbacks.len(), own.fallbacks.len());
+            let width = |digit: char| {
+                let text = String::from_iter([digit; 8]);
+                measure_text_sized_with_font_stack(&text, 17.0, &even).0
+            };
+            assert!(('1'..='9').all(|digit| width(digit) == width('0')));
+        }
     }
 
     #[test]

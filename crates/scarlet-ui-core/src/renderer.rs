@@ -1009,9 +1009,7 @@ impl<'a> PaintContext<'a> {
         let (base, phase) = crate::graphics::pixel_grid_origin(scene_origin, scale_milli);
         let mut text_positions = Vec::new();
         let pixel_snap = |value: f32, origin: f32| {
-            let physical = (value + origin) * scale;
-            let pixel = crate::graphics::on_pixel(physical).unwrap_or(libm::truncf(physical));
-            pixel / scale - origin
+            crate::graphics::pixel_below((value + origin) * scale) / scale - origin
         };
         for (index, command) in result.commands.iter_mut().enumerate() {
             match command {
@@ -1039,8 +1037,9 @@ impl<'a> PaintContext<'a> {
                                 / scale
                                 - base.x
                                 + offset.x,
-                            libm::floorf((position.y + scene_origin.y) * scale + ascent + 0.5)
-                                / scale
+                            crate::graphics::half_up(
+                                (position.y + scene_origin.y) * scale + ascent,
+                            ) / scale
                                 - ascent / scale
                                 - base.y
                                 + offset.y,
@@ -2221,8 +2220,8 @@ fn command_paint_bounds(
             .min(u16::MAX as f32) as u16;
             let raster = crate::icon::rasterize_icon(*icon, size, *style);
             Rect::from_xywh(
-                (rect.left() * scale) as i32 as f32 / scale,
-                (rect.top() * scale) as i32 as f32 / scale,
+                crate::graphics::pixel_below(rect.left() * scale) / scale,
+                crate::graphics::pixel_below(rect.top() * scale) / scale,
                 raster.width as f32 / scale,
                 raster.height as f32 / scale,
             )
@@ -2232,8 +2231,8 @@ fn command_paint_bounds(
             // the source's physical pixels at the snapped destination origin.
             let source = context.buffer(BufferHandle(*buffer_idx))?;
             Rect::from_xywh(
-                (dst.left() * scale) as i32 as f32 / scale,
-                (dst.top() * scale) as i32 as f32 / scale,
+                crate::graphics::pixel_below(dst.left() * scale) / scale,
+                crate::graphics::pixel_below(dst.top() * scale) / scale,
                 source.width() as f32 / scale,
                 source.height() as f32 / scale,
             )
@@ -3732,8 +3731,8 @@ impl CpuPaintRenderer {
                         libm::ceilf(destination.size.width.min(destination.size.height).max(1.0))
                             .min(u16::MAX as f32) as u16;
                     let raster = crate::icon::rasterize_icon(*icon, pixel_size, *style);
-                    let destination_x = destination.origin.x as i32;
-                    let destination_y = destination.origin.y as i32;
+                    let destination_x = crate::graphics::pixel_below(destination.origin.x) as i32;
+                    let destination_y = crate::graphics::pixel_below(destination.origin.y) as i32;
                     match self.rebuild_effective_clip_rects(damage_rects) {
                         EffectiveClipRects::Unclipped => {
                             self.current_buffer_mut().composite_alpha_mask(
@@ -3766,8 +3765,8 @@ impl CpuPaintRenderer {
                 PaintCommand::DrawBuffer { dst, buffer_idx } => {
                     if let Some(src) = ctx.buffer(BufferHandle(*buffer_idx)) {
                         let dst = self.scale_rect(*dst);
-                        let dst_x = libm::floorf(dst.origin.x) as i32;
-                        let dst_y = libm::floorf(dst.origin.y) as i32;
+                        let dst_x = crate::graphics::pixel_below(dst.origin.x) as i32;
+                        let dst_y = crate::graphics::pixel_below(dst.origin.y) as i32;
                         match self.rebuild_effective_clip_rects(damage_rects) {
                             EffectiveClipRects::Unclipped => {
                                 self.current_buffer_mut()
@@ -4377,8 +4376,8 @@ fn composite_scaled_buffer(
     clip: Option<Rect>,
 ) {
     let (dx, dy, dw, dh) = (
-        libm::floorf(dst.origin.x) as i32,
-        libm::floorf(dst.origin.y) as i32,
+        crate::graphics::pixel_below(dst.origin.x) as i32,
+        crate::graphics::pixel_below(dst.origin.y) as i32,
         snap_edge(dst.size.width) as i32,
         snap_edge(dst.size.height) as i32,
     );

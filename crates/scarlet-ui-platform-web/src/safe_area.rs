@@ -51,7 +51,10 @@ pub use browser::browser_safe_area_insets;
 #[cfg(target_arch = "wasm32")]
 mod browser {
     use super::*;
-    use std::{cell::Cell, rc::Rc};
+    use std::{
+        cell::{Cell, OnceCell},
+        rc::Rc,
+    };
     use wasm_bindgen::{JsCast, JsValue, closure::Closure};
     use web_sys::{HtmlCanvasElement, HtmlElement};
 
@@ -60,6 +63,7 @@ mod browser {
         mode: SafeAreaMode,
         probe: HtmlElement,
         pending: Rc<Cell<bool>>,
+        on_change: Rc<OnceCell<Box<dyn Fn()>>>,
         current: Cell<EdgeInsets>,
         host_override: Cell<Option<EdgeInsets>>,
         observer: web_sys::ResizeObserver,
@@ -78,10 +82,16 @@ mod browser {
             probe.append_child(&trailing)?;
             // Two content-box sensors watch all four individual env values,
             // including changes that leave both viewport size and inset sums
-            // unchanged. Only the invalidation flag is set in this callback.
+            // unchanged. The callback only sets a flag for the next frame.
             let pending = Rc::new(Cell::new(true));
-            let flag = pending.clone();
-            let callback = Closure::wrap(Box::new(move || flag.set(true)) as Box<dyn FnMut()>);
+            let on_change = Rc::new(OnceCell::<Box<dyn Fn()>>::new());
+            let (flag, changed) = (pending.clone(), on_change.clone());
+            let callback = Closure::wrap(Box::new(move || {
+                flag.set(true);
+                if let Some(changed) = changed.get() {
+                    changed();
+                }
+            }) as Box<dyn FnMut()>);
             let observer = web_sys::ResizeObserver::new(callback.as_ref().unchecked_ref())?;
             observer.observe(&probe);
             observer.observe(&trailing);
@@ -93,11 +103,18 @@ mod browser {
                 mode,
                 probe,
                 pending,
+                on_change,
                 current: Cell::new(EdgeInsets::ZERO),
                 host_override: Cell::new(None),
                 observer,
                 _observer_callback: callback,
             })
+        }
+        pub fn on_change(&self, wake: impl Fn() + 'static) {
+            let _ = self.on_change.set(Box::new(wake));
+        }
+        pub fn is_pending(&self) -> bool {
+            self.pending.get()
         }
         pub fn invalidate(&self) {
             self.pending.set(true);

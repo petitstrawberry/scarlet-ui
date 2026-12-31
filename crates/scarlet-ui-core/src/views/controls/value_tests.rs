@@ -128,10 +128,14 @@ fn a_finger_drags_what_a_pointer_does() {
     assert!(touch(1, GesturePhase::Moved, 180));
     let moved = upper.get();
     assert!(moved > 0.5 && moved < 0.7, "{moved}");
-    assert!(!touch(2, GesturePhase::Started, 60), "one at a time");
+    assert!(touch(2, GesturePhase::Started, 90), "one for each thumb");
+    let other = lower.get();
+    assert!(other > 0.2 && other < 0.4, "{other}");
+    assert!(!touch(3, GesturePhase::Started, 60), "and no more");
     assert!(touch(1, GesturePhase::Ended, 180));
     assert!(!touch(1, GesturePhase::Moved, 60));
-    assert_eq!((lower.get(), upper.get()), (0.2, moved));
+    assert!(touch(2, GesturePhase::Cancelled, 60));
+    assert_eq!((lower.get(), upper.get()), (other, moved));
 }
 
 #[test]
@@ -419,18 +423,32 @@ fn a_time_is_clicked_dragged_and_turned() {
     assert_eq!(at.get(), time(23, 28), "around midnight");
     host.release_at(beside(hours, 0.0, 330.0));
     assert_eq!(at.get(), time(23, 28));
-    let (x, y) = (minutes.x as i32, minutes.y as i32);
-    host.mouse(MouseEvent::Wheel {
-        delta_x: 0.0,
-        delta_y: -40.0,
-        x: x as f32,
-        y: y as f32,
-        source: ScrollSource::Wheel,
-        phase: crate::event::WheelPhase::Moved,
-    });
-    host.tick(1000);
-    assert_eq!(at.get(), time(23, 29));
+    let mut turn_at = |place: Point, notches: f32| {
+        let (x, y) = (place.x as i32, place.y as i32);
+        host.mouse(MouseEvent::Wheel {
+            delta_x: 0.0,
+            delta_y: notches * -crate::event::WHEEL_LINE,
+            x: x as f32,
+            y: y as f32,
+            source: ScrollSource::Wheel,
+            phase: crate::event::WheelPhase::Moved,
+        });
+        host.tick(1000);
+        at.get()
+    };
+    let mut turn = |notches: f32| turn_at(minutes, notches);
+    assert_eq!(turn(1.0), time(23, 29));
     assert_eq!(calls.borrow().len(), 5);
+    // Parts of a notch add up to one.
+    for _ in 0..7 {
+        assert_eq!(turn(0.125), time(23, 29));
+    }
+    assert_eq!(turn(0.125), time(23, 30));
+    // But not for the way back, nor for another column.
+    assert_eq!(turn(0.875), time(23, 30));
+    assert_eq!(turn(-1.0), time(23, 29));
+    assert_eq!(turn(0.875), time(23, 29));
+    assert_eq!(turn_at(hours, 0.125), time(23, 29));
 }
 
 #[test]

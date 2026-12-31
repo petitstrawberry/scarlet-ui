@@ -1,4 +1,4 @@
-use super::label_width;
+use super::steady;
 use crate::accessibility::{
     AccessibilityInfo, AccessibilityProperties, AccessibilityRange, AccessibilityRole,
 };
@@ -8,10 +8,8 @@ use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Rect, Size};
-use crate::graphics::TextMeasure;
 use crate::renderer::PaintContext;
 use crate::view::View;
-use crate::views::text_fit::{Truncation, shorten};
 use crate::views::{motion, style};
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -231,16 +229,16 @@ impl GaugeRenderObject {
         let height = self.natural_size().height;
         let top = bounds.top() + (bounds.size.height - height).max(0.0) / 2.0;
         if view.has_heading() {
-            let text = fit(&view.text, LABEL_SIZE, bounds.size.width);
-            let value_width = width_of(&text, LABEL_SIZE);
+            let text = steady::fitting(&view.text, LABEL_SIZE, bounds.size.width);
+            let value_width = steady::width(&text, LABEL_SIZE);
             let x = bounds.right() - value_width;
             let gap = if text.is_empty() { 0.0 } else { 8.0 };
-            let label = fit(&view.label, LABEL_SIZE, x - gap - bounds.left());
+            let label = steady::fitting(&view.label, LABEL_SIZE, x - gap - bounds.left());
             let y = top + style::control_text_y(LINE, LABEL_SIZE);
             let left = Point::new(bounds.left(), y);
-            ctx.draw_text(left, label, palette.text_primary(), LABEL_SIZE);
+            steady::draw(ctx, left, &label, palette.text_primary(), LABEL_SIZE);
             let color = palette.text_secondary();
-            ctx.draw_text(Point::new(x, y), text, color, LABEL_SIZE);
+            steady::draw(ctx, Point::new(x, y), &text, color, LABEL_SIZE);
         }
         let width = bounds.size.width;
         let track = Rect::from_xywh(bounds.left(), top + height - TRACK, width, TRACK);
@@ -300,11 +298,11 @@ impl GaugeRenderObject {
             arc(ctx, 0.0, self.shown.value(), self.look.0);
         }
         let line = |ctx: &mut PaintContext, y: f32, text: &str, size: f32, room: f32, color| {
-            let text = fit(text, size, room);
-            let x = center.x - width_of(&text, size) / 2.0;
+            let text = steady::fitting(text, size, room);
+            let x = center.x - steady::width(&text, size) / 2.0;
             let height = size * 1.4;
             let y = y - height / 2.0 + style::control_text_y(height, size);
-            ctx.draw_text(Point::new(x, y), text, color, size);
+            steady::draw(ctx, Point::new(x, y), &text, color, size);
         };
         let inside = 2.0 * (radius - width / 2.0) - 6.0 * scale;
         let color = palette.text_primary();
@@ -346,18 +344,6 @@ fn ring_part(center: Point, radius: f32, half: f32, from: f32, to: f32) -> Vec<P
 /// How much of a color shows on the track.
 const FAINT: f32 = 0.28;
 
-fn width_of(text: &str, size: f32) -> f32 {
-    if text.is_empty() {
-        0.0
-    } else {
-        TextMeasure::new(text, size).size(text).0 as f32
-    }
-}
-
-fn fit(text: &str, size: f32, room: f32) -> String {
-    shorten(text, &TextMeasure::new(text, size), room, Truncation::Tail)
-}
-
 impl ElementRenderObject for GaugeRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
@@ -386,7 +372,9 @@ impl ElementRenderObject for GaugeRenderObject {
                 size.width = constraints.max_width;
             }
             GaugeStyle::Linear => {
-                let words = label_width(&self.view.label) + label_width(&self.view.text);
+                let words = [&self.view.label, &self.view.text];
+                let words = words.map(|text| steady::width(text, LABEL_SIZE));
+                let words = words[0] + words[1];
                 size.width = size.width.max(words + 16.0);
             }
             GaugeStyle::Circular => {}

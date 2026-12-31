@@ -127,7 +127,8 @@ where
 {
     let selected = content.nav.selected_index_state().get();
     let mut children: Vec<Box<dyn View>> = Vec::new();
-    children.push(content.nav.links().build_content(selected));
+    let page = content.nav.links().build_content(selected);
+    children.push(crate::views::keyed::page(selected, page));
     if let Some(header_builder) = content.nav.header_builder() {
         children.push(header_builder());
     }

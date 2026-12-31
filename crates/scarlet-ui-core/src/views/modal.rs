@@ -219,15 +219,20 @@ pub(crate) fn presented_by(layer: &dyn Element, presenter: ElementId) -> bool {
 }
 
 /// Put the panel of `layer`, a child of a window, next to the presenting view,
-/// whose bounds are given in window coordinates. The presenter was laid out in
-/// the same pass, so this comes after it. Returns the element that changed.
-pub(crate) fn place_anchored(layer: &mut dyn Element, anchor: Rect) -> Option<ElementId> {
+/// whose bounds are given in window coordinates, and its own `size` without the
+/// effects around it. The presenter was laid out in the same pass, so this comes
+/// after it. Returns the element that changed.
+pub(crate) fn place_anchored(
+    layer: &mut dyn Element,
+    anchor: Rect,
+    size: Size,
+) -> Option<ElementId> {
     let origin = layer.position();
     let anchor = Rect::new(
         Point::new(anchor.left() - origin.x, anchor.top() - origin.y),
         anchor.size,
     );
-    replace_panel(layer, |object| object.anchor = Some(anchor)).map(|(layer, _)| layer)
+    replace_panel(layer, |object| object.follow_anchor(anchor, size)).map(|(layer, _)| layer)
 }
 
 /// Put the preview of a drag, a child of a window, where the drag is now.
@@ -801,12 +806,60 @@ pub(crate) struct ModalLayerRenderObject {
     at_bottom: bool,
     /// Bounds of the presenting view, once it was laid out.
     anchor: Option<Rect>,
+    /// The size of that view without the effects around it.
+    anchor_size: Size,
+    /// Those to place the panel by, which do not change with the size of the
+    /// view.
+    held: Rect,
+    /// The window has another size, so the view has a new place for good.
+    places_anew: bool,
     follow: Option<Follow>,
     panel: Rect,
     size: Size,
 }
 
 impl ModalLayerRenderObject {
+    /// Take the new bounds of the presenting view. The panel goes where the view
+    /// goes, but stays in place while the view gets another size, as a field does
+    /// when a value is chosen in the panel.
+    fn follow_anchor(&mut self, new: Rect, new_size: Size) {
+        let old = self.anchor.replace(new);
+        let old_size = core::mem::replace(&mut self.anchor_size, new_size);
+        let places_anew = core::mem::take(&mut self.places_anew);
+        let Some(old) = old.filter(|_| !places_anew) else {
+            self.held = new;
+            return;
+        };
+        let is_beside = matches!(self.edge, Some(Edge::Leading | Edge::Trailing));
+        // The start and the length of what to hold in one direction.
+        let follow = |held: (f32, f32), old: (f32, f32), new: (f32, f32), same, faces: bool| {
+            let is_away = held.0 > new.0 + new.1 || held.0 + held.1 < new.0;
+            if held.1 <= 0.0 || old.1 <= 0.0 {
+                // An effect had made it vanish.
+                new
+            } else if same {
+                // It was moved, or scaled together with what is around it.
+                let scale = new.1 / old.1;
+                (new.0 + (held.0 - old.0) * scale, held.1 * scale)
+            } else if is_away {
+                new
+            } else if faces {
+                // A larger view must not get below the panel.
+                let start = held.0.min(new.0);
+                (start, (held.0 + held.1).max(new.0 + new.1) - start)
+            } else {
+                held
+            }
+        };
+        let across = |rect: Rect| (rect.left(), rect.size.width);
+        let down = |rect: Rect| (rect.top(), rect.size.height);
+        let same = old_size.width == new_size.width;
+        let (left, width) = follow(across(self.held), across(old), across(new), same, is_beside);
+        let same = old_size.height == new_size.height;
+        let (top, height) = follow(down(self.held), down(old), down(new), same, !is_beside);
+        self.held = Rect::from_xywh(left, top, width, height);
+    }
+
     fn place(&self, panel: Size) -> Point {
         // Whole pixels keep the text in the panel sharp.
         let within = |at: f32, extent: f32, panel: f32, margin: f32| {
@@ -823,12 +876,13 @@ impl ModalLayerRenderObject {
                 libm::floorf(self.size.height - panel.height - MARGIN).max(0.0),
             );
         }
-        let (Some(edge), Some(anchor)) = (self.edge, self.anchor) else {
+        let (Some(edge), true) = (self.edge, self.anchor.is_some()) else {
             return Point::new(
                 libm::floorf((self.size.width - panel.width) / 2.0).max(0.0),
                 libm::floorf((self.size.height - panel.height) / 2.0).max(0.0),
             );
         };
+        let anchor = self.held;
         // Before the anchor, after it, or on the other side with more room.
         let beside = |after: bool, start: f32, end: f32, extent: f32, panel: f32| {
             let needed = panel + ANCHOR_GAP + ANCHOR_MARGIN;
@@ -976,7 +1030,9 @@ impl ElementRenderObject for ModalLayerRenderObject {
         constraints: LayoutConstraints,
         children: &mut [Box<dyn Element>],
     ) -> Size {
+        let before = self.size;
         let size = self.layout(constraints);
+        self.places_anew |= size != before;
         if let Some(panel) = children.first_mut() {
             let margin = if self.follow.is_some() {
                 0.0
@@ -1163,7 +1219,9 @@ impl Alert {
         let button = |index: usize, width: f32| -> Box<dyn View> {
             let choice = &self.buttons[index];
             let chosen = choice.chosen(dismiss);
-            let mut button = Button::new(choice.label.clone()).on_click(move || chosen());
+            let mut button = Button::new(choice.label.clone())
+                .on_click(move || chosen())
+                .ignoring_styles();
             if choice.role == ButtonRole::Destructive {
                 button = button
                     .background_color(SystemColor::Error)

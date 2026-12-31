@@ -807,6 +807,7 @@ impl RenderingPipeline {
                     self.event_dispatcher
                         .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
                 }
+                self.event_dispatcher.forget_missing_gestures(tree);
                 self.overlays.apply(tree);
             },
         );
@@ -4015,6 +4016,7 @@ impl RenderingPipeline {
                     self.event_dispatcher
                         .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
                 }
+                self.event_dispatcher.forget_missing_gestures(tree);
                 focus_us = input_started.map_or(0, |start| start.elapsed().as_micros());
                 self.overlays.apply(tree);
                 overlays_us =
@@ -4262,6 +4264,9 @@ impl RenderingPipeline {
             return;
         }
         self.event_dispatcher.hide_tooltip(&self.element_tree);
+        // The menu takes the rest of the input, the release included.
+        self.event_dispatcher
+            .cancel_gestures(&mut self.element_tree);
         self.context_menu = Some(context_menu::ContextMenuPopup::new(
             menu,
             point,
@@ -4285,10 +4290,15 @@ impl RenderingPipeline {
 
     /// Advance only declarative presentation properties, at most once per frame grant.
     pub fn advance_visual_animations(&mut self, elapsed: core::time::Duration) -> bool {
+        crate::graphics::set_current_scale_milli(self.scale_milli);
         let menu_moved = self.advance_context_menus(Some(elapsed));
-        self.visual_animations
-            .advance(self.pipeline_id(), &mut self.element_tree, elapsed, false)
-            || menu_moved
+        let id = self.pipeline_id();
+        let moved = (self.visual_animations).advance(id, &mut self.element_tree, elapsed, false);
+        if moved {
+            // What is dragged may be over something else now.
+            self.event_dispatcher.retarget_drag(&mut self.element_tree);
+        }
+        moved || menu_moved
     }
 
     fn advance_context_menus(&mut self, elapsed: Option<core::time::Duration>) -> bool {
@@ -4358,6 +4368,8 @@ impl RenderingPipeline {
         self.event_dispatcher
             .cancel_animations(&mut self.element_tree);
         self.event_dispatcher.cancel_drag(&mut self.element_tree);
+        self.event_dispatcher
+            .cancel_gestures(&mut self.element_tree);
         self.advance_context_menus(None);
         self.visual_animations.advance(
             self.pipeline_id(),
@@ -7136,6 +7148,9 @@ mod tests {
             phase: WheelPhase::Moved,
             source: ScrollSource::Wheel,
         })));
+
+        // These are whole notches, so the content glides there.
+        pipeline.advance_animations(core::time::Duration::from_millis(200));
 
         let first_materialized_y = pipeline
             .element_tree()

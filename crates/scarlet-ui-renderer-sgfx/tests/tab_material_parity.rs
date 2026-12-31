@@ -1046,3 +1046,94 @@ fn contour_review_scene() {
         }
     }
 }
+
+/// Like the pipeline: clipped children between a view and its overlay.
+fn paint_clipped<'a>(element: &'a dyn Element, ctx: &mut PaintContext<'a>, origin: Point) {
+    let render = element.render_object();
+    let mut clipped = false;
+    if let Some(render) = render {
+        render.paint(ctx, origin);
+        if let Some((rect, radius)) = render.clip_bounds(origin) {
+            ctx.push_rounded_clip(rect, radius);
+            clipped = true;
+        }
+    }
+    for child in element.children() {
+        let p = child.position();
+        let at = Point::new(origin.x + p.x, origin.y + p.y);
+        paint_clipped(child.as_ref(), ctx, at);
+    }
+    if clipped {
+        ctx.pop_clip();
+    }
+    if let Some(render) = render {
+        render.paint_overlay(ctx, origin);
+    }
+}
+
+#[test]
+fn the_frame_of_a_pane_is_one_even_line_beside_its_bar_and_its_content() {
+    let Some(context) = context() else {
+        assert!(
+            std::env::var_os("SCARLET_REQUIRE_GPU_TESTS").is_none(),
+            "GPU comparison requested but no usable WGPU adapter"
+        );
+        eprintln!("SKIP: no usable WGPU adapter; frame pixels unverified");
+        return;
+    };
+    let line = ColorPalette::light().divider().to_bgra().to_le_bytes();
+    for scale in [1000, 1500, 2000] {
+        let (width, height) = (200 * scale / 1000, 140 * scale / 1000);
+        for analytic in [false, true] {
+            for content in [Color::WHITE, Color::BLACK, Color::TRANSPARENT] {
+                let fill = |color| Rectangle::new().fill(color);
+                let bar = fill(Color::TRANSPARENT).frame(f32::INFINITY, 40.0);
+                let mut root = TabPane::new(bar, fill(content)).create_element();
+                root.layout(LayoutConstraints::tight(160.0, 100.0));
+                let mut paint = PaintContext::new();
+                paint_clipped(root.as_ref(), &mut paint, Point::new(20.0, 20.0));
+                let mut encoder = SgfxPaintEncoder::new(width, height, false).unwrap();
+                encoder.set_analytic_glass(analytic);
+                let target = encoder.target_texture(0).unwrap();
+                let mut resources = context.create_resources(encoder.resource_table());
+                let image = context
+                    .create_image(width, height, TextureFormat::Bgra8Unorm)
+                    .unwrap();
+                resources.map_image(target, image).unwrap();
+                let queue = context.create_queue();
+                encoder
+                    .encode_frame(
+                        &mut queue.executor(&mut resources),
+                        0,
+                        None,
+                        &paint,
+                        Color::WHITE,
+                        scale,
+                        &[(0, 0, width, height)],
+                    )
+                    .unwrap();
+                let gpu = resources.read_texture(target).unwrap();
+                let first = 20 * scale / 1000;
+                let (last_x, last_y) = (180 * scale / 1000 - 1, 120 * scale / 1000 - 1);
+                let (bar_y, content_y) = (45 * scale / 1000, 90 * scale / 1000);
+                for (x, y) in [
+                    (first, bar_y),
+                    (first, content_y),
+                    (last_x, bar_y),
+                    (last_x, content_y),
+                    (width / 2, first),
+                    (width / 2, last_y),
+                ] {
+                    let at = ((y * width + x) * 4) as usize;
+                    for (found, wanted) in gpu[at..at + 4].iter().zip(line) {
+                        assert!(
+                            found.abs_diff(wanted) <= 1,
+                            "{scale} {analytic} {content:?} at ({x}, {y}): {:?}",
+                            &gpu[at..at + 4]
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,4 +1,5 @@
 use super::field::{self, PopupRenderObject};
+use super::steady::{self, Room};
 use super::{
     CalendarFormat, Control, ControlView, Date, DatePicker, DateTime, Interaction, Time, TimeFormat,
 };
@@ -9,7 +10,7 @@ use crate::accessibility::{
 use crate::animation::{Animated, Animation};
 use crate::color::{Color, ColorPalette};
 use crate::element::{ComponentElement, Element, LayoutConstraints, RenderElement};
-use crate::event::{GesturePhase, KeyCode, TouchDragAxis};
+use crate::event::{GesturePhase, KeyCode, TouchDragAxis, WHEEL_LINE};
 use crate::geometry::{Alignment, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, Listenable, State, generate_state_id};
@@ -200,6 +201,7 @@ impl ControlView for TimeField {
         let options = &self.0.options;
         TimeFieldControl {
             text: options.text(options.time.get()),
+            room: Room::default(),
             view: self.0.clone(),
         }
     }
@@ -212,11 +214,22 @@ impl ControlView for TimeField {
 struct TimeFieldControl {
     view: TimePicker,
     text: String,
+    /// For the widest time.
+    room: Room,
+}
+
+impl TimeFieldControl {
+    fn room(&mut self) -> f32 {
+        let options = &self.view.options;
+        self.room
+            .in_control(|width| options.format.widest_time(options.seconds, width))
+    }
 }
 
 impl Control for TimeFieldControl {
     fn measure(&mut self, constraints: LayoutConstraints) -> Size {
-        field::measure(&self.text, constraints)
+        let room = self.room();
+        field::measure(&self.text, room, constraints)
     }
 
     fn paint(&self, ctx: &mut PaintContext, bounds: Rect, state: &Interaction) {
@@ -252,8 +265,17 @@ impl Control for TimeFieldControl {
     }
 
     fn replace(&mut self, new: Self) -> bool {
-        let changed = self.text != new.text;
-        *self = new;
+        let mut changed = self.text != new.text;
+        let (old, options) = (&self.view.options, &new.view.options);
+        let same =
+            old.seconds == options.seconds && old.format.writes_as(&options.format, old.seconds);
+        let room = self.room();
+        let kept = core::mem::replace(self, new).room;
+        if same {
+            self.room = kept;
+        } else {
+            changed |= self.room() != room;
+        }
         changed
     }
 }
@@ -336,8 +358,8 @@ struct ColumnsControl {
     /// The first digit of a number that can still get another one.
     typed: Option<u8>,
     hold: Option<Hold>,
-    /// Parts of a row that a touchpad has moved.
-    scrolled: f32,
+    /// The column that a wheel or a touchpad moved, and how far since the last row.
+    scrolled: (usize, f32),
 }
 
 impl ColumnsControl {
@@ -368,7 +390,7 @@ impl ColumnsControl {
             active: 0,
             typed: None,
             hold: None,
-            scrolled: 0.0,
+            scrolled: (0, 0.0),
             view,
         }
     }
@@ -607,10 +629,9 @@ impl Control for ColumnsControl {
         ctx.fill_rounded_rect(band, 8.0, palette.text_primary().with_opacity(0.08));
         let color = state.text_color(&palette);
         let draw = |ctx: &mut PaintContext, center: f32, y: f32, text: &str, color: Color| {
-            let measure = crate::graphics::TextMeasure::new(text, FONT_SIZE);
-            let x = center - measure.size(text).0 as f32 / 2.0;
+            let x = center - steady::width(text, FONT_SIZE) / 2.0;
             let top = y - height / 2.0 + style::control_text_y(height, FONT_SIZE);
-            ctx.draw_text(Point::new(x, top), text, color, FONT_SIZE);
+            steady::draw(ctx, Point::new(x, top), text, color, FONT_SIZE);
         };
         ctx.push_clip(bounds);
         for (index, (left, width)) in self.places().into_iter().enumerate() {
@@ -725,14 +746,15 @@ impl Control for ColumnsControl {
     fn wheel(&mut self, at: Point, delta: f32, in_steps: bool) -> bool {
         let column = self.column_at(at.x);
         // As everywhere else, up brings what is above.
-        let rows = if in_steps {
-            0.0_f32.partial_cmp(&delta).map_or(0, |order| order as i32)
-        } else {
-            self.scrolled -= delta / row_height();
-            let rows = libm::truncf(self.scrolled);
-            self.scrolled -= rows;
-            rows as i32
+        let row = if in_steps { WHEEL_LINE } else { row_height() };
+        // What is left of a row is not for another column, nor for the way back.
+        let far = match self.scrolled {
+            (last, rest) if last == column && rest * delta <= 0.0 => rest - delta,
+            _ => -delta,
         };
+        let rows = libm::truncf(far / row);
+        self.scrolled = (column, far - rows * row);
+        let rows = rows as i32;
         if rows != 0 {
             self.activate_column(column);
             self.step_by(column, rows);

@@ -14,8 +14,9 @@ appearance colors but preserve dimensions, placement and selected state.
 
 Top and bottom placement, caller-owned selection, touch cancellation and active
 content remain intact. The selected face follows the same clamped index as the
-content when a tab list shrinks. Drawing and hit testing stay inside the view;
-labels use the real font line advance for vertical centering.
+content when a tab list shrinks. Hit testing stays inside the view, and so does
+drawing, except for the lens of a held tab on glass, which rises a little out of
+the bar. Labels use the real font line advance for vertical centering.
 
 `Text` has two independent, optional semantic modifiers:
 

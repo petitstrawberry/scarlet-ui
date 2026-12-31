@@ -6,12 +6,15 @@ use crate::animation::{Animatable, Animated, Animation};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::environment::EnvironmentKey;
 use crate::geometry::{EdgeInsets, Offset, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, State};
 use crate::view::View;
+use crate::views::controls::host::HostState;
 use crate::views::motion;
 use crate::views::style::{self, SurfaceRole};
+use crate::views::toggle_style::{self, ToggleStyleKey};
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -56,6 +59,13 @@ impl Toggle {
         self.enabled
     }
 
+    /// Change to the other state, which a press on it does.
+    pub(super) fn switch(&self) {
+        let next = !self.is_on.get();
+        self.is_on.set(next);
+        self.invoke_on_change(next);
+    }
+
     pub(crate) fn disable(&mut self) {
         self.enabled = false;
     }
@@ -68,6 +78,9 @@ impl Toggle {
 
 impl View for Toggle {
     fn create_element(&self) -> Box<dyn Element> {
+        if ToggleStyleKey::current().is_some() {
+            return toggle_style::create_element(self);
+        }
         Box::new(RenderElement::new(self.clone(), {
             let mut object = ToggleRenderObject::new(self.is_on.get());
             object.enabled = self.enabled;
@@ -146,6 +159,29 @@ impl ToggleRenderObject {
 
     pub fn is_focused(&self) -> bool {
         self.focused
+    }
+
+    /// Show what someone else found out about the input. Returns whether that
+    /// is news.
+    pub(super) fn show(&mut self, is_on: bool, state: &HostState) -> bool {
+        let look = |toggle: &Self| {
+            let ring = toggle.focused && toggle.focus_ring;
+            let pressed = toggle.pressed.is_pressed();
+            (toggle.is_on, toggle.enabled, toggle.hovered, pressed, ring)
+        };
+        let before = look(self);
+        self.animates = true;
+        self.is_on = is_on;
+        self.enabled = state.enabled;
+        self.hovered = state.hovered;
+        self.focused = state.focused;
+        self.focus_ring = state.focus_ring;
+        self.pressed.set_mouse(state.pressed);
+        let changed = look(self) != before;
+        if changed {
+            self.follow();
+        }
+        changed
     }
 
     /// Let the picture follow the state.
@@ -401,7 +437,10 @@ impl ElementRenderObject for ToggleRenderObject {
     }
 
     fn update(&mut self, new_view: &dyn crate::view::View) -> crate::element::UpdateResult {
-        if let Some(toggle) = new_view.as_any().downcast_ref::<Toggle>() {
+        if let Some(toggle) = new_view.as_any().downcast_ref::<Toggle>()
+            // With a style, that describes it from now on.
+            && ToggleStyleKey::current().is_none()
+        {
             let new_is_on = toggle.is_on.get();
             if self.is_on != new_is_on || self.enabled != toggle.enabled {
                 self.enabled = toggle.enabled;
