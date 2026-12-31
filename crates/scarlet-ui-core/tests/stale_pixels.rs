@@ -3,7 +3,7 @@
 
 mod random_scene;
 
-use random_scene::{Change, Host, Part, SIZE, Script};
+use random_scene::{Change, Host, Part, SIZE, Script, clips};
 use scarlet_ui_core::compositor::DamageRect;
 use scarlet_ui_core::prelude::*;
 use scarlet_ui_core::renderer::{BackendFrame, CpuPaintRenderer, PaintBackend};
@@ -72,6 +72,10 @@ struct Window {
 
 impl Window {
     fn new(parts: &[Part], mode: Mode, scale: u32) -> Self {
+        Self::of(mode, scale, |backend| Host::new(parts, scale, backend))
+    }
+
+    fn of(mode: Mode, scale: u32, host: impl FnOnce(Box<dyn PaintBackend>) -> Host) -> Self {
         let pixels = CpuPaintRenderer::new(SIZE, scale, Color::WHITE);
         let pixels = Rc::new(RefCell::new(pixels));
         let painted = Rc::new(Cell::new(0));
@@ -81,7 +85,7 @@ impl Window {
             painted: painted.clone(),
         };
         Self {
-            host: Host::new(parts, scale, Box::new(backend)),
+            host: host(Box::new(backend)),
             mode,
             pixels,
             painted,
@@ -366,5 +370,44 @@ fn what_left_wrong_pixels_before() {
         Mode::Pictures,
         1500,
     );
+    assert!(wrongs.is_empty(), "{wrongs:#?}");
+}
+
+/// Neither in frames that paint only what changed nor in those of kept pictures.
+#[test]
+fn clip_shapes_leave_no_pixels_and_look_the_same_in_every_mode() {
+    let mut wrongs = Vec::new();
+    for scale in [1000, 1250, 1500, 2000] {
+        for mode in [Mode::Pictures, Mode::Commands, Mode::Recordings] {
+            // Pictures between pixels are rounded to them, unlike commands.
+            let rounds = mode == Mode::Pictures && scale % 1000 != 0;
+            let whole_mode = if rounds { mode } else { Mode::Commands };
+            let new = |mode_of_window| {
+                let clips = clips::Clips::new(mode == Mode::Pictures);
+                let view = clips.view();
+                let host = |backend| Host::with(view, scale, backend);
+                (clips, Window::of(mode_of_window, scale, host))
+            };
+            let (mut partial, mut whole) = (new(mode), new(whole_mode));
+            for frame in 0..clips::FRAMES {
+                for (clips, window) in [&mut partial, &mut whole] {
+                    clips::change(&mut window.host, clips, frame);
+                }
+                whole.1.clear();
+                let (shown, expected) = (partial.1.frame(), whole.1.frame());
+                let width = (SIZE.width as u32 * scale).div_ceil(1000) as usize;
+                let differs: Vec<_> = (0..shown.len())
+                    .filter(|&at| !is_same(shown[at], expected[at]))
+                    .map(|at| (at % width, at / width))
+                    .collect();
+                if let Some(first) = differs.first() {
+                    let count = differs.len();
+                    wrongs.push(format!(
+                        "{mode:?} at {scale}, frame {frame}: {count} pixels, first {first:?}"
+                    ));
+                }
+            }
+        }
+    }
     assert!(wrongs.is_empty(), "{wrongs:#?}");
 }
