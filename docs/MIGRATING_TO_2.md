@@ -182,18 +182,6 @@ use scarlet_ui::backend::RecordedPaint;
 `PaintContext` still has these methods itself, so the compiler may call this
 import unused until they are gone.
 
-## `focusable` in a disabled view
-
-A view with `focusable` inside a view with `.disabled(true)` no longer takes the
-focus, like the standard controls. If it had the focus, its state becomes
-`false`, and enabling it does not bring the focus back. The same holds for
-`Table`, and for `ListView` and `GridView` with `keyboard_selection`. To keep the
-focus on a view, disable only what is inside it:
-
-```rust
-content.disabled(true).focusable(focused)
-```
-
 ## Corners that a clip cuts off
 
 A view with `clip_radius` no longer takes clicks, touches and hover for its content
@@ -207,6 +195,24 @@ picture.clip_radius(24.0).on_click(open)
 
 The prelude has the new names `Shape`, `Circle`, `Capsule` and `RoundedRectangle`.
 If another `*` import brings the same name, import the one that you want by name.
+
+## `focusable` in a disabled view
+
+A view with `focusable` inside a view with `.disabled(true)` no longer takes the
+focus, like the standard controls. If it had the focus, its state becomes
+`false`, and enabling it does not bring the focus back. The same holds for
+`Table`, and for `ListView` and `GridView` with `keyboard_selection`. To keep the
+focus on a view, disable only what is inside it:
+
+```rust
+content.disabled(true).focusable(focused)
+```
+
+## `focused` and `initial_focus` on views
+
+Every view has the methods `focused` and `initial_focus`, see [Focus](FOCUS.md). If
+a trait of your own has a method with one of these names, the compiler asks which
+one is meant: call it as `YourTrait::focused(view)`.
 
 ## Fonts of text grids
 

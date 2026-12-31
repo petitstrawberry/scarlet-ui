@@ -11,6 +11,7 @@ mod border;
 mod chain;
 mod clip;
 mod events;
+mod focused;
 mod frame;
 mod geometry;
 mod gesture;
@@ -41,6 +42,8 @@ pub use events::{
     OnMouseButton, OnMouseButtonRenderObject, OnMouseDelta, OnMouseDeltaRenderObject, OnMouseMove,
     OnMouseMoveRenderObject,
 };
+pub use focused::Focused;
+pub(crate) use focused::{FocusMark, FocusedRenderObject};
 pub use frame::{Frame, FrameRenderObject};
 pub use geometry::{OnGeometryChange, OnGeometryChangeRenderObject};
 pub use gesture::GestureView;

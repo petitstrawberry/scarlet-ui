@@ -17,6 +17,8 @@ Text fields and lists show every focus.
 Of a virtual list, the rows near the visible ones take part. More of them come up
 as Tab moves on.
 
+To move the focus from code, or to know where it is, see [Focus](FOCUS.md).
+
 ## Shortcuts
 
 `keyboard_shortcut` uses a control with a key, wherever the focus is:

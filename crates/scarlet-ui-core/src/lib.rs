@@ -175,7 +175,8 @@ pub use scene::{Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup,
 pub use schedule::{TimerHandle, after, every, run_on_ui_thread};
 pub use shape::{Capsule, Circle, RoundedRectangle, Shape};
 pub use state::{
-    Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId, generate_state_id,
+    Binding, FocusState, InvalidationKind, Listenable, State, StateId, SubscriptionId,
+    generate_state_id,
 };
 pub use system_preferences::{ReduceMotion, SystemPreferences, update_system_preferences};
 pub use view::{View, ViewExt, ViewKey};
@@ -183,8 +184,9 @@ pub use views::AnyView;
 pub use views::Refreshable;
 pub use views::modifiers::{
     AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, AspectRatio,
-    Background, Border, Clip, ContentMode, Focusable, Frame, OffsetView, OnKey, OnMouseButton,
-    OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransformView, TransitionView,
+    Background, Border, Clip, ContentMode, Focusable, Focused, Frame, OffsetView, OnKey,
+    OnMouseButton, OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransformView,
+    TransitionView,
 };
 pub use views::{
     Alert, AlertButton, Badge, BadgeView, BitmapImage, CanvasView, ContentShell, Divider,
@@ -285,7 +287,9 @@ pub mod prelude {
     };
     pub use crate::schedule::{TimerHandle, after, every, run_on_ui_thread};
     pub use crate::shape::{Capsule, Circle, RoundedRectangle, Shape};
-    pub use crate::state::{Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId};
+    pub use crate::state::{
+        Binding, FocusState, InvalidationKind, Listenable, State, StateId, SubscriptionId,
+    };
     pub use crate::system_preferences::{ReduceMotion, SystemPreferences};
     pub use crate::view::{View, ViewExt, ViewKey};
     pub use crate::views::AnyView;
@@ -348,3 +352,7 @@ pub mod prelude {
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/CUSTOM_CONTROLS.md")]
 struct CustomControls;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/FOCUS.md")]
+struct Focus;
