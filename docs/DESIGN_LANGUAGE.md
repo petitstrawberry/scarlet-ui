@@ -157,7 +157,8 @@ an animation. Before adding one, check these rules.
   at once. Menus, lists of options and popovers fade in where they are, without
   growing or sliding, since people already look for an item in them.
 - **The answer is where the pointer is.** Pressing a tab shows the lens on that
-  tab. It does not come over from the selected one.
+  tab. It does not come over from the selected one. In the sidebar it may, from
+  a row that is near.
 - **Nothing travels far.** The mark of a selection slides to a neighbor, but
   appears at a more distant item.
 - **What is dragged stays under the finger**, one to one. No spring in between.

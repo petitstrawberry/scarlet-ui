@@ -957,7 +957,7 @@ impl TabViewRenderObject {
     /// The labels below the selection while that is held or on its way.
     fn paint_labels_below(&self, ctx: &mut PaintContext, origin: Point, face: Rect) {
         self.paint_labels(ctx, origin, self.text_color, |tab| {
-            !reaction::covers(face, tab)
+            !reaction::covers(Span::across(face), Span::across(tab))
         });
     }
 
@@ -1446,12 +1446,12 @@ impl ElementRenderObject for TabViewRenderObject {
             self.background_color.blend_over(material.tint),
         );
         let color = self.selected_material_color(tone);
-        reaction::paint_lens_body(ctx, lens, (opacity, tone), color, glass);
         let radius = style::radius_for(lens, lens.size.height * 0.5);
+        reaction::paint_lens_body(ctx, (lens, radius), (opacity, tone, 1.0), color, glass);
         let color = reaction::lens_label(self.selected_text_color, tone);
         let scale = reaction::lens_scale(mark.lift);
         self.paint_labels_in(ctx, origin, (lens, radius), color, scale);
-        reaction::paint_lens(ctx, lens, opacity);
+        reaction::paint_lens(ctx, (lens, radius), opacity);
         self.push_bar_clip(ctx, bar);
         self.paint_indicator(ctx, origin, Some(mark));
         ctx.pop_clip();

@@ -4337,7 +4337,9 @@ mod tests {
         )));
         pipeline.layout_initial();
         pipeline.render_with_damage();
+        // While the selection is on its way, labels are drawn inside its lens.
         let inputs = sidebar_label(&pipeline, "Inputs");
+        let display = sidebar_label(&pipeline, "Display");
         click(&mut pipeline, inputs);
         let id = editor_id(&pipeline).expect("Inputs page contains TextView");
         let path = pipeline.element_tree().find_path_ids(id).unwrap();
@@ -4364,14 +4366,12 @@ mod tests {
             assert!(pipeline.handle_event(&Event::Keyboard(event)));
             pipeline.render_with_damage();
         }
-        let display = sidebar_label(&pipeline, "Display");
         click(&mut pipeline, display);
         assert!(
             editor_id(&pipeline).is_none(),
             "first click must replace Inputs with Display"
         );
         let document = app.text_document.get().as_str().into_owned();
-        let inputs = sidebar_label(&pipeline, "Inputs");
         click(&mut pipeline, inputs);
         assert!(
             editor_id(&pipeline).is_some(),
