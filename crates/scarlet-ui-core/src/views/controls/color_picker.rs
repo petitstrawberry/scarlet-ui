@@ -472,6 +472,10 @@ impl Control for AreaControl {
         THUMB_OUTSETS
     }
 
+    fn gives_way(&self) -> bool {
+        true
+    }
+
     fn activate(&mut self, at: Option<Point>) {
         if let Some(at) = at {
             self.choose_at(at);
@@ -643,6 +647,10 @@ impl Control for BarControl {
 
     fn outsets(&self) -> EdgeInsets {
         THUMB_OUTSETS
+    }
+
+    fn gives_way(&self) -> bool {
+        true
     }
 
     fn activate(&mut self, at: Option<Point>) {
@@ -912,8 +920,10 @@ const THUMB_OUTSETS: EdgeInsets = EdgeInsets {
 };
 
 fn paint_thumb(ctx: &mut PaintContext, center: Point, color: Color, state: &Interaction) {
-    let radius = THUMB / 2.0;
-    let rect = Rect::from_xywh(center.x - radius, center.y - radius, THUMB, THUMB);
+    // It grows while it is held, by as much as the thumb of a slider.
+    let radius = THUMB / 2.0 + 2.5 * state.give;
+    let side = 2.0 * radius;
+    let rect = Rect::from_xywh(center.x - radius, center.y - radius, side, side);
     let shadow = Color::BLACK.with_opacity(0.3);
     ctx.draw_rounded_rect_shadow(rect, radius, Offset::new(0.0, 1.0), 3.0, 0.0, shadow);
     ctx.fill_circle(center, radius, Color::WHITE);

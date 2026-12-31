@@ -284,3 +284,22 @@ fn the_right_thumb_of_a_range_slider() {
         assert_eq!(outside(other, -side), 0, "the other one stays");
     }
 }
+
+#[test]
+fn the_thumbs_of_a_color_picker() {
+    let color = state(Color::rgb(90, 150, 200));
+    let mut host = Host::new(ColorPicker::new(color.clone()).opacity(true));
+    host.tap(Point::new(40.0, 32.0));
+    let open = host.move_mouse(AWAY);
+    let parts = host.all(AccessibilityRole::Slider);
+    assert_eq!(parts.len(), 4, "saturation, brightness, hue, opacity");
+    let before = color.get();
+    for at in parts[1..].iter().map(Rect::center) {
+        let held = host.finger(TouchPhase::Down, at);
+        let grown = difference(&held, &open).expect("a finger shows");
+        assert!(grown.size.width < 30.0 && grown.size.height < 30.0);
+        assert_eq!(color.get(), before, "the value waits");
+        let cancelled = host.finger(TouchPhase::Cancel, at);
+        assert_eq!(difference(&cancelled, &open), None);
+    }
+}
