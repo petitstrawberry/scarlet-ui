@@ -117,6 +117,9 @@ impl WebMenu {
     pub fn content_size(&self, canvas: Size) -> Size {
         Size::new(canvas.width, (canvas.height - self.height()).max(1.0))
     }
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
     pub fn take_dirty(&mut self) -> bool {
         std::mem::take(&mut self.dirty)
     }
@@ -663,6 +666,7 @@ mod tests {
         let (light, dark) = (ColorPalette::light(), ColorPalette::dark());
         for (palette, other) in [(&dark, &light), (&light, &dark)] {
             menu.set_palette(palette);
+            assert!(menu.is_dirty());
             assert!(menu.take_dirty());
             let shown = colors(&menu);
             for color in [palette.surface(), palette.text_primary()] {

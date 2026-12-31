@@ -90,7 +90,7 @@ impl TextInput {
         // Native Home/End/Up/Down must follow logical lines, never proxy wraps.
         element.set_attribute("wrap", "off")?;
         element.set_tab_index(-1);
-        element.set_attribute("style", "position:absolute;left:0;top:0;width:1px;height:20px;font-size:16px;padding:0;margin:0;border:0;outline:none;resize:none;overflow:hidden;white-space:pre;overflow-wrap:normal;word-break:normal;opacity:0;color:transparent;background:transparent;caret-color:transparent;pointer-events:none;forced-color-adjust:none")?;
+        element.set_attribute("style", "position:absolute;left:0;top:0;width:1px;height:1px;font-size:16px;padding:0;margin:0;border:0;outline:none;resize:none;overflow:hidden;white-space:pre;overflow-wrap:normal;word-break:normal;opacity:0;color:transparent;background:transparent;caret-color:transparent;pointer-events:none;forced-color-adjust:none")?;
         document
             .document_element()
             .ok_or_else(|| JsValue::from_str("No document element"))?
@@ -129,6 +129,7 @@ impl TextInput {
             let callback = Closure::wrap(Box::new(move |event: web_sys::Event| {
                 if let Some(this) = weak.upgrade() {
                     this.handle(kind, event);
+                    this.wake();
                 }
             }) as Box<dyn FnMut(web_sys::Event)>);
             this.element
@@ -143,6 +144,7 @@ impl TextInput {
         let selection = Closure::wrap(Box::new(move |event: web_sys::Event| {
             if let Some(this) = weak.upgrade() {
                 this.handle("select", event);
+                this.wake();
             }
         }) as Box<dyn FnMut(web_sys::Event)>);
         document.add_event_listener_with_callback(
@@ -151,7 +153,7 @@ impl TextInput {
         )?;
         this.listeners
             .borrow_mut()
-            .push((document.into(), "selectionchange", selection));
+            .push((document.clone().into(), "selectionchange", selection));
         if let Some(viewport) = web_sys::window().and_then(|w| w.visual_viewport()) {
             for kind in ["resize", "scroll"] {
                 let weak = Rc::downgrade(&this);
@@ -162,6 +164,7 @@ impl TextInput {
                             this.request_reveal(false);
                             this.flush();
                         }
+                        this.wake();
                     }
                 }) as Box<dyn FnMut(web_sys::Event)>);
                 viewport
@@ -171,6 +174,24 @@ impl TextInput {
                     .push((viewport.clone().into(), kind, callback));
             }
         }
+        // The canvas can move with whatever holds it. The browser scrolls to the
+        // editor while typing, so that must not be where the caret was before.
+        let weak = Rc::downgrade(&this);
+        let scrolled = Closure::wrap(Box::new(move |_: web_sys::Event| {
+            if let Some(this) = weak.upgrade()
+                && this.focused()
+            {
+                this.position();
+            }
+        }) as Box<dyn FnMut(web_sys::Event)>);
+        document.add_event_listener_with_callback_and_bool(
+            "scroll",
+            scrolled.as_ref().unchecked_ref(),
+            true,
+        )?;
+        this.listeners
+            .borrow_mut()
+            .push((document.into(), "scroll", scrolled));
         Ok(this)
     }
     pub fn focused(&self) -> bool {
@@ -182,6 +203,12 @@ impl TextInput {
     fn flush(&self) {
         if let Some(runner) = self.runner.upgrade() {
             crate::tick_now(&runner);
+        }
+    }
+    /// Handle what is still queued in the next frame.
+    fn wake(&self) {
+        if !self.events.borrow().is_empty() {
+            crate::wake::wake(&self.runner);
         }
     }
     fn offsets(&self) -> (u32, u32) {
@@ -448,8 +475,11 @@ impl TextInput {
             let _ = self.element.blur();
             self.updating.set(false);
         }
+        let has_state = state.is_some();
         *self.state.borrow_mut() = state;
-        self.position();
+        if has_state || state_cleared {
+            self.position();
+        }
         if !self.composing.get() && !self.updating.get() {
             // Native navigation changes DOM selection before asynchronous
             // selectionchange/keyup arrives. An unchanged RAF/core snapshot is
@@ -687,8 +717,11 @@ impl TextInput {
 impl Drop for TextInput {
     fn drop(&mut self) {
         for (target, kind, listener) in self.listeners.get_mut().drain(..) {
-            let _ =
-                target.remove_event_listener_with_callback(kind, listener.as_ref().unchecked_ref());
+            let listener = listener.as_ref().unchecked_ref();
+            for capture in [false, true] {
+                let _ =
+                    target.remove_event_listener_with_callback_and_bool(kind, listener, capture);
+            }
         }
         self.element.remove();
     }
@@ -735,6 +768,8 @@ mod tests {
             let runner = Rc::new(RefCell::new(FrameLoop {
                 tick: None,
                 frame: None,
+                alarm: None,
+                woken: false,
                 error: None,
                 pacing: Rc::default(),
                 text_input: Weak::new(),
@@ -838,6 +873,7 @@ mod tests {
                     .unwrap(),
                 ),
                 applied_safe_area: scarlet_ui_core::geometry::EdgeInsets::ZERO,
+                watch: Default::default(),
             }
         }
     }
@@ -1020,6 +1056,54 @@ mod tests {
             field._runner.borrow().frame.is_none(),
             "terminal ticks cannot restart"
         );
+    }
+
+    async fn pass(ms: i32) {
+        let passed = js_sys::Promise::new(&mut |resolve, _| {
+            web_sys::window()
+                .unwrap()
+                .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms)
+                .unwrap();
+        });
+        wasm_bindgen_futures::JsFuture::from(passed).await.unwrap();
+    }
+
+    #[wasm_bindgen_test(async)]
+    async fn a_page_rests_until_a_timer_or_a_change() {
+        use std::time::Duration;
+        let field = Field::new("still");
+        let ticks = Rc::new(Cell::new(0));
+        let wait = Rc::new(Cell::new(Duration::MAX));
+        let (count, next) = (ticks.clone(), wait.clone());
+        field._runner.borrow_mut().tick = Some(Box::new(move || {
+            count.set(count.get() + 1);
+            Ok(Some(next.get()))
+        }));
+        // The focus and the selection of the new editor are reported late.
+        pass(300).await;
+        let rests = || {
+            let state = field._runner.borrow();
+            state.frame.is_none() && state.alarm.is_none()
+        };
+        ticks.set(0);
+        pass(200).await;
+        assert!(rests() && ticks.get() == 0);
+
+        let waker = crate::wake::waker(&Rc::downgrade(&field._runner)).unwrap();
+        waker.wake();
+        waker.wake();
+        pass(200).await;
+        assert!(rests() && ticks.replace(0) == 1);
+
+        wait.set(Duration::from_millis(400));
+        waker.wake();
+        pass(200).await;
+        assert!(field._runner.borrow().frame.is_none());
+        assert!(field._runner.borrow().alarm.is_some());
+        assert_eq!(ticks.replace(0), 1);
+        wait.set(Duration::MAX);
+        pass(500).await;
+        assert!(rests() && ticks.get() == 1);
     }
 
     #[wasm_bindgen_test]
@@ -1479,6 +1563,7 @@ mod tests {
                 .unwrap(),
             ),
             applied_safe_area: scarlet_ui_core::geometry::EdgeInsets::ZERO,
+            watch: Default::default(),
         };
         window.install_keyboard_and_wheel().unwrap();
         window.sync_context_menu(true);
@@ -1529,6 +1614,7 @@ mod tests {
                 .unwrap(),
             ),
             applied_safe_area: scarlet_ui_core::geometry::EdgeInsets::ZERO,
+            watch: Default::default(),
         };
         window.install_keyboard_and_wheel().unwrap();
         field.bridge.focus_canvas();
