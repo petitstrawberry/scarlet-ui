@@ -6,7 +6,7 @@ use crate::{
     color::Color,
     element::{Element, ElementId, ElementTree, layout_state, subtree_transform},
     geometry::{Affine, Point, Rect},
-    renderer::{DisplayList, PaintContext},
+    renderer::{DisplayList, PaintContext, whole_pixel},
 };
 use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use core::cell::RefCell;
@@ -737,6 +737,7 @@ impl RetainedPaint {
                 Point::new(-position.x, -position.y),
                 None,
                 None,
+                None,
                 false,
             );
             let list = if context.commands().len() > 1 {
@@ -867,7 +868,7 @@ impl RetainedPaint {
     /// every descendant of an unchanged picture.
     pub fn bounds(&self, id: ElementId) -> Option<Rect> {
         let mut node = self.nodes.get(&id)?;
-        let mut bounds = node.bounds;
+        let mut bounds = node.subtree_bounds;
         loop {
             bounds.origin.x += node.position.x;
             bounds.origin.y += node.position.y;
@@ -901,7 +902,7 @@ impl RetainedPaint {
         }
         let mut inner = PaintContext::new();
         for child in &node.children {
-            self.replay_node(*child, &mut inner, Point::ZERO, None, None, true);
+            self.replay_node(*child, &mut inner, Point::ZERO, None, None, None, true);
         }
         let list = inner.into_display_list();
         *transform.layer.borrow_mut() = Some((stamp, Arc::clone(&list)));
@@ -922,7 +923,7 @@ impl RetainedPaint {
         {
             let mut context = PaintContext::new();
             let origin = Point::new(-node.position.x, -node.position.y);
-            self.replay_node(id, &mut context, origin, None, None, true);
+            self.replay_node(id, &mut context, origin, None, None, None, true);
             let list = (!context.is_empty()).then(|| context.into_display_list());
             *item = Some((
                 node.content_stamp,
@@ -935,14 +936,17 @@ impl RetainedPaint {
 
     pub fn replay(&self, context: &mut PaintContext<'_>, damage: Option<&[Rect]>) {
         if let Some(root) = self.root {
-            self.replay_node(root, context, Point::ZERO, None, damage, true);
+            let scale = crate::graphics::current_scale_milli().max(1) as f32 / 1000.0;
+            self.replay_node(root, context, Point::ZERO, Some(scale), None, damage, true);
         }
     }
+    /// `scale` is that of the window if `origin` is a place in it.
     fn replay_node(
         &self,
         id: ElementId,
         context: &mut PaintContext<'_>,
         origin: Point,
+        scale: Option<f32>,
         active_clip: Option<Rect>,
         damage: Option<&[Rect]>,
         use_groups: bool,
@@ -957,6 +961,14 @@ impl RetainedPaint {
         );
         if use_groups && context.subtree_opacity() == 1.0 && node.opacity == 1.0 {
             if let Some((_, list)) = &node.group {
+                // The picture also has what is outside of the element itself.
+                let bounds = Rect::new(
+                    Point::new(
+                        abs.x + node.subtree_bounds.origin.x,
+                        abs.y + node.subtree_bounds.origin.y,
+                    ),
+                    node.subtree_bounds.size,
+                );
                 if active_clip.is_none_or(|clip| intersect(bounds, clip).is_some())
                     && damage.is_none_or(|rects| RenderingPipeline::overlaps_any(bounds, rects))
                 {
@@ -1000,10 +1012,8 @@ impl RetainedPaint {
             );
         }
         let next_clip = node.clip.map(|(clip, _)| {
-            Rect::new(
-                Point::new(abs.x + clip.origin.x, abs.y + clip.origin.y),
-                clip.size,
-            )
+            let at = Point::new(abs.x + clip.origin.x, abs.y + clip.origin.y);
+            touched_pixels(Rect::new(at, clip.size), scale)
         });
         let next_clip = match (active_clip, next_clip) {
             (Some(a), Some(b)) => intersect(a, b),
@@ -1030,7 +1040,7 @@ impl RetainedPaint {
                 }
                 // Suppress only the group being recorded, not independently
                 // retained descendants such as nested scrolling content.
-                self.replay_node(*child, context, abs, next_clip, damage, true);
+                self.replay_node(*child, context, abs, scale, next_clip, damage, true);
             }
         }
         if let Some(list) = &node.overlay {
@@ -1092,6 +1102,30 @@ fn owns_viewport(element: &dyn Element) -> bool {
     element
         .render_object()
         .is_some_and(|r| r.owns_child_viewport())
+}
+
+/// A clip shows every pixel that it touches, so also what is only there.
+/// Without a scale it is not known where the pixels are.
+fn touched_pixels(clip: Rect, scale: Option<f32>) -> Rect {
+    let outward = |edge: f32, sign: f32| {
+        let Some(scale) = scale else {
+            return edge + sign;
+        };
+        let pixel = whole_pixel(edge * scale) * sign;
+        let outer = libm::ceilf(pixel);
+        if outer == pixel {
+            edge
+        } else {
+            outer * sign / scale
+        }
+    };
+    let (left, top) = (outward(clip.left(), -1.0), outward(clip.top(), -1.0));
+    Rect::from_xywh(
+        left,
+        top,
+        outward(clip.right(), 1.0) - left,
+        outward(clip.bottom(), 1.0) - top,
+    )
 }
 
 pub(super) fn intersect(a: Rect, b: Rect) -> Option<Rect> {
