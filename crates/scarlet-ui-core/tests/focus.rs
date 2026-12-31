@@ -1202,3 +1202,156 @@ fn a_held_return_goes_on_by_one_field() {
         assert_eq!(submitted.replace(0), 1);
     }
 }
+
+#[test]
+fn text_that_is_being_composed_stays_out_of_the_next_field() {
+    let form = Form::new();
+    let host = &mut Host::new(lines(vec![form.field(A), form.field(B)]));
+    host.click_line(0);
+    host.write('a');
+    let compose = |host: &mut Host| {
+        host.send(Event::TextInputPreedit {
+            context_id: 1,
+            serial: 1,
+            cursor_byte: 1,
+            anchor_byte: 0,
+            text: "k".into(),
+            spans: Vec::new(),
+        });
+    };
+    compose(host);
+    form.focus.set(B);
+    host.rest();
+    assert_eq!((form.a.get().as_str(), form.b.get().as_str()), ("a", ""));
+    form.focus.set(A);
+    host.rest();
+    host.write('b');
+    assert_eq!(form.a.get(), "ab", "nothing is left of the composition");
+}
+
+#[test]
+fn a_field_in_nested_scroll_views_is_shown() {
+    let focus = FocusState::new();
+    let column = |column: usize| {
+        let rows = (0..20).map(|row| {
+            line(TextField::new(state(String::new())).focused(focus.on(Row(column * 100 + row))))
+        });
+        ScrollView::new(lines(rows.collect()))
+            .vertical()
+            .frame(200.0, 150.0)
+    };
+    let columns = HStack::new((0..5).map(column).collect::<Vec<_>>()).spacing(0.0);
+    let host = &mut Host::new(
+        ScrollView::new(VStack::new((
+            Rectangle::new().frame(10.0, 700.0),
+            ScrollView::new(columns).horizontal().frame(250.0, 150.0),
+            Rectangle::new().frame(10.0, 700.0),
+        )))
+        .vertical(),
+    );
+    for field in [Row(419), Row(0), Row(310), Row(300)] {
+        focus.set(field);
+        host.rest();
+        // By hand, as without the runner nothing asks after the frame.
+        host.send(Event::Mouse(MouseEvent::Moved { x: 1.0, y: 1.0 }));
+        host.rest();
+        let caret = host.caret();
+        assert!(
+            caret.top() >= 0.0
+                && caret.bottom() <= HEIGHT
+                && caret.left() >= 0.0
+                && caret.right() <= 250.0,
+            "{field:?}: {caret:?}"
+        );
+    }
+}
+
+/// What an application or a person does, in any order, leaves the value and the
+/// focus in agreement.
+#[test]
+fn any_order_of_changes_comes_to_rest_with_the_right_value() {
+    #[derive(Clone, PartialEq)]
+    struct Shape {
+        order: Vec<(Field, bool)>,
+        plain: bool,
+    }
+    let mut seed = 1_u32;
+    let mut random = move |below: u32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed % below
+    };
+    for round in 0..6 {
+        let form = Form::new();
+        let other = state(String::new());
+        let sheet = state(false);
+        let shape = state(Shape {
+            order: vec![(A, true), (B, true), (C, true)],
+            plain: true,
+        });
+        let (content, plain) = (form.clone(), other.clone());
+        let host = &mut Host::new(
+            live(&shape, move |shape| {
+                let mut all: Vec<_> = (shape.order.iter())
+                    .map(|(field, enabled)| AnyView::new(content.field(*field).disabled(!*enabled)))
+                    .collect();
+                if shape.plain {
+                    all.push(line(TextField::new(plain.clone())));
+                }
+                lines(all)
+            })
+            .sheet(sheet.clone(), || Text::new("Sheet").frame(100.0, 50.0)),
+        );
+        let mut log = Vec::new();
+        for _ in 0..60 {
+            let what = random(9);
+            log.push(what);
+            match what {
+                0 => host.click(100.0, LINE * (random(5) as f32 + 0.5)),
+                1 => host.tap(100.0, LINE * (random(5) as f32 + 0.5)),
+                2 => host.press(KeyCode::Tab),
+                3 | 4 => {
+                    let field = [Some(A), Some(B), Some(C), None][random(4) as usize];
+                    form.focus.set(field);
+                }
+                5 => shape.update(|shape| {
+                    if !shape.order.is_empty() {
+                        let index = random(shape.order.len() as u32) as usize;
+                        shape.order[index].1 ^= true;
+                    }
+                }),
+                6 => shape.update(|shape| {
+                    let field = [A, B, C][random(3) as usize];
+                    match shape.order.iter().position(|(it, _)| *it == field) {
+                        Some(index) => drop(shape.order.remove(index)),
+                        None => {
+                            let index = random(shape.order.len() as u32 + 1) as usize;
+                            shape.order.insert(index, (field, true));
+                        }
+                    }
+                }),
+                7 => shape.update(|shape| shape.plain ^= true),
+                _ => sheet.set(!sheet.get()),
+            }
+            if random(3) == 0 {
+                continue;
+            }
+            host.rest();
+            host.pipeline
+                .advance_animations(std::time::Duration::from_secs(2));
+            host.rest();
+            let value = form.focus.get();
+            let there =
+                value.filter(|field| !sheet.get() && shape.get().order.contains(&(*field, true)));
+            for text in [&form.a, &form.b, &form.c, &other] {
+                text.set(String::new());
+            }
+            host.write('x');
+            let typed = [A, B, C]
+                .into_iter()
+                .find(|field| !form.text(*field).get().is_empty());
+            assert_eq!(typed, there, "round {round}: {value:?} after {log:?}");
+        }
+    }
+}
