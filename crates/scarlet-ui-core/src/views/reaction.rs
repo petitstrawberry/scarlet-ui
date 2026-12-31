@@ -333,6 +333,8 @@ struct SlideMotion {
     is_fresh: bool,
     /// Where the press began, until it has moved enough to be a drag.
     pressed_at: Option<f32>,
+    /// The press turned out to be none, and need not be shown any longer.
+    is_dropped: bool,
     dragged: Option<Dragged>,
     /// The middle in the last frame, for the speed.
     last_center: f32,
@@ -367,6 +369,7 @@ impl SlideMotion {
             is_shown: false,
             is_fresh: false,
             pressed_at: None,
+            is_dropped: false,
             dragged: None,
             last_center: span.center,
             shown: Duration::ZERO,
@@ -385,6 +388,7 @@ impl SlideMotion {
     /// Begin to turn into a lens.
     fn lift(&mut self) {
         self.shown = Duration::ZERO;
+        self.is_dropped = false;
         self.lift
             .retarget(1.0, Some(Animation::spring(ms(280), 0.72)));
         self.tone.retarget(1.0, Some(Animation::ease_out(ms(160))));
@@ -535,6 +539,31 @@ impl Slide {
         motion.span = Animated::new([target.center + offset, length]);
     }
 
+    /// Be at an item at once, and squashed as if it had just arrived. One that
+    /// is held goes on from there.
+    pub(crate) fn appear(&mut self, item: Span) {
+        if rests() {
+            self.0 = None;
+            return;
+        }
+        let motion = self.0.get_or_insert_with(|| SlideMotion::at(item));
+        motion.put(item);
+        motion.stretch = ARRIVAL;
+        motion.pressed_at = None;
+        motion.dragged = None;
+        motion.is_shown = true;
+        motion.is_fresh = true;
+    }
+
+    /// Forget a press that has become something else, such as scrolling. Unlike
+    /// one that was meant, it need not be seen.
+    pub(crate) fn drop_press(&mut self) {
+        if let Some(motion) = &mut self.0 {
+            motion.is_dropped = true;
+        }
+        self.release();
+    }
+
     /// Let the mark go to where the selection is.
     pub(crate) fn release(&mut self) {
         if let Some(motion) = &mut self.0 {
@@ -575,7 +604,7 @@ impl Slide {
         if !motion.held {
             motion.go_to(home);
             // It stays a lens until it is nearly there.
-            if motion.shown >= SHORTEST_PRESS
+            if (motion.is_dropped || motion.shown >= SHORTEST_PRESS)
                 && (motion.center() - home.center).abs() < home.length * 0.4
             {
                 motion
@@ -654,19 +683,7 @@ pub(crate) fn paint_lens_body(
     let palette = ColorPalette::current();
     let primary = palette.primary();
     let is_drop = crate::glass::glass_lens() == GlassLens::Drop;
-    if opacity > 0.0 {
-        let mut shadow = |color: Color, alpha: f32, blur: f32, down: f32| {
-            let offset = Offset::new(0.0, down * opacity * height);
-            let color = color.with_opacity(alpha * opacity * height);
-            ctx.draw_rounded_rect_shadow(rect, radius, offset, blur, 0.0, color);
-        };
-        shadow(palette.shadow(), 0.06, 14.0, 6.0);
-        if is_drop {
-            // Light that went through the gel.
-            shadow(palette.shadow(), 0.03, 4.0, 3.0);
-            shadow(primary, 0.30, 10.0, 4.0);
-        }
-    }
+    paint_lens_shadow(ctx, (rect, radius), opacity, height, primary);
     let body = opacity.max(tone);
     if body > 0.0 {
         ctx.push_rounded_clip(bar, bar_radius);
@@ -686,6 +703,53 @@ pub(crate) fn paint_lens_body(
     }
 }
 
+/// How dense the light is that goes through a drop into its shadow.
+const LIGHT: f32 = 0.30;
+
+/// The shadow of a lens that is `opacity` of the way there, with `height` of
+/// that of one that stands high. Light goes through a drop of the color `gel`.
+fn paint_lens_shadow(
+    ctx: &mut PaintContext<'_>,
+    (rect, radius): (Rect, f32),
+    opacity: f32,
+    height: f32,
+    gel: Color,
+) {
+    if opacity <= 0.0 {
+        return;
+    }
+    let palette = ColorPalette::current();
+    let mut shadow = |color: Color, alpha: f32, blur: f32, down: f32| {
+        let offset = Offset::new(0.0, down * opacity * height);
+        let color = color.with_opacity(alpha * opacity * height);
+        ctx.draw_rounded_rect_shadow(rect, radius, offset, blur, 0.0, color);
+    };
+    shadow(palette.shadow(), 0.06, 14.0, 6.0);
+    if crate::glass::glass_lens() == GlassLens::Drop {
+        shadow(palette.shadow(), 0.03, 4.0, 3.0);
+        shadow(gel, LIGHT, 10.0, 4.0);
+    }
+}
+
+/// What is below a lens that knows nothing of what it is over, so that its
+/// labels are painted only once. Its shadow then shows through it, and counts
+/// as part of the color that it has.
+pub(crate) fn paint_clear_lens_body(
+    ctx: &mut PaintContext<'_>,
+    shape: (Rect, f32),
+    (opacity, tone, height): (f32, f32, f32),
+    mark: Color,
+    gel: Color,
+) {
+    paint_lens_shadow(ctx, shape, opacity, height, gel);
+    ctx.fill_rounded_rect(shape.0, shape.1, mark);
+    let is_drop = crate::glass::glass_lens() == GlassLens::Drop;
+    if is_drop && tone > 0.0 {
+        let wash = (0.28 - LIGHT * opacity * height).clamp(0.0, 0.16);
+        ctx.fill_rounded_rect(shape.0, shape.1, gel.with_opacity(wash * tone));
+    }
+}
+
 /// The color of a label in a lens. It stands out from the denser gel too.
 pub(crate) fn lens_label(color: Color, tone: f32) -> Color {
     let palette = ColorPalette::current();
@@ -701,10 +765,15 @@ pub(crate) fn lens_scale(lift: f32) -> f32 {
     1.0 + 0.06 * lift
 }
 
+/// Whether a lens that is `opacity` of the way there has glass to see.
+pub(crate) fn shows_lens(opacity: f32) -> bool {
+    opacity > 0.04 && glass_quality() == GlassQuality::Refractive
+}
+
 /// The glass of a lens that is `opacity` of the way there, over all that shows
 /// in it. `reads_backdrop` must be true for whoever draws this.
 pub(crate) fn paint_lens(ctx: &mut PaintContext<'_>, (rect, radius): (Rect, f32), opacity: f32) {
-    if opacity > 0.04 && glass_quality() == GlassQuality::Refractive {
+    if shows_lens(opacity) {
         ctx.glass_lens_rounded_rect(rect, radius, crate::glass::glass_lens(), opacity);
     }
 }

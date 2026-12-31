@@ -53,6 +53,7 @@ pub(crate) mod section_headers;
 mod select;
 mod selection;
 mod selection_keys;
+mod selection_mark;
 mod several;
 mod slider;
 mod spacer;

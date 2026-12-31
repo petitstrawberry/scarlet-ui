@@ -641,6 +641,20 @@ pub trait RenderObject: Any {
         false
     }
 
+    /// Whether a finger that moves up or down scrolls this object.
+    #[doc(hidden)]
+    fn scrolls_up_and_down(&self) -> bool {
+        false
+    }
+
+    /// Whether a view around this that scrolls in the direction of
+    /// [`Self::touch_drag_axis`] gets the finger, and this only the mouse.
+    /// Otherwise something as long as the screen could not be scrolled.
+    #[doc(hidden)]
+    fn yields_drag_to_scroll(&self) -> bool {
+        false
+    }
+
     /// Whether this is a row that a swipe pushes aside. It is told with a
     /// cancelled press of the contact `u64::MAX` when something else is used.
     #[doc(hidden)]
@@ -784,6 +798,13 @@ pub trait RenderObject: Any {
     /// Asking forgets it.
     #[doc(hidden)]
     fn takes_rebuild(&mut self) -> bool {
+        false
+    }
+
+    /// Whether input has changed what this draws itself, but not its content.
+    /// Asking forgets it.
+    #[doc(hidden)]
+    fn takes_repaint(&mut self) -> bool {
         false
     }
 
@@ -1046,6 +1067,9 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
     fn follow_input(&mut self) {
         if self.render_object.takes_rebuild() {
             crate::pipeline::mark_element_dirty(self.pipeline_id, self.id);
+        }
+        if self.render_object.takes_repaint() {
+            crate::pipeline::mark_element_needs_self_paint(self.pipeline_id, self.id);
         }
     }
 
@@ -3568,6 +3592,13 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                 }
             }
             if _phase == Phase::Target
+                && let crate::event::TouchGesture::LongPress { x, y, .. } = gesture
+                && let Some(control) = self.shared_control_mut()
+                && control.long_press(Point::new(*x, *y))
+            {
+                return true;
+            }
+            if _phase == Phase::Target
                 && let crate::event::TouchGesture::Tap { x, y, .. }
                 | crate::event::TouchGesture::LongPress { x, y, .. } = gesture
                 && self.render_object.hit_test(Point::new(*x, *y))
@@ -3695,7 +3726,7 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                 }
                 if let Some(control) = self.shared_control_mut() {
-                    control.set_touch_pressed(*id, Point::ZERO, false);
+                    control.drop_touch(*id);
                     crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                 }
                 if let Some(slider) = self.view.as_any().downcast_ref::<crate::views::Slider>()
