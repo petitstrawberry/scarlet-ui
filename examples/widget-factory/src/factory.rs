@@ -924,6 +924,46 @@ impl MovableSquare {
     }
 }
 
+/// A strip that shows below the pointer where a click with Alt would cut it.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct CutStrip {
+    cut: State<Option<f32>>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl CutStrip {
+    const HEIGHT: f32 = 58.0;
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let cut = self.cut.clone();
+        let hint = Text::new("Hold Alt or Option here")
+            .text_style(TextStyle::Callout)
+            .tone(TextTone::Secondary)
+            .frame(self.width, Self::HEIGHT);
+        let line = self.cut.get().map(|at| {
+            Rectangle::new()
+                .fill(SystemColor::Error)
+                .frame(1.0, Self::HEIGHT)
+                .offset(at, 0.0)
+        });
+        ZStack::new((hint, line))
+            .alignment(Alignment::TopLeading)
+            .background(SystemColor::SurfaceVariant)
+            .clip_radius(10.0)
+            .on_pointer_hover(move |hover| {
+                let at = match hover {
+                    HoverPhase::Active(hover) if hover.modifiers.alt => Some(hover.position.x),
+                    _ => None,
+                };
+                if cut.get() != at {
+                    cut.set(at);
+                }
+            })
+    }
+}
+
 /// The colors of the controls with a style of their own: one to put white on,
 /// and one for text and lines. A disabled one fades its colors: the page stays
 /// one kept picture, which `.opacity` would split.
@@ -1621,6 +1661,7 @@ pub(crate) struct WidgetFactory {
     square_at: State<Offset>,
     square_before: State<Offset>,
     square_marked: State<bool>,
+    cut: State<Option<f32>>,
     notified: State<String>,
     order: State<Order>,
     sign_in: SignIn,
@@ -1688,6 +1729,7 @@ impl WidgetFactory {
             square_at: State::new(StateId::new(126), Offset::new(0.0, 0.0)),
             square_before: State::new(StateId::new(127), Offset::new(0.0, 0.0)),
             square_marked: State::new(StateId::new(128), false),
+            cut: State::new(StateId::new(131), None),
             notified: State::new(StateId::new(68), String::new()),
             sign_in: SignIn::default(),
             order: State::new(
@@ -2599,6 +2641,13 @@ impl WidgetFactory {
                     at: self.square_at.clone(),
                     before: self.square_before.clone(),
                     marked: self.square_marked.clone(),
+                    width: self.demo_width(320.0),
+                },
+            ),
+            self.row(
+                "Pointer and keys",
+                CutStrip {
+                    cut: self.cut.clone(),
                     width: self.demo_width(320.0),
                 },
             ),
