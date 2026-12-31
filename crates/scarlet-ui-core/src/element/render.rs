@@ -3699,6 +3699,17 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                     }
                 }
             }
+            if let crate::event::TouchGesture::CancelPress { id }
+            | crate::event::TouchGesture::LongPress { id, .. } = gesture
+                && let Some(select) = self
+                    .render_object
+                    .as_any_mut()
+                    .downcast_mut::<crate::views::SelectRenderObject>()
+            {
+                // It does not end as a tap.
+                select.release_touch(*id, false);
+                crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+            }
             if let crate::event::TouchGesture::CancelPress { id } = gesture {
                 if let Some(button) = self
                     .render_object
@@ -3793,6 +3804,21 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         control.set_touch_pressed(change.id, at, pressed);
                         crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
                         return true;
+                    }
+                    // These only show it. The gestures of what is around them go on.
+                    if let Some(select) = self
+                        .render_object
+                        .as_any_mut()
+                        .downcast_mut::<crate::views::SelectRenderObject>()
+                    {
+                        if pressed {
+                            select.press_touch(change.id, Point::new(change.x, change.y));
+                        } else {
+                            let is_tap = change.phase == crate::event::TouchPhase::Up;
+                            select.release_touch(change.id, is_tap);
+                        }
+                        crate::pipeline::mark_element_needs_paint(self.pipeline_id, self.id);
+                        return false;
                     }
                 }
             }

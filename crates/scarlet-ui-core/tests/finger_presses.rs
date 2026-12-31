@@ -210,3 +210,30 @@ fn a_link() {
     let (_, held) = follows_a_finger(view, |_| at);
     looks_like_the_mouse(view(), &held, at);
 }
+
+#[test]
+fn a_select() {
+    let options = || ["One", "Two", "Three"].map(String::from).to_vec();
+    for style in [SelectStyle::Form, SelectStyle::Menu] {
+        let view = || Select::new(options(), state(0)).width(160.0).style(style);
+        let at = Point::new(170.0, 32.0);
+        let (_, held) = follows_a_finger(view, |_| at);
+        looks_like_the_mouse(view(), &held, at);
+
+        // And an option of the open list.
+        let chosen = state(0);
+        let mut host = Host::new(
+            Select::new(options(), chosen.clone())
+                .width(160.0)
+                .style(style),
+        );
+        let open = host.tap(at);
+        let option = host.all(AccessibilityRole::ListBoxOption)[2].center();
+        let held = host.finger(TouchPhase::Down, option);
+        assert!(difference(&held, &open).is_some());
+        let cancelled = host.finger(TouchPhase::Cancel, option);
+        assert_eq!(difference(&cancelled, &open), None);
+        host.tap(option);
+        assert_eq!(chosen.get(), 2);
+    }
+}
