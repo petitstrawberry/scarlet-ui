@@ -368,3 +368,26 @@ fn a_list_with_keys_does_not_scroll_along_with_the_dragged_item() {
     list.lay_out();
     assert_eq!(list.row(12), top);
 }
+
+#[test]
+fn nothing_is_kept_of_a_list_that_is_gone() {
+    use crate::views::reorder::{is_known, moves};
+    let mut list = list(4);
+    let id = list.items.id();
+    list.host.drag((50.0, 20.0), (50.0, 100.0));
+    assert_eq!(list.first(4), [1, 2, 0, 3]);
+    let moved = moves(id);
+    assert!(moved > 0);
+    // Described anew, it is still the same list.
+    list.items.update(|items| items.push(4));
+    list.host.frame();
+    assert_eq!(moves(id), moved);
+    // Also if it goes away while a row is dragged.
+    list.host.press(50.0, 20.0);
+    list.host.move_to(50.0, 60.0);
+    let List { host, items, .. } = list;
+    assert!(is_known(id));
+    drop(host);
+    assert!(!is_known(id));
+    drop(items);
+}
