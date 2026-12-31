@@ -2137,10 +2137,7 @@ impl RenderingPipeline {
         let mut child_clip = active_clip;
         if let Some((rect, radius)) = clip {
             chunk_ctx.push_rounded_clip(rect, radius);
-            child_clip = Some(LayerClip {
-                rect,
-                corner_radius: radius,
-            });
+            child_clip = Some(LayerClip::inside(active_clip, rect, radius));
         }
 
         for child in element.children() {
@@ -2269,8 +2266,13 @@ impl RenderingPipeline {
         layer_generation: u64,
         next_ordinal: &mut u16,
     ) -> bool {
-        if chunk_ctx.is_empty() {
+        if chunk_ctx.is_empty() || (*next_ordinal > 0 && chunk_ctx.only_opens_clips()) {
             return false;
+        }
+        // What follows in the next picture is still inside of these clips.
+        let open_clips = chunk_ctx.open_clips();
+        for _ in &open_clips {
+            chunk_ctx.pop_clip();
         }
         let bounds = chunk_ctx.raster_bounds(container_size, scale_milli);
         // Align translation to integer logical AND physical pixels. This keeps
@@ -2327,6 +2329,9 @@ impl RenderingPipeline {
                 },
             );
             chunk_ctx.clear();
+            for (rect, radius) in open_clips {
+                chunk_ctx.push_rounded_clip(rect, radius);
+            }
             return true;
         }
 
@@ -2368,6 +2373,9 @@ impl RenderingPipeline {
             },
         );
         chunk_ctx.clear();
+        for (rect, radius) in open_clips {
+            chunk_ctx.push_rounded_clip(rect, radius);
+        }
         true
     }
 
@@ -2454,17 +2462,33 @@ impl RenderingPipeline {
             return false;
         };
         let mut painted = false;
+        // Neighbours in the same clip share it, or each of them would blend
+        // with the edge of a round corner once more.
+        let mut open_clip = None;
+        let mut clips = 0;
         for child in &container.children {
+            if let LayerChild::Chunk { id, .. } = *child
+                && let Some(chunk) = layer_store.chunk(id)
+                && Self::paint_bounds_is_empty(chunk.logical_bounds)
+            {
+                // An empty retained picture is still a valid cache hit.
+                painted = true;
+                continue;
+            }
+            let clip = match *child {
+                LayerChild::Chunk { clip, .. } | LayerChild::Boundary { clip, .. } => clip,
+                LayerChild::Primitive(primitive) => primitive.clip,
+            };
+            if clip != open_clip {
+                for _ in 0..clips {
+                    ctx.pop_clip();
+                }
+                clips = Self::push_layer_clip(ctx, clip, origin);
+                open_clip = clip;
+            }
             match *child {
                 LayerChild::Chunk { id, offset, .. } => {
                     if let Some(chunk) = layer_store.chunk(id) {
-                        // An empty retained picture is still a valid cache hit.
-                        painted = true;
-                        if chunk.logical_bounds.size.width <= 0.0
-                            || chunk.logical_bounds.size.height <= 0.0
-                        {
-                            continue;
-                        }
                         let dst = Rect::new(
                             Point::new(
                                 origin.x + offset.x + chunk.logical_bounds.origin.x,
@@ -2481,19 +2505,7 @@ impl RenderingPipeline {
                         painted = true;
                     }
                 }
-                LayerChild::Boundary { id, offset, clip } => {
-                    if let Some(clip) = clip {
-                        ctx.push_rounded_clip(
-                            Rect::new(
-                                Point::new(
-                                    origin.x + clip.rect.origin.x,
-                                    origin.y + clip.rect.origin.y,
-                                ),
-                                clip.rect.size,
-                            ),
-                            clip.corner_radius,
-                        );
-                    }
+                LayerChild::Boundary { id, offset, .. } => {
                     if Self::composite_layer_container(
                         ctx,
                         layer_store,
@@ -2502,15 +2514,15 @@ impl RenderingPipeline {
                     ) {
                         painted = true;
                     }
-                    if clip.is_some() {
-                        ctx.pop_clip();
-                    }
                 }
                 LayerChild::Primitive(primitive) => {
                     Self::paint_layer_primitive(ctx, primitive, origin);
                     painted = true;
                 }
             }
+        }
+        for _ in 0..clips {
+            ctx.pop_clip();
         }
         painted
     }
@@ -2616,10 +2628,7 @@ impl RenderingPipeline {
 
         let mut child_clip = active_clip;
         if let Some((rect, radius)) = Self::clip_for_element(element, abs) {
-            child_clip = Some(LayerClip {
-                rect,
-                corner_radius: radius,
-            });
+            child_clip = Some(LayerClip::inside(active_clip, rect, radius));
         }
         for child in element.children() {
             Self::append_root_layer_refs(child.as_ref(), abs, child_clip, layer_store);
@@ -2696,10 +2705,7 @@ impl RenderingPipeline {
 
         let mut child_clip = active_clip;
         if let Some((rect, radius)) = Self::clip_for_element(element, abs) {
-            child_clip = Some(LayerClip {
-                rect,
-                corner_radius: radius,
-            });
+            child_clip = Some(LayerClip::inside(active_clip, rect, radius));
         }
         if let Some(next_id) = path.get(path_index + 1).copied() {
             let Some(child) = element
@@ -2808,10 +2814,7 @@ impl RenderingPipeline {
 
             let mut child_clip = active_clip;
             if let Some((rect, radius)) = Self::clip_for_element(element, abs) {
-                child_clip = Some(LayerClip {
-                    rect,
-                    corner_radius: radius,
-                });
+                child_clip = Some(LayerClip::inside(active_clip, rect, radius));
             }
 
             if path_index + 1 == path.len() {
@@ -3014,24 +3017,29 @@ impl RenderingPipeline {
             } => {
                 rect.origin.x += origin.x;
                 rect.origin.y += origin.y;
-                if let Some(clip) = primitive.clip {
-                    ctx.push_rounded_clip(
-                        Rect::new(
-                            Point::new(
-                                origin.x + clip.rect.origin.x,
-                                origin.y + clip.rect.origin.y,
-                            ),
-                            clip.rect.size,
-                        ),
-                        clip.corner_radius,
-                    );
-                    ctx.fill_rounded_rect(rect, corner_radius, primitive.color);
-                    ctx.pop_clip();
-                } else {
-                    ctx.fill_rounded_rect(rect, corner_radius, primitive.color);
-                }
+                ctx.fill_rounded_rect(rect, corner_radius, primitive.color);
             }
         }
+    }
+
+    /// Returns how many clips to pop again.
+    fn push_layer_clip(
+        ctx: &mut PaintContext<'_>,
+        clip: Option<LayerClip>,
+        origin: Point,
+    ) -> usize {
+        let Some(clip) = clip else {
+            return 0;
+        };
+        let mut push = |rect: Rect, radius| {
+            let at = Point::new(origin.x + rect.origin.x, origin.y + rect.origin.y);
+            ctx.push_rounded_clip(Rect::new(at, rect.size), radius);
+        };
+        if let Some((rect, radius)) = clip.around {
+            push(rect, radius);
+        }
+        push(clip.rect, clip.corner_radius);
+        1 + usize::from(clip.around.is_some())
     }
 
     fn paint_select_overlays<'a>(

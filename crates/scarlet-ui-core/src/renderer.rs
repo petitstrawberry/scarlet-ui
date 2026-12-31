@@ -1599,6 +1599,29 @@ impl<'a> PaintContext<'a> {
         });
     }
 
+    /// Whether clips were opened, but nothing else happened yet.
+    pub(crate) fn only_opens_clips(&self) -> bool {
+        (self.commands.iter()).all(|command| matches!(command, PaintCommand::PushClip { .. }))
+    }
+
+    /// The clips that what is painted next is in, from the outside in.
+    pub(crate) fn open_clips(&self) -> Vec<(Rect, f32)> {
+        let mut open = Vec::new();
+        for command in &self.commands {
+            match command {
+                PaintCommand::PushClip {
+                    rect,
+                    corner_radius,
+                } => open.push((*rect, *corner_radius)),
+                PaintCommand::PopClip => {
+                    open.pop();
+                }
+                _ => {}
+            }
+        }
+        open
+    }
+
     /// Bound CPU raster work by the painted geometry, not a virtual list's
     /// full layout extent. Clip commands do not paint any pixels themselves.
     pub(crate) fn raster_bounds(&self, size: Size, scale_milli: u32) -> Rect {
