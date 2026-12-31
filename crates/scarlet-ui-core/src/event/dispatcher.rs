@@ -713,7 +713,21 @@ impl EventDispatcher {
             else {
                 continue;
             };
-            let path = self.touch_routes[route_index].path.clone();
+            // A control can describe other content while it is held.
+            let route = &mut self.touch_routes[route_index].path;
+            if route
+                .last()
+                .is_some_and(|id| element_tree.find_element(*id).is_none())
+                && let Some(depth) =
+                    (route.iter()).rposition(|id| element_tree.find_element(*id).is_some())
+                && element_tree
+                    .find_element(route[depth])
+                    .and_then(|element| element.render_object())
+                    .is_some_and(|object| object.speaks_for_content())
+            {
+                route.truncate(depth + 1);
+            }
+            let path = route.clone();
             if element_tree
                 .element_and_absolute_origin_for_path(&path)
                 .is_none()

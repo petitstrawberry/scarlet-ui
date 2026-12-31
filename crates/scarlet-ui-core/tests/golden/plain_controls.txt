@@ -1,0 +1,142 @@
+button, at rest
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, blur_radius: 2.52, tint: Color { r: 0.9218627, g: 0.9257843, b: 0.9336274, a: 0.78 }, refraction: 1.0 }
+  DrawText "Plain" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } 14
+button, hovered
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, blur_radius: 2.52, tint: Color { r: 0.9378627, g: 0.94178426, b: 0.9496274, a: 0.84 }, refraction: 1.0 }
+  DrawText "Plain" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } 14
+button, held
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: -2.0, y: -2.0 }, size: Size { width: 124.0, height: 44.0 } }, corner_radius: 13.200001, blur_radius: 2.52, tint: Color { r: 0.9639604, g: 0.9662349, b: 0.97078395, a: 0.96 }, refraction: 1.0 }
+  through Affine { xx: 1.0333333, xy: -0.0, yx: 0.0, yy: 1.0333333, dx: -2.0, dy: -0.66666603 }
+  DrawText "Plain" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } 14
+button, focused
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, blur_radius: 2.52, tint: Color { r: 0.9218627, g: 0.9257843, b: 0.9336274, a: 0.78 }, refraction: 1.0 }
+  DrawText "Plain" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } 14
+  StrokeRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, stroke_width: 2.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 1.0 } }
+icon, at rest
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, blur_radius: 2.52, tint: Color { r: 0.9218627, g: 0.9257843, b: 0.9336274, a: 0.78 }, refraction: 1.0 }
+  DrawIcon { rect: Rect { origin: Point { x: 52.0, y: 12.0 }, size: Size { width: 16.0, height: 16.0 } }, icon: Settings, style: IconStyle { fill: Outline, stroke_width_milli: 1500, notch: Notch { left: 0, middle: 0, radius: 0 } }, color: Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } }
+icon, hovered
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, blur_radius: 2.52, tint: Color { r: 0.9378627, g: 0.94178426, b: 0.9496274, a: 0.84 }, refraction: 1.0 }
+  DrawIcon { rect: Rect { origin: Point { x: 52.0, y: 12.0 }, size: Size { width: 16.0, height: 16.0 } }, icon: Settings, style: IconStyle { fill: Outline, stroke_width_milli: 1500, notch: Notch { left: 0, middle: 0, radius: 0 } }, color: Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } }
+icon, held
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: -4.4, y: -4.4 }, size: Size { width: 128.8, height: 48.8 } }, corner_radius: 14.64, blur_radius: 2.52, tint: Color { r: 0.9639604, g: 0.9662349, b: 0.97078395, a: 0.96 }, refraction: 1.0 }
+  through Affine { xx: 1.0733334, xy: -0.0, yx: 0.0, yy: 1.0733334, dx: -4.4000015, dy: -1.4666672 }
+  DrawIcon { rect: Rect { origin: Point { x: 52.0, y: 12.0 }, size: Size { width: 16.0, height: 16.0 } }, icon: Settings, style: IconStyle { fill: Outline, stroke_width_milli: 1500, notch: Notch { left: 0, middle: 0, radius: 0 } }, color: Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } }
+icon, focused
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, blur_radius: 2.52, tint: Color { r: 0.9218627, g: 0.9257843, b: 0.9336274, a: 0.78 }, refraction: 1.0 }
+  DrawIcon { rect: Rect { origin: Point { x: 52.0, y: 12.0 }, size: Size { width: 16.0, height: 16.0 } }, icon: Settings, style: IconStyle { fill: Outline, stroke_width_milli: 1500, notch: Notch { left: 0, middle: 0, radius: 0 } }, color: Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } }
+  StrokeRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, stroke_width: 2.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 1.0 } }
+colored, at rest
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, offset: Offset { dx: 0.0, dy: 1.0 }, blur_radius: 4.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.040000003 } }
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, color: Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 } }
+  StrokeRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, stroke_width: 1.0, color: Color { r: 0.84313726, g: 0.8509804, b: 0.87058824, a: 0.7 } }
+  DrawText "Red" Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } 20
+colored, hovered
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, offset: Offset { dx: 0.0, dy: 1.0 }, blur_radius: 4.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.040000003 } }
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, color: Color { r: 0.965, g: 0.0, b: 0.0, a: 1.0 } }
+  StrokeRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, stroke_width: 1.0, color: Color { r: 0.80313724, g: 0.8109804, b: 0.8305882, a: 0.7 } }
+  DrawText "Red" Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } 20
+colored, held
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: -2.0, y: -2.0 }, size: Size { width: 124.0, height: 44.0 } }, corner_radius: 13.200001, offset: Offset { dx: 0.0, dy: 1.0 }, blur_radius: 4.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.014 } }
+  FillRoundedRect { rect: Rect { origin: Point { x: -2.0, y: -2.0 }, size: Size { width: 124.0, height: 44.0 } }, corner_radius: 12.0, color: Color { r: 0.97235, g: 0.21, b: 0.21, a: 1.0 } }
+  StrokeRoundedRect { rect: Rect { origin: Point { x: -2.0, y: -2.0 }, size: Size { width: 124.0, height: 44.0 } }, corner_radius: 12.0, stroke_width: 1.0, color: Color { r: 0.7631373, g: 0.7709804, b: 0.79058826, a: 0.7 } }
+  through Affine { xx: 1.0333333, xy: -0.0, yx: 0.0, yy: 1.0333333, dx: -2.0, dy: -0.66666603 }
+  DrawText "Red" Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } 20
+colored, focused
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, offset: Offset { dx: 0.0, dy: 1.0 }, blur_radius: 4.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.040000003 } }
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, color: Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 } }
+  StrokeRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, stroke_width: 1.0, color: Color { r: 0.84313726, g: 0.8509804, b: 0.87058824, a: 0.7 } }
+  DrawText "Red" Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } 20
+  StrokeRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, stroke_width: 2.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 1.0 } }
+header, at rest
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }
+  DrawText "Header" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } 14
+header, hovered
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, color: Color { r: 0.23529412, g: 0.23529412, b: 0.2627451, a: 0.12 } }
+  DrawText "Header" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } 14
+header, held
+  FillRoundedRect { rect: Rect { origin: Point { x: -2.0, y: -2.0 }, size: Size { width: 124.0, height: 44.0 } }, corner_radius: 13.200001, color: Color { r: 0.23529412, g: 0.23529412, b: 0.2627451, a: 0.2 } }
+  through Affine { xx: 1.0333333, xy: -0.0, yx: 0.0, yy: 1.0333333, dx: -2.0, dy: -0.66666603 }
+  DrawText "Header" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } 14
+header, focused
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 } }
+  DrawText "Header" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 1.0 } 14
+  StrokeRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, stroke_width: 2.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 1.0 } }
+disabled, at rest
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, blur_radius: 2.52, tint: Color { r: 0.9218627, g: 0.9257843, b: 0.9336274, a: 0.429 }, refraction: 1.0 }
+  DrawText "Plain" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 0.45 } 14
+disabled, hovered
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, blur_radius: 2.52, tint: Color { r: 0.9218627, g: 0.9257843, b: 0.9336274, a: 0.429 }, refraction: 1.0 }
+  DrawText "Plain" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 0.45 } 14
+disabled, held
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, blur_radius: 2.52, tint: Color { r: 0.9218627, g: 0.9257843, b: 0.9336274, a: 0.429 }, refraction: 1.0 }
+  DrawText "Plain" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 0.45 } 14
+disabled, focused
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, blur_radius: 2.52, tint: Color { r: 0.9218627, g: 0.9257843, b: 0.9336274, a: 0.429 }, refraction: 1.0 }
+  DrawText "Plain" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 0.45 } 14
+disabled, colored, at rest
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, color: Color { r: 1.0, g: 0.0, b: 0.0, a: 0.55 } }
+  StrokeRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, stroke_width: 1.0, color: Color { r: 0.84313726, g: 0.8509804, b: 0.87058824, a: 0.385 } }
+  DrawText "Red" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 0.45 } 14
+disabled, colored, hovered
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, color: Color { r: 1.0, g: 0.0, b: 0.0, a: 0.55 } }
+  StrokeRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, stroke_width: 1.0, color: Color { r: 0.84313726, g: 0.8509804, b: 0.87058824, a: 0.385 } }
+  DrawText "Red" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 0.45 } 14
+disabled, colored, held
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, color: Color { r: 1.0, g: 0.0, b: 0.0, a: 0.55 } }
+  StrokeRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, stroke_width: 1.0, color: Color { r: 0.84313726, g: 0.8509804, b: 0.87058824, a: 0.385 } }
+  DrawText "Red" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 0.45 } 14
+disabled, colored, focused
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, color: Color { r: 1.0, g: 0.0, b: 0.0, a: 0.55 } }
+  StrokeRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 0.0 }, size: Size { width: 120.0, height: 40.0 } }, corner_radius: 12.0, stroke_width: 1.0, color: Color { r: 0.84313726, g: 0.8509804, b: 0.87058824, a: 0.385 } }
+  DrawText "Red" Color { r: 0.13725491, g: 0.14509805, b: 0.16470589, a: 0.45 } 14
+off, at rest
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.86784315, g: 0.87215686, b: 0.8811765, a: 1.0 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 1.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 8.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 1.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 7.0, blur_radius: 0.84000003, tint: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.72 }, refraction: 1.0 }
+off, hovered
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.88584316, g: 0.89015687, b: 0.8991765, a: 1.0 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 1.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 8.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 1.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 7.0, blur_radius: 0.84000003, tint: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.72 }, refraction: 1.0 }
+off, held
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.8328431, g: 0.83715683, b: 0.84617645, a: 1.0 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: -4.0, y: -1.0 }, size: Size { width: 31.0, height: 22.0 } }, corner_radius: 11.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: -4.0, y: -1.0 }, size: Size { width: 31.0, height: 22.0 } }, corner_radius: 11.0, blur_radius: 0.84000003, tint: Color { r: 0.965, g: 0.965, b: 0.965, a: 0.72 }, refraction: 1.0 }
+off, focused
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.86784315, g: 0.87215686, b: 0.8811765, a: 1.0 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 1.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 8.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 1.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 7.0, blur_radius: 0.84000003, tint: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.72 }, refraction: 1.0 }
+  StrokeRoundedRect { rect: Rect { origin: Point { x: -3.0, y: -1.0 }, size: Size { width: 42.0, height: 22.0 } }, corner_radius: 11.0, stroke_width: 2.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 1.0 } }
+on, at rest
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 1.0 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 8.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 7.0, blur_radius: 0.84000003, tint: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.72 }, refraction: 1.0 }
+on, hovered
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.79054904, g: 0.19447058, b: 0.2532941, a: 1.0 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 8.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 7.0, blur_radius: 0.84000003, tint: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.72 }, refraction: 1.0 }
+on, held
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.737549, g: 0.1414706, b: 0.20029412, a: 1.0 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 9.0, y: -1.0 }, size: Size { width: 31.0, height: 22.0 } }, corner_radius: 11.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 9.0, y: -1.0 }, size: Size { width: 31.0, height: 22.0 } }, corner_radius: 11.0, blur_radius: 0.84000003, tint: Color { r: 0.965, g: 0.965, b: 0.965, a: 0.72 }, refraction: 1.0 }
+on, focused
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 1.0 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 8.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 7.0, blur_radius: 0.84000003, tint: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.72 }, refraction: 1.0 }
+  StrokeRoundedRect { rect: Rect { origin: Point { x: -3.0, y: -1.0 }, size: Size { width: 42.0, height: 22.0 } }, corner_radius: 11.0, stroke_width: 2.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 1.0 } }
+on, disabled, at rest
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 0.4 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 8.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 7.0, blur_radius: 0.84000003, tint: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.72 }, refraction: 1.0 }
+on, disabled, hovered
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 0.4 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 8.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 7.0, blur_radius: 0.84000003, tint: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.72 }, refraction: 1.0 }
+on, disabled, held
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 0.4 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 8.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 7.0, blur_radius: 0.84000003, tint: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.72 }, refraction: 1.0 }
+on, disabled, focused
+  FillRoundedRect { rect: Rect { origin: Point { x: 0.0, y: 2.0 }, size: Size { width: 36.0, height: 16.0 } }, corner_radius: 8.0, color: Color { r: 0.77254903, g: 0.1764706, b: 0.23529412, a: 0.4 } }
+  DrawRoundedRectShadow { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 8.0, offset: Offset { dx: 0.0, dy: 0.5 }, blur_radius: 2.0, spread_radius: 0.0, color: Color { r: 0.0, g: 0.0, b: 0.0, a: 0.035 } }
+  BackdropFilterRoundedRect { rect: Rect { origin: Point { x: 14.0, y: 3.0 }, size: Size { width: 21.0, height: 14.0 } }, corner_radius: 7.0, blur_radius: 0.84000003, tint: Color { r: 1.0, g: 1.0, b: 1.0, a: 0.72 }, refraction: 1.0 }

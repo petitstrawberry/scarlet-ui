@@ -924,6 +924,118 @@ impl MovableSquare {
     }
 }
 
+/// The colors of the controls with a style of their own: one to put white on,
+/// and one for text and lines. A disabled one fades its colors: the page stays
+/// one kept picture, which `.opacity` would split.
+fn violet() -> (Color, Color) {
+    let fill = AdaptiveColor::new(Color::rgb(98, 84, 222), Color::rgb(112, 98, 238));
+    let ink = AdaptiveColor::new(Color::rgb(98, 84, 222), Color::rgb(178, 169, 255));
+    (fill.current(), ink.current())
+}
+
+/// Flat buttons that grow a little under the pointer and sink when pressed.
+#[derive(Clone, Copy, PartialEq)]
+enum FlatButton {
+    /// For what most people want to do.
+    Filled,
+    Tinted,
+}
+
+impl ButtonStyle for FlatButton {
+    fn body(&self, button: ButtonStyleConfig) -> Box<dyn View> {
+        let (violet, light) = violet();
+        let shown = if button.enabled { 1.0 } else { 0.45 };
+        let level = match (button.pressed, button.hovered) {
+            (true, _) => 2.0,
+            (_, true) => 1.0,
+            _ => 0.0,
+        };
+        let (fill, ink) = match self {
+            Self::Filled => (
+                violet
+                    .interpolate(&Color::BLACK, 0.09 * level)
+                    .with_opacity(shown),
+                Color::WHITE.with_opacity(shown),
+            ),
+            Self::Tinted => (
+                light.with_opacity((0.13 + 0.08 * level) * shown),
+                light.with_opacity(shown),
+            ),
+        };
+        let scale = [1.0, 1.03, 0.95][level as usize];
+        let ring = if button.focus_ring {
+            light
+        } else {
+            Color::TRANSPARENT
+        };
+        Box::new(
+            button
+                .label
+                .color(ink)
+                .padding_insets(EdgeInsets::new(16.0, 8.0, 16.0, 8.0))
+                .background(fill)
+                .clip_radius(12.0)
+                .padding(4.0)
+                .border_rounded(ring, 2.0, 16.0)
+                .scale_effect(scale)
+                .animation(Animation::spring(Duration::from_millis(260), 0.65), level),
+        )
+    }
+}
+
+/// A switch whose thumb has a check mark while it is on, and gets longer while
+/// it is held.
+#[derive(Clone, Copy, PartialEq)]
+struct CheckSwitch;
+
+impl ToggleStyle for CheckSwitch {
+    fn body(&self, toggle: ToggleStyleConfig) -> Box<dyn View> {
+        const THUMB: f32 = 20.0;
+        const WAY: f32 = 20.0;
+        let (violet, light) = violet();
+        let shown = if toggle.enabled { 1.0 } else { 0.45 };
+        let shade = if toggle.hovered { 0.08 } else { 0.0 };
+        let track = if toggle.is_on {
+            violet.interpolate(&Color::BLACK, shade).with_opacity(shown)
+        } else {
+            let gray = ColorPalette::current().text_primary();
+            gray.with_opacity((0.2 + shade) * shown)
+        };
+        let ring = if toggle.focus_ring {
+            light
+        } else {
+            Color::TRANSPARENT
+        };
+        // It gets longer towards the middle.
+        let longer = if toggle.pressed { 5.0 } else { 0.0 };
+        let before = if toggle.is_on { WAY - longer } else { 0.0 };
+        let mark = IconView::new(Icon::Check)
+            .weight(IconWeight::Bold)
+            .color(violet.with_opacity(shown))
+            .padding(3.0)
+            .scale_effect(if toggle.is_on { 1.0 } else { 0.0 });
+        let thumb = mark
+            .frame(THUMB + longer, THUMB)
+            .background(Color::WHITE.with_opacity(shown))
+            .clip_radius(THUMB / 2.0)
+            .offset(before, 0.0);
+        Box::new(
+            hstack![thumb, Spacer::new()]
+                .spacing(0.0)
+                .frame(THUMB + WAY, THUMB)
+                .padding(4.0)
+                .background(track)
+                .clip_radius(THUMB / 2.0 + 4.0)
+                .padding(4.0)
+                .border_rounded(ring, 2.0, THUMB / 2.0 + 8.0)
+                .animation(
+                    Animation::spring(Duration::from_millis(320), 0.75),
+                    (toggle.is_on, toggle.pressed, toggle.hovered),
+                ),
+        )
+    }
+}
+
 /// A control of which only the look is written here. A double click brings it
 /// back to 0 dB.
 #[derive(View, Clone)]
@@ -1468,6 +1580,7 @@ pub(crate) struct WidgetFactory {
     page_width: State<f32>,
     slider_value: State<f32>,
     level: State<f32>,
+    check_switch: State<bool>,
     toggle_on: State<bool>,
     toggle_off: State<bool>,
     sheet_shown: State<bool>,
@@ -1525,6 +1638,7 @@ impl WidgetFactory {
             page_width: State::new(scarlet_ui::state::generate_state_id(), 500.0),
             slider_value: State::new(StateId::new(20), 0.42),
             level: State::new(StateId::new(129), -12.0),
+            check_switch: State::new(StateId::new(130), true),
             toggle_on: State::new(StateId::new(21), true),
             toggle_off: State::new(StateId::new(33), false),
             sheet_shown: State::new(StateId::new(36), false),
@@ -1944,6 +2058,35 @@ impl WidgetFactory {
             enabled,
         };
         hstack![knob(true), knob(false)].spacing(16.0)
+    }
+
+    fn styled_buttons(&self) -> impl View + Clone + use<> {
+        hstack![
+            Button::new("Play")
+                .icon(Icon::PlayerPlay)
+                .icon_size(IconSize::Small)
+                .icon_style(IconStyle::filled())
+                .button_style(FlatButton::Filled),
+            hstack![Button::new("Shuffle"), Button::new("Save").enabled(false)]
+                .spacing(2.0)
+                .button_style(FlatButton::Tinted),
+        ]
+        .spacing(2.0)
+        // Room for the focus ring stands out to the left.
+        .offset(-4.0, 0.0)
+    }
+
+    fn styled_toggles(&self) -> impl View + Clone + use<> {
+        let toggle = Toggle::new(self.check_switch.clone());
+        hstack![
+            toggle.clone().accessibility_label("Own style"),
+            toggle
+                .enabled(false)
+                .accessibility_label("Own style, disabled"),
+        ]
+        .spacing(8.0)
+        .offset(-4.0, 0.0)
+        .toggle_style(CheckSwitch)
     }
 
     fn badges(&self) -> impl View + Clone + use<> {
@@ -2373,6 +2516,8 @@ impl WidgetFactory {
             self.row_top("Gauge", self.gauges()),
             self.row("Badge", self.badges()),
             self.row("Custom knob", self.knobs()),
+            self.row("Custom button", self.styled_buttons()),
+            self.row("Custom toggle", self.styled_toggles()),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
@@ -3674,6 +3819,8 @@ mod tests {
                         "ProgressView",
                         "Gauge",
                         "Badge",
+                        "Custom button",
+                        "Custom toggle",
                     ],
                 ),
                 (

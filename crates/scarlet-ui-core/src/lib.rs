@@ -194,6 +194,10 @@ pub use views::{
 };
 pub use views::{Anchor, PreferenceKey};
 pub use views::{
+    AutomaticButtonStyle, AutomaticToggleStyle, ButtonLabel, ButtonStyle, ButtonStyleConfig,
+    StandardButton, StandardToggle, ToggleStyle, ToggleStyleConfig,
+};
+pub use views::{
     Button, ChromeStyle, ElevationRole, FlowStack, GeometryReader, GlassMaterial, HStack,
     LazyVStack, Rectangle, Spacer, SplitAxis, SplitAxisPolicy, SplitView, Surface, SurfaceRole,
     SurfaceStyle, Text, TextField, TextStyle, TextTone, VStack, Window, WindowContentLayout,
@@ -294,6 +298,10 @@ pub mod prelude {
     };
     pub use crate::views::{Anchor, PreferenceKey};
     pub use crate::views::{
+        AutomaticButtonStyle, AutomaticToggleStyle, ButtonStyle, ButtonStyleConfig, ToggleStyle,
+        ToggleStyleConfig,
+    };
+    pub use crate::views::{
         Badge, BitmapImage, CanvasView, ContentShell, Divider, DividerOrientation, Drawing,
         GridView, HeaderBar, HorizontalSizeClass, IconView, Image, ImageFit, ImageSource, ListView,
         ProgressView, ScrollAxis, ScrollView, ScrollWheelDirection, ScrollbarVisibility, Select,
@@ -332,3 +340,8 @@ pub mod prelude {
     // Declarative macros (vstack!, hstack!, zstack!, scenes!) can be imported as:
     // use scarlet_ui::{vstack, hstack, zstack, scenes};
 }
+
+/// The examples of this page are tested like those in the code.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/CUSTOM_CONTROLS.md")]
+struct CustomControls;
