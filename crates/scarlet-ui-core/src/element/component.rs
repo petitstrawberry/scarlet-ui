@@ -457,6 +457,14 @@ impl<V: View + Clone> Element for ComponentElement<V> {
         self.children().iter().any(|child| child.holds_select())
     }
 
+    fn holds_preference_readers(&self) -> bool {
+        (self.children().iter()).any(|child| child.holds_preference_readers())
+    }
+
+    fn holds_preference_writers(&self) -> bool {
+        (self.children().iter()).any(|child| child.holds_preference_writers())
+    }
+
     fn takes_viewport_hint(&self) -> bool {
         (self.children().iter()).any(|child| child.takes_viewport_hint())
     }

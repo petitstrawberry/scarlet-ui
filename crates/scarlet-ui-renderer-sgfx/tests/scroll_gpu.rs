@@ -131,7 +131,7 @@ fn a_list_looks_the_same_after_any_frames_before() {
     let Some(context) = context() else {
         return;
     };
-    for scale in [1000, 2000] {
+    for scale in [1000, 2000, 1250, 1500, 1750] {
         let mut random = Random(scale);
         let mut target = Target::new(&context, scale);
         let mut rows = (0..ROWS).map(|i| row(i, 0)).collect::<Vec<_>>();
@@ -243,4 +243,133 @@ fn a_short_layer_shows_nothing_of_what_its_texture_held_before() {
         .filter(|(used, fresh)| used != fresh)
         .count();
     assert_eq!(wrong, 0, "pixels of earlier pages are left");
+}
+
+#[test]
+fn a_page_looks_the_same_with_and_without_tiles_at_each_pixel() {
+    let Some(context) = context() else {
+        return;
+    };
+    let page = |height: f32, glass: bool| {
+        let mut paint = PaintContext::new();
+        // Glass on something opaque can be in tiles.
+        let ground = Rect::from_xywh(0., 0., SIDE as f32, 60. * height);
+        paint.fill_rect(ground, Color::rgb(0.95, 1., 0.9));
+        for index in 0..60 {
+            let origin = Point::new(0., index as f32 * height);
+            paint.draw_display_list(origin, row(index, 0));
+        }
+        if glass {
+            let rect = Rect::from_xywh(60.25, 200.5, 200., 60.);
+            paint.backdrop_filter_rounded_rect(rect, 12., 6., Color::WHITE.with_opacity(0.3));
+        }
+        paint
+    };
+    for (scale, glass) in [
+        (1000, false),
+        (2000, false),
+        (2000, true),
+        (3000, true),
+        (1250, false),
+        (1250, true),
+        (1500, false),
+        (1500, true),
+        (1750, false),
+        (1750, true),
+    ] {
+        let mut target = Target::new(&context, scale);
+        // At 1x and 2x also at fractions of a pixel.
+        let height = if scale == 3000 { ROW } else { ROW + 0.25 };
+        let bounds = Rect::from_xywh(0., 0., SIDE as f32, 60. * height);
+        let list = page(height, glass).into_cached_layer(bounds);
+        assert!(list.raster_cache_bounds().is_some());
+        // The later steps are even, so that the next tiles are drawn ahead.
+        for pixels in [0, 1, 2, 3, 35, 120, 200, 280, 360, 440, 520, 1500] {
+            let origin = Point::new(0., -(pixels as f32) * 1000. / scale as f32);
+            let worst = |a: &[u8], b: &[u8]| (a.iter().zip(b)).map(|(a, b)| a.abs_diff(*b)).max();
+            let mut tiles = PaintContext::new();
+            tiles.draw_display_list(origin, list.clone());
+            let used = target.draw(&tiles);
+            let fresh = Target::new(&context, scale).draw(&tiles);
+            let worst_used = worst(&used, &fresh);
+            assert!(
+                worst_used <= Some(2),
+                "{worst_used:?} at {pixels} of {scale}"
+            );
+            let mut flat = PaintContext::new();
+            flat.draw_display_list(origin, page(height, glass).into_display_list());
+            let flat = Target::new(&context, scale).draw(&flat);
+            let worst_flat = worst(&used, &flat);
+            // Blurred in a tile, colors are rounded once more.
+            let limit = if glass { 12 } else { 3 };
+            assert!(
+                worst_flat <= Some(limit),
+                "{worst_flat:?} at {pixels} of {scale}, {glass}"
+            );
+        }
+    }
+}
+
+#[test]
+fn what_is_halfway_between_pixels_moves_with_the_page() {
+    let Some(context) = context() else {
+        return;
+    };
+    // At 1.25 and 1.5, a whole distance from the origin can be on half a pixel.
+    let page = || {
+        let mut paint = PaintContext::new();
+        paint.fill_rect(
+            Rect::from_xywh(0., 0., 900., 900.),
+            Color::rgb(0.95, 1., 0.9),
+        );
+        for index in 0..60 {
+            let (x, y) = (index as f32 * 14., index as f32 * 15.);
+            for column in 0..3 {
+                let x = (x + column as f32 * 301.) % 860.;
+                let label = format!("Item {index}");
+                paint.draw_text(Point::new(x, y), &label, Color::BLACK, 13.);
+                paint.push_clip(Rect::from_xywh(x + 50., y + 1., 7., 11.));
+                paint.fill_rect(Rect::from_xywh(x, y, 90., 15.), Color::BLUE);
+                paint.pop_clip();
+                paint.draw_icon(
+                    Rect::from_xywh(x + 62., y + 1., 13., 13.),
+                    ALL_ICONS[20],
+                    IconStyle::default(),
+                    Color::RED,
+                );
+            }
+        }
+        paint
+    };
+    for scale in [1000, 1250, 1500, 1750, 2000] {
+        let mut target = Target::new(&context, scale);
+        let side = (SIDE * scale / 1000) as usize;
+        let list = page().into_cached_layer(Rect::from_xywh(0., 0., 900., 900.));
+        let mut first: Option<Vec<u8>> = None;
+        for pixels in [0usize, 1, 2, 3, 4, 5, 7, 61, 122, 183, 244] {
+            let by = -(pixels as f32) * 1000. / scale as f32;
+            let origin = Point::new(by, by);
+            let mut tiles = PaintContext::new();
+            tiles.draw_display_list(origin, list.clone());
+            let used = target.draw(&tiles);
+            let mut flat = PaintContext::new();
+            flat.draw_display_list(origin, page().into_display_list());
+            let flat = Target::new(&context, scale).draw(&flat);
+            let different = |a: &[u8], b: &[u8]| {
+                (a.iter().zip(b))
+                    .filter(|(a, b)| a.abs_diff(**b) > 3)
+                    .count()
+            };
+            assert_eq!(different(&used, &flat), 0, "tiles, {pixels} of {scale}");
+            // The same picture as in the beginning, but for where it is.
+            let first = first.get_or_insert_with(|| flat.clone());
+            for y in 0..side - pixels {
+                let row = |picture: &[u8], x: usize, y: usize| {
+                    picture[(y * side + x) * 4..][..(side - pixels) * 4].to_vec()
+                };
+                let (now, then) = (row(&flat, 0, y), row(first, pixels, y + pixels));
+                assert_eq!(different(&now, &then), 0, "line {y}, {pixels} of {scale}");
+            }
+        }
+    }
 }

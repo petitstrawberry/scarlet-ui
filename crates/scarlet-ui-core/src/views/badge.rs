@@ -5,13 +5,14 @@ use crate::element::{
     Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
-use crate::graphics::measure_text_sized;
 use crate::icon::IconStyle;
 use crate::renderer::PaintContext;
 use crate::state::Listenable;
 use crate::view::View;
 use crate::views::button::ButtonRenderObject;
 use crate::views::button_style::ButtonFace;
+use crate::views::controls::steady;
+use crate::views::preference::content_of;
 use crate::views::{IconView, style};
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};
@@ -135,7 +136,7 @@ impl Badge {
     pub(crate) fn size(&self) -> Size {
         let height = self.height();
         let width = if matches!(self.mark, Mark::Count(_)) {
-            let text = measure_text_sized(&self.text(), FONT_SIZE).0 as f32;
+            let text = steady::width(&self.text(), FONT_SIZE);
             (text + 2.0 * PADDING).max(height)
         } else {
             height
@@ -153,10 +154,10 @@ impl Badge {
         ctx.fill_rounded_rect(bounds, size.height / 2.0, self.color.current());
         if matches!(self.mark, Mark::Count(_)) {
             let text = self.text();
-            let width = measure_text_sized(&text, FONT_SIZE).0 as f32;
+            let width = steady::width(&text, FONT_SIZE);
             let y = bounds.top() + style::control_text_y(HEIGHT, FONT_SIZE);
             let x = left + (size.width - width) / 2.0;
-            ctx.draw_text(Point::new(x, y), text, Color::WHITE, FONT_SIZE);
+            steady::draw(ctx, Point::new(x, y), &text, Color::WHITE, FONT_SIZE);
         }
     }
 
@@ -285,6 +286,10 @@ fn corner_radius(mut view: &dyn Element) -> f32 {
         }) {
             let bounds = Rect::new(Point::ZERO, size);
             return style::radius_for(bounds, style::metrics().control_radius);
+        }
+        if let Some(content) = content_of(view) {
+            view = content;
+            continue;
         }
         match view.children() {
             [child] if child.bounds().size == size => view = child.as_ref(),

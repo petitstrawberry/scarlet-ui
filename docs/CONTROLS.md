@@ -152,6 +152,22 @@ something is going on when it is not known for how long; `ProgressView` is for w
 is. To tell about something that has happened, see
 [toasts](SHEETS_AND_ALERTS.md#toasts).
 
+## Text that changes
+
+The controls stay in place while their value changes. All digits in them have the same
+width. A `TimePicker` and a `DatePicker` have room for the widest time or day of their
+format, and a `Stepper` for the widest label in its range. Without a range, a `Stepper`
+only gets wider. A `frame` around a control still decides about its width.
+
+To find the widest text, a `TimeFormat`, a `CalendarFormat` or a `Stepper` calls your
+function with other values than the current one, so the function should do nothing but
+make the text.
+
+An open popover or menu stays where it is when the view it belongs to gets another
+size. It follows the view when that is scrolled or the window gets another size.
+
+For text of your own, see [text that changes](RICH_TEXT.md#text-that-changes).
+
 ## Gauges
 
 A `Gauge` shows where a value is within a range, such as how full a disk is. It takes no

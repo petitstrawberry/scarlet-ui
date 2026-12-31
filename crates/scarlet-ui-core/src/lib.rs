@@ -192,6 +192,7 @@ pub use views::{
     TabPane, TabStyle, TabView, Table, TableColumn, TableSort, Toast, ToastTone, Toggle, TreeView,
     VectorImageData, VectorTriangle, VerticalSizeClass, WindowSizeClass,
 };
+pub use views::{Anchor, PreferenceKey};
 pub use views::{
     AutomaticButtonStyle, AutomaticToggleStyle, ButtonLabel, ButtonStyle, ButtonStyleConfig,
     StandardButton, StandardToggle, ToggleStyle, ToggleStyleConfig,
@@ -295,6 +296,7 @@ pub mod prelude {
         Alert, AlertButton, ImagePhase, Markdown, MarkdownView, RichText, TextAlignment, TextSpan,
         Toast, ToastTone,
     };
+    pub use crate::views::{Anchor, PreferenceKey};
     pub use crate::views::{
         AutomaticButtonStyle, AutomaticToggleStyle, ButtonStyle, ButtonStyleConfig, ToggleStyle,
         ToggleStyleConfig,

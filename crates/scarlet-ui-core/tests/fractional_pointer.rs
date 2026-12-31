@@ -70,8 +70,9 @@ fn a_slow_touchpad_moves_a_scroll_view_and_what_is_below_the_pointer() {
         pipeline.render_for_present().unwrap();
     }
     places.take();
+    // The content is on whole pixels, but the parts have added up.
     move_to(&mut pipeline, 10.5, 20.5);
-    assert_eq!(places.borrow().last(), Some(&(10.5, 21.75)));
+    assert_eq!(places.borrow().last(), Some(&(10.5, 21.5)));
 }
 
 #[test]

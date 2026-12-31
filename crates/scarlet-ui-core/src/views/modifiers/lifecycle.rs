@@ -156,11 +156,15 @@ impl<V: View + Clone, T: PartialEq + Clone + 'static> View for OnChangeOf<V, T> 
 }
 
 /// What an [`Observer`] does as its view comes and goes.
-trait Observes: 'static {
+pub(crate) trait Observes: 'static {
     /// After each layout.
     fn laid_out(&mut self) {}
     /// After the view was removed for good.
     fn removed(&mut self) {}
+    /// Whether the view can have content outside of its bounds.
+    fn reaches_outside(&self) -> bool {
+        false
+    }
 }
 
 struct Appearance {
@@ -242,13 +246,13 @@ struct Last<T>(T);
 impl<T: 'static> Observes for Last<T> {}
 
 /// Lays out like the view inside and leaves input and drawing to it.
-struct Observer<O> {
-    observes: O,
+pub(crate) struct Observer<O> {
+    pub observes: O,
     size: Size,
 }
 
 impl<O> Observer<O> {
-    fn new(observes: O) -> Self {
+    pub fn new(observes: O) -> Self {
         Self {
             observes,
             size: Size::ZERO,
@@ -257,6 +261,10 @@ impl<O> Observer<O> {
 }
 
 impl<O: Observes> ElementRenderObject for Observer<O> {
+    fn presentation_affects_subtree_bounds(&self) -> bool {
+        self.observes.reaches_outside()
+    }
+
     fn depends_only_on_children(&self) -> bool {
         true
     }

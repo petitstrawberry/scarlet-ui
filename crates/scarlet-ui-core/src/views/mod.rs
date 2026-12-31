@@ -37,6 +37,7 @@ pub(crate) mod motion;
 pub mod navigation;
 mod number_field;
 mod optional;
+pub(crate) mod preference;
 mod press;
 mod progress;
 mod reaction;
@@ -114,6 +115,7 @@ pub use navigation::{
     NavigationView,
 };
 pub use number_field::NumberField;
+pub use preference::{Anchor, AnchorPreference, Preference, PreferenceKey, PreferenceReader};
 pub use progress::{ProgressView, ProgressViewRenderObject};
 pub use rectangle::{Rectangle, RectangleRenderObject};
 pub use refresh::Refreshable;
