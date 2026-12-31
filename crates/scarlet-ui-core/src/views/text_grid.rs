@@ -17,6 +17,8 @@ use crate::renderer::PaintContext;
 use crate::state::State;
 use crate::view::View;
 
+use super::text_grid_boxdraw::{self, CellPixels};
+
 #[cfg(test)]
 #[path = "text_grid_tests.rs"]
 mod tests;
@@ -435,6 +437,11 @@ impl TextGridCursor {
 }
 
 /// Fixed-cell text grid view.
+///
+/// Each character begins at the left edge of its cell, and what is wider or
+/// narrower than the cell stays as it is. Choose a cell as wide as the letters
+/// of the font. Box-drawing characters and block elements are drawn without a
+/// font and fill their cells, so that they join.
 #[derive(Clone)]
 pub struct TextGrid {
     buffer: State<TextGridBuffer>,
@@ -610,8 +617,15 @@ pub struct TextGridRenderObject {
     cursor_color: Color,
     size: Size,
     buffer: Option<Buffer>,
-    full_repaint: bool,
-    dirty_cells: Vec<usize>,
+}
+
+/// What is the same for the characters of all cells in one paint.
+#[derive(Clone, Copy)]
+struct CellMetrics {
+    text_top: f32,
+    /// How thick light lines are, in output pixels.
+    stroke: i32,
+    scale: f32,
 }
 
 impl TextGridRenderObject {
@@ -652,128 +666,21 @@ impl TextGridRenderObject {
             cursor_color,
             size: Size::ZERO,
             buffer: None,
-            full_repaint: true,
-            dirty_cells: Vec::new(),
         }
     }
 
-    fn mark_cursor_dirty(&mut self, cursor: Option<TextGridCursor>) {
-        let Some(cursor) = cursor else {
-            return;
-        };
-        if !cursor.visible {
-            return;
-        }
-        if let Some(index) = self.grid.index(cursor.column, cursor.row) {
-            self.dirty_cells.push(index);
-        }
-    }
-
-    fn text_y_offset(&self) -> f32 {
+    fn cell_metrics(&self) -> CellMetrics {
         let line_height = match &self.font_stack {
             Some(font) => graphics::line_height_sized_with_font_stack(self.font_size, font),
             None => graphics::line_height_sized(self.font_size),
         };
-        ((self.cell_height - line_height as f32) / 2.0).max(0.0)
-    }
-
-    fn repaint_cell(&self, canvas: &mut graphics::Canvas<'_>, index: usize, background_only: bool) {
-        let columns = self.grid.columns();
-        if columns == 0 {
-            return;
-        }
-
-        let column = index % columns;
-        let row = index / columns;
-        let x = libm::floorf(column as f32 * self.cell_width) as i32;
-        let y = libm::floorf(row as f32 * self.cell_height) as i32;
-        if x >= canvas.width() as i32 || y >= canvas.height() as i32 {
-            return;
-        }
-
-        let Some(cell) = self.grid.cells().get(index).copied() else {
-            return;
-        };
-        if cell.ch == '\0' {
-            return;
-        }
-
-        let cell_span =
-            text_grid_cell_width(cell.ch).min(self.grid.columns().saturating_sub(column).max(1));
-        let w = libm::ceilf(self.cell_width * cell_span as f32) as u32;
-        let h = libm::ceilf(self.cell_height) as u32;
-        let (mut foreground, background) = if cell.inverse {
-            (cell.background, cell.foreground)
-        } else {
-            (cell.foreground, cell.background)
-        };
-        if cell.faint {
-            foreground = dim_color(foreground);
-        }
-
-        if background_only {
-            canvas.fill_rect(x, y, w, h, background);
-            return;
-        }
-
-        if cell.ch != ' ' && cell.ch != '\0' {
-            let mut encoded = [0u8; 4];
-            let text = cell.ch.encode_utf8(&mut encoded);
-            let baseline_adjust = self.text_y_offset();
-            if let Some(font_stack) = &self.font_stack {
-                canvas.draw_text_sized_with_font_stack(
-                    x,
-                    y + libm::floorf(baseline_adjust) as i32,
-                    text,
-                    foreground,
-                    self.font_size,
-                    font_stack,
-                );
-            } else {
-                canvas.draw_text_sized(
-                    x,
-                    y + libm::floorf(baseline_adjust) as i32,
-                    text,
-                    foreground,
-                    self.font_size,
-                );
-            }
-            if cell.bold {
-                if let Some(font_stack) = &self.font_stack {
-                    canvas.draw_text_sized_with_font_stack(
-                        x + 1,
-                        y + libm::floorf(baseline_adjust) as i32,
-                        text,
-                        foreground,
-                        self.font_size,
-                        font_stack,
-                    );
-                } else {
-                    canvas.draw_text_sized(
-                        x + 1,
-                        y + libm::floorf(baseline_adjust) as i32,
-                        text,
-                        foreground,
-                        self.font_size,
-                    );
-                }
-            }
-        }
-        let line_thickness = (libm::ceilf(self.font_size / 12.0) as u32).max(1);
-        if cell.underline {
-            let underline_thickness = line_thickness.max(cell.underline_thickness as u32);
-            let line_y = y + h.saturating_sub(underline_thickness).saturating_sub(1) as i32;
-            canvas.fill_rect(
-                x,
-                line_y.max(y),
-                w,
-                underline_thickness,
-                cell.underline_color.unwrap_or(foreground),
-            );
-        }
-        if cell.strikethrough {
-            let line_y = y + (h / 2) as i32;
-            canvas.fill_rect(x, line_y, w, line_thickness, foreground);
+        let text_top = libm::floorf((self.cell_height - line_height as f32) / 2.0).max(0.0);
+        let scale = graphics::current_scale_milli() as f32 / 1000.0;
+        let side = self.cell_width.min(self.cell_height);
+        CellMetrics {
+            text_top,
+            stroke: libm::roundf(side * scale / 8.0).max(1.0) as i32,
+            scale,
         }
     }
 
@@ -783,25 +690,6 @@ impl TextGridRenderObject {
 
     fn grid_pixel_height(&self) -> u32 {
         libm::ceilf(self.grid.rows() as f32 * self.cell_height).max(0.0) as u32
-    }
-
-    fn repaint_remainder(&self, canvas: &mut graphics::Canvas<'_>, width: u32, height: u32) {
-        let background = self.background_color;
-        let grid_width = self.grid_pixel_width().min(width);
-        let grid_height = self.grid_pixel_height().min(height);
-
-        if grid_width < width {
-            canvas.fill_rect(grid_width as i32, 0, width - grid_width, height, background);
-        }
-        if grid_height < height {
-            canvas.fill_rect(
-                0,
-                grid_height as i32,
-                grid_width,
-                height - grid_height,
-                background,
-            );
-        }
     }
 
     fn visible_columns(&self, width: u32) -> usize {
@@ -814,37 +702,12 @@ impl TextGridRenderObject {
         rows.min(self.grid.rows())
     }
 
-    fn repaint_cursor(&self, canvas: &mut graphics::Canvas<'_>) {
-        let Some(cursor) = self.cursor else {
-            return;
-        };
-        if !cursor.visible || self.grid.index(cursor.column, cursor.row).is_none() {
-            return;
-        }
-
-        let x = libm::floorf(cursor.column as f32 * self.cell_width) as i32;
-        let y = libm::floorf(cursor.row as f32 * self.cell_height) as i32;
-        if x >= canvas.width() as i32 || y >= canvas.height() as i32 {
-            return;
-        }
-
-        let w = libm::ceilf(self.cell_width).max(1.0) as u32;
-        let h = libm::ceilf(self.cell_height).max(1.0) as u32;
-        let cursor_height = (h / 5).max(2);
-        canvas.fill_rect(
-            x,
-            y + h.saturating_sub(cursor_height) as i32,
-            w,
-            cursor_height,
-            self.cursor_color,
-        );
-    }
-
     fn paint_cell(
         &self,
         ctx: &mut PaintContext,
         origin: Point,
         index: usize,
+        metrics: CellMetrics,
         background_only: bool,
     ) {
         let columns = self.grid.columns();
@@ -892,27 +755,31 @@ impl TextGridRenderObject {
         }
 
         if cell.ch != ' ' && cell.ch != '\0' {
-            let drew_box = super::text_grid_boxdraw::paint_box_drawing_char(
-                ctx, origin, x, y, w, h, cell.ch, foreground,
-            );
-            if !drew_box {
+            if text_grid_boxdraw::is_drawn(cell.ch) {
+                // Each edge is rounded once, so that the next cell begins at it.
+                let edge = |origin: f32, index: usize, size: f32| {
+                    let logical = origin + libm::floorf(index as f32 * size);
+                    graphics::half_up(logical * metrics.scale) as i32
+                };
+                let pixels = CellPixels {
+                    left: edge(origin.x, column, self.cell_width),
+                    top: edge(origin.y, row, self.cell_height),
+                    right: edge(origin.x, column + cell_span, self.cell_width),
+                    bottom: edge(origin.y, row + 1, self.cell_height),
+                    stroke: metrics.stroke,
+                    scale: metrics.scale,
+                };
+                text_grid_boxdraw::paint_box_drawing_char(ctx, pixels, cell.ch, foreground);
+            } else {
                 let mut encoded = [0u8; 4];
-                let text = cell.ch.encode_utf8(&mut encoded);
-                let text = String::from(text);
-                let baseline_adjust = self.text_y_offset();
-                let text_origin = Point::new(
-                    origin.x + x as f32,
-                    origin.y + y as f32 + libm::floorf(baseline_adjust),
-                );
-                self.paint_text(ctx, text_origin, text.clone(), foreground);
+                let text = String::from(&*cell.ch.encode_utf8(&mut encoded));
+                let at = Point::new(origin.x + x as f32, origin.y + y as f32 + metrics.text_top);
+                let font = self.font_stack.as_ref();
                 if cell.bold {
-                    self.paint_text(
-                        ctx,
-                        Point::new(text_origin.x + 1.0, text_origin.y),
-                        text,
-                        foreground,
-                    );
+                    let shifted = Point::new(at.x + 1.0, at.y);
+                    self.paint_text(ctx, shifted, text.clone(), foreground, font);
                 }
+                self.paint_text(ctx, at, text, foreground, font);
             }
         }
 
@@ -964,9 +831,16 @@ impl TextGridRenderObject {
         }
     }
 
-    fn paint_text(&self, ctx: &mut PaintContext, origin: Point, text: String, color: Color) {
-        if let Some(font_stack) = &self.font_stack {
-            ctx.draw_text_with_font_stack(origin, text, color, self.font_size, font_stack.clone());
+    fn paint_text(
+        &self,
+        ctx: &mut PaintContext,
+        origin: Point,
+        text: String,
+        color: Color,
+        font: Option<&Arc<FontStack>>,
+    ) {
+        if let Some(font) = font {
+            ctx.draw_text_with_font_stack(origin, text, color, self.font_size, Arc::clone(font));
         } else {
             ctx.draw_text(origin, text, color, self.font_size);
         }
@@ -1069,7 +943,6 @@ impl ElementRenderObject for TextGridRenderObject {
         });
         if needs_resize {
             self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-            self.full_repaint = true;
         }
 
         self.size
@@ -1088,39 +961,15 @@ impl ElementRenderObject for TextGridRenderObject {
             return;
         };
 
-        let width = buffer.logical_width();
-        let height = buffer.logical_height();
-        {
-            let mut canvas = graphics::Canvas::for_buffer(&mut buffer);
-            if self.full_repaint {
-                canvas.fill_rect(0, 0, width, height, self.background_color);
-                let visible_columns = self.visible_columns(width);
-                let visible_rows = self.visible_rows(height);
-                let columns = self.grid.columns();
-                for background_only in [true, false] {
-                    for row in 0..visible_rows {
-                        let row_start = row.saturating_mul(columns);
-                        for column in 0..visible_columns {
-                            self.repaint_cell(&mut canvas, row_start + column, background_only);
-                        }
-                    }
-                }
-                self.full_repaint = false;
-                self.dirty_cells.clear();
-            } else {
-                let mut dirty_cells = core::mem::take(&mut self.dirty_cells);
-                dirty_cells.sort_unstable();
-                dirty_cells.dedup();
-                for background_only in [true, false] {
-                    for &index in &dirty_cells {
-                        self.repaint_cell(&mut canvas, index, background_only);
-                    }
-                }
-            }
-            self.repaint_remainder(&mut canvas, width, height);
-            self.repaint_cursor(&mut canvas);
-        }
-
+        let mut ctx = PaintContext::new();
+        self.paint(&mut ctx, Point::ZERO);
+        #[allow(deprecated)]
+        crate::renderer::CpuPaintRenderer::execute_into_buffer(
+            &mut buffer,
+            Color::CLEAR,
+            &ctx,
+            None,
+        );
         self.buffer = Some(buffer);
     }
 
@@ -1130,7 +979,6 @@ impl ElementRenderObject for TextGridRenderObject {
 
     fn clear_buffer(&mut self) {
         self.buffer = None;
-        self.full_repaint = true;
     }
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
@@ -1140,6 +988,7 @@ impl ElementRenderObject for TextGridRenderObject {
         let visible_columns = self.visible_columns(width);
         let visible_rows = self.visible_rows(height);
         let columns = self.grid.columns();
+        let metrics = self.cell_metrics();
         // At fractional output scales, adjacent background rectangles can
         // cover the same physical pixel. Paint them before any glyph ink so
         // the next cell cannot erase a descender or an antialiased edge.
@@ -1147,7 +996,7 @@ impl ElementRenderObject for TextGridRenderObject {
             for row in 0..visible_rows {
                 let row_start = row.saturating_mul(columns);
                 for column in 0..visible_columns {
-                    self.paint_cell(ctx, origin, row_start + column, background_only);
+                    self.paint_cell(ctx, origin, row_start + column, metrics, background_only);
                 }
             }
         }
@@ -1178,44 +1027,28 @@ impl ElementRenderObject for TextGridRenderObject {
             self.cell_width = text_grid.cell_width;
             self.cell_height = text_grid.cell_height;
             self.font_size = text_grid.font_size;
-            self.full_repaint = true;
             changed = true;
         }
         if font_stack_id(self.font_stack.as_deref())
             != font_stack_id(text_grid.font_stack.as_deref())
         {
             self.font_stack = text_grid.font_stack.clone();
-            self.full_repaint = true;
             changed = true;
         }
         if self.background_color != text_grid.background_color {
             self.background_color = text_grid.background_color;
-            self.full_repaint = true;
             changed = true;
         }
         if self.cursor_color != text_grid.cursor_color {
             self.cursor_color = text_grid.cursor_color;
-            self.mark_cursor_dirty(self.cursor);
             changed = true;
         }
         if self.cursor != text_grid.cursor {
-            self.mark_cursor_dirty(self.cursor);
-            self.mark_cursor_dirty(text_grid.cursor);
             self.cursor = text_grid.cursor;
             changed = true;
         }
 
-        if self.grid.columns() != new_grid.columns() || self.grid.rows() != new_grid.rows() {
-            self.grid = new_grid;
-            self.full_repaint = true;
-            changed = true;
-        } else if self.grid != new_grid {
-            let old_cells = self.grid.cells();
-            for (index, new_cell) in new_grid.cells().iter().enumerate() {
-                if old_cells.get(index) != Some(new_cell) {
-                    self.dirty_cells.push(index);
-                }
-            }
+        if self.grid != new_grid {
             self.grid = new_grid;
             changed = true;
         }
