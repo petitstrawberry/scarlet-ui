@@ -17,6 +17,7 @@ export default defineConfig({
         { label: 'Introduction', slug: '' },
         { label: 'Getting started', slug: 'getting-started' },
         { label: 'Try in your browser', slug: 'try' },
+        { label: 'Showcase', slug: 'showcase' },
         { label: 'Demos', items: [
           { label: 'Widget Factory', link: '/widget-factory/' },
           { label: 'Animation Lab', link: '/animation-lab/' },
