@@ -746,7 +746,7 @@ impl RenderingPipeline {
                 if select.set_popup_viewport(space.local_rect(viewport)) {
                     changed = true;
                     if legacy {
-                        crate::element::ElementRenderObject::render(select);
+                        crate::element::RenderObject::render(select);
                     }
                 }
             }
@@ -3386,7 +3386,7 @@ impl RenderingPipeline {
     }
 
     pub(crate) fn render_object_paint_bounds(
-        render_object: &dyn crate::element::ElementRenderObject,
+        render_object: &dyn crate::element::RenderObject,
         absolute_origin: Point,
     ) -> Rect {
         let mut bounds = Self::apply_paint_outsets(
@@ -5221,7 +5221,7 @@ mod tests {
         size: Size,
     }
 
-    impl crate::element::ElementRenderObject for PaintExtensionProbeRenderObject {
+    impl crate::element::RenderObject for PaintExtensionProbeRenderObject {
         fn layout(&mut self, constraints: LayoutConstraints) -> Size {
             self.size = constraints.constrain(Size::new(1.0, 1.0));
             self.size
@@ -5452,7 +5452,7 @@ mod tests {
         size: Size,
     }
 
-    impl crate::element::ElementRenderObject for PaintOnlyPatchRenderObject {
+    impl crate::element::RenderObject for PaintOnlyPatchRenderObject {
         fn layout(&mut self, _constraints: LayoutConstraints) -> Size {
             self.size = Size::new(40.0, 40.0);
             self.size

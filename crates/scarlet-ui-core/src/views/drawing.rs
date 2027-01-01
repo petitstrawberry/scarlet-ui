@@ -4,7 +4,7 @@
 //! which asks again only when the element is dirty, resized or recolored.
 
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Affine, EdgeInsets, Point, Size};
 use crate::renderer::PaintContext;
@@ -238,7 +238,7 @@ impl DrawingRenderObject {
     }
 }
 
-impl ElementRenderObject for DrawingRenderObject {
+impl RenderObject for DrawingRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

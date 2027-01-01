@@ -9,7 +9,7 @@ use crate::accessibility::{
 use crate::animation::{Animated, current_transaction};
 use crate::color::{AdaptiveColor, Color, SystemColor};
 use crate::element::{
-    ChildViews, ComponentElement, Element, ElementRenderObject, LayoutConstraints, RenderElement,
+    ChildViews, ComponentElement, Element, RenderObject, LayoutConstraints, RenderElement,
     UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled, Values};
@@ -370,7 +370,7 @@ impl ButtonFace {
     }
 }
 
-impl ElementRenderObject for ButtonFace {
+impl RenderObject for ButtonFace {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -530,7 +530,7 @@ struct LabelRenderObject {
     needs_layout: bool,
 }
 
-impl ElementRenderObject for LabelRenderObject {
+impl RenderObject for LabelRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

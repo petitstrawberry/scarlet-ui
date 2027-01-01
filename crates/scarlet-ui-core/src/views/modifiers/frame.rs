@@ -5,7 +5,7 @@
 use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::animation::{Animated, Animation, current_transaction};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderObject, RenderElement, UpdateResult};
 use crate::environment::EnvironmentKey;
 use crate::geometry::{Alignment, Point, Size};
 use crate::system_preferences::ReduceMotion;
@@ -587,7 +587,7 @@ impl FrameRenderObject {
     }
 }
 
-impl ElementRenderObject for FrameRenderObject {
+impl RenderObject for FrameRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

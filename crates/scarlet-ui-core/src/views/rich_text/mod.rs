@@ -11,7 +11,7 @@ pub(crate) use link::LinkRenderObject;
 use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, AccessibilityRole};
 use crate::color::{AdaptiveColor, Color, ColorPalette, ColorScheme, SystemColor};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
@@ -464,7 +464,7 @@ impl RichTextRenderObject {
     }
 }
 
-impl ElementRenderObject for RichTextRenderObject {
+impl RenderObject for RichTextRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

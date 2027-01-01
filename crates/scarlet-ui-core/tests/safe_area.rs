@@ -346,7 +346,7 @@ fn artwork_can_opt_out_of_scroll_content_safe_area() {
 #[test]
 fn safe_area_scrolling_does_not_relayout_content() {
     use scarlet_ui_core::element::RenderElement;
-    use scarlet_ui_core::{Element, ElementRenderObject, LayoutConstraints, Point, ScrollView};
+    use scarlet_ui_core::{Element, RenderObject, LayoutConstraints, Point, ScrollView};
     use std::{any::Any, cell::Cell, rc::Rc};
     #[derive(Clone)]
     struct CountLayout(Rc<Cell<usize>>);
@@ -368,7 +368,7 @@ fn safe_area_scrolling_does_not_relayout_content() {
             self
         }
     }
-    impl ElementRenderObject for Counter {
+    impl RenderObject for Counter {
         fn layout(&mut self, constraints: LayoutConstraints) -> Size {
             self.count.set(self.count.get() + 1);
             self.size = constraints.constrain(Size::new(10., 10.));

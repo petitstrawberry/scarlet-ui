@@ -294,7 +294,7 @@ fn retained_offset_motion_reuses_paint_and_layout_and_tracks_hit_testing() {
             self
         }
     }
-    impl ElementRenderObject for TileObject {
+    impl RenderObject for TileObject {
         fn layout(&mut self, constraints: LayoutConstraints) -> Size {
             self.tile.layouts.set(self.tile.layouts.get() + 1);
             self.size = constraints.constrain(Size::new(20., 20.));

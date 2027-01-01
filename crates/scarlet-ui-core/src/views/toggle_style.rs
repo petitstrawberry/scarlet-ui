@@ -4,7 +4,7 @@ use crate::accessibility::{
     AccessibilityAction, AccessibilityActions, AccessibilityProperties, AccessibilityRole,
 };
 use crate::element::{
-    ChildViews, ComponentElement, Element, ElementRenderObject, LayoutConstraints, RenderElement,
+    ChildViews, ComponentElement, Element, RenderObject, LayoutConstraints, RenderElement,
     UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled, Values};
@@ -241,7 +241,7 @@ impl View for StandardToggle {
 /// Draws like a toggle, but nothing takes it for one.
 struct ToggleFace(ToggleRenderObject);
 
-impl ElementRenderObject for ToggleFace {
+impl RenderObject for ToggleFace {
     fn depends_only_on_children(&self) -> bool {
         true
     }

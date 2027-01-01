@@ -2,7 +2,7 @@
 
 use crate::accessibility::{AccessibilityAction, AccessibilityLive, AccessibilityRole};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Size};
 use crate::view::View;
@@ -150,7 +150,7 @@ impl AccessibilityRenderObject {
     }
 }
 
-impl ElementRenderObject for AccessibilityRenderObject {
+impl RenderObject for AccessibilityRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

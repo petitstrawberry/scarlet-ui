@@ -1,7 +1,7 @@
 //! A value that a view gives to the layout around it.
 
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Size};
 use crate::view::View;
@@ -85,7 +85,7 @@ impl LayoutValueRenderObject {
     }
 }
 
-impl ElementRenderObject for LayoutValueRenderObject {
+impl RenderObject for LayoutValueRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

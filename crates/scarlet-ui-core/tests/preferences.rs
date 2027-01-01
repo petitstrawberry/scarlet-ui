@@ -10,7 +10,7 @@ use scarlet_ui_core::generate_state_id;
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::prelude::*;
 use scarlet_ui_core::renderer::{BackendFrame, CpuPaintRenderer, PaintBackend};
-use scarlet_ui_core::{ElementRenderObject, RenderElement};
+use scarlet_ui_core::{RenderObject, RenderElement};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -111,7 +111,7 @@ struct LeafObject {
     size: Size,
 }
 
-impl ElementRenderObject for LeafObject {
+impl RenderObject for LeafObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

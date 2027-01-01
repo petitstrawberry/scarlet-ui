@@ -5,7 +5,7 @@ use core::any::Any;
 use core::marker::PhantomData;
 
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{EdgeInsets, GeometryProxy, Size};
 use crate::state::Listenable;
@@ -83,7 +83,7 @@ impl<T, P, A> OnGeometryChangeRenderObject<T, P, A> {
     }
 }
 
-impl<T, P, A> ElementRenderObject for OnGeometryChangeRenderObject<T, P, A>
+impl<T, P, A> RenderObject for OnGeometryChangeRenderObject<T, P, A>
 where
     T: PartialEq + Clone + 'static,
     P: Fn(GeometryProxy) -> T + 'static,

@@ -6,7 +6,7 @@ use super::several::Several;
 use super::style;
 use crate::color::ColorPalette;
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::geometry::{Point, Rect, Size};
@@ -212,7 +212,7 @@ struct SelectionKeysRenderObject {
     viewport: Rc<Cell<Size>>,
 }
 
-impl ElementRenderObject for SelectionKeysRenderObject {
+impl RenderObject for SelectionKeysRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.viewport.set(constraints.constrain(Size::ZERO));
         self.viewport.get()

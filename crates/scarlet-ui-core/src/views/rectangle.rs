@@ -4,7 +4,7 @@
 
 use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color};
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics;
 use crate::renderer::{PaintContext, path_rounded_rect};
@@ -185,7 +185,7 @@ impl RectangleRenderObject {
     }
 }
 
-impl ElementRenderObject for RectangleRenderObject {
+impl RenderObject for RectangleRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -430,7 +430,7 @@ impl ElementRenderObject for RectangleRenderObject {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::element::{ElementRenderObject, LayoutConstraints};
+    use crate::element::{RenderObject, LayoutConstraints};
     use crate::renderer::PaintCommand;
 
     #[test]

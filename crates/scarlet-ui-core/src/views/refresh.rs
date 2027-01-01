@@ -9,7 +9,7 @@ use crate::accessibility::{
 use crate::animation::{AnimatedValue, Animation};
 use crate::color::ColorPalette;
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
+    Element, RenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
     UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
@@ -295,7 +295,7 @@ impl RefreshRenderObject {
     }
 }
 
-impl ElementRenderObject for RefreshRenderObject {
+impl RenderObject for RefreshRenderObject {
     fn fill_width(&self) -> bool {
         true
     }

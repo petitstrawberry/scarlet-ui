@@ -4,7 +4,7 @@
 
 use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderObject, RenderElement, UpdateResult};
 use crate::geometry::Alignment;
 use crate::geometry::{Point, Size};
 use crate::view::View;
@@ -156,7 +156,7 @@ impl AlignmentRenderObject {
     }
 }
 
-impl ElementRenderObject for AlignmentRenderObject {
+impl RenderObject for AlignmentRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

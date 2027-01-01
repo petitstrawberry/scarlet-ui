@@ -23,7 +23,7 @@ use crate::accessibility::{
 use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette, ColorScheme, SystemColor};
 use crate::element::{
-    Element, ElementId, ElementRenderObject, LayoutConstraints, UpdateResult, WindowSizeLimits,
+    Element, ElementId, RenderObject, LayoutConstraints, UpdateResult, WindowSizeLimits,
 };
 use crate::environment::{self, Values};
 use crate::geometry::{EdgeInsets, Point, Rect, SafeAreaEdges, Size};
@@ -1101,7 +1101,7 @@ impl WindowTitleBarRenderObject {
     }
 }
 
-impl ElementRenderObject for WindowTitleBarRenderObject {
+impl RenderObject for WindowTitleBarRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let width = if constraints.max_width.is_finite() && constraints.max_width > 0.0 {
             constraints.max_width.max(constraints.min_width)
@@ -1933,11 +1933,11 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
         }
     }
 
-    fn render_object(&self) -> Option<&dyn ElementRenderObject> {
+    fn render_object(&self) -> Option<&dyn RenderObject> {
         Some(&self.render_object)
     }
 
-    fn render_object_mut(&mut self) -> Option<&mut dyn ElementRenderObject> {
+    fn render_object_mut(&mut self) -> Option<&mut dyn RenderObject> {
         Some(&mut self.render_object)
     }
 
@@ -2936,7 +2936,7 @@ impl WindowRenderObject {
     }
 }
 
-impl ElementRenderObject for WindowRenderObject {
+impl RenderObject for WindowRenderObject {
     fn set_safe_area_insets(&mut self, insets: EdgeInsets) {
         WindowRenderObject::set_safe_area_insets(self, insets);
     }

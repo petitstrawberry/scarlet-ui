@@ -5,7 +5,7 @@
 use crate::animation::{Animatable, Animated, Animation};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::environment::EnvironmentKey;
 use crate::geometry::{EdgeInsets, Offset, Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -292,7 +292,7 @@ impl ToggleRenderObject {
     }
 }
 
-impl ElementRenderObject for ToggleRenderObject {
+impl RenderObject for ToggleRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

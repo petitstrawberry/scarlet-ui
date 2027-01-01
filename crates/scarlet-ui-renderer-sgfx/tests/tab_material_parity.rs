@@ -611,7 +611,7 @@ fn frosted_glass_keeps_as_much_color_as_on_the_cpu() {
 #[test]
 fn menu_background_contrast_is_bounded_in_both_render_paths() {
     use scarlet_ui_core::{
-        element::ElementRenderObject,
+        element::RenderObject,
         views::menu::{MenuItemContent, MenuRenderObject},
     };
     let Some(context) = context() else {

@@ -7,7 +7,7 @@ use scarlet_ui_core::generate_state_id;
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::prelude::*;
 use scarlet_ui_core::renderer::PaintBackend;
-use scarlet_ui_core::{ElementRenderObject, RenderElement};
+use scarlet_ui_core::{RenderObject, RenderElement};
 use std::any::Any;
 use std::rc::Rc;
 use std::time::Duration;
@@ -263,7 +263,7 @@ struct LeafObject {
     resized: bool,
 }
 
-impl ElementRenderObject for LeafObject {
+impl RenderObject for LeafObject {
     fn update_needs_layout(&self) -> bool {
         self.resized
     }

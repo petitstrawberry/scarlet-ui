@@ -8,7 +8,7 @@ use core::cell::{Cell, RefCell};
 
 use crate::after_update::after_update;
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Size};
 use crate::state::Listenable;
@@ -260,7 +260,7 @@ impl<O> Observer<O> {
     }
 }
 
-impl<O: Observes> ElementRenderObject for Observer<O> {
+impl<O: Observes> RenderObject for Observer<O> {
     fn presentation_affects_subtree_bounds(&self) -> bool {
         self.observes.reaches_outside()
     }

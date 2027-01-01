@@ -1224,7 +1224,7 @@ impl Default for PipelineOwner {
 #[cfg(test)]
 mod dense_update_tests {
     use super::*;
-    use crate::element::{Element, ElementRenderObject as RenderObject, UpdateResult};
+    use crate::element::{Element, RenderObject, UpdateResult};
     use crate::view::View;
     use alloc::{rc::Rc, vec::Vec};
     use core::{any::Any, cell::RefCell};

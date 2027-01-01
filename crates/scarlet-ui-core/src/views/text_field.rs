@@ -13,7 +13,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, TextInputElementState,
+    Element, RenderObject, LayoutConstraints, RenderElement, TextInputElementState,
 };
 use crate::event::{FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent};
 use crate::geometry::{Point, Rect, Size};
@@ -587,7 +587,7 @@ impl TextFieldRenderObject {
     }
 }
 
-impl ElementRenderObject for TextFieldRenderObject {
+impl RenderObject for TextFieldRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let document_text = self.shown().as_str();
         let visible_text = if self.text_document.is_empty() && self.preedit.is_empty() {

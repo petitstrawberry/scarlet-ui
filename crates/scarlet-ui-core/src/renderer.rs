@@ -1177,7 +1177,7 @@ impl<'a> PaintContext<'a> {
     /// (still respecting SetOpacity and clip coverage) for readable fallback.
     /// This fallback is a renderer quality decision, not a different material.
     ///
-    /// Custom `ElementRenderObject` implementations emitting this command must
+    /// Custom `RenderObject` implementations emitting this command must
     /// return `true` from `reads_backdrop()` while a nonzero blur is present,
     /// including commands inside nested display lists or popups. This lets the
     /// rendering pipeline bypass isolated picture caches and replay the scene

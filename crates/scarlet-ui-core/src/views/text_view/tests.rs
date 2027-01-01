@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use std::sync::{Arc, Mutex};
 
 use crate::color::ColorPalette;
-use crate::element::{ElementRenderObject, LayoutConstraints};
+use crate::element::{RenderObject, LayoutConstraints};
 use crate::event::{
     Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, ScrollSource,
     WheelPhase,

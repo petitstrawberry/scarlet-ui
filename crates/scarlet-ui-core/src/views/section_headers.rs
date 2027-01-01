@@ -8,7 +8,7 @@
 use super::list::AnyView;
 use super::modifiers::RepaintBoundary;
 use crate::element::{
-    Element, ElementId, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, ElementId, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
     update_child,
 };
 use crate::environment::{EnvironmentKey, Values};
@@ -222,7 +222,7 @@ pub(crate) struct WithHeaderRenderObject {
     size: Size,
 }
 
-impl ElementRenderObject for WithHeaderRenderObject {
+impl RenderObject for WithHeaderRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::ZERO);
         self.size

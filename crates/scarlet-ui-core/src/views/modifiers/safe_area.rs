@@ -1,7 +1,7 @@
 //! Scoped consumption of platform safe-area layout reservations.
 use super::PaddingRenderObject;
 use crate::{
-    element::{Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult},
+    element::{Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult},
     geometry::{EdgeInsets, SafeAreaEdges, Size},
     view::View,
 };
@@ -60,7 +60,7 @@ pub struct SafeAreaRenderObject {
     edges: SafeAreaEdges,
     padding: PaddingRenderObject,
 }
-impl ElementRenderObject for SafeAreaRenderObject {
+impl RenderObject for SafeAreaRenderObject {
     fn set_safe_area_insets(&mut self, insets: EdgeInsets) {
         self.padding.set_insets(self.edges.select(insets));
     }

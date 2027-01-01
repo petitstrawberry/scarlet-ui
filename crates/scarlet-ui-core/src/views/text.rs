@@ -8,7 +8,7 @@ use super::text_selection::{self, SelectableText, Selecting, SelectionLine, Text
 use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderObject, RenderElement, UpdateResult};
 use crate::environment::EnvironmentKey;
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics::{self, FontStack, FontVariant, FontWeight};
@@ -491,7 +491,7 @@ impl TextRenderObject {
     }
 }
 
-impl ElementRenderObject for TextRenderObject {
+impl RenderObject for TextRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

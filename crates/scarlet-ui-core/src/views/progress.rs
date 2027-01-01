@@ -5,7 +5,7 @@
 use crate::animation::{Animated, Animation};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::graphics;
 use crate::renderer::PaintContext;
@@ -148,7 +148,7 @@ impl ProgressViewRenderObject {
     }
 }
 
-impl ElementRenderObject for ProgressViewRenderObject {
+impl RenderObject for ProgressViewRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

@@ -6,7 +6,7 @@ use scarlet_ui::backend::{
     RecordedPaint,
 };
 use scarlet_ui::drawing::{self, PaintContext};
-use scarlet_ui::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use scarlet_ui::element::{Element, RenderObject, LayoutConstraints, RenderElement};
 use scarlet_ui::pipeline::{PresentedFrame, RenderingPipeline};
 use scarlet_ui::platform::{self, DamageRect};
 use scarlet_ui::{Affine, Buffer, Color, Point, Rect, Size, View};
@@ -294,7 +294,7 @@ impl View for Mark {
     }
 }
 
-impl ElementRenderObject for MarkObject {
+impl RenderObject for MarkObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::new(40.0, 30.0));
         self.size
@@ -303,8 +303,6 @@ impl ElementRenderObject for MarkObject {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
         ctx.fill_path(drawing::path_rect(Rect::new(origin, self.size)), self.color);

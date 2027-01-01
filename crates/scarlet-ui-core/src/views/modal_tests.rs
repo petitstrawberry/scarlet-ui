@@ -1228,7 +1228,7 @@ fn the_thumbs_of_controls_stand_out_in_the_dark() {
         .with_color_scheme(ColorScheme::Dark)
         .enter();
     let card = ColorPalette::current().surface();
-    let controls: [(&str, Box<dyn crate::element::ElementRenderObject>); 4] = [
+    let controls: [(&str, Box<dyn crate::element::RenderObject>); 4] = [
         ("off", Box::new(ToggleRenderObject::new(false))),
         ("on", Box::new(ToggleRenderObject::new(true))),
         (

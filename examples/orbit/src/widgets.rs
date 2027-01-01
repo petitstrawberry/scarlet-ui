@@ -73,7 +73,7 @@ struct HudRenderer {
     size: Size,
 }
 
-impl ElementRenderObject for HudRenderer {
+impl RenderObject for HudRenderer {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(self.view.size);
         self.size
@@ -377,7 +377,7 @@ struct TrackedRenderer {
     size: Size,
 }
 
-impl ElementRenderObject for TrackedRenderer {
+impl RenderObject for TrackedRenderer {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let height = scarlet_ui::graphics::line_height_sized(self.view.size) as f32;
         self.size = constraints.constrain(Size::new(self.view.width().ceil(), height));
@@ -497,7 +497,7 @@ impl MeterRenderer {
     }
 }
 
-impl ElementRenderObject for MeterRenderer {
+impl RenderObject for MeterRenderer {
     fn update_needs_layout(&self) -> bool {
         true
     }

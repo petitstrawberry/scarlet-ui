@@ -1396,76 +1396,6 @@ method scarlet_ui::Element::wants_keyboard_focus
 method scarlet_ui::ElementId::generate
 method scarlet_ui::ElementId::get
 method scarlet_ui::ElementId::new
-method scarlet_ui::ElementRenderObject::accepts_focus
-method scarlet_ui::ElementRenderObject::accepts_touch_scroll
-method scarlet_ui::ElementRenderObject::accessibility
-method scarlet_ui::ElementRenderObject::advance_visual_animation
-method scarlet_ui::ElementRenderObject::allows_hit_testing
-method scarlet_ui::ElementRenderObject::animates_child_positions
-method scarlet_ui::ElementRenderObject::apply_scroll_offset
-method scarlet_ui::ElementRenderObject::apply_view_scroll_offset
-method scarlet_ui::ElementRenderObject::as_any
-method scarlet_ui::ElementRenderObject::as_any_mut
-method scarlet_ui::ElementRenderObject::avoid_input_occlusion
-method scarlet_ui::ElementRenderObject::buffer_origin
-method scarlet_ui::ElementRenderObject::can_defer_offscreen_paint
-method scarlet_ui::ElementRenderObject::captures_wheel_event
-method scarlet_ui::ElementRenderObject::child_safe_area_insets
-method scarlet_ui::ElementRenderObject::child_update_transaction
-method scarlet_ui::ElementRenderObject::clear_buffer
-method scarlet_ui::ElementRenderObject::clip_bounds
-method scarlet_ui::ElementRenderObject::context_menu
-method scarlet_ui::ElementRenderObject::context_menu_opens
-method scarlet_ui::ElementRenderObject::depends_on_viewport
-method scarlet_ui::ElementRenderObject::depends_only_on_children
-method scarlet_ui::ElementRenderObject::emits_paint_extension
-method scarlet_ui::ElementRenderObject::event_needs_update
-method scarlet_ui::ElementRenderObject::fill_height
-method scarlet_ui::ElementRenderObject::fill_width
-method scarlet_ui::ElementRenderObject::finish_visual_animation
-method scarlet_ui::ElementRenderObject::flush_layout_notifications
-method scarlet_ui::ElementRenderObject::focus_changed
-method scarlet_ui::ElementRenderObject::forwards_transitions
-method scarlet_ui::ElementRenderObject::get_buffer
-method scarlet_ui::ElementRenderObject::handle_event
-method scarlet_ui::ElementRenderObject::has_focus
-method scarlet_ui::ElementRenderObject::has_opacity_scope
-method scarlet_ui::ElementRenderObject::has_visual_animation
-method scarlet_ui::ElementRenderObject::hit_test
-method scarlet_ui::ElementRenderObject::is_leaving
-method scarlet_ui::ElementRenderObject::keeps_leaving_children
-method scarlet_ui::ElementRenderObject::keeps_touch_press_within_bounds
-method scarlet_ui::ElementRenderObject::layout
-method scarlet_ui::ElementRenderObject::layout_with_children
-method scarlet_ui::ElementRenderObject::owns_child_viewport
-method scarlet_ui::ElementRenderObject::owns_view_state
-method scarlet_ui::ElementRenderObject::paint
-method scarlet_ui::ElementRenderObject::paint_outsets
-method scarlet_ui::ElementRenderObject::paint_overlay
-method scarlet_ui::ElementRenderObject::perform_accessibility_action
-method scarlet_ui::ElementRenderObject::prepare_paint
-method scarlet_ui::ElementRenderObject::presentation_affects_subtree_bounds
-method scarlet_ui::ElementRenderObject::reads_backdrop
-method scarlet_ui::ElementRenderObject::render
-method scarlet_ui::ElementRenderObject::repaint_boundary_cache_nested_boundaries
-method scarlet_ui::ElementRenderObject::repaint_boundary_max_cache_pixels
-method scarlet_ui::ElementRenderObject::repaint_boundary_size
-method scarlet_ui::ElementRenderObject::requires_buffer_render_for_paint
-method scarlet_ui::ElementRenderObject::retained_overlay_primitives
-method scarlet_ui::ElementRenderObject::reveal_text_input
-method scarlet_ui::ElementRenderObject::self_paint_bounds
-method scarlet_ui::ElementRenderObject::set_bottom_overlay_inset
-method scarlet_ui::ElementRenderObject::set_pointer_modifiers
-method scarlet_ui::ElementRenderObject::set_safe_area_insets
-method scarlet_ui::ElementRenderObject::set_viewport_hint
-method scarlet_ui::ElementRenderObject::size
-method scarlet_ui::ElementRenderObject::subtree_opacity
-method scarlet_ui::ElementRenderObject::subtree_transform
-method scarlet_ui::ElementRenderObject::touch_drag_axis
-method scarlet_ui::ElementRenderObject::update
-method scarlet_ui::ElementRenderObject::update_needs_composite
-method scarlet_ui::ElementRenderObject::update_needs_layout
-method scarlet_ui::ElementRenderObject::update_needs_subtree_paint
 method scarlet_ui::ElementTree::clear_root
 method scarlet_ui::ElementTree::dump
 method scarlet_ui::ElementTree::element_wants_keyboard_focus
@@ -1974,6 +1904,76 @@ method scarlet_ui::RenderNode::children
 method scarlet_ui::RenderNode::id
 method scarlet_ui::RenderNode::position
 method scarlet_ui::RenderNode::render_object
+method scarlet_ui::RenderObject::accepts_focus
+method scarlet_ui::RenderObject::accepts_touch_scroll
+method scarlet_ui::RenderObject::accessibility
+method scarlet_ui::RenderObject::advance_visual_animation
+method scarlet_ui::RenderObject::allows_hit_testing
+method scarlet_ui::RenderObject::animates_child_positions
+method scarlet_ui::RenderObject::apply_scroll_offset
+method scarlet_ui::RenderObject::apply_view_scroll_offset
+method scarlet_ui::RenderObject::as_any
+method scarlet_ui::RenderObject::as_any_mut
+method scarlet_ui::RenderObject::avoid_input_occlusion
+method scarlet_ui::RenderObject::buffer_origin
+method scarlet_ui::RenderObject::can_defer_offscreen_paint
+method scarlet_ui::RenderObject::captures_wheel_event
+method scarlet_ui::RenderObject::child_safe_area_insets
+method scarlet_ui::RenderObject::child_update_transaction
+method scarlet_ui::RenderObject::clear_buffer
+method scarlet_ui::RenderObject::clip_bounds
+method scarlet_ui::RenderObject::context_menu
+method scarlet_ui::RenderObject::context_menu_opens
+method scarlet_ui::RenderObject::depends_on_viewport
+method scarlet_ui::RenderObject::depends_only_on_children
+method scarlet_ui::RenderObject::emits_paint_extension
+method scarlet_ui::RenderObject::event_needs_update
+method scarlet_ui::RenderObject::fill_height
+method scarlet_ui::RenderObject::fill_width
+method scarlet_ui::RenderObject::finish_visual_animation
+method scarlet_ui::RenderObject::flush_layout_notifications
+method scarlet_ui::RenderObject::focus_changed
+method scarlet_ui::RenderObject::forwards_transitions
+method scarlet_ui::RenderObject::get_buffer
+method scarlet_ui::RenderObject::handle_event
+method scarlet_ui::RenderObject::has_focus
+method scarlet_ui::RenderObject::has_opacity_scope
+method scarlet_ui::RenderObject::has_visual_animation
+method scarlet_ui::RenderObject::hit_test
+method scarlet_ui::RenderObject::is_leaving
+method scarlet_ui::RenderObject::keeps_leaving_children
+method scarlet_ui::RenderObject::keeps_touch_press_within_bounds
+method scarlet_ui::RenderObject::layout
+method scarlet_ui::RenderObject::layout_with_children
+method scarlet_ui::RenderObject::owns_child_viewport
+method scarlet_ui::RenderObject::owns_view_state
+method scarlet_ui::RenderObject::paint
+method scarlet_ui::RenderObject::paint_outsets
+method scarlet_ui::RenderObject::paint_overlay
+method scarlet_ui::RenderObject::perform_accessibility_action
+method scarlet_ui::RenderObject::prepare_paint
+method scarlet_ui::RenderObject::presentation_affects_subtree_bounds
+method scarlet_ui::RenderObject::reads_backdrop
+method scarlet_ui::RenderObject::render
+method scarlet_ui::RenderObject::repaint_boundary_cache_nested_boundaries
+method scarlet_ui::RenderObject::repaint_boundary_max_cache_pixels
+method scarlet_ui::RenderObject::repaint_boundary_size
+method scarlet_ui::RenderObject::requires_buffer_render_for_paint
+method scarlet_ui::RenderObject::retained_overlay_primitives
+method scarlet_ui::RenderObject::reveal_text_input
+method scarlet_ui::RenderObject::self_paint_bounds
+method scarlet_ui::RenderObject::set_bottom_overlay_inset
+method scarlet_ui::RenderObject::set_pointer_modifiers
+method scarlet_ui::RenderObject::set_safe_area_insets
+method scarlet_ui::RenderObject::set_viewport_hint
+method scarlet_ui::RenderObject::size
+method scarlet_ui::RenderObject::subtree_opacity
+method scarlet_ui::RenderObject::subtree_transform
+method scarlet_ui::RenderObject::touch_drag_axis
+method scarlet_ui::RenderObject::update
+method scarlet_ui::RenderObject::update_needs_composite
+method scarlet_ui::RenderObject::update_needs_layout
+method scarlet_ui::RenderObject::update_needs_subtree_paint
 method scarlet_ui::RenderTree::build
 method scarlet_ui::RenderTree::root
 method scarlet_ui::RenderingPipeline::accessibility_tree
@@ -3220,10 +3220,10 @@ reexport scarlet_ui::element::ComponentElement = scarlet_ui::ComponentElement
 reexport scarlet_ui::element::DirtyFlags = scarlet_ui::DirtyFlags
 reexport scarlet_ui::element::Element = scarlet_ui::Element
 reexport scarlet_ui::element::ElementId = scarlet_ui::ElementId
-reexport scarlet_ui::element::ElementRenderObject = scarlet_ui::ElementRenderObject
 reexport scarlet_ui::element::ElementTree = scarlet_ui::ElementTree
 reexport scarlet_ui::element::LayoutConstraints = scarlet_ui::LayoutConstraints
 reexport scarlet_ui::element::RenderElement = scarlet_ui::RenderElement
+reexport scarlet_ui::element::RenderObject = scarlet_ui::RenderObject
 reexport scarlet_ui::environment::EnvironmentKey = scarlet_ui::EnvironmentKey
 reexport scarlet_ui::environment::EnvironmentView = scarlet_ui::EnvironmentView
 reexport scarlet_ui::environment::IsEnabled = scarlet_ui::IsEnabled
@@ -3379,7 +3379,6 @@ reexport scarlet_ui::prelude::EditDelta = scarlet_ui::EditDelta
 reexport scarlet_ui::prelude::EditPhase = scarlet_ui::EditPhase
 reexport scarlet_ui::prelude::Element = scarlet_ui::Element
 reexport scarlet_ui::prelude::ElementId = scarlet_ui::ElementId
-reexport scarlet_ui::prelude::ElementRenderObject = scarlet_ui::ElementRenderObject
 reexport scarlet_ui::prelude::ElevationRole = scarlet_ui::ElevationRole
 reexport scarlet_ui::prelude::EnvironmentKey = scarlet_ui::EnvironmentKey
 reexport scarlet_ui::prelude::Error = scarlet_ui::Error
@@ -3467,6 +3466,7 @@ reexport scarlet_ui::prelude::RasterizedGlyph = scarlet_ui::RasterizedGlyph
 reexport scarlet_ui::prelude::Rect = scarlet_ui::Rect
 reexport scarlet_ui::prelude::Rectangle = scarlet_ui::Rectangle
 reexport scarlet_ui::prelude::ReduceMotion = scarlet_ui::ReduceMotion
+reexport scarlet_ui::prelude::RenderObject = scarlet_ui::RenderObject
 reexport scarlet_ui::prelude::RendererBackendKind = scarlet_ui::RendererBackendKind
 reexport scarlet_ui::prelude::Result = scarlet_ui::Result
 reexport scarlet_ui::prelude::RichText = scarlet_ui::RichText
@@ -4256,7 +4256,6 @@ trait scarlet_ui::Application
 trait scarlet_ui::ApplicationRunExt
 trait scarlet_ui::ButtonStyle
 trait scarlet_ui::Element
-trait scarlet_ui::ElementRenderObject
 trait scarlet_ui::EnvironmentKey
 trait scarlet_ui::Layout
 trait scarlet_ui::LayoutValueKey
@@ -4265,6 +4264,7 @@ trait scarlet_ui::PaintBackend
 trait scarlet_ui::PlatformBackend
 trait scarlet_ui::PlatformWindow
 trait scarlet_ui::PreferenceKey
+trait scarlet_ui::RenderObject
 trait scarlet_ui::Scene
 trait scarlet_ui::StepValue
 trait scarlet_ui::ToggleStyle

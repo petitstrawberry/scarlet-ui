@@ -18,7 +18,7 @@ use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, Accessibi
 use crate::animation::{Animation, Edge, Transition};
 use crate::color::{Color, ColorPalette, SystemColor};
 use crate::element::{
-    Element, ElementId, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, ElementId, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{self, Transplanted, Values};
 use crate::event::{Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Phase, TouchGesture};
@@ -693,7 +693,7 @@ impl PresenterRenderObject {
     }
 }
 
-impl ElementRenderObject for PresenterRenderObject {
+impl RenderObject for PresenterRenderObject {
     fn forwards_transitions(&self) -> bool {
         true
     }
@@ -960,7 +960,7 @@ impl ModalLayerRenderObject {
     }
 }
 
-impl ElementRenderObject for ModalLayerRenderObject {
+impl RenderObject for ModalLayerRenderObject {
     fn accessibility(&self) -> Option<AccessibilityInfo> {
         self.properties.clone().map(|properties| AccessibilityInfo {
             visible: Some(self.panel),

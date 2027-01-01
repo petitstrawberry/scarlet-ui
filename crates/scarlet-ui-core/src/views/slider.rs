@@ -5,7 +5,7 @@
 use crate::animation::{Animated, Animation};
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{EdgeInsets, Offset, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, State};
@@ -383,7 +383,7 @@ impl SliderRenderObject {
     }
 }
 
-impl ElementRenderObject for SliderRenderObject {
+impl RenderObject for SliderRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

@@ -7,7 +7,7 @@ use core::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{BORDER_WIDTH, TabMode, TextPosition, TextSelection, TextView, TextViewRenderObject};
-use crate::element::ElementRenderObject;
+use crate::element::RenderObject;
 use crate::event::{
     Event, FocusEvent, GesturePhase, KeyCode, KeyEvent, MouseButton, MouseEvent, TouchGesture,
 };

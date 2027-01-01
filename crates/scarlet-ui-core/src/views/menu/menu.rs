@@ -462,7 +462,7 @@ impl MenuRenderObject {
     }
 }
 
-impl crate::element::ElementRenderObject for MenuRenderObject {
+impl crate::element::RenderObject for MenuRenderObject {
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         let height = self.calculate_height();
         let width = self.width;
@@ -801,7 +801,7 @@ impl MenuRenderObject {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::element::{ElementRenderObject, LayoutConstraints};
+    use crate::element::{RenderObject, LayoutConstraints};
     use crate::input_environment::{
         InputEnvironment, install_input_environment, install_test_input_environment,
     };

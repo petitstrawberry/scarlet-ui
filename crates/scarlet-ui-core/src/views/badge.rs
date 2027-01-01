@@ -2,7 +2,7 @@
 
 use crate::color::{AdaptiveColor, Color, SystemColor};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::icon::IconStyle;
@@ -328,7 +328,7 @@ impl BadgeRenderObject {
     }
 }
 
-impl ElementRenderObject for BadgeRenderObject {
+impl RenderObject for BadgeRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

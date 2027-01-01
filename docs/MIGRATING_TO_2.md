@@ -146,6 +146,16 @@ Nothing in ScarletUI used them, and an application had to give them every event
 itself. Use the modifiers `on_tap_gesture`, `on_drag_gesture` and
 `on_long_press_gesture` instead. [Gestures](GESTURES.md) describes them.
 
+## Render objects
+
+The extension trait `ElementRenderObject` is now named `RenderObject`, as in
+the architecture guide. Import `RenderObject` from the prelude or from
+`element` instead.
+
+Its legacy `render` method now has an empty default. An implementation that
+paints with `paint` no longer needs to write `fn render(&mut self) {}`. The
+legacy buffer path still calls `render` for objects that implement it.
+
 ## New paths for drawing and renderers
 
 The modules `drawing` and `backend` are new. For now these are second paths to the

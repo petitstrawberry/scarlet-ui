@@ -2,7 +2,7 @@
 //!
 //! The pipeline describes its mounted elements as an [`AccessibilityTree`] on
 //! demand. Built-in controls describe themselves, custom ones implement
-//! [`crate::ElementRenderObject::accessibility`], and applications refine the
+//! [`crate::RenderObject::accessibility`], and applications refine the
 //! result with the `accessibility_*` view modifiers. Nothing is collected
 //! until a platform backend asks for it.
 

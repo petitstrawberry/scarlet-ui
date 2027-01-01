@@ -17,7 +17,7 @@ mod tests {
         fills_height: bool,
     }
 
-    impl crate::element::ElementRenderObject for CountedLeaf {
+    impl crate::element::RenderObject for CountedLeaf {
         fn layout(&mut self, constraints: LayoutConstraints) -> Size {
             let calls = self.calls.get() + 1;
             assert!(calls <= 512, "deep intrinsic layout repeated its subtrees");
@@ -450,7 +450,7 @@ mod tests {
         let render_object_address = element.children()[0].children()[0]
             .render_object()
             .expect("Canvas should own a render object")
-            as *const dyn crate::element::ElementRenderObject
+            as *const dyn crate::element::RenderObject
             as *const ();
 
         let next =
@@ -466,7 +466,7 @@ mod tests {
         let next_render_object_address = element.children()[0].children()[0]
             .render_object()
             .expect("Canvas should retain its render object")
-            as *const dyn crate::element::ElementRenderObject
+            as *const dyn crate::element::RenderObject
             as *const ();
         assert_eq!(next_render_object_address, render_object_address);
     }

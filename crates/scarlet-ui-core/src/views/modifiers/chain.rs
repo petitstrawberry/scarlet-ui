@@ -8,7 +8,7 @@ use super::{
     AlignmentRenderObject, AspectRatioRenderObject, FrameRenderObject, PaddingRenderObject,
 };
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::view::View;
@@ -87,7 +87,7 @@ impl LayoutStep {
         }
     }
 
-    fn object(&self) -> &dyn ElementRenderObject {
+    fn object(&self) -> &dyn RenderObject {
         match self {
             Self::Padding(step) => step,
             Self::Alignment(step) => step,
@@ -96,7 +96,7 @@ impl LayoutStep {
         }
     }
 
-    fn object_mut(&mut self) -> &mut dyn ElementRenderObject {
+    fn object_mut(&mut self) -> &mut dyn RenderObject {
         match self {
             Self::Padding(step) => step,
             Self::Alignment(step) => step,
@@ -208,7 +208,7 @@ impl ChainRenderObject {
         })
     }
 
-    fn any_step(&mut self, mut action: impl FnMut(&mut dyn ElementRenderObject) -> bool) -> bool {
+    fn any_step(&mut self, mut action: impl FnMut(&mut dyn RenderObject) -> bool) -> bool {
         self.steps.iter_mut().fold(false, |changed, placed| {
             action(placed.step.object_mut()) | changed
         })
@@ -276,7 +276,7 @@ fn arrange(
     size
 }
 
-impl ElementRenderObject for ChainRenderObject {
+impl RenderObject for ChainRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

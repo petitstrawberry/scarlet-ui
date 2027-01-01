@@ -12,7 +12,7 @@ use core::time::Duration;
 
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::{Binding, State};
@@ -879,7 +879,7 @@ impl SelectRenderObject {
     }
 }
 
-impl ElementRenderObject for SelectRenderObject {
+impl RenderObject for SelectRenderObject {
     fn has_visual_animation(&self) -> bool {
         self.reveal.is_moving()
     }

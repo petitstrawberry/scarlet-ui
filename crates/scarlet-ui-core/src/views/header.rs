@@ -7,7 +7,7 @@
 
 use crate::color::{AdaptiveColor, Color, SystemColor};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Size};
 use crate::renderer::PaintContext;
@@ -205,7 +205,7 @@ impl HeaderBarRenderObject {
     }
 }
 
-impl ElementRenderObject for HeaderBarRenderObject {
+impl RenderObject for HeaderBarRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

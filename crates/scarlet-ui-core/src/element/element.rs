@@ -619,7 +619,7 @@ pub trait Element {
     }
 
     /// Whether nothing at or below this element did more in its last layout than
-    /// [`RenderObject::has_plain_layout`](crate::element::ElementRenderObject)
+    /// [`RenderObject::has_plain_layout`](crate::element::RenderObject)
     /// allows. False if a layout is due.
     #[doc(hidden)]
     fn has_plain_layout(&self) -> bool {

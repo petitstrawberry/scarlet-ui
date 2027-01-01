@@ -1,7 +1,7 @@
 use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, AccessibilityRole};
 use crate::color::{Color, ColorPalette};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -120,7 +120,7 @@ pub(crate) fn paint_spokes(
     }
 }
 
-impl ElementRenderObject for SpinnerRenderObject {
+impl RenderObject for SpinnerRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

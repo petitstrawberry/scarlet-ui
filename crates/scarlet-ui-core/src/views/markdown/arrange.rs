@@ -9,7 +9,7 @@ use core::any::Any;
 use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, AccessibilityRole};
 use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{
-    ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    ChildViews, Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::graphics::TextMeasure;
@@ -132,7 +132,7 @@ impl ArrangedRenderObject {
     }
 }
 
-impl ElementRenderObject for ArrangedRenderObject {
+impl RenderObject for ArrangedRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -340,7 +340,7 @@ fn narrow(widths: &mut [f32], room: f32) {
     }
 }
 
-impl ElementRenderObject for CellsRenderObject {
+impl RenderObject for CellsRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

@@ -5,7 +5,7 @@
 
 use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette};
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::graphics;
 use crate::icon::{Icon, IconSize, IconStyle};
@@ -354,7 +354,7 @@ impl MenuItemRenderObject {
     }
 }
 
-impl ElementRenderObject for MenuItemRenderObject {
+impl RenderObject for MenuItemRenderObject {
     fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         let intrinsic = self.estimate_size();
 

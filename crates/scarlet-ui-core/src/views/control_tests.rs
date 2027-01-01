@@ -236,7 +236,7 @@ fn toggle_pointer_activation_requires_press_and_touch_uses_same_callback() {
 
 #[test]
 fn unselected_select_renders_placeholder_instead_of_claiming_first_choice() {
-    use crate::element::ElementRenderObject;
+    use crate::element::RenderObject;
     use crate::geometry::Point;
     use crate::renderer::{PaintCommand, PaintContext};
     use crate::views::SelectRenderObject;
@@ -347,7 +347,7 @@ fn disabled_button_blocks_keyboard_mouse_touch_and_repeat() {
 
 #[test]
 fn focused_button_paints_a_focus_ring_and_disabling_cancels_held_key() {
-    use crate::element::ElementRenderObject;
+    use crate::element::RenderObject;
     use crate::geometry::Point;
     use crate::renderer::{PaintCommand, PaintContext};
     use crate::views::{Button, ButtonRenderObject};

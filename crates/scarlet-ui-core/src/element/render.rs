@@ -389,12 +389,13 @@ pub trait RenderObject: Any {
     /// For leaf nodes, this renders content to the buffer.
     ///
     /// Legacy buffer rendering is kept during the PaintCommand migration. New
-    /// render objects should implement [`RenderObject::paint`] instead.
+    /// render objects should implement [`RenderObject::paint`] instead. The
+    /// default does nothing.
     #[deprecated(
         since = "0.1.0",
         note = "legacy buffer rendering path; implement RenderObject::paint() and emit PaintCommand instead"
     )]
-    fn render(&mut self);
+    fn render(&mut self) {}
 
     /// Emit paint commands instead of rendering to a local buffer.
     ///
@@ -707,7 +708,7 @@ pub trait RenderObject: Any {
     ///     size: Size,
     /// }
     ///
-    /// impl ElementRenderObject for StepsObject {
+    /// impl RenderObject for StepsObject {
     ///     fn accepts_focus(&self) -> bool {
     ///         true
     ///     }
@@ -736,7 +737,6 @@ pub trait RenderObject: Any {
     /// #   fn size(&self) -> Size {
     /// #       self.size
     /// #   }
-    /// #   fn render(&mut self) {}
     /// #   fn as_any(&self) -> &dyn std::any::Any {
     /// #       self
     /// #   }
@@ -886,7 +886,7 @@ pub trait RenderObject: Any {
     /// [`ScrollOffsetUpdate::NeedsComposite`] when retained layers only need
     /// recomposition. The default implementation does nothing and returns
     /// [`ScrollOffsetUpdate::None`], leaving the layout/paint decision to
-    /// [`crate::element::ElementRenderObject::update_needs_layout`].
+    /// [`crate::element::RenderObject::update_needs_layout`].
     fn apply_scroll_offset(&mut self, _children: &mut [Box<dyn Element>]) -> ScrollOffsetUpdate {
         ScrollOffsetUpdate::None
     }
@@ -4714,7 +4714,7 @@ mod viewport_tests {
             self
         }
     }
-    impl ElementRenderObject for BodyRender {
+    impl RenderObject for BodyRender {
         fn layout(&mut self, _: LayoutConstraints) -> Size {
             self.view.layouts.fetch_add(1, Ordering::Relaxed);
             Size::new(300.0, 3000.0)

@@ -1,7 +1,7 @@
 //! Invalidation regressions on the production frame path, without a GPU.
 use super::*;
 use crate::element::{
-    ComponentElement, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    ComponentElement, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::event::{Event, MouseButton, MouseEvent};
 use crate::prelude::*;
@@ -178,7 +178,7 @@ impl View for Material {
     }
 }
 struct MaterialObject(State<[bool; 3]>);
-impl ElementRenderObject for MaterialObject {
+impl RenderObject for MaterialObject {
     fn layout(&mut self, _: LayoutConstraints) -> Size {
         Size::new(40., 40.)
     }
@@ -348,7 +348,7 @@ impl View for Prepared {
     }
 }
 struct PreparedObject(alloc::rc::Rc<core::cell::Cell<u32>>);
-impl ElementRenderObject for PreparedObject {
+impl RenderObject for PreparedObject {
     fn layout(&mut self, _: LayoutConstraints) -> Size {
         Size::new(10., 10.)
     }

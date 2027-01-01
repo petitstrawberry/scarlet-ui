@@ -5,7 +5,7 @@
 //! It is suitable for file managers, launchers, galleries, and media views.
 
 use crate::element::{
-    ComponentElement, Element, ElementId, ElementRenderObject, LayoutConstraints, RenderElement,
+    ComponentElement, Element, ElementId, RenderObject, LayoutConstraints, RenderElement,
     UpdateResult,
 };
 use crate::geometry::{Point, Rect, Size};
@@ -458,7 +458,7 @@ impl GridRowRenderObject {
     }
 }
 
-impl ElementRenderObject for GridRowRenderObject {
+impl RenderObject for GridRowRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let width = if constraints.max_width.is_finite() {
             constraints.max_width.max(constraints.min_width)

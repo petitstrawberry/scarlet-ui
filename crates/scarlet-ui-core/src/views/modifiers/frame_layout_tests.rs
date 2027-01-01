@@ -1,7 +1,7 @@
 //! Exercise composed layout, including the local origins inside modifiers.
 use crate::{
     color::Color,
-    element::{Element, ElementRenderObject, LayoutConstraints},
+    element::{Element, RenderObject, LayoutConstraints},
     geometry::{Alignment, Point, Rect, Size},
     state::{State, generate_state_id},
     view::{View, ViewExt},
@@ -14,8 +14,8 @@ use crate::{
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::any::Any;
 
-fn bounds<R: ElementRenderObject + 'static>(root: &dyn Element) -> Vec<Rect> {
-    fn walk<R: ElementRenderObject + 'static>(
+fn bounds<R: RenderObject + 'static>(root: &dyn Element) -> Vec<Rect> {
+    fn walk<R: RenderObject + 'static>(
         node: &dyn Element,
         origin: Point,
         out: &mut Vec<Rect>,

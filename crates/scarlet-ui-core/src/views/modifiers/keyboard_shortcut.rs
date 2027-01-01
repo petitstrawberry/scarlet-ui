@@ -1,7 +1,7 @@
 //! Keyboard shortcuts for views.
 
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{KeyCode, KeyModifiers, Registration, Shortcut};
@@ -76,7 +76,7 @@ impl KeyboardShortcutRenderObject {
     }
 }
 
-impl ElementRenderObject for KeyboardShortcutRenderObject {
+impl RenderObject for KeyboardShortcutRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::ZERO);
         self.size

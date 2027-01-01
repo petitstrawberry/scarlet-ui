@@ -9,7 +9,7 @@ use crate::accessibility::{
 };
 use crate::color::{Color, ColorPalette};
 use crate::element::{
-    ComponentElement, Element, ElementRenderObject, LayoutConstraints, RenderElement,
+    ComponentElement, Element, RenderObject, LayoutConstraints, RenderElement,
 };
 use crate::event::{
     Event, GesturePhase, MouseButton, MouseEvent, Phase, TouchDragAxis, TouchGesture, TouchPhase,
@@ -1081,7 +1081,7 @@ impl TabViewRenderObject {
     }
 }
 
-impl ElementRenderObject for TabViewRenderObject {
+impl RenderObject for TabViewRenderObject {
     fn takes_layout_values(&self) -> bool {
         true
     }

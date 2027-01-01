@@ -5,13 +5,13 @@
 
 use alloc::vec::Vec;
 
-use crate::element::{Element, ElementId, ElementRenderObject};
+use crate::element::{Element, ElementId, RenderObject};
 use crate::geometry::Point;
 
 /// RenderNode - a node in the RenderObject tree
 pub struct RenderNode<'a> {
     id: ElementId,
-    render_object: Option<&'a dyn ElementRenderObject>,
+    render_object: Option<&'a dyn RenderObject>,
     position: Point,
     children: Vec<RenderNode<'a>>,
 }
@@ -52,7 +52,7 @@ impl<'a> RenderNode<'a> {
     }
 
     /// Get the RenderObject (if any)
-    pub fn render_object(&self) -> Option<&'a dyn ElementRenderObject> {
+    pub fn render_object(&self) -> Option<&'a dyn RenderObject> {
         self.render_object
     }
 

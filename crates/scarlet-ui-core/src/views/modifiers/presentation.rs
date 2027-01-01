@@ -2,7 +2,7 @@
 
 use crate::animation::{Animated, Animation, current_transaction};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
+    Element, RenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
     UpdateResult,
 };
 use crate::geometry::{Affine, Alignment, Point, Size};
@@ -119,7 +119,7 @@ impl OffsetRenderObject {
     }
 }
 
-impl ElementRenderObject for OffsetRenderObject {
+impl RenderObject for OffsetRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -292,7 +292,7 @@ impl OpacityRenderObject {
     }
 }
 
-impl ElementRenderObject for OpacityRenderObject {
+impl RenderObject for OpacityRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -447,7 +447,7 @@ pub struct TransformRenderObject {
     size: Size,
 }
 
-impl ElementRenderObject for TransformRenderObject {
+impl RenderObject for TransformRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

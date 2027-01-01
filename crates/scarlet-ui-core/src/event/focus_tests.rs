@@ -1073,7 +1073,7 @@ fn disabling_and_moving_the_focus_at_once() {
 /// A render object that takes the focus with the hooks alone.
 mod custom_objects {
     use super::*;
-    use crate::element::{ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult};
+    use crate::element::{RenderObject, LayoutConstraints, RenderElement, UpdateResult};
     use crate::environment::{EnvironmentKey, IsEnabled};
     use core::cell::RefCell;
 
@@ -1133,7 +1133,7 @@ mod custom_objects {
         }
     }
 
-    impl ElementRenderObject for PadObject {
+    impl RenderObject for PadObject {
         fn accepts_focus(&self) -> bool {
             self.pad.enabled.get()
         }
@@ -1293,7 +1293,7 @@ mod custom_objects {
 
     struct RemadeObject(PadObject);
 
-    impl ElementRenderObject for RemadeObject {
+    impl RenderObject for RemadeObject {
         fn accepts_focus(&self) -> bool {
             self.0.accepts_focus()
         }
@@ -1363,7 +1363,7 @@ mod custom_objects {
         enabled: bool,
     }
 
-    impl ElementRenderObject for FollowingObject {
+    impl RenderObject for FollowingObject {
         fn accepts_focus(&self) -> bool {
             self.enabled
         }

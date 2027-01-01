@@ -4,7 +4,7 @@
 //! a normal child View subtree.
 
 use crate::color::{AdaptiveColor, Color, SystemColor};
-use crate::element::{ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use crate::element::{ChildViews, Element, RenderObject, LayoutConstraints, RenderElement};
 use crate::event::{
     Event, GesturePhase, MouseButton, MouseEvent, Phase, TouchDragAxis, TouchGesture, TouchPhase,
 };
@@ -577,7 +577,7 @@ impl<A: View, B: View> SplitViewRenderObject<A, B> {
     }
 }
 
-impl<A: View + Clone + 'static, B: View + Clone + 'static> ElementRenderObject
+impl<A: View + Clone + 'static, B: View + Clone + 'static> RenderObject
     for SplitViewRenderObject<A, B>
 {
     fn takes_layout_values(&self) -> bool {

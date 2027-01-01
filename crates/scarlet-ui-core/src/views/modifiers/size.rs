@@ -3,7 +3,7 @@
 //! Constrains a child view to minimum/maximum dimensions.
 
 use crate::element::LayoutConstraints;
-use crate::element::{ChildViews, Element, ElementRenderObject, RenderElement};
+use crate::element::{ChildViews, Element, RenderObject, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -130,7 +130,7 @@ impl SizeRenderObject {
     }
 }
 
-impl ElementRenderObject for SizeRenderObject {
+impl RenderObject for SizeRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

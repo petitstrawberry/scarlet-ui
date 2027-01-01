@@ -4,7 +4,7 @@
 
 use super::ViewTuple;
 use crate::element::LayoutConstraints;
-use crate::element::{ChildViews, Element, ElementRenderObject, RenderElement};
+use crate::element::{ChildViews, Element, RenderObject, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -109,7 +109,7 @@ impl ZStackRenderObject {
     }
 }
 
-impl ElementRenderObject for ZStackRenderObject {
+impl RenderObject for ZStackRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

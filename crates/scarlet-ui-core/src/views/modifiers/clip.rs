@@ -3,7 +3,7 @@
 //! Clips child content to a rounded rectangle.
 
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -106,7 +106,7 @@ impl ClipRenderObject {
     }
 }
 
-impl ElementRenderObject for ClipRenderObject {
+impl RenderObject for ClipRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

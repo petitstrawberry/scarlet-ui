@@ -157,7 +157,7 @@ region with antialiased clip coverage. Subsequent text and icons remain sharp.
 Nested clip layers are resolved at the material boundary. A later overlapping
 material can therefore sample an earlier material's output.
 
-A custom `ElementRenderObject` emitting this command, including through a display
+A custom `RenderObject` emitting this command, including through a display
 list or popup, must return true from `reads_backdrop()`. This pure query is needed
 before routing the frame: probing by calling `paint()` twice is unsafe because
 paint can update damage history. Built-in material controls provide the query.

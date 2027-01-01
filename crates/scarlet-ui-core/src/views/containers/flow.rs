@@ -2,7 +2,7 @@
 
 use super::ViewTuple;
 use crate::element::{
-    ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    ChildViews, Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Alignment, Point, Size};
 use crate::view::View;
@@ -116,7 +116,7 @@ struct Line {
     height: f32,
 }
 
-impl ElementRenderObject for FlowRenderObject {
+impl RenderObject for FlowRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

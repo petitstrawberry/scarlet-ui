@@ -4,7 +4,7 @@
 //! an offscreen buffer. Ancestor-only repaints can then composite that buffer
 //! instead of walking and rasterizing the subtree again.
 
-use crate::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use crate::element::{Element, RenderObject, LayoutConstraints, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -105,7 +105,7 @@ impl Default for RepaintBoundaryRenderObject {
     }
 }
 
-impl ElementRenderObject for RepaintBoundaryRenderObject {
+impl RenderObject for RepaintBoundaryRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

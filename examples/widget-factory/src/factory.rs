@@ -47,7 +47,7 @@ impl View for MaterialBackdrop {
     }
 }
 
-impl scarlet_ui::ElementRenderObject for MaterialBackdropRender {
+impl scarlet_ui::RenderObject for MaterialBackdropRender {
     fn layout(&mut self, constraints: scarlet_ui::LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::new(760.0, 140.0));
         self.size

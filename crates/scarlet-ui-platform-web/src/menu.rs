@@ -2,7 +2,7 @@
 use scarlet_ui_core::{
     View,
     color::ColorPalette,
-    element::{Element, ElementRenderObject, LayoutConstraints},
+    element::{Element, RenderObject, LayoutConstraints},
     event::{Event, FocusEvent, KeyCode, KeyEvent, MouseButton, MouseEvent},
     geometry::{EdgeInsets, Point, Rect, Size},
     menu_model::{MenuBarModel, MenuEntry, MenuItemModel},

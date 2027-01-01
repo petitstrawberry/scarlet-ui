@@ -1,6 +1,6 @@
 //! A layout-transparent context menu provider.
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::Size;
 use crate::view::View;
@@ -43,7 +43,7 @@ pub(crate) struct ContextMenuRenderObject {
     menu: Menu,
     size: Size,
 }
-impl ElementRenderObject for ContextMenuRenderObject {
+impl RenderObject for ContextMenuRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

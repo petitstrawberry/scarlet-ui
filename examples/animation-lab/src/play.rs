@@ -3,7 +3,7 @@ use crate::{code::CodeBrowser, lab::Views, source::ExampleId};
 use core::{any::Any, time::Duration};
 use scarlet_ui::{
     animation::AnimatedValue,
-    element::{Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult},
+    element::{Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult},
     prelude::*,
     renderer::PaintContext,
 };
@@ -203,7 +203,7 @@ impl StageRenderer {
     }
 }
 
-impl ElementRenderObject for StageRenderer {
+impl RenderObject for StageRenderer {
     fn update_needs_layout(&self) -> bool {
         false
     }

@@ -4,7 +4,7 @@
 
 use crate::buffer::Buffer;
 use crate::color::Color;
-use crate::element::{Element, ElementRenderObject, LayoutConstraints};
+use crate::element::{Element, RenderObject, LayoutConstraints};
 use crate::event::Event;
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -158,7 +158,7 @@ impl CanvasRenderObject {
     }
 }
 
-impl ElementRenderObject for CanvasRenderObject {
+impl RenderObject for CanvasRenderObject {
     fn touch_drag_axis(&self, _point: Point) -> Option<crate::event::TouchDragAxis> { self.touch_drag_axis }
 
     fn handle_event(&mut self, event: &Event, phase: crate::event::Phase) -> bool {

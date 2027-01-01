@@ -5,7 +5,7 @@
 use crate::animation::{Animated, Animation, current_transaction};
 use crate::color::{AdaptiveColor, Color};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderObject, RenderElement, UpdateResult};
 use crate::event::{Event, MouseEvent, Phase};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -140,7 +140,7 @@ impl BackgroundRenderObject {
     }
 }
 
-impl ElementRenderObject for BackgroundRenderObject {
+impl RenderObject for BackgroundRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

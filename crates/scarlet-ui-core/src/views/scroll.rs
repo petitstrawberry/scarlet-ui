@@ -10,7 +10,7 @@ use crate::accessibility::{
 };
 use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
+    Element, RenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
 };
 use crate::environment::{EnvironmentKey, EnvironmentView};
 use crate::event::{
@@ -1481,7 +1481,7 @@ impl<V: View> ScrollViewRenderObject<V> {
     }
 }
 
-impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V> {
+impl<V: View + Clone + 'static> RenderObject for ScrollViewRenderObject<V> {
     fn accessibility(&self) -> Option<AccessibilityInfo> {
         let max = Point::new(
             if self.axes.allows_x() {

@@ -5,7 +5,7 @@ use crate::{
 };
 use scarlet_ui::{
     clipboard::TextClipboard,
-    element::{Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult},
+    element::{Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult},
     graphics::{self, FontStack},
     prelude::*,
     renderer::PaintContext,
@@ -426,7 +426,7 @@ impl View for CodeText {
     }
 }
 struct CodePaint(CodeText);
-impl ElementRenderObject for CodePaint {
+impl RenderObject for CodePaint {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         constraints.constrain(self.0.size)
     }

@@ -5,7 +5,7 @@ use crate::animation::{
     transition::{Effect, IDENTITY, Presentation},
 };
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
+    Element, RenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
     UpdateResult,
 };
 use crate::environment::EnvironmentKey;
@@ -140,7 +140,7 @@ impl TransitionRenderObject {
     }
 }
 
-impl ElementRenderObject for TransitionRenderObject {
+impl RenderObject for TransitionRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

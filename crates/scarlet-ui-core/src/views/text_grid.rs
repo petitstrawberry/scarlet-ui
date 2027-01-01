@@ -9,7 +9,7 @@ use core::any::Any;
 use crate::buffer::Buffer;
 use crate::color::Color;
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::graphics::{self, FontStack, FontVariant, FontWeight};
@@ -923,7 +923,7 @@ impl TextGridRenderObject {
     }
 }
 
-impl ElementRenderObject for TextGridRenderObject {
+impl RenderObject for TextGridRenderObject {
     fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
         use crate::accessibility::{AccessibilityProperties, AccessibilityRole, AccessibilityText};
         let mut text = alloc::string::String::new();

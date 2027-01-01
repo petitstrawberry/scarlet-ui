@@ -2,7 +2,7 @@
 //!
 //! Spacer creates flexible empty space in layouts.
 
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -49,7 +49,7 @@ impl View for Spacer {
 /// Spacer RenderObject - handles space allocation
 pub struct SpacerRenderObject;
 
-impl ElementRenderObject for SpacerRenderObject {
+impl RenderObject for SpacerRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

@@ -33,7 +33,7 @@ pub use selection::{TabMode, TextSelection, TextViewScroll, WrapMode};
 use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, TextInputElementState,
+    Element, RenderObject, LayoutConstraints, RenderElement, TextInputElementState,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::graphics::FontStack;
@@ -1023,7 +1023,7 @@ impl TextViewRenderObject {
     }
 }
 
-impl ElementRenderObject for TextViewRenderObject {
+impl RenderObject for TextViewRenderObject {
     fn accepts_touch_scroll(&self) -> bool {
         self.layout.content_width > self.layout.viewport_width
             || self.layout.content_height > self.layout.viewport_height

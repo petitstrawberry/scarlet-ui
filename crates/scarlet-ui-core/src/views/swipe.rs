@@ -5,7 +5,7 @@ use super::{Menu, MenuItemContent, motion, style};
 use crate::animation::{AnimatedValue, Animation};
 use crate::color::{Color, ColorPalette};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
+    Element, RenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
     UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
@@ -401,7 +401,7 @@ impl SwipeRenderObject {
     }
 }
 
-impl ElementRenderObject for SwipeRenderObject {
+impl RenderObject for SwipeRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::ZERO);
         self.size

@@ -4,7 +4,7 @@
 
 use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::environment::EnvironmentKey;
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics;
@@ -832,7 +832,7 @@ impl ButtonRenderObject {
     }
 }
 
-impl ElementRenderObject for ButtonRenderObject {
+impl RenderObject for ButtonRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -1138,7 +1138,7 @@ fn canvas_fill_rounded_rect(
 #[allow(deprecated)]
 mod tests {
     use super::*;
-    use crate::element::{ElementRenderObject, LayoutConstraints, UpdateResult};
+    use crate::element::{RenderObject, LayoutConstraints, UpdateResult};
     use crate::renderer::PaintCommand;
 
     fn laid_out(button: Button) -> ButtonRenderObject {

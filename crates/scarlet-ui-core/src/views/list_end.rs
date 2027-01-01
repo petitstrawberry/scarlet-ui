@@ -1,7 +1,7 @@
 //! What happens and what is shown at the end of a list or grid.
 
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::state::Listenable;
@@ -106,7 +106,7 @@ struct WithFooterRenderObject {
     size: Size,
 }
 
-impl ElementRenderObject for WithFooterRenderObject {
+impl RenderObject for WithFooterRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(constraints.min_width, 0.0);
         self.size

@@ -9,7 +9,7 @@ use crate::accessibility::{AccessibilityAction, AccessibilityActions, Accessibil
 use crate::animation::AnimatedValue;
 use crate::color::ColorPalette;
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
@@ -641,7 +641,7 @@ struct TreeRenderObject<T: 'static, K> {
     size: Size,
 }
 
-impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TreeRenderObject<T, K> {
+impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for TreeRenderObject<T, K> {
     fn fill_width(&self) -> bool {
         true
     }
@@ -801,7 +801,7 @@ struct ContentRenderObject<T: 'static, K> {
     size: Size,
 }
 
-impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject
+impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject
     for ContentRenderObject<T, K>
 {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
@@ -986,7 +986,7 @@ struct RowRenderObject<T: 'static, K> {
     size: Size,
 }
 
-impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for RowRenderObject<T, K> {
+impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for RowRenderObject<T, K> {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(constraints.max_width, constraints.max_height);
         self.size

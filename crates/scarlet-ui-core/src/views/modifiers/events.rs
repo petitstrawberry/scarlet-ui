@@ -4,7 +4,7 @@
 
 use crate::after_update::after_update;
 use crate::element::{
-    Element, ElementRenderObject, RenderElement, TextInputElementState, UpdateResult,
+    Element, RenderObject, RenderElement, TextInputElementState, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{Event, FocusEvent, KeyEvent, MouseEvent, Phase};
@@ -205,7 +205,7 @@ impl FocusableRenderObject {
     }
 }
 
-impl ElementRenderObject for FocusableRenderObject {
+impl RenderObject for FocusableRenderObject {
     fn layout(&mut self, _constraints: crate::element::LayoutConstraints) -> Size {
         Size::ZERO
     }
@@ -340,7 +340,7 @@ impl OnClickRenderObject {
     }
 }
 
-impl ElementRenderObject for OnClickRenderObject {
+impl RenderObject for OnClickRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -506,7 +506,7 @@ impl OnHoverRenderObject {
     }
 }
 
-impl ElementRenderObject for OnHoverRenderObject {
+impl RenderObject for OnHoverRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -691,7 +691,7 @@ pub struct OnMouseDeltaRenderObject {
     size: Size,
 }
 
-impl ElementRenderObject for OnMouseDeltaRenderObject {
+impl RenderObject for OnMouseDeltaRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -808,7 +808,7 @@ pub struct OnMouseButtonRenderObject {
     size: Size,
 }
 
-impl ElementRenderObject for OnMouseButtonRenderObject {
+impl RenderObject for OnMouseButtonRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -931,7 +931,7 @@ impl OnMouseMoveRenderObject {
     }
 }
 
-impl ElementRenderObject for OnMouseMoveRenderObject {
+impl RenderObject for OnMouseMoveRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -1031,7 +1031,7 @@ impl OnExitRenderObject {
     }
 }
 
-impl ElementRenderObject for OnExitRenderObject {
+impl RenderObject for OnExitRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -1184,7 +1184,7 @@ pub struct OnEventRenderObject {
     size: Size,
 }
 
-impl ElementRenderObject for OnEventRenderObject {
+impl RenderObject for OnEventRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -1353,7 +1353,7 @@ impl OnKeyRenderObject {
     }
 }
 
-impl ElementRenderObject for OnKeyRenderObject {
+impl RenderObject for OnKeyRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -1929,7 +1929,7 @@ mod tests {
         let mut element = first.create_element();
         let element_id = element.id();
         let render_object_address =
-            element.render_object().unwrap() as *const dyn ElementRenderObject as *const ();
+            element.render_object().unwrap() as *const dyn RenderObject as *const ();
         let event = Event::Keyboard(KeyEvent::Char { c: 'a' });
         assert!(!element.handle_event(&event, Phase::Capture));
         assert!(element.handle_event(&event, Phase::Target));
@@ -1941,7 +1941,7 @@ mod tests {
         assert!(matches!(element.update(&second), UpdateResult::NoChange));
         assert_eq!(element.id(), element_id);
         assert_eq!(
-            element.render_object().unwrap() as *const dyn ElementRenderObject as *const (),
+            element.render_object().unwrap() as *const dyn RenderObject as *const (),
             render_object_address
         );
         assert!(!element.handle_event(&event, Phase::Target));
@@ -2049,7 +2049,7 @@ mod tests {
         let render_object_address = element
             .render_object()
             .expect("hover modifier should own a render object")
-            as *const dyn ElementRenderObject as *const ();
+            as *const dyn RenderObject as *const ();
         let entered = Event::Mouse(MouseEvent::Entered { x: 1.0, y: 1.0 });
         let exited = Event::Mouse(MouseEvent::Exited { x: 1.0, y: 1.0 });
 
@@ -2064,7 +2064,7 @@ mod tests {
             element
                 .render_object()
                 .expect("hover render object should be retained")
-                as *const dyn ElementRenderObject as *const (),
+                as *const dyn RenderObject as *const (),
             render_object_address
         );
 

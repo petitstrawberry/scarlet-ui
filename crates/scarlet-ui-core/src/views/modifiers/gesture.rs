@@ -7,7 +7,7 @@ use core::any::Any;
 
 use crate::after_update::after_update;
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
@@ -136,7 +136,7 @@ impl GestureRenderObject {
     }
 }
 
-impl ElementRenderObject for GestureRenderObject {
+impl RenderObject for GestureRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

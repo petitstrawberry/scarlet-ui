@@ -4,7 +4,7 @@
 
 use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, SystemColor};
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::graphics;
 use crate::renderer::PaintContext;
@@ -148,7 +148,7 @@ impl DividerRenderObject {
     }
 }
 
-impl ElementRenderObject for DividerRenderObject {
+impl RenderObject for DividerRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

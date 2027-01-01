@@ -141,7 +141,7 @@ struct LeafObject {
     size: Size,
 }
 
-impl ElementRenderObject for LeafObject {
+impl RenderObject for LeafObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

@@ -6,7 +6,7 @@
 //! (same radius) for a rounded view with a matching border.
 
 use crate::color::{AdaptiveColor, Color};
-use crate::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use crate::element::{Element, RenderObject, LayoutConstraints, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
@@ -131,7 +131,7 @@ impl BorderRenderObject {
     }
 }
 
-impl ElementRenderObject for BorderRenderObject {
+impl RenderObject for BorderRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

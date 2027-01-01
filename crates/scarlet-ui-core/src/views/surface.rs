@@ -10,7 +10,7 @@ use core::marker::PhantomData;
 
 use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{
-    ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    ChildViews, Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::EnvironmentKey;
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
@@ -320,7 +320,7 @@ impl<V: View> SurfaceRenderObject<V> {
     }
 }
 
-impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
+impl<V: View + Clone> RenderObject for SurfaceRenderObject<V> {
     fn depends_only_on_children(&self) -> bool {
         true
     }

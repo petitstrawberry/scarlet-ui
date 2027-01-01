@@ -1241,7 +1241,7 @@ mod tests {
 
     #[test]
     fn cached_ink_bounds_follow_paint_outsets_without_layout_and_child_motion() {
-        use crate::element::{ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult};
+        use crate::element::{RenderObject, LayoutConstraints, RenderElement, UpdateResult};
         use crate::geometry::EdgeInsets;
         use core::any::Any;
         #[derive(Clone)]
@@ -1257,7 +1257,7 @@ mod tests {
                 self
             }
         }
-        impl ElementRenderObject for Ink {
+        impl RenderObject for Ink {
             fn layout(&mut self, _: LayoutConstraints) -> Size {
                 self.size
             }

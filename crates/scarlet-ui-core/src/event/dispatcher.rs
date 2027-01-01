@@ -2987,7 +2987,7 @@ mod focus_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::element::{ElementRenderObject, LayoutConstraints, UpdateResult};
+    use crate::element::{RenderObject, LayoutConstraints, UpdateResult};
     use crate::event::{MouseEvent, ScrollSource, WheelPhase};
     use crate::geometry::{Rect, Size};
     use crate::view::{View, ViewExt};
@@ -3176,7 +3176,7 @@ mod tests {
         captures_wheel: bool,
     }
 
-    impl ElementRenderObject for WheelCaptureRenderObject {
+    impl RenderObject for WheelCaptureRenderObject {
         fn layout(&mut self, _constraints: LayoutConstraints) -> Size {
             self.size
         }
@@ -3293,7 +3293,7 @@ mod tests {
             false
         }
 
-        fn render_object(&self) -> Option<&dyn ElementRenderObject> {
+        fn render_object(&self) -> Option<&dyn RenderObject> {
             Some(&self.render_object)
         }
     }

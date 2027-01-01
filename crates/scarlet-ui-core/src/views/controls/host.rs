@@ -4,7 +4,7 @@
 use crate::accessibility::{
     AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityProperties,
 };
-use crate::element::{Element, ElementRenderObject, LayoutConstraints};
+use crate::element::{Element, RenderObject, LayoutConstraints};
 use crate::event::{
     Event, GestureInput, GesturePhase, GestureSpec, KeyCode, KeyEvent, KeyModifiers, MouseButton,
     MouseEvent, Phase, TouchDragAxis, TouchGesture, TouchPhase,
@@ -64,7 +64,7 @@ pub(crate) trait Behaviour: 'static {
 
     fn act(&mut self, action: &AccessibilityAction) -> bool;
 
-    /// See [`ElementRenderObject::press_repeat`].
+    /// See [`RenderObject::press_repeat`].
     fn press_repeat(&self) -> Option<(Duration, Duration)> {
         None
     }
@@ -261,7 +261,7 @@ impl<B: Behaviour> HostRenderObject<B> {
     }
 }
 
-impl<B: Behaviour> ElementRenderObject for HostRenderObject<B> {
+impl<B: Behaviour> RenderObject for HostRenderObject<B> {
     fn depends_only_on_children(&self) -> bool {
         true
     }

@@ -10,7 +10,7 @@ use alloc::vec;
 use core::any::Any;
 
 use crate::element::{
-    Element, ElementId, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, ElementId, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{self, EnvironmentKey, IsEnabled, Values};
 use crate::geometry::{Point, Size};
@@ -330,7 +330,7 @@ impl DropDestinationRenderObject {
 
 macro_rules! transparent_render_object {
     ($object:ty) => {
-        impl ElementRenderObject for $object {
+        impl RenderObject for $object {
             fn forwards_transitions(&self) -> bool {
                 true
             }

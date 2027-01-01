@@ -1,6 +1,6 @@
 use super::*;
 use crate::color::AdaptiveColor;
-use crate::element::{ElementRenderObject, UpdateResult};
+use crate::element::{RenderObject, UpdateResult};
 use crate::renderer::PaintCommand;
 use crate::views::image::{Image, ImageRenderObject, ImageSource, VectorImageData};
 

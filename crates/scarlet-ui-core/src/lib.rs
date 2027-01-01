@@ -125,7 +125,7 @@ pub use color::{
 pub use command::{dismiss_window, open_new_window, open_url, open_window, request_attention};
 pub use compositor::Compositor;
 pub use element::{
-    ComponentElement, DirtyFlags, Element, ElementId, ElementRenderObject, ElementTree,
+    ComponentElement, DirtyFlags, Element, ElementId, RenderObject, ElementTree,
     LayoutConstraints, RenderElement,
 };
 pub use environment::{EnvironmentKey, EnvironmentView, IsEnabled};
@@ -245,7 +245,7 @@ pub mod prelude {
         dismiss_window, open_new_window, open_url, open_window, request_attention,
     };
     pub use crate::element::{
-        DirtyFlags, Element, ElementId, ElementRenderObject, LayoutConstraints,
+        DirtyFlags, Element, ElementId, RenderObject, LayoutConstraints,
     };
     pub use crate::environment::{EnvironmentKey, IsEnabled};
     pub use crate::error::{Error, Result};

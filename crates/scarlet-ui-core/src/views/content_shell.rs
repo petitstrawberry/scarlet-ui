@@ -1,6 +1,6 @@
 //! Content and optional window chrome on separate layout planes.
 use crate::{
-    element::{Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult},
+    element::{Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult},
     geometry::{EdgeInsets, Point, Rect, Size},
     view::View,
 };
@@ -146,7 +146,7 @@ impl ContentShellRenderObject {
         }
     }
 }
-impl ElementRenderObject for ContentShellRenderObject {
+impl RenderObject for ContentShellRenderObject {
     fn set_safe_area_insets(&mut self, insets: EdgeInsets) {
         self.insets = insets;
     }

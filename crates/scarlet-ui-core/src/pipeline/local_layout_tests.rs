@@ -395,7 +395,7 @@ impl Layout for Columns {
                 if let Some(stack) =
                     left.render_object::<crate::views::containers::HStackRenderObject>()
                 {
-                    x += crate::element::ElementRenderObject::size(stack).height;
+                    x += crate::element::RenderObject::size(stack).height;
                 }
             }
             left.place(Point::new(x, y));

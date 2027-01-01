@@ -7,7 +7,7 @@ use core::any::Any;
 use scarlet_ui_core::__private::IdAllocator;
 
 use scarlet_ui_core::color::Color;
-use scarlet_ui_core::element::{Element, ElementRenderObject, LayoutConstraints, UpdateResult};
+use scarlet_ui_core::element::{Element, RenderObject, LayoutConstraints, UpdateResult};
 use scarlet_ui_core::geometry::{Point, Rect, Size};
 use scarlet_ui_core::renderer::{PaintContext, PaintDependencies, PaintExtension, PaintRegion};
 use scarlet_ui_core::state::{InvalidationKind, Listenable, State, SubscriptionId};
@@ -713,7 +713,7 @@ pub struct SgfxCanvasRenderObject {
     placeholder: Color,
 }
 
-impl ElementRenderObject for SgfxCanvasRenderObject {
+impl RenderObject for SgfxCanvasRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let width = self
             .size

@@ -8,7 +8,7 @@ use crate::accessibility::{
 };
 use crate::color::ColorPalette;
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Phase};
@@ -126,7 +126,7 @@ impl LinkRenderObject {
     }
 }
 
-impl ElementRenderObject for LinkRenderObject {
+impl RenderObject for LinkRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(constraints.max_width, constraints.max_height);
         self.size

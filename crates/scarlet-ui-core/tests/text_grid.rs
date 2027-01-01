@@ -1,6 +1,6 @@
 //! Lines of neighbouring cells of a text grid meet, whatever fonts there are.
 
-use scarlet_ui_core::element::ElementRenderObject;
+use scarlet_ui_core::element::RenderObject;
 use scarlet_ui_core::graphics::{FontStack, set_current_scale_milli, set_default_font};
 use scarlet_ui_core::prelude::*;
 use scarlet_ui_core::renderer::{CpuPaintRenderer, PaintCommand, PaintContext};

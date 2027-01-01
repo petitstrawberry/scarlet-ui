@@ -2,7 +2,7 @@
 
 use crate::animation::{Animation, Transaction};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Size};
 use crate::view::View;
@@ -81,7 +81,7 @@ impl<K: Clone + PartialEq + 'static> AnimationScopeRenderObject<K> {
     }
 }
 
-impl<K: Clone + PartialEq + 'static> ElementRenderObject for AnimationScopeRenderObject<K> {
+impl<K: Clone + PartialEq + 'static> RenderObject for AnimationScopeRenderObject<K> {
     fn depends_only_on_children(&self) -> bool {
         true
     }

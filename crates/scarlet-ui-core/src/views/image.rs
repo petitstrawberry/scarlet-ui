@@ -17,7 +17,7 @@ use core::fmt;
 
 use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color};
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::os::Mutex;
 use crate::renderer::PaintContext;
@@ -608,7 +608,7 @@ impl ImageRenderObject {
     }
 }
 
-impl ElementRenderObject for ImageRenderObject {
+impl RenderObject for ImageRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -1004,7 +1004,7 @@ mod tests {
 
     #[test]
     fn painting_and_resizing_bitmap_reuses_source_without_cpu_resampling() {
-        use crate::element::ElementRenderObject;
+        use crate::element::RenderObject;
         use crate::geometry::Point;
         use crate::renderer::{PaintCommand, PaintContext};
         let bitmap = BitmapImage::from_bgra(vec![0xff12_3456; 320 * 240], 320, 240);

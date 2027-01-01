@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::any::Any;
 
 use scarlet_ui_core::color::Color;
-use scarlet_ui_core::element::{Element, ElementRenderObject, LayoutConstraints, UpdateResult};
+use scarlet_ui_core::element::{Element, RenderObject, LayoutConstraints, UpdateResult};
 use scarlet_ui_core::geometry::{Point, Rect, Size};
 use scarlet_ui_core::renderer::PaintContext;
 use scarlet_ui_core::state::{InvalidationKind, Listenable, State, SubscriptionId};
@@ -225,7 +225,7 @@ pub struct ExternalGpuSurfaceRenderObject {
     lease: Option<State<Option<SgfxFrameLease>>>,
 }
 
-impl ElementRenderObject for ExternalGpuSurfaceRenderObject {
+impl RenderObject for ExternalGpuSurfaceRenderObject {
     fn self_paint_bounds(&self, origin: Point) -> Option<Rect> {
         let damage = self.damage.as_ref()?.get()?;
         if !damage.origin.x.is_finite()

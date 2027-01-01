@@ -11,7 +11,7 @@ use core::any::Any;
 use core::cell::Cell;
 
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::Size;
 use crate::os::Mutex;
@@ -273,7 +273,7 @@ impl<V: View + Clone> View for WholeRow<V> {
 
 struct WholeRowRenderObject(Size);
 
-impl ElementRenderObject for WholeRowRenderObject {
+impl RenderObject for WholeRowRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }

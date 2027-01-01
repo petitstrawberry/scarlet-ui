@@ -3,7 +3,7 @@
 use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Affine, EdgeInsets, Point, Rect, Size};
 use crate::graphics;
@@ -215,7 +215,7 @@ impl NavigationViewRenderObject {
     }
 }
 
-impl ElementRenderObject for NavigationViewRenderObject {
+impl RenderObject for NavigationViewRenderObject {
     fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
         // The sidebar and the header are drawn over the content they lead to.
         Some(crate::accessibility::AccessibilityInfo {
@@ -1432,7 +1432,7 @@ impl NavigationSidebarRenderObject {
     }
 }
 
-impl ElementRenderObject for NavigationSidebarRenderObject {
+impl RenderObject for NavigationSidebarRenderObject {
     fn reads_backdrop(&self) -> bool {
         self.is_floating() || self.is_glass_bottom_bar()
     }
@@ -1894,7 +1894,7 @@ mod tests {
         NavigationViewRenderObject, bottom_bar_content_geometry, bottom_bar_height,
     };
     use crate::color::Color;
-    use crate::element::{ElementRenderObject, LayoutConstraints};
+    use crate::element::{RenderObject, LayoutConstraints};
     use crate::geometry::Point;
     use crate::geometry::{EdgeInsets, Rect, Size};
     use crate::icon::{Icon, IconStyle};

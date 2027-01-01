@@ -4,7 +4,7 @@ use super::ViewTuple;
 use super::measured::{Child, Measured};
 use crate::element::layout_state::invalidate_subtree;
 use crate::element::{
-    ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    ChildViews, Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::view::View;
@@ -364,8 +364,8 @@ impl LayoutChild<'_> {
     /// after changes that need none: a `TextView` takes a new text, selection
     /// or scroll offset without one. Describe the layout again when such a
     /// value changes.
-    pub fn render_object<R: ElementRenderObject>(&mut self) -> Option<&R> {
-        fn find<R: ElementRenderObject>(element: &dyn Element) -> Option<&R> {
+    pub fn render_object<R: RenderObject>(&mut self) -> Option<&R> {
+        fn find<R: RenderObject>(element: &dyn Element) -> Option<&R> {
             (element.render_object())
                 .and_then(|object| object.as_any().downcast_ref())
                 .or_else(|| {
@@ -454,7 +454,7 @@ struct LayoutRenderObject<L: Layout> {
     refreshed: Cell<bool>,
 }
 
-impl<L: Layout> ElementRenderObject for LayoutRenderObject<L> {
+impl<L: Layout> RenderObject for LayoutRenderObject<L> {
     fn depends_only_on_children(&self) -> bool {
         true
     }
