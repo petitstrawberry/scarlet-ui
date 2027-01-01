@@ -45,6 +45,8 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install --yes --no-install-recommends libfontconfig-dev pkg-config libvulkan1 mesa-vulkan-drivers
+        # For the tests that open windows on a virtual X server.
+        sudo apt-get install --yes --no-install-recommends xvfb xauth libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0
         pkg-config --modversion fontconfig
     - uses: cachix/install-nix-action@v31
       if: matrix.toolchain == 'scarlet'
@@ -92,6 +94,15 @@ jobs:
         # Each GPU fixture creates its own device and LLVM-backed software
         # renderer. Keep those fixtures sequential on the shared CPU runner.
         cargo test --locked --verbose -p scarlet-ui-renderer-sgfx -- --test-threads=1
+    - name: Test the windows of an X server
+      # Without a display the step above skips them.
+      env:
+        WGPU_BACKEND: vulkan
+      run: |
+        for renderer in cpu sgfx; do
+          SCARLET_UI_WINIT_RENDERER=$renderer xvfb-run --auto-servernum \
+            cargo test --locked -p scarlet-ui-platform-winit --test destroyed_window
+        done
     - name: Test preview macro registration examples
       # The destination crate's preview cfg must be enabled to test registration.
       run: cargo test --locked -p scarlet-ui-macros --features preview --doc

@@ -72,6 +72,10 @@ path = "src/lib.rs"
 accesskit_consumer = "0.39.3"
 
 [[test]]
+name = "destroyed_window"
+harness = false
+
+[[test]]
 name = "frame_pacing"
 harness = false
 
