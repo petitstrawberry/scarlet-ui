@@ -6,7 +6,7 @@
 use scarlet_ui_core::prelude::*;
 
 /// A part of a whole as a ring that is open at the bottom.
-fn ring(part: &State<f32>) -> impl View + Clone + use<> {
+fn ring(part: &State<f32>) -> impl View + Clone {
     let shown = part.clone();
     Drawing::new(move |ctx, size| {
         let palette = ColorPalette::current();

@@ -166,7 +166,7 @@ impl PreferenceKey for Boxes {
     }
 }
 
-fn node(id: u32, name: &str) -> impl View + Clone + use<> {
+fn node(id: u32, name: &str) -> impl View + Clone {
     Text::new(name)
         .padding(10.0)
         .border_rounded(SystemColor::Border, 1.0, 6.0)

@@ -9,7 +9,7 @@ struct TeaTimer {
 }
 
 impl TeaTimer {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let minutes = self.minutes.clone();
         vstack! {
             Text::new(format!("{:.0} min", minutes.get())).font_size(40.0),

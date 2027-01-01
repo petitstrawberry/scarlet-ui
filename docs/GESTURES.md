@@ -18,7 +18,7 @@ into another view, use [drag and drop](DRAG_AND_DROP.md).
 use scarlet_ui_core::prelude::*;
 
 /// A strip whose width follows the pointer.
-fn strip(width: &State<f32>) -> impl View + Clone + use<> {
+fn strip(width: &State<f32>) -> impl View + Clone {
     let (shown, width) = (width.get(), width.clone());
     Rectangle::new()
         .fill(SystemColor::Primary)
@@ -144,7 +144,7 @@ are held, also when a key goes down or up while the pointer stands still:
 use scarlet_ui_core::prelude::*;
 
 /// Where a click with Alt, or Option, would cut the clip.
-fn clip(cut: &State<Option<f32>>) -> impl View + Clone + use<> {
+fn clip(cut: &State<Option<f32>>) -> impl View + Clone {
     let (at, cut) = (cut.get(), cut.clone());
     let line = at.map(|at| {
         Rectangle::new()

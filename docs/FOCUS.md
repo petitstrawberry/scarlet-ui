@@ -26,7 +26,7 @@ struct SignIn {
 }
 
 impl SignIn {
-    fn body(&self) -> impl View + Clone + use<> {
+    fn body(&self) -> impl View + Clone {
         let next = self.focus.clone();
         let (by_key, by_button) = (self.clone(), self.clone());
         VStack::new((

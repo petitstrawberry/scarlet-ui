@@ -269,7 +269,7 @@ fn stage_card(
     index: usize,
     width: f32,
     code: CodeBrowser,
-) -> impl View + Clone + 'static + use<> {
+) -> impl View + Clone + 'static {
     let tints = [
         rgb(255, 239, 243),
         rgb(235, 248, 244),
@@ -322,7 +322,7 @@ impl Playground {
         &self,
         width: f32,
         code: CodeBrowser,
-    ) -> impl View + Clone + 'static + use<> {
+    ) -> impl View + Clone + 'static {
         PlayPage {
             state: self.state.clone(),
             width,

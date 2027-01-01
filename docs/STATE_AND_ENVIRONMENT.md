@@ -53,7 +53,7 @@ struct SettingRow {
 }
 
 impl SettingRow {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         HStack::new((Text::new(self.title), Toggle::new(self.value.clone())))
     }
 }

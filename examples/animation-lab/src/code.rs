@@ -119,14 +119,14 @@ impl CodeBrowser {
             .on_click(move || browser.open(id))
             .frame(width, 38.0)
     }
-    pub(crate) fn back_button(&self) -> impl View + Clone + 'static + use<> {
+    pub(crate) fn back_button(&self) -> impl View + Clone + 'static {
         let browser = self.clone();
         Button::new("Back to demo")
             .header_style()
             .icon(Icon::ChevronLeft)
             .on_click(move || browser.close())
     }
-    pub(crate) fn page(&self, width: f32) -> impl View + Clone + 'static + use<> {
+    pub(crate) fn page(&self, width: f32) -> impl View + Clone + 'static {
         CodePage {
             browser: self.clone(),
             width,
@@ -322,7 +322,7 @@ impl CodePage {
     }
 }
 
-fn prose(text: &str, width: f32, size: f32, color: Color) -> impl View + Clone + 'static + use<> {
+fn prose(text: &str, width: f32, size: f32, color: Color) -> impl View + Clone + 'static {
     let mut output = String::new();
     let mut line = String::new();
     for word in text.split_whitespace() {
