@@ -60,7 +60,7 @@ fn env_flag_enabled(value: &str) -> bool {
 /// The states that an application depends on.
 ///
 /// The windows of the application are described again when one of them changes.
-/// `#[derive(ApplicationState)]` from `scarlet_ui_macros` lists every `State`,
+/// `#[derive(ApplicationState)]` of the prelude lists every `State`,
 /// `Binding` and `FocusState` field. Write it by hand where the states are
 /// elsewhere:
 ///
@@ -97,7 +97,7 @@ fn env_flag_enabled(value: &str) -> bool {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not say which states it depends on",
     label = "needs `ApplicationState`",
-    note = "add `#[derive(ApplicationState)]` from `scarlet_ui_macros`"
+    note = "add `#[derive(ApplicationState)]`, which is in `scarlet_ui::prelude`"
 )]
 pub trait ApplicationState {
     /// The states whose changes describe the windows again.

@@ -2571,7 +2571,6 @@ version = "1.0.0"
 dependencies = [
  "console_error_panic_hook",
  "scarlet-ui",
- "scarlet-ui-macros",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -2636,7 +2635,6 @@ dependencies = [
  "pollster",
  "raw-window-handle",
  "scarlet-ui",
- "scarlet-ui-macros",
  "scarlet-ui-renderer-sgfx",
  "sgfx-backend-wgpu",
  "sgfx-core",
@@ -2721,7 +2719,6 @@ name = "scarlet-ui-preview-source"
 version = "1.0.0"
 dependencies = [
  "scarlet-ui",
- "scarlet-ui-macros",
 ]
 
 [[package]]
@@ -2755,7 +2752,6 @@ version = "1.0.0"
 dependencies = [
  "console_error_panic_hook",
  "scarlet-ui",
- "scarlet-ui-macros",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -2767,7 +2763,6 @@ version = "1.0.0"
 dependencies = [
  "console_error_panic_hook",
  "scarlet-ui",
- "scarlet-ui-macros",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

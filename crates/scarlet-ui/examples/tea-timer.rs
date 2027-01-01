@@ -1,6 +1,5 @@
 //! The first example of the README.
-use scarlet_ui::{prelude::*, vstack};
-use scarlet_ui_macros::{ApplicationState, View};
+use scarlet_ui::prelude::*;
 
 #[derive(View, Clone, Default)]
 struct TeaTimer {

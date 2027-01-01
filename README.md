@@ -98,8 +98,7 @@ More of them, and larger, are in the [showcase](https://ui.scarlet-os.org/showca
 ## A whole application
 
 ```rust
-use scarlet_ui::{prelude::*, vstack};
-use scarlet_ui_macros::{ApplicationState, View};
+use scarlet_ui::prelude::*;
 
 #[derive(View, Clone, Default)]
 struct TeaTimer {

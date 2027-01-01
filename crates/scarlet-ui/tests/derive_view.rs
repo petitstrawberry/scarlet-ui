@@ -2,18 +2,14 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use scarlet_ui::element::{Element, LayoutConstraints};
-use scarlet_ui::event::{Event, MouseButton, MouseEvent, Phase};
+use scarlet_ui::event::Phase;
 use scarlet_ui::backend::objects::SliderRenderObject;
-use scarlet_ui::{
-    Application, ApplicationState, ComponentElement, FocusState, Scene, SceneBuilder, Slider, State, Text, TextField,
-    View, ViewExt, Window, WindowGroup,
-};
+use scarlet_ui::{ComponentElement, prelude::*};
 
 static CLONE_COUNT: AtomicUsize = AtomicUsize::new(0);
 static CONTENT_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-#[derive(scarlet_ui_macros::View, Default)]
+#[derive(View, Default)]
 #[view(body = build_counter)]
 struct Counter {
     count: State<i32>,
@@ -68,7 +64,7 @@ fn derived_view_builds_content_and_retains_state() {
     assert_eq!(element.children()[0].id(), child_id);
 }
 
-#[derive(scarlet_ui_macros::ApplicationState, Clone, Default)]
+#[derive(ApplicationState, Clone, Default)]
 struct SceneApp {
     count: State<i32>,
     label: State<String>,
@@ -101,7 +97,7 @@ fn an_application_is_not_a_view() {
 }
 
 /// A view that has windows as well needs no second derive.
-#[derive(scarlet_ui_macros::View, Clone, Default)]
+#[derive(View, Clone, Default)]
 struct Both {
     count: State<i32>,
 }
@@ -134,7 +130,7 @@ enum Field {
 }
 
 /// The form of `docs/FOCUS.md`, which needs no value but its states.
-#[derive(scarlet_ui_macros::View, Clone, Default)]
+#[derive(View, Clone, Default)]
 struct SignIn {
     name: State<String>,
     focus: FocusState<Field>,
@@ -208,4 +204,25 @@ fn dragging_the_slider_of_one_component_leaves_another_alone() {
     assert!(!is_dragging(idle.as_ref()));
     assert!(volume.level.get() > 0.7);
     assert_eq!(brightness.level.get(), 0.0);
+}
+
+/// Code that names the derives and the macros keeps compiling beside the prelude.
+mod imported_by_name {
+    use scarlet_ui::{View, prelude::*, vstack};
+    use scarlet_ui_macros::View;
+
+    #[derive(View, Clone)]
+    #[view(body = content)]
+    pub struct Greeting;
+
+    impl Greeting {
+        fn content(&self) -> impl View + Clone + 'static {
+            vstack! { Text::new("Hello") }
+        }
+    }
+}
+
+#[test]
+fn the_derive_can_be_imported_by_name() {
+    assert_eq!(imported_by_name::Greeting.create_element().children().len(), 1);
 }

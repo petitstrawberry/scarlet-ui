@@ -11,11 +11,8 @@ use crate::{
 use scarlet_ui::{
     PlatformWindow, SgfxCanvas, SgfxCanvasFrame, SgfxCanvasHandle, WindowContext,
     event::{GesturePhase, KeyCode, TouchGesture, TouchPhase},
-    hstack,
     prelude::*,
-    vstack,
 };
-use scarlet_ui_macros::View;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,

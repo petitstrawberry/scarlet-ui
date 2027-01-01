@@ -43,7 +43,6 @@ Take a `Binding` for a value that the component edits but does not own.
 
 ```rust
 use scarlet_ui::prelude::*;
-use scarlet_ui_macros::View;
 
 #[derive(View, Clone)]
 struct SettingRow {

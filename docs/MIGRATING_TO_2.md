@@ -39,8 +39,7 @@ id.
 constructor that the component needs, for example:
 
 ```rust
-use scarlet_ui::{State, Text};
-use scarlet_ui_macros::View;
+use scarlet_ui::prelude::*;
 
 #[derive(View, Clone)]
 struct Counter {
@@ -74,6 +73,11 @@ its own. To watch a drag from outside, pass a state that you keep to
 
 ## Views and applications
 
+The prelude has the derives and the macros `vstack!`, `hstack!`, `zstack!`,
+`scenes!`, `navigation!`, `if_view!` and `match_view!`. `use scarlet_ui::prelude::*;`
+is enough, and `scarlet-ui-macros` can go from `Cargo.toml`. Importing them by name
+still works.
+
 `#[derive(View)]` describes the content with the method `body`. A component with
 `#[view(body = content)]` keeps working; without the attribute, rename the method.
 
@@ -82,7 +86,6 @@ states, without a body, does not compile any more. Derive `ApplicationState`:
 
 ```rust
 use scarlet_ui::prelude::*;
-use scarlet_ui_macros::ApplicationState;
 
 #[derive(ApplicationState, Clone)]
 struct Notes {

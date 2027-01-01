@@ -199,8 +199,6 @@ on the result.
 
 ```rust
 use scarlet_ui::prelude::*;
-use scarlet_ui::{NavigationLink, NavigationView};
-use scarlet_ui_macros::View;
 
 #[derive(View, Clone)]
 struct LibraryPage {

@@ -2,8 +2,7 @@
 //! `cargo run -p scarlet-ui --example typography-smoke --features platform-winit`
 //! Set SCARLET_TYPOGRAPHY_FONT_DIR to Scarlet's bundled share/fonts directory
 //! for reproducible primary/fallback selection. No documents are written.
-use scarlet_ui::{backend, graphics, prelude::*, vstack};
-use scarlet_ui_macros::ApplicationState;
+use scarlet_ui::{backend, graphics, prelude::*};
 
 const LATIN: &str = "AVATAR WiFi minimum 0123456789";
 const JAPANESE: &str = "日本語の文字幅、句読点。「確認」";

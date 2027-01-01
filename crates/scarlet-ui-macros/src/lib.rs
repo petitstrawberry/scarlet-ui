@@ -1,6 +1,7 @@
 //! ScarletUI Macros - Procedural macros for ScarletUI
 //!
-//! This crate provides derive macros for ScarletUI traits.
+//! This crate provides derive macros for ScarletUI traits. Applications get them from
+//! `scarlet_ui::prelude`.
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
@@ -16,8 +17,7 @@ use syn::{
 /// # Example
 ///
 /// ```rust
-/// use scarlet_ui::{State, Text, View as _};
-/// use scarlet_ui_macros::View;
+/// use scarlet_ui::prelude::*;
 ///
 /// #[derive(View, Clone)]
 /// struct CounterApp {
@@ -51,8 +51,7 @@ use syn::{
 /// state that the parent owns. It rebuilds when a bound value changes:
 ///
 /// ```rust
-/// use scarlet_ui::{Binding, HStack, State, Text, Toggle, View as _};
-/// use scarlet_ui_macros::View;
+/// use scarlet_ui::prelude::*;
 ///
 /// #[derive(View, Clone)]
 /// struct SettingRow {
@@ -80,8 +79,7 @@ use syn::{
 /// not read:
 ///
 /// ```rust
-/// use scarlet_ui::{HStack, State, Toggle, View as _};
-/// use scarlet_ui_macros::View;
+/// use scarlet_ui::prelude::*;
 ///
 /// #[derive(View, Clone)]
 /// struct Switches {
@@ -118,8 +116,7 @@ use syn::{
 /// ```rust
 /// #![no_std]
 /// # extern crate std; // Host rustdoc executable; not part of the library example.
-/// use scarlet_ui::{State, Text};
-/// use scarlet_ui_macros::View;
+/// use scarlet_ui::prelude::*;
 ///
 /// #[derive(View, Clone)]
 /// struct CounterApp {
@@ -189,8 +186,7 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
 /// `FocusState` fields changes:
 ///
 /// ```rust
-/// use scarlet_ui::{Application, Scene, State, Text, Toggle, VStack, Window, WindowGroup};
-/// use scarlet_ui_macros::ApplicationState;
+/// use scarlet_ui::prelude::*;
 ///
 /// #[derive(ApplicationState, Clone)]
 /// struct Notes {

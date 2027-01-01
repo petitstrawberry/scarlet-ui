@@ -157,8 +157,6 @@ cargo run --manifest-path tools/preview/Cargo.toml -- \
 
 ```rust
 use scarlet_ui::prelude::*;
-use scarlet_ui::{hstack, vstack};
-use scarlet_ui_macros::{ApplicationState, View};
 
 #[derive(View, Clone, Default)]
 struct Counter {

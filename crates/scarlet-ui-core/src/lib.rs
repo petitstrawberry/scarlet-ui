@@ -220,8 +220,7 @@ pub use views::{TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_gri
 
 pub use scarlet_ui_macros::preview;
 
-// Macros are exported at root via #[macro_export]
-// Users can use them directly: vstack! {}, hstack! {}, scenes! {}, etc.
+// Macros are exported at root via #[macro_export], and in the prelude.
 
 /// Prelude module for convenient imports
 pub mod prelude {
@@ -327,12 +326,8 @@ pub mod prelude {
     pub use crate::views::{
         TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width,
     };
-
-    // Note: The derive macros must be imported from scarlet_ui_macros:
-    // use scarlet_ui_macros::{ApplicationState, View};
-    //
-    // Declarative macros (vstack!, hstack!, zstack!, scenes!) can be imported as:
-    // use scarlet_ui::{vstack, hstack, zstack, scenes};
+    pub use crate::views::{NavigationLink, NavigationView};
+    pub use crate::{hstack, if_view, match_view, navigation, scenes, vstack, zstack};
 }
 
 /// The examples of this page are tested like those in the code.

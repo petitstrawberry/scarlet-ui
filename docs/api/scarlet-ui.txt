@@ -747,9 +747,9 @@ macro scarlet_ui::hstack
 macro scarlet_ui::if_view
 macro scarlet_ui::match_view
 macro scarlet_ui::navigation
-macro scarlet_ui::scenes
-macro scarlet_ui::vstack
-macro scarlet_ui::zstack
+macro scarlet_ui::prelude::scenes
+macro scarlet_ui::prelude::vstack
+macro scarlet_ui::prelude::zstack
 method scarlet_ui::AccessibilityAction::required
 method scarlet_ui::AccessibilityActionRequest::new
 method scarlet_ui::AccessibilityActions::contains
@@ -2599,9 +2599,9 @@ mod scarlet_ui::views::text_view
 mod scarlet_ui::views::window_type
 mod scarlet_ui::window_chrome
 mod scarlet_ui_macros
+proc-macro scarlet_ui::prelude::ApplicationState
+proc-macro scarlet_ui::prelude::View
 proc-macro scarlet_ui::preview
-proc-macro scarlet_ui_macros::ApplicationState
-proc-macro scarlet_ui_macros::View
 reexport scarlet_ui::accessibility::AccessibilityAction = scarlet_ui::AccessibilityAction
 reexport scarlet_ui::accessibility::AccessibilityActionRequest = scarlet_ui::AccessibilityActionRequest
 reexport scarlet_ui::accessibility::AccessibilityActions = scarlet_ui::AccessibilityActions
@@ -2873,8 +2873,10 @@ reexport scarlet_ui::prelude::MenuItemModel = scarlet_ui::MenuItemModel
 reexport scarlet_ui::prelude::MouseButton = scarlet_ui::MouseButton
 reexport scarlet_ui::prelude::MouseEvent = scarlet_ui::MouseEvent
 reexport scarlet_ui::prelude::NavigationHeader = scarlet_ui::NavigationHeader
+reexport scarlet_ui::prelude::NavigationLink = scarlet_ui::NavigationLink
 reexport scarlet_ui::prelude::NavigationPresentation = scarlet_ui::NavigationPresentation
 reexport scarlet_ui::prelude::NavigationSidebarStyle = scarlet_ui::NavigationSidebarStyle
+reexport scarlet_ui::prelude::NavigationView = scarlet_ui::NavigationView
 reexport scarlet_ui::prelude::Notification = scarlet_ui::Notification
 reexport scarlet_ui::prelude::NotificationError = scarlet_ui::NotificationError
 reexport scarlet_ui::prelude::NumberField = scarlet_ui::NumberField
@@ -3020,7 +3022,11 @@ reexport scarlet_ui::prelude::dismiss_window = scarlet_ui::command::dismiss_wind
 reexport scarlet_ui::prelude::every = scarlet_ui::every
 reexport scarlet_ui::prelude::glass_lens = scarlet_ui::glass::glass_lens
 reexport scarlet_ui::prelude::glass_quality = scarlet_ui::glass::glass_quality
+reexport scarlet_ui::prelude::hstack = scarlet_ui::hstack
+reexport scarlet_ui::prelude::if_view = scarlet_ui::if_view
+reexport scarlet_ui::prelude::match_view = scarlet_ui::match_view
 reexport scarlet_ui::prelude::measure_text_sized_with_font_stack = scarlet_ui::graphics::measure_text_sized_with_font_stack
+reexport scarlet_ui::prelude::navigation = scarlet_ui::navigation
 reexport scarlet_ui::prelude::open_new_window = scarlet_ui::command::open_new_window
 reexport scarlet_ui::prelude::open_url = scarlet_ui::command::open_url
 reexport scarlet_ui::prelude::open_window = scarlet_ui::command::open_window
@@ -3040,6 +3046,7 @@ reexport scarlet_ui::scene::SceneWindowKey = scarlet_ui::SceneWindowKey
 reexport scarlet_ui::scene::WindowContext = scarlet_ui::WindowContext
 reexport scarlet_ui::scene::WindowGroup = scarlet_ui::WindowGroup
 reexport scarlet_ui::scene::WindowId = scarlet_ui::WindowId
+reexport scarlet_ui::scenes = scarlet_ui::prelude::scenes
 reexport scarlet_ui::set_default_font = scarlet_ui::graphics::set_default_font
 reexport scarlet_ui::set_default_font_stack = scarlet_ui::graphics::set_default_font_stack
 reexport scarlet_ui::set_default_font_variant = scarlet_ui::graphics::set_default_font_variant
@@ -3290,9 +3297,13 @@ reexport scarlet_ui::views::text_view::TextViewHit = scarlet_ui::TextViewHit
 reexport scarlet_ui::views::text_view::TextViewRenderObject = scarlet_ui::TextViewRenderObject
 reexport scarlet_ui::views::text_view::TextViewScroll = scarlet_ui::TextViewScroll
 reexport scarlet_ui::views::text_view::WrapMode = scarlet_ui::WrapMode
+reexport scarlet_ui::vstack = scarlet_ui::prelude::vstack
 reexport scarlet_ui::with_animation = scarlet_ui::animation::with_animation
 reexport scarlet_ui::with_transaction = scarlet_ui::animation::with_transaction
 reexport scarlet_ui::without_animation = scarlet_ui::animation::without_animation
+reexport scarlet_ui::zstack = scarlet_ui::prelude::zstack
+reexport scarlet_ui_macros::ApplicationState = scarlet_ui::prelude::ApplicationState
+reexport scarlet_ui_macros::View = scarlet_ui::prelude::View
 reexport scarlet_ui_macros::preview = scarlet_ui::preview
 required-assoc-type scarlet_ui::EnvironmentKey::Value
 required-assoc-type scarlet_ui::Layout::Cache
