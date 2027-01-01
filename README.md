@@ -67,6 +67,8 @@ Linux.
 </tr>
 </table>
 
+More of them, and larger, are in the [showcase](https://ui.scarlet-os.org/showcase/).
+
 ## What is in it
 
 <picture>
