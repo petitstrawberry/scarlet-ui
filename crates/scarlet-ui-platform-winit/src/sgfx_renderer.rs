@@ -30,6 +30,8 @@ pub(crate) struct SgfxWindowPaintBackend {
     last_slot: Option<usize>,
     /// Told of each frame, if the event loop wants to know.
     presented: Option<Rc<Cell<Option<Instant>>>>,
+    /// Whether the native window was destroyed.
+    gone: Rc<Cell<bool>>,
 }
 
 impl SgfxWindowPaintBackend {
@@ -42,6 +44,7 @@ impl SgfxWindowPaintBackend {
     /// * `height` - Initial physical height in pixels.
     /// * `transparent` - Whether the content of the window lets others through.
     /// * `presented` - Where to put the time of each frame, if anywhere.
+    /// * `gone` - Becomes true when the native window is destroyed.
     ///
     /// # Returns
     ///
@@ -53,6 +56,7 @@ impl SgfxWindowPaintBackend {
         height: u32,
         transparent: bool,
         presented: Option<Rc<Cell<Option<Instant>>>>,
+        gone: Rc<Cell<bool>>,
     ) -> Result<Self> {
         let width = width.max(1);
         let height = height.max(1);
@@ -79,13 +83,14 @@ impl SgfxWindowPaintBackend {
             next_slot: 0,
             last_slot: None,
             presented,
+            gone,
         })
     }
 
     fn resize_physical(&mut self, width: u32, height: u32) {
         let width = width.max(1);
         let height = height.max(1);
-        if self.encoder.width() == width && self.encoder.height() == height {
+        if self.gone.get() || (self.encoder.width() == width && self.encoder.height() == height) {
             return;
         }
         let Ok(mut encoder) = SgfxPaintEncoder::new(width, height, self.supports_depth) else {
@@ -165,6 +170,10 @@ impl PaintBackend for SgfxWindowPaintBackend {
         _logical_damage: Option<&[Rect]>,
         physical_damage: Option<&[DamageRect]>,
     ) -> Result<BackendFrame<'a>> {
+        if self.gone.get() {
+            // The runner learns of it with its next event.
+            return Err(Error::RenderDeferred);
+        }
         let render_areas = self.render_areas(physical_damage)?;
         let slot = select_render_slot(
             physical_damage.is_some(),

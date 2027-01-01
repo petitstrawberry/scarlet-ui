@@ -38,7 +38,7 @@ use sgfx_renderer::SgfxWindowPaintBackend;
 use std::time::{Duration, Instant};
 
 use ::winit::application::ApplicationHandler;
-use ::winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, Position};
+use ::winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize, Position};
 use ::winit::event::{
     DeviceEvent, DeviceId, ElementState as WinitElementState, Ime, MouseButton as WinitMouseButton,
     MouseScrollDelta, TouchPhase, WindowEvent,
@@ -168,6 +168,7 @@ fn create_sgfx_backend(
     height: u32,
     transparent: bool,
     presented_on_x11: &Rc<Cell<Option<Instant>>>,
+    gone: Rc<Cell<bool>>,
 ) -> Result<SgfxWindowPaintBackend> {
     use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle};
 
@@ -200,6 +201,7 @@ fn create_sgfx_backend(
         height,
         transparent,
         presented,
+        gone,
     )
 }
 
@@ -392,6 +394,10 @@ struct WinitEventState {
     wants_attention: bool,
     /// Someone has asked the window for events since the loop last waited.
     is_asked: bool,
+    /// The window no longer exists. Winit panics on some questions about it.
+    gone: Rc<Cell<bool>>,
+    /// The size of the content that the system told last, in physical pixels.
+    inner_size: PhysicalSize<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -525,7 +531,24 @@ impl WinitEventState {
             ime_area: None,
             wants_attention: false,
             is_asked: false,
+            gone: Rc::default(),
+            inner_size: PhysicalSize::new(1, 1),
         }
+    }
+
+    /// The window was destroyed, by the application or from outside. Only that is
+    /// left to tell: the other events would lead to questions about the window.
+    fn window_destroyed(&mut self) {
+        self.gone.set(true);
+        self.queue.clear();
+        self.pending_empty_preedit = None;
+        self.pending_trackpad_end = None;
+        self.pending_trackpad_moved = None;
+        self.file_drops.leave();
+        self.frame_changed = false;
+        self.frame_settles_at = None;
+        mark_pointer_lock_released(self);
+        self.push(Event::Quit);
     }
 
     fn set_cursor_inside(&mut self, inside: bool) -> bool {
@@ -1377,6 +1400,19 @@ impl ApplicationHandler for WinitPumpHandler {
         let Some((state, window)) = self.shared.window_entry(window_id) else {
             return;
         };
+        if state.borrow().gone.get() {
+            return;
+        }
+        if matches!(event, WindowEvent::Destroyed) {
+            if let Some(entry) = self.shared.windows.borrow().get(&window_id) {
+                entry.clipboard_access.close();
+            }
+            #[cfg(target_os = "macos")]
+            self.shared.menus.borrow_mut().remove(window_id);
+            self.shared.clear_pointer_lock_owner(window_id);
+            state.borrow_mut().window_destroyed();
+            return;
+        }
         #[cfg(feature = "accessibility")]
         self.shared.process_accessibility_event(window_id, &event);
         let mut state = state.borrow_mut();
@@ -1403,6 +1439,7 @@ impl ApplicationHandler for WinitPumpHandler {
         let fullscreen_changed = state.sync_fullscreen_state(&window);
         if fullscreen_changed && !resize_event {
             let size = window.inner_size();
+            state.inner_size = size;
             let scale_factor = state.scale_factor;
             state.push(Event::Resize {
                 width: physical_to_logical_len(size.width, scale_factor),
@@ -1416,19 +1453,10 @@ impl ApplicationHandler for WinitPumpHandler {
                     scarlet_ui_core::event::WindowEvent::CloseRequested,
                 ));
             }
-            WindowEvent::Destroyed => {
-                if let Some(entry) = self.shared.windows.borrow().get(&window_id) {
-                    entry.clipboard_access.close();
-                }
-                #[cfg(target_os = "macos")]
-                self.shared.menus.borrow_mut().remove(window_id);
-                self.shared.clear_pointer_lock_owner(window_id);
-                mark_pointer_lock_released(&mut state);
-                state.push(Event::Quit);
-            }
             WindowEvent::Moved(_) => state.frame_changed = true,
             WindowEvent::Resized(size) => {
                 state.frame_changed = true;
+                state.inner_size = size;
                 let logical_width = physical_to_logical_len(size.width, state.scale_factor);
                 let logical_height = physical_to_logical_len(size.height, state.scale_factor);
                 state.push(Event::Resize {
@@ -1439,6 +1467,7 @@ impl ApplicationHandler for WinitPumpHandler {
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 state.scale_factor = scale_factor;
                 let size = window.inner_size();
+                state.inner_size = size;
                 state.push(Event::Resize {
                     width: physical_to_logical_len(size.width, scale_factor),
                     height: physical_to_logical_len(size.height, scale_factor),
@@ -1949,6 +1978,9 @@ impl WinitPlatformWindow {
         }
         let scale_factor = window.scale_factor();
         let inner_size = window.inner_size();
+        let mut state = WinitEventState::new(scale_factor);
+        state.inner_size = inner_size;
+        let state = Rc::new(RefCell::new(state));
         let surface =
             SoftbufferSurface::new(&context, window.clone()).map_err(|_| Error::IoError)?;
         #[cfg(feature = "sgfx")]
@@ -1961,6 +1993,7 @@ impl WinitPlatformWindow {
                     inner_size.height,
                     !request.opaque,
                     &shared.presented_on_x11,
+                    state.borrow().gone.clone(),
                 ) {
                     Ok(backend) => Some(backend),
                     Err(error)
@@ -1982,7 +2015,6 @@ impl WinitPlatformWindow {
             shared.remembered.borrow_mut().push(path);
         }
         let surface_id = next_surface_id();
-        let state = Rc::new(RefCell::new(WinitEventState::new(scale_factor)));
         #[cfg(target_os = "macos")]
         shared.menus.borrow_mut().update(
             &window,
@@ -2055,12 +2087,34 @@ impl WinitPlatformWindow {
             .map_err(|_| Error::RenderError)
     }
 
+    /// Whether the window was destroyed, so that nothing may be asked of it.
+    fn is_gone(&self) -> bool {
+        self.state.borrow().gone.get()
+    }
+
+    /// The size of the content in physical pixels.
+    ///
+    /// A window can be destroyed at any time, and winit tells it only later. On X11
+    /// and Windows it panics if it is asked for the size in between, so this is the
+    /// size of the last event there. On macOS the question always has an answer, and
+    /// a size can change without an event.
+    fn inner_size(&self) -> PhysicalSize<u32> {
+        #[cfg(target_os = "macos")]
+        if !self.is_gone() {
+            return self.window.inner_size();
+        }
+        self.state.borrow().inner_size
+    }
+
     pub(crate) fn set_observed_logical_size(&mut self, size: Size) {
         self.current_size = size;
     }
 
     /// Keep the frame of a remembered window once it rests.
     fn remember_frame(&mut self) {
+        if self.is_gone() {
+            return;
+        }
         let Some(memory) = &mut self.memory else {
             return;
         };
@@ -2080,7 +2134,9 @@ impl WinitPlatformWindow {
         if self.state.borrow().frame_changed {
             memory.touch();
         }
-        memory.save(&self.window);
+        if !self.is_gone() {
+            memory.save(&self.window);
+        }
         let mut remembered = self.shared.remembered.borrow_mut();
         if let Some(index) = remembered.iter().position(|path| path == memory.path()) {
             remembered.swap_remove(index);
@@ -2089,7 +2145,9 @@ impl WinitPlatformWindow {
 
     fn release_pointer_lock(&mut self) {
         self.shared.clear_pointer_lock_owner(self.window.id());
-        release_native_pointer_lock(&self.window, &mut self.state.borrow_mut());
+        if !self.is_gone() {
+            release_native_pointer_lock(&self.window, &mut self.state.borrow_mut());
+        }
     }
 }
 
@@ -2240,7 +2298,7 @@ impl PlatformWindow for WinitPlatformWindow {
     }
 
     fn size(&self) -> Size {
-        let physical = self.window.inner_size();
+        let physical = self.inner_size();
         physical_to_logical_size(
             physical.width.max(1),
             physical.height.max(1),
@@ -2249,13 +2307,16 @@ impl PlatformWindow for WinitPlatformWindow {
     }
 
     fn physical_size(&self) -> (u32, u32) {
-        let size = self.window.inner_size();
+        let size = self.inner_size();
         (size.width.max(1), size.height.max(1))
     }
 
     fn resize(&mut self, width: u32, height: u32) -> Result<()> {
         if width == 0 || height == 0 {
             return Err(Error::InvalidSize { width, height });
+        }
+        if self.is_gone() {
+            return Ok(());
         }
         if let Some(observed) = self
             .window
@@ -2264,6 +2325,7 @@ impl PlatformWindow for WinitPlatformWindow {
             // winit may confirm the applied size synchronously without a
             // Resized event (notably on macOS). Only cache confirmed sizes;
             // an asynchronous request must wait for the native configure.
+            self.state.borrow_mut().inner_size = observed;
             let scale = self.window.scale_factor();
             let width = physical_to_logical_len(observed.width, scale);
             let height = physical_to_logical_len(observed.height, scale);
@@ -2288,6 +2350,9 @@ impl PlatformWindow for WinitPlatformWindow {
     fn close(&mut self) -> Result<()> {
         self.release_pointer_lock();
         self.save_frame();
+        if self.is_gone() {
+            return Ok(());
+        }
         self.window.set_visible(false);
         if self.shared.native_loop_active.get() {
             return Ok(());
@@ -2308,6 +2373,9 @@ impl PlatformWindow for WinitPlatformWindow {
     }
 
     fn set_fullscreen(&mut self, fullscreen: bool) -> Result<()> {
+        if self.is_gone() {
+            return Ok(());
+        }
         let mode = fullscreen.then(|| Fullscreen::Borderless(self.window.current_monitor()));
         self.window.set_fullscreen(mode);
         Ok(())
@@ -2400,6 +2468,9 @@ impl PlatformWindow for WinitPlatformWindow {
 
 
     fn move_window(&mut self, x: i32, y: i32) -> Result<()> {
+        if self.is_gone() {
+            return Ok(());
+        }
         self.window
             .set_outer_position(LogicalPosition::new(x as f32, y as f32));
         Ok(())
@@ -2430,6 +2501,9 @@ impl PlatformWindow for WinitPlatformWindow {
     }
 
     fn set_resizable(&mut self, resizable: bool) -> Result<()> {
+        if self.is_gone() {
+            return Ok(());
+        }
         self.window.set_resizable(resizable);
         Ok(())
     }
@@ -2517,7 +2591,10 @@ impl Drop for WinitPlatformWindow {
 
 impl WinitPlatformWindow {
     fn present_buffer(&mut self, buffer: &Buffer) -> Result<()> {
-        let physical_size = self.window.inner_size();
+        if self.is_gone() {
+            return Ok(());
+        }
+        let physical_size = self.inner_size();
         let width = physical_size.width.max(1);
         let height = physical_size.height.max(1);
         self.resize_surface(width, height)?;
@@ -2644,6 +2721,42 @@ fn map_wheel_phase(phase: TouchPhase) -> WheelPhase {
         TouchPhase::Moved => WheelPhase::Moved,
         TouchPhase::Ended => WheelPhase::Ended,
         TouchPhase::Cancelled => WheelPhase::Cancelled,
+    }
+}
+
+#[cfg(test)]
+mod destroyed_window_tests {
+    use super::*;
+
+    #[test]
+    fn a_destroyed_window_tells_only_that_it_is_gone() {
+        let mut state = WinitEventState::new(1.0);
+        let gone = state.gone.clone();
+        state.frame_changed = true;
+        state.push(Event::Resize {
+            width: 300,
+            height: 200,
+        });
+        state.defer_empty_preedit();
+        state.window_destroyed();
+
+        assert!(gone.get());
+        assert!(!state.frame_changed);
+        state.flush_pending_empty_preedit();
+        assert!(matches!(state.pop(), Some(Event::Quit)));
+        assert!(state.pop().is_none());
+    }
+
+    #[test]
+    fn a_destroyed_window_gives_the_pointer_back_before_it_quits() {
+        let mut state = WinitEventState::new(1.0);
+        state.pointer_locked = true;
+        state.window_destroyed();
+        assert!(matches!(
+            state.pop(),
+            Some(Event::PointerLockChanged { locked: false })
+        ));
+        assert!(matches!(state.pop(), Some(Event::Quit)));
     }
 }
 
