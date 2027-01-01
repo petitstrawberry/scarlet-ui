@@ -1654,6 +1654,7 @@ method scarlet_ui::NavigationHeader::title
 method scarlet_ui::NavigationHeader::toolbar
 method scarlet_ui::NavigationLink::badge
 method scarlet_ui::NavigationLink::build_content
+method scarlet_ui::NavigationLink::content_safe_area
 method scarlet_ui::NavigationLink::custom_header
 method scarlet_ui::NavigationLink::get_icon
 method scarlet_ui::NavigationLink::header

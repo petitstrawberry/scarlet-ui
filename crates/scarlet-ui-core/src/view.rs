@@ -143,6 +143,13 @@ pub trait View: Any + ViewClone {
         None
     }
 
+    /// Whether this view consumes inherited safe-area reservations itself,
+    /// such as a scroll view or a shell that owns its safe layout.
+    #[doc(hidden)]
+    fn content_consumes_safe_area(&self) -> bool {
+        false
+    }
+
     /// Get this View as Any for downcasting
     fn as_any(&self) -> &dyn Any;
 

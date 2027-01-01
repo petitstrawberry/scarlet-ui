@@ -630,6 +630,10 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> View for TreeView<T, K
         vec![&self.items, &self.shared.focused]
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        true
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

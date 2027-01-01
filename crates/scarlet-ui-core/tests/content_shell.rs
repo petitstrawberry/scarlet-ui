@@ -180,6 +180,73 @@ fn floating_navigation_reserves_underlap_and_disabled_headers_remove_the_slot() 
     }
 }
 
+fn first_leaf(element: &dyn Element) -> &dyn Element {
+    let mut current = element;
+    while !current.children().is_empty() {
+        current = current.children()[0].as_ref();
+    }
+    current
+}
+
+#[test]
+fn fixed_navigation_pages_stay_inside_the_safe_area_by_default() {
+    let page = || Rectangle::new().fill(Color::rgb(1., 0., 0.));
+    for (edges, expected) in [
+        (
+            SafeAreaEdges::ALL,
+            Rect::from_xywh(106., 28., 274., 250.),
+        ),
+        (SafeAreaEdges::NONE, Rect::from_xywh(0., 0., 400., 300.)),
+    ] {
+        let mut p = pipeline(
+            NavigationView::new((NavigationLink::new("Page", page).content_safe_area(edges),))
+                .presentation(NavigationPresentation::Sidebar)
+                .sidebar_width(80.),
+        );
+        p.set_safe_area_insets(EdgeInsets::new(10., 20., 12., 14.));
+        p.render_for_present().unwrap();
+        let navigation = &shell(&p).children()[0];
+        assert_eq!(
+            first_leaf(navigation.children()[0].as_ref()).bounds(),
+            expected,
+            "edges: {edges:?}"
+        );
+    }
+}
+
+#[test]
+fn mixed_navigation_pages_are_safe_by_default_and_can_opt_out() {
+    let page = || {
+        VStack::new((
+            Text::new("Fixed heading").frame_height(40.),
+            ScrollView::new(Rectangle::new()).vertical().content_size(0., 1000.),
+        ))
+    };
+    for (edges, expected) in [
+        (
+            SafeAreaEdges::ALL,
+            Rect::from_xywh(106., 28., 274., 250.),
+        ),
+        (SafeAreaEdges::NONE, Rect::from_xywh(0., 0., 400., 300.)),
+    ] {
+        let mut p = pipeline(
+            NavigationView::new((NavigationLink::new("Page", page).content_safe_area(edges),))
+                .presentation(NavigationPresentation::Sidebar)
+                .sidebar_width(80.),
+        );
+        p.set_safe_area_insets(EdgeInsets::new(10., 20., 12., 14.));
+        p.render_for_present().unwrap();
+        let navigation = &shell(&p).children()[0];
+        let content = navigation.children()[0].children()[0].as_ref();
+        let page_root = if edges == SafeAreaEdges::ALL {
+            content.children()[0].as_ref()
+        } else {
+            content
+        };
+        assert_eq!(page_root.bounds(), expected, "edges: {edges:?}");
+    }
+}
+
 #[test]
 fn header_controls_receive_hits_before_scrolled_content_beneath_them() {
     use scarlet_ui_core::MouseButton;

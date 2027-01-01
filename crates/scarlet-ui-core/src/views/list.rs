@@ -564,6 +564,10 @@ impl<T: Clone + 'static> View for ListView<T> {
         Vec::new()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        true
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

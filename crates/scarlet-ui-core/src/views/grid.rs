@@ -1024,6 +1024,10 @@ impl<T: Clone + 'static> View for GridView<T> {
         alloc::vec![&self.items, &self.selected]
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        true
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

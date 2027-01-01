@@ -142,6 +142,10 @@ impl<V: View + Clone> View for Refreshable<V> {
         vec![&self.refresh.refreshing]
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.content.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

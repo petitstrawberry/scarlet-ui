@@ -28,10 +28,18 @@ also respect those reservations. Scroll motion continues to use retained
 composition and does not relayout content to apply safe-area padding.
 
 `NavigationView` places its fixed navigation/header chrome within the safe
-rectangle. Floating bottom navigation leaves the content scrollport full-height
-and combines the bar's overlap clearance with the platform bottom reservation.
-Switching to a sidebar removes the previous bar clearance. Static content is
-laid out inside the usable area instead of beneath the bar.
+rectangle. Each destination's `NavigationLink::content_safe_area(edges)` controls
+how its page handles the remaining reservations; the default is
+`SafeAreaEdges::ALL`, so fixed and mixed page content is laid out inside the
+usable area instead of beneath the system edges or floating navigation chrome.
+Floating bottom navigation leaves a scrolling page's viewport full-height and
+combines the bar's overlap clearance with the platform bottom reservation;
+switching to a sidebar removes the previous bar clearance. A page whose root is
+`ScrollView` (including `ListView`, `GridView`, `Table`, `TreeView`, a
+`Refreshable` around one, or `ContentShell`) consumes safe-area reservations
+itself and keeps its full-bleed viewport, with scroll content kept clear by its
+own content insets. Use `NavigationLink::content_safe_area(SafeAreaEdges::NONE)`
+for full-bleed fixed content such as a map or an edge-to-edge image.
 
 The floating bottom capsule shares its 8px outer bottom margin with the platform
 bottom reservation: the visible capsule ends `max(8px, bottom inset)` above the
@@ -120,10 +128,13 @@ the bottom system reservation. Underlap is bounded by the occupied slot; it does
 not turn the whole toolbar into a scroll viewport. This uses ordinary retained
 scroll composition and the existing GlassMaterial backdrop dependency.
 
-Floating navigation lays out content across the full canvas, including the space
-behind its header and sidebar. Safe-area reservations guide content layout and
-scroll endpoints; they are not clips. Fixed content consumes them with
-`.safe_area_padding(...)`, while ScrollView consumes them as content insets.
+Floating navigation lays scroll pages across the full canvas, including the
+space behind its header and sidebar. Safe-area reservations guide content
+layout and scroll endpoints; they are not clips. ScrollView consumes them as
+content insets. Fixed and mixed pages are instead laid out inside the safe
+rectangle by default; opt out on the destination with
+`NavigationLink::content_safe_area(SafeAreaEdges::NONE)` when full-bleed layout
+is intended, and handle any needed reservations inside that page yourself.
 
 ### Replaceable navigation headers
 
@@ -147,7 +158,7 @@ let nav = NavigationView::new((
                 HeaderBar::new(Text::new("Name / Artist / Album")).height(28.),
             }.spacing(8.)
         }).automatic_height()),
-    NavigationLink::new("Canvas", || Text::new("Canvas").safe_area_padding(SafeAreaEdges::ALL))
+    NavigationLink::new("Canvas", || Text::new("Canvas"))
         .custom_header(NavigationHeader::hidden()),
 ))
 .header(|| HeaderBar::new(Text::new("Shared header")));

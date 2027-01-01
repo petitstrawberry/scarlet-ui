@@ -5,6 +5,7 @@
 //! that builds the selected content view.
 
 use super::NavigationHeader;
+use crate::geometry::SafeAreaEdges;
 use crate::icon::Icon;
 use crate::view::View;
 use crate::views::Badge;
@@ -43,6 +44,7 @@ pub struct NavigationLink {
     /// Optional callback invoked when the link becomes selected.
     on_select: Option<Rc<dyn Fn()>>,
     pub(crate) header: Option<NavigationHeader>,
+    pub(crate) content_safe_area_edges: SafeAreaEdges,
 }
 
 impl Clone for NavigationLink {
@@ -54,6 +56,7 @@ impl Clone for NavigationLink {
             content_builder: Rc::clone(&self.content_builder),
             on_select: self.on_select.clone(),
             header: self.header.clone(),
+            content_safe_area_edges: self.content_safe_area_edges,
         }
     }
 }
@@ -91,6 +94,7 @@ impl NavigationLink {
             content_builder: Rc::new(builder),
             on_select: None,
             header: None,
+            content_safe_area_edges: SafeAreaEdges::ALL,
         }
     }
 
@@ -139,6 +143,24 @@ impl NavigationLink {
     pub fn custom_header(mut self, header: NavigationHeader) -> Self {
         self.header = Some(header);
         self
+    }
+
+    /// Choose which safe-area edges `NavigationView` reserves for this
+    /// destination. The default is [`SafeAreaEdges::ALL`], so fixed and mixed
+    /// page content stays clear of system edges and floating navigation chrome.
+    ///
+    /// Use [`SafeAreaEdges::NONE`] when the destination is full-bleed artwork
+    /// such as a map or an edge-to-edge image. A page whose root view is a
+    /// `ScrollView`, `ListView`, `GridView`, `Table`, `TreeView`, `Refreshable`
+    /// around one, or `ContentShell` handles its own safe area and keeps its
+    /// full-bleed viewport; those pages are not wrapped again.
+    pub fn content_safe_area(mut self, edges: SafeAreaEdges) -> Self {
+        self.content_safe_area_edges = edges;
+        self
+    }
+
+    pub(crate) fn content_safe_area_edges(&self) -> SafeAreaEdges {
+        self.content_safe_area_edges
     }
 
     /// Get the label text

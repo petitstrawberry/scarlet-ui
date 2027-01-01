@@ -111,6 +111,9 @@ impl<C: View + Clone + 'static> View for ContentShell<C> {
         // Each child retains its own subscriptions.
         Vec::new()
     }
+    fn content_consumes_safe_area(&self) -> bool {
+        true
+    }
     fn as_any(&self) -> &dyn Any {
         self
     }

@@ -243,6 +243,17 @@ A `TextGrid` without a font of its own uses the monospaced default font, and no 
 the default font of other texts. Set one with
 `set_default_font_variant(FontVariant::new().monospaced(), font)`, or give the grid a font.
 
+## Navigation pages and safe areas
+
+Fixed and mixed content of a `NavigationView` destination now stays inside the
+safe area by default, clear of system edges and floating navigation chrome. A
+destination that should paint edge to edge, such as a map or full-width image,
+opts out with `NavigationLink::content_safe_area(SafeAreaEdges::NONE)`. Pages
+whose root is a `ScrollView`, `ListView`, `GridView`, `Table`, `TreeView`, a
+`Refreshable` around one, or `ContentShell` keep their full-bleed viewport and
+consume safe-area reservations as content insets, as before; fixed content no
+longer needs an outer `.safe_area_padding(SafeAreaEdges::ALL)`.
+
 ## Pages of tabs and navigation
 
 Two pages of a `TabView` or a `NavigationView` are always different views, even

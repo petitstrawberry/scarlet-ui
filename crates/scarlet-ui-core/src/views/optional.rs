@@ -22,6 +22,11 @@ impl<V: View + Clone> View for Option<V> {
         Vec::new()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.as_ref()
+            .is_some_and(View::content_consumes_safe_area)
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

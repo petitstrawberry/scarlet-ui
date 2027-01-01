@@ -1,11 +1,14 @@
 //! NavigationView implementation
 
 use crate::element::{ComponentElement, Element, RenderElement};
+use crate::geometry::SafeAreaEdges;
 use crate::state::Listenable;
 use crate::view::View;
 use crate::views::navigation::render::{NavigationSidebar, NavigationViewRenderObject};
 use crate::views::navigation::tuple::NavigationLinkTuple;
 use crate::views::navigation::view::NavigationView;
+use crate::views::modifiers::SafeArea;
+use crate::views::AnyView;
 use alloc::boxed::Box;
 use alloc::string::ToString;
 use alloc::vec::Vec;
@@ -128,6 +131,12 @@ where
     let selected = content.nav.selected_index_state().get();
     let mut children: Vec<Box<dyn View>> = Vec::new();
     let page = content.nav.links().build_content(selected);
+    let edges = content.nav.links().get_content_safe_area_edges(selected);
+    let page: Box<dyn View> = if page.content_consumes_safe_area() || edges == SafeAreaEdges::NONE {
+        page
+    } else {
+        Box::new(SafeArea::new(AnyView::from(page)).edges(edges))
+    };
     children.push(crate::views::keyed::page(selected, page));
     if let Some(header_builder) = content.nav.header_builder() {
         children.push(header_builder());

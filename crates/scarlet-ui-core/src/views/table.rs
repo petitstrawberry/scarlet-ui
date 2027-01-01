@@ -610,6 +610,10 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> View for Table<T, K> {
         ]
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        true
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

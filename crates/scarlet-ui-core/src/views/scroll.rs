@@ -809,6 +809,10 @@ impl<V: View + Clone + 'static> View for ScrollView<V> {
         )
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        true
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
