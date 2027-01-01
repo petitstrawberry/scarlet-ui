@@ -2824,13 +2824,6 @@ mod tests {
             }))
         }
 
-        fn new(_app_id: &str, _title: &str, size: Size) -> Result<Self> {
-            Ok(Self {
-                index: 0,
-                size,
-                probe: Rc::new(RefCell::new(EnvironmentRunnerProbe::default())),
-            })
-        }
 
         fn accessibility_active(&mut self) -> bool {
             self.index == 0 && self.probe.borrow().accessibility
@@ -2981,59 +2974,17 @@ mod tests {
             Ok(())
         }
 
-        fn minimize(&mut self) -> Result<()> {
-            Ok(())
-        }
 
-        fn maximize(&mut self) -> Result<()> {
-            Ok(())
-        }
 
-        fn set_fullscreen(&mut self, _fullscreen: bool) -> Result<()> {
-            Ok(())
-        }
 
-        fn restore(&mut self) -> Result<()> {
-            Ok(())
-        }
 
-        fn request_move(&mut self) -> Result<()> {
-            Ok(())
-        }
 
-        fn create_popup(&mut self, _position: Point, _size: Size) -> Result<u32> {
-            Ok(0)
-        }
 
-        fn destroy_popup(&mut self, _surface_id: u32) -> Result<()> {
-            Ok(())
-        }
 
-        fn set_workarea(&mut self, _x: i32, _y: i32, _width: u32, _height: u32) -> Result<()> {
-            Ok(())
-        }
 
-        fn create_window_with_type(
-            &mut self,
-            _app_id: &str,
-            _title: &str,
-            size: Size,
-            _window_type: u32,
-        ) -> Result<Self> {
-            Self::new("", "", size)
-        }
 
-        fn move_window(&mut self, _x: i32, _y: i32) -> Result<()> {
-            Ok(())
-        }
 
-        fn set_window_type(&mut self, _surface_id: u32, _window_type: u32) -> Result<()> {
-            Ok(())
-        }
 
-        fn get_screen_size(&mut self) -> Result<(u32, u32)> {
-            Ok((1024, 768))
-        }
 
         fn surface_id(&self) -> u32 {
             self.probe.borrow().menu_surface_id_offset + self.index as u32 + 1
@@ -3043,13 +2994,7 @@ mod tests {
             self
         }
 
-        fn set_resizable(&mut self, _resizable: bool) -> Result<()> {
-            Ok(())
-        }
 
-        fn set_opaque(&mut self, _opaque: bool) -> Result<()> {
-            Ok(())
-        }
 
         fn set_palette(&mut self, palette: &ColorPalette) {
             self.probe.borrow_mut().palettes.push(palette.clone());

@@ -547,21 +547,39 @@ impl FontFace {
             source: None,
         }
     }
-    fn from_slice(bytes: &'static [u8]) -> Result<Self, InvalidFont> {
-        Ok(Self::from_font(FontArc::try_from_slice(bytes)?, 0))
+    fn from_slice(bytes: &'static [u8]) -> Result<Self, FontError> {
+        Ok(Self::from_font(FontArc::try_from_slice(bytes).map_err(FontError::new)?, 0))
     }
-    fn from_vec(bytes: Vec<u8>) -> Result<Self, InvalidFont> {
-        Ok(Self::from_font(FontArc::try_from_vec(bytes)?, 0))
+    fn from_vec(bytes: Vec<u8>) -> Result<Self, FontError> {
+        Ok(Self::from_font(FontArc::try_from_vec(bytes).map_err(FontError::new)?, 0))
     }
     #[cfg(not(target_arch = "wasm32"))]
     fn from_collection(
         data: impl Into<fontique::Blob<u8>>,
         index: u32,
-    ) -> Result<Self, InvalidFont> {
-        let font = font_data::font_from_blob(data.into(), index)?;
+    ) -> Result<Self, FontError> {
+        let font = font_data::font_from_blob(data.into(), index).map_err(FontError::new)?;
         Ok(Self::from_font(font, index))
     }
 }
+
+/// Data that no font could be read from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FontError(());
+
+impl FontError {
+    fn new(_: InvalidFont) -> Self {
+        Self(())
+    }
+}
+
+impl core::fmt::Display for FontError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("the data holds no font that can be used")
+    }
+}
+
+impl core::error::Error for FontError {}
 
 /// Ordered font collection used for text rendering.
 ///
@@ -595,7 +613,7 @@ impl FontStack {
     /// # Returns
     ///
     /// A font stack if the font bytes are valid.
-    pub fn new(font_bytes: &'static [u8]) -> Result<Self, InvalidFont> {
+    pub fn new(font_bytes: &'static [u8]) -> Result<Self, FontError> {
         let primary = FontFace::from_slice(font_bytes)?;
         Ok(Self {
             primary,
@@ -606,7 +624,7 @@ impl FontStack {
     }
 
     /// Create a stack from owned font data without requiring a process-lifetime leak.
-    pub fn from_owned(font_bytes: Vec<u8>) -> Result<Self, InvalidFont> {
+    pub fn from_owned(font_bytes: Vec<u8>) -> Result<Self, FontError> {
         Ok(Self {
             primary: FontFace::from_vec(font_bytes)?,
             fallbacks: Vec::new(),
@@ -629,7 +647,7 @@ impl FontStack {
     /// The font is read from its file as it is used, so the file must not be
     /// written over in place meanwhile. Removing or replacing it does no harm.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn from_system_family(family: &str) -> Result<Option<Self>, InvalidFont> {
+    pub fn from_system_family(family: &str) -> Result<Option<Self>, FontError> {
         FontDiscovery::new()
             .font_for_family(family)
             .map(|font| {
@@ -652,7 +670,7 @@ impl FontStack {
     /// # Returns
     ///
     /// `Ok(())` when the fallback was accepted.
-    pub fn add_fallback(&mut self, font_bytes: &'static [u8]) -> Result<(), InvalidFont> {
+    pub fn add_fallback(&mut self, font_bytes: &'static [u8]) -> Result<(), FontError> {
         let font = FontFace::from_slice(font_bytes)?;
         self.fallbacks.push(font);
         self.cache_id = next_font_stack_id();
@@ -668,7 +686,7 @@ impl FontStack {
     /// # Returns
     ///
     /// The updated font stack if the fallback was accepted.
-    pub fn with_fallback(mut self, font_bytes: &'static [u8]) -> Result<Self, InvalidFont> {
+    pub fn with_fallback(mut self, font_bytes: &'static [u8]) -> Result<Self, FontError> {
         self.add_fallback(font_bytes)?;
         Ok(self)
     }
@@ -721,7 +739,7 @@ fn clear_text_caches() {
 /// # Returns
 ///
 /// `Ok(())` when the font was accepted.
-pub fn set_default_font(font_bytes: &'static [u8]) -> Result<(), InvalidFont> {
+pub fn set_default_font(font_bytes: &'static [u8]) -> Result<(), FontError> {
     let font = FontFace::from_slice(font_bytes)?;
     let mut state = DEFAULT_FONT.lock();
     state.font = Some(font);
@@ -779,7 +797,7 @@ pub fn set_default_font_stack(font_stack: FontStack) {
 /// # Returns
 ///
 /// `Ok(())` when the font was accepted.
-pub fn add_default_font_fallback(font_bytes: &'static [u8]) -> Result<(), InvalidFont> {
+pub fn add_default_font_fallback(font_bytes: &'static [u8]) -> Result<(), FontError> {
     let font = FontFace::from_slice(font_bytes)?;
     let mut state = DEFAULT_FONT.lock();
     state.fallback_fonts.push(font);
@@ -855,7 +873,7 @@ fn load_fonts_from_rootfs() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn discovered_font_ref(font: DiscoveredFont) -> Result<FontFace, InvalidFont> {
+fn discovered_font_ref(font: DiscoveredFont) -> Result<FontFace, FontError> {
     let mut face = FontFace::from_collection(font.data, font.index)?;
     face.source = Some(font.source);
     Ok(face)

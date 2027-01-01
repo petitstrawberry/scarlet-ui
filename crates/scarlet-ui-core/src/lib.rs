@@ -140,7 +140,7 @@ pub use geometry::{
     Affine, Alignment, EdgeInsets, GeometryProxy, Offset, Point, Rect, SafeAreaEdges, Size,
 };
 pub use graphics::{
-    Canvas, FontStack, FontVariant, FontWeight,
+    Canvas, FontError, FontStack, FontVariant, FontWeight,
     add_default_font_fallback, clear_default_font_fallbacks, default_font_stack,
     measure_text_sized, measure_text_sized_with_font_stack, set_default_font, set_default_font_stack,
     set_default_font_variant,

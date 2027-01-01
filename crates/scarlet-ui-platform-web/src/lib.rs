@@ -1016,9 +1016,6 @@ impl Drop for WebWindow {
     }
 }
 impl PlatformWindow for WebWindow {
-    fn new(_: &str, _: &str, _: Size) -> Result<Self> {
-        Err(Error::WindowCreationFailed)
-    }
     fn poll_event(&mut self) -> Option<Event> {
         // Display readiness must not sit behind the bounded input batch. This
         // does not reorder input or synthesize a grant on synchronous ticks.
@@ -1203,53 +1200,15 @@ impl PlatformWindow for WebWindow {
         self.events.borrow_mut().push_back(Event::Quit);
         Ok(())
     }
-    fn minimize(&mut self) -> Result<()> {
-        Err(Error::EventDispatchError)
-    }
-    fn maximize(&mut self) -> Result<()> {
-        Err(Error::EventDispatchError)
-    }
-    fn set_fullscreen(&mut self, _: bool) -> Result<()> {
-        Err(Error::EventDispatchError)
-    }
-    fn restore(&mut self) -> Result<()> {
-        Err(Error::EventDispatchError)
-    }
-    fn request_move(&mut self) -> Result<()> {
-        Err(Error::EventDispatchError)
-    }
-    fn create_popup(&mut self, _: Point, _: Size) -> Result<u32> {
-        Err(Error::WindowCreationFailed)
-    }
-    fn destroy_popup(&mut self, _: u32) -> Result<()> {
-        Err(Error::EventDispatchError)
-    }
-    fn set_workarea(&mut self, _: i32, _: i32, _: u32, _: u32) -> Result<()> {
-        Err(Error::EventDispatchError)
-    }
-    fn create_window_with_type(&mut self, _: &str, _: &str, _: Size, _: u32) -> Result<Self> {
-        Err(Error::WindowCreationFailed)
-    }
-    fn move_window(&mut self, _: i32, _: i32) -> Result<()> {
-        Err(Error::EventDispatchError)
-    }
-    fn set_window_type(&mut self, _: u32, _: u32) -> Result<()> {
-        Err(Error::EventDispatchError)
-    }
     fn get_screen_size(&mut self) -> Result<(u32, u32)> {
         Ok((self.size.width as u32, self.size.height as u32))
     }
+
     fn surface_id(&self) -> u32 {
         1
     }
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-    fn set_resizable(&mut self, _: bool) -> Result<()> {
-        Ok(())
-    }
-    fn set_opaque(&mut self, _: bool) -> Result<()> {
-        Ok(())
     }
     fn set_palette(&mut self, palette: &scarlet_ui_core::color::ColorPalette) {
         self.menus.borrow_mut().set_palette(palette);

@@ -272,6 +272,24 @@ where you call them:
 use scarlet_ui::backend::RecordedPaint;
 ```
 
+## Platform windows
+
+An implementation of `PlatformWindow` needs only `poll_event`, `present`,
+`set_title`, `size`, `resize`, `close`, `surface_id` and `as_any_mut`. Everything
+else has a default. `minimize`, `maximize`, `restore`, `set_fullscreen`,
+`request_move`, `move_window` and `get_screen_size` return
+`Error::WindowOperationUnsupported` there; remove methods that did nothing.
+
+The constructors `new` and `create_window_with_type` are no part of the trait, as
+`PlatformBackend::create_window` makes the windows. `create_popup`,
+`destroy_popup`, `set_workarea` and `set_window_type` are methods of
+`SWSPlatformWindow`, the only window that had them.
+
+## Errors of fonts
+
+`FontStack::new`, `set_default_font` and the other functions that take the data
+of a font return `FontError`. It was the error type of the font library before.
+
 ## `focusable` in a disabled view
 
 A view with `focusable` inside a view with `.disabled(true)` no longer takes the

@@ -19,7 +19,7 @@ use scarlet_ui_core::event::{
     TouchChange as UiTouchChange, TouchFrame as UiTouchFrame, TouchPhase as UiTouchPhase,
     WHEEL_LINE, WheelPhase,
 };
-use scarlet_ui_core::geometry::{Point, Size};
+use scarlet_ui_core::geometry::Size;
 use scarlet_ui_core::input_environment::{
     InputEnvironment, WindowingMode, current_input_environment,
 };
@@ -1840,6 +1840,15 @@ fn window_attributes(request: &WindowCreateRequest) -> Result<WindowAttributes> 
 }
 
 impl WinitPlatformWindow {
+    /// Open a window with an event loop of its own.
+    pub fn new(app_id: &str, title: &str, size: Size) -> Result<Self> {
+        let backend = WinitBackend::new();
+        Self::create(
+            backend.shared.clone(),
+            WindowCreateRequest::new(app_id, title, size),
+        )
+    }
+
     fn create(shared: Rc<WinitSharedState>, request: WindowCreateRequest) -> Result<Self> {
         Self::create_with_active_loop(shared, request, None, None)
     }
@@ -2106,13 +2115,6 @@ impl PlatformWindow for WinitPlatformWindow {
         file_dialog::begin(&self.window, options)
     }
 
-    fn new(app_id: &str, title: &str, size: Size) -> Result<Self> {
-        let backend = WinitBackend::new();
-        Self::create(
-            backend.shared.clone(),
-            WindowCreateRequest::new(app_id, title, size),
-        )
-    }
 
     /// Draw once for each refresh of the display. Without this, frames queue up
     /// until the main thread has to wait for a free one, and with it the input
@@ -2394,33 +2396,9 @@ impl PlatformWindow for WinitPlatformWindow {
         Ok(())
     }
 
-    fn create_popup(&mut self, _position: Point, _size: Size) -> Result<u32> {
-        Ok(0)
-    }
 
-    fn destroy_popup(&mut self, _surface_id: u32) -> Result<()> {
-        Ok(())
-    }
 
-    fn set_workarea(&mut self, _x: i32, _y: i32, _width: u32, _height: u32) -> Result<()> {
-        Ok(())
-    }
 
-    fn create_window_with_type(
-        &mut self,
-        app_id: &str,
-        title: &str,
-        size: Size,
-        window_type: u32,
-    ) -> Result<Self>
-    where
-        Self: Sized,
-    {
-        let mut request = WindowCreateRequest::new(app_id, title, size);
-        request.window_type = window_type;
-        request.decoration = WindowDecoration::CUSTOM;
-        Self::create(self.shared.clone(), request)
-    }
 
     fn move_window(&mut self, x: i32, y: i32) -> Result<()> {
         self.window
@@ -2428,9 +2406,6 @@ impl PlatformWindow for WinitPlatformWindow {
         Ok(())
     }
 
-    fn set_window_type(&mut self, _surface_id: u32, _window_type: u32) -> Result<()> {
-        Ok(())
-    }
 
     fn get_screen_size(&mut self) -> Result<(u32, u32)> {
         let Some(monitor) = self.window.current_monitor() else {

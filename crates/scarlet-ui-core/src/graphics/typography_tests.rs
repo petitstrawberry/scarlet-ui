@@ -394,3 +394,11 @@ fn text_made_of_shaped_words_matches_shaping_it_whole() {
         }
     }
 }
+
+#[test]
+fn data_that_is_no_font_is_refused() {
+    let error = FontStack::new(b"no font").unwrap_err();
+    assert_eq!(FontStack::from_owned(alloc::vec![0; 64]).unwrap_err(), error);
+    let error: alloc::boxed::Box<dyn core::error::Error> = error.into();
+    assert!(!alloc::string::ToString::to_string(&error).is_empty());
+}

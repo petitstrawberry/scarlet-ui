@@ -609,17 +609,18 @@ impl PreviewHost {
         for emitted in session.take_emitted_events() {
             match emitted {
                 Event::Window(WindowEvent::CloseRequested) => return Ok(false),
+                // The system may not have these.
                 Event::Window(WindowEvent::MinimizeRequested) => {
-                    window.minimize().map_err(error_to_string)?;
+                    let _ = window.minimize();
                 }
                 Event::Window(WindowEvent::MaximizeRequested) => {
-                    window.maximize().map_err(error_to_string)?;
+                    let _ = window.maximize();
                 }
                 Event::Window(WindowEvent::RestoreRequested) => {
-                    window.restore().map_err(error_to_string)?;
+                    let _ = window.restore();
                 }
                 Event::Window(WindowEvent::MoveRequested) => {
-                    window.request_move().map_err(error_to_string)?;
+                    let _ = window.request_move();
                 }
                 _ => {}
             }
@@ -652,7 +653,6 @@ mod tests {
     use alloc::rc::Rc;
     use core::cell::Cell;
 
-    use crate::geometry::Point;
 
     struct TestLibrary {
         descriptors: Vec<PreviewDescriptor>,
@@ -758,14 +758,6 @@ mod tests {
     }
 
     impl PlatformWindow for TestWindow {
-        fn new(_app_id: &str, title: &str, size: Size) -> crate::Result<Self> {
-            Ok(Self {
-                title: title.to_string(),
-                size,
-                scale_milli: 1000,
-                dropped: None,
-            })
-        }
 
         fn poll_event(&mut self) -> Option<Event> {
             None
@@ -794,70 +786,17 @@ mod tests {
             Ok(())
         }
 
-        fn minimize(&mut self) -> crate::Result<()> {
-            Ok(())
-        }
 
-        fn maximize(&mut self) -> crate::Result<()> {
-            Ok(())
-        }
 
-        fn set_fullscreen(&mut self, _fullscreen: bool) -> crate::Result<()> {
-            Ok(())
-        }
 
-        fn restore(&mut self) -> crate::Result<()> {
-            Ok(())
-        }
 
-        fn request_move(&mut self) -> crate::Result<()> {
-            Ok(())
-        }
 
-        fn create_popup(&mut self, _position: Point, _size: Size) -> crate::Result<u32> {
-            Ok(0)
-        }
 
-        fn destroy_popup(&mut self, _surface_id: u32) -> crate::Result<()> {
-            Ok(())
-        }
 
-        fn set_workarea(
-            &mut self,
-            _x: i32,
-            _y: i32,
-            _width: u32,
-            _height: u32,
-        ) -> crate::Result<()> {
-            Ok(())
-        }
 
-        fn create_window_with_type(
-            &mut self,
-            _app_id: &str,
-            title: &str,
-            size: Size,
-            _window_type: u32,
-        ) -> crate::Result<Self> {
-            Ok(Self {
-                title: title.to_string(),
-                size,
-                scale_milli: 1000,
-                dropped: None,
-            })
-        }
 
-        fn move_window(&mut self, _x: i32, _y: i32) -> crate::Result<()> {
-            Ok(())
-        }
 
-        fn set_window_type(&mut self, _surface_id: u32, _window_type: u32) -> crate::Result<()> {
-            Ok(())
-        }
 
-        fn get_screen_size(&mut self) -> crate::Result<(u32, u32)> {
-            Ok((1024, 768))
-        }
 
         fn surface_id(&self) -> u32 {
             1
@@ -867,17 +806,8 @@ mod tests {
             self
         }
 
-        fn set_resizable(&mut self, _resizable: bool) -> crate::Result<()> {
-            Ok(())
-        }
 
-        fn set_opaque(&mut self, _opaque: bool) -> crate::Result<()> {
-            Ok(())
-        }
 
-        fn set_menu_titles(&mut self, _menu_titles: &str) -> crate::Result<()> {
-            Ok(())
-        }
     }
 
     fn loaded_test_library() -> LoadedPreviewLibrary {

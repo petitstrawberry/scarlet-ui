@@ -1607,8 +1607,12 @@ method scarlet_ui::PlatformWindow::begin_file_dialog
 method scarlet_ui::PlatformWindow::compositor_backend
 method scarlet_ui::PlatformWindow::focus
 method scarlet_ui::PlatformWindow::frame_callbacks_supported
+method scarlet_ui::PlatformWindow::get_screen_size
 method scarlet_ui::PlatformWindow::has_pending_work
 method scarlet_ui::PlatformWindow::managed_size
+method scarlet_ui::PlatformWindow::maximize
+method scarlet_ui::PlatformWindow::minimize
+method scarlet_ui::PlatformWindow::move_window
 method scarlet_ui::PlatformWindow::output_scale_milli
 method scarlet_ui::PlatformWindow::physical_size
 method scarlet_ui::PlatformWindow::platform_window_id
@@ -1621,12 +1625,18 @@ method scarlet_ui::PlatformWindow::raw_window_handle
 method scarlet_ui::PlatformWindow::renderer_backend
 method scarlet_ui::PlatformWindow::request_attention
 method scarlet_ui::PlatformWindow::request_frame
+method scarlet_ui::PlatformWindow::request_move
 method scarlet_ui::PlatformWindow::resize_managed
+method scarlet_ui::PlatformWindow::restore
 method scarlet_ui::PlatformWindow::safe_area_insets
+method scarlet_ui::PlatformWindow::set_fullscreen
 method scarlet_ui::PlatformWindow::set_gamepad_input
 method scarlet_ui::PlatformWindow::set_menu_model
+method scarlet_ui::PlatformWindow::set_menu_titles
+method scarlet_ui::PlatformWindow::set_opaque
 method scarlet_ui::PlatformWindow::set_palette
 method scarlet_ui::PlatformWindow::set_pointer_lock
+method scarlet_ui::PlatformWindow::set_resizable
 method scarlet_ui::PlatformWindow::set_surface_regions
 method scarlet_ui::PlatformWindow::sync_accessibility
 method scarlet_ui::PlatformWindow::sync_context_menu
@@ -2480,6 +2490,7 @@ method scarlet_ui::WindowSizeClass::is_portrait
 method scarlet_ui::WindowTitleBar::is_custom
 method scarlet_ui::WindowTitleBar::is_system
 method scarlet_ui::WinitBackend::new
+method scarlet_ui::WinitPlatformWindow::new
 method scarlet_ui::ZStack::alignment
 method scarlet_ui::ZStack::get_alignment
 method scarlet_ui::ZStack::new
@@ -2937,6 +2948,7 @@ reexport scarlet_ui::glass::GlassQuality = scarlet_ui::GlassQuality
 reexport scarlet_ui::glass_lens = scarlet_ui::glass::glass_lens
 reexport scarlet_ui::glass_quality = scarlet_ui::glass::glass_quality
 reexport scarlet_ui::graphics::Canvas = scarlet_ui::Canvas
+reexport scarlet_ui::graphics::FontError = scarlet_ui::FontError
 reexport scarlet_ui::graphics::FontStack = scarlet_ui::FontStack
 reexport scarlet_ui::graphics::FontVariant = scarlet_ui::FontVariant
 reexport scarlet_ui::graphics::FontWeight = scarlet_ui::FontWeight
@@ -3557,26 +3569,10 @@ required-method scarlet_ui::PlatformBackend::create_window
 required-method scarlet_ui::PlatformBackend::output_scale_milli
 required-method scarlet_ui::PlatformWindow::as_any_mut
 required-method scarlet_ui::PlatformWindow::close
-required-method scarlet_ui::PlatformWindow::create_popup
-required-method scarlet_ui::PlatformWindow::create_window_with_type
-required-method scarlet_ui::PlatformWindow::destroy_popup
-required-method scarlet_ui::PlatformWindow::get_screen_size
-required-method scarlet_ui::PlatformWindow::maximize
-required-method scarlet_ui::PlatformWindow::minimize
-required-method scarlet_ui::PlatformWindow::move_window
-required-method scarlet_ui::PlatformWindow::new
 required-method scarlet_ui::PlatformWindow::poll_event
 required-method scarlet_ui::PlatformWindow::present
-required-method scarlet_ui::PlatformWindow::request_move
 required-method scarlet_ui::PlatformWindow::resize
-required-method scarlet_ui::PlatformWindow::restore
-required-method scarlet_ui::PlatformWindow::set_fullscreen
-required-method scarlet_ui::PlatformWindow::set_menu_titles
-required-method scarlet_ui::PlatformWindow::set_opaque
-required-method scarlet_ui::PlatformWindow::set_resizable
 required-method scarlet_ui::PlatformWindow::set_title
-required-method scarlet_ui::PlatformWindow::set_window_type
-required-method scarlet_ui::PlatformWindow::set_workarea
 required-method scarlet_ui::PlatformWindow::size
 required-method scarlet_ui::PlatformWindow::surface_id
 required-method scarlet_ui::PreferenceKey::default_value
@@ -3675,6 +3671,7 @@ struct scarlet_ui::ExternalGpuSurface
 struct scarlet_ui::ExternalGpuSurfaceRenderObject
 struct scarlet_ui::FlowStack
 struct scarlet_ui::Focusable
+struct scarlet_ui::FontError
 struct scarlet_ui::FontStack
 struct scarlet_ui::FontVariant
 struct scarlet_ui::Frame
@@ -4095,6 +4092,7 @@ variant scarlet_ui::Error::RenderFailure
 variant scarlet_ui::Error::SurfaceCreationFailed
 variant scarlet_ui::Error::WindowCreationFailed
 variant scarlet_ui::Error::WindowDecorationUnsupported
+variant scarlet_ui::Error::WindowOperationUnsupported
 variant scarlet_ui::Event::Custom
 variant scarlet_ui::Event::Focus
 variant scarlet_ui::Event::FrameReady

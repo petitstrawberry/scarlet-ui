@@ -8,8 +8,8 @@ use scarlet_ui::backend::{
 use scarlet_ui::drawing::{self, PaintContext};
 use scarlet_ui::element::{Element, RenderObject, LayoutConstraints, RenderElement};
 use scarlet_ui::pipeline::{PresentedFrame, RenderingPipeline};
-use scarlet_ui::platform::DamageRect;
-use scarlet_ui::{Affine, Buffer, Color, Point, Rect, Size, View};
+use scarlet_ui::platform::{DamageRect, PlatformWindow};
+use scarlet_ui::{Affine, Buffer, Color, Error, Event, Point, Rect, Result, Size, View};
 use std::any::Any;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -311,4 +311,48 @@ fn a_backend_gets_what_a_view_paints() {
     let frame = pipeline.render_for_present().unwrap();
     assert!(matches!(frame, PresentedFrame::Idle));
     assert_eq!(colors.borrow().len(), 1);
+}
+
+/// A window with nothing but what every window has.
+struct PlainWindow(Size);
+
+impl PlatformWindow for PlainWindow {
+    fn poll_event(&mut self) -> Option<Event> {
+        None
+    }
+    fn present(&mut self, _: &Buffer) {}
+    fn set_title(&mut self, _: &str) {}
+    fn size(&self) -> Size {
+        self.0
+    }
+    fn resize(&mut self, width: u32, height: u32) -> Result<()> {
+        self.0 = Size::new(width as f32, height as f32);
+        Ok(())
+    }
+    fn close(&mut self) -> Result<()> {
+        Ok(())
+    }
+    fn surface_id(&self) -> u32 {
+        1
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+#[test]
+fn a_window_says_what_it_cannot_do() {
+    let mut window = PlainWindow(Size::new(200.0, 100.0));
+    let unsupported = Err(Error::WindowOperationUnsupported);
+    assert_eq!(window.minimize(), unsupported);
+    assert_eq!(window.maximize(), unsupported);
+    assert_eq!(window.restore(), unsupported);
+    assert_eq!(window.set_fullscreen(true), unsupported);
+    assert_eq!(window.request_move(), unsupported);
+    assert_eq!(window.move_window(0, 0), unsupported);
+    assert!(window.get_screen_size().is_err());
+    // What only describes the window is passed over.
+    assert_eq!(window.set_resizable(false), Ok(()));
+    assert_eq!(window.set_opaque(false), Ok(()));
+    assert_eq!(window.set_menu_titles("[]"), Ok(()));
 }

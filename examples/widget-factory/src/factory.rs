@@ -3313,15 +3313,6 @@ mod tests {
                 ))))
             }
 
-            fn new(_: &str, _: &str, size: Size) -> Result<Self> {
-                Ok(Self {
-                    size,
-                    probe: Rc::new(Probe {
-                        frames: Cell::new(0),
-                        last: RefCell::new(None),
-                    }),
-                })
-            }
             fn poll_event(&mut self) -> Option<scarlet_ui::Event> {
                 None
             }
@@ -3343,62 +3334,11 @@ mod tests {
             fn close(&mut self) -> Result<()> {
                 Ok(())
             }
-            fn minimize(&mut self) -> Result<()> {
-                Ok(())
-            }
-            fn maximize(&mut self) -> Result<()> {
-                Ok(())
-            }
-            fn set_fullscreen(&mut self, _: bool) -> Result<()> {
-                Ok(())
-            }
-            fn restore(&mut self) -> Result<()> {
-                Ok(())
-            }
-            fn request_move(&mut self) -> Result<()> {
-                Ok(())
-            }
-            fn create_popup(&mut self, _: Point, _: Size) -> Result<u32> {
-                Ok(0)
-            }
-            fn destroy_popup(&mut self, _: u32) -> Result<()> {
-                Ok(())
-            }
-            fn set_workarea(&mut self, _: i32, _: i32, _: u32, _: u32) -> Result<()> {
-                Ok(())
-            }
-            fn create_window_with_type(
-                &mut self,
-                app_id: &str,
-                title: &str,
-                size: Size,
-                _: u32,
-            ) -> Result<Self> {
-                Self::new(app_id, title, size)
-            }
-            fn move_window(&mut self, _: i32, _: i32) -> Result<()> {
-                Ok(())
-            }
-            fn set_window_type(&mut self, _: u32, _: u32) -> Result<()> {
-                Ok(())
-            }
-            fn get_screen_size(&mut self) -> Result<(u32, u32)> {
-                Ok((390, 640))
-            }
             fn surface_id(&self) -> u32 {
                 1
             }
             fn as_any_mut(&mut self) -> &mut dyn core::any::Any {
                 self
-            }
-            fn set_resizable(&mut self, _: bool) -> Result<()> {
-                Ok(())
-            }
-            fn set_opaque(&mut self, _: bool) -> Result<()> {
-                Ok(())
-            }
-            fn set_menu_titles(&mut self, _: &str) -> Result<()> {
-                Ok(())
             }
         }
         let probe = Rc::new(Probe {

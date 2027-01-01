@@ -102,6 +102,9 @@ pub enum Error {
     /// Pointer lock is not supported by the selected platform backend.
     PointerLockUnsupported,
 
+    /// The system has no such operation for its windows.
+    WindowOperationUnsupported,
+
     /// Duplicate scene window key
     DuplicateSceneWindowKey,
 }
@@ -132,6 +135,9 @@ impl fmt::Display for Error {
             }
             Error::EventDispatchError => write!(f, "Event dispatch error"),
             Error::PointerLockUnsupported => write!(f, "Pointer lock is not supported"),
+            Error::WindowOperationUnsupported => {
+                write!(f, "Windows of this system do not support the operation")
+            }
             Error::DuplicateSceneWindowKey => write!(f, "Duplicate scene window key"),
         }
     }
