@@ -20,7 +20,7 @@ Linux, in the browser and on [Scarlet](https://github.com/petitstrawberry/Scarle
 
 The pictures on this page are not mock-ups. The one above, the overview of parts and
 the tea timer are [drawn by ScarletUI from code in this
-repository](crates/scarlet-ui-core/examples/readme-pictures), and the two
+repository](crates/scarlet-ui-core/examples/readme-pictures), and the three
 applications below are real ones.
 
 ## Built with ScarletUI
@@ -43,6 +43,18 @@ code](examples/orbit).
 **[Resonara](https://github.com/petitstrawberry/resonara)** is a digital audio
 workstation for macOS, Linux and Scarlet. The faders, the knobs and the timeline are
 controls of its own.
+
+<a href="https://github.com/petitstrawberry/kureha-code">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/public/assets/readme/kureha-code-dark.webp">
+    <img src="site/public/assets/readme/kureha-code-light.webp" alt="Kureha Code with its file tree, a Rust file and a Markdown preview side by side">
+  </picture>
+</a>
+
+**[Kureha Code](https://github.com/petitstrawberry/kureha-code)** is a code editor with
+split editors, language servers, Git, a terminal and extensions. It can be
+[downloaded](https://github.com/petitstrawberry/kureha-code/releases) for macOS and
+Linux.
 
 ## What is in it
 
