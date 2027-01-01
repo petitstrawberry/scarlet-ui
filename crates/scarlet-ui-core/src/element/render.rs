@@ -398,7 +398,11 @@ pub trait RenderObject: Any {
 
     /// Emit paint commands instead of rendering to a local buffer.
     ///
-    /// `origin` is this element's absolute position in the window.
+    /// `origin` is where this element begins in the coordinates of `ctx`. Draw
+    /// relative to it. It is not the place in the window: what an element paints
+    /// is recorded on its own and moved into place later. To learn that place,
+    /// use [`anchor_preference`](crate::ViewExt::anchor_preference).
+    ///
     /// Return `true` if commands were emitted (skips the legacy render/buffer path).
     /// Default `false` keeps the old path.
     fn paint<'a>(&'a self, _ctx: &mut PaintContext<'a>, _origin: Point) -> bool {
@@ -442,7 +446,8 @@ pub trait RenderObject: Any {
     /// # Arguments
     ///
     /// * `ctx` - Paint command context receiving overlay commands.
-    /// * `origin` - Absolute position of this element in the window.
+    /// * `origin` - Where this element begins in the coordinates of `ctx`, as in
+    ///   [`paint`](Self::paint).
     ///
     /// # Returns
     ///
