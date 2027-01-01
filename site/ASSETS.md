@@ -67,7 +67,7 @@ and 2x, made smaller:
 
 - `enogu.webp` is Enogu at commit `9c046132`. The strawberries were drawn in it with its
   own pencil, marker, airbrush and G-pen on four layers, by a script that moves the pointer.
-- `cadence-*` are Cadence at commit `7dc438e9`, with a library made for the picture.
+- `cadence-*` are Cadence at commit `892b67a0`, with a library made for the picture.
 
 Most album covers in Cadence are public-domain pictures, cropped and some with a title
 set on them. The photographs are by Carol M. Highsmith, from [her archive at the Library
