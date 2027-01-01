@@ -56,6 +56,9 @@ there are two. No image service or picture generator was involved:
 - `resonara-*` are captures of the running application on macOS with a demo song, from
   `docs/images/arrangement-*.png` of the Resonara repository at commit `a3acb767`,
   made smaller.
+- `kureha-code.webp` is `docs/screenshots/kureha-light-dark.png` of the Kureha Code
+  repository at commit `dc38c921`, without its margin and made smaller. It joins two
+  captures on macOS, one in each theme.
 
 `public/assets/project-card.png` is a snapshot of the site's homepage sharing image.
 Regenerate it with `npm run update-readme-card` after refreshing the real control
