@@ -1,13 +1,8 @@
-use scarlet_ui_core::buffer::Buffer;
-use scarlet_ui_core::color::Color;
-use scarlet_ui_core::compositor::DamageRect;
-use scarlet_ui_core::element::{Element, ElementId};
-use scarlet_ui_core::geometry::Size;
-use scarlet_ui_core::renderer::{CpuRenderer, FrameSize, PaintContext, Renderer};
+use scarlet_ui_core::platform::DamageRect;
 
+/// Puts finished pictures on a surface of wgpu.
 pub struct WgpuRenderer {
     instance: wgpu::Instance,
-    cpu: CpuRenderer,
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -23,8 +18,11 @@ pub struct WgpuRenderer {
 }
 
 impl WgpuRenderer {
-    pub fn new(size: Size, scale_milli: u32, background_color: Color) -> Self {
-        let cpu = CpuRenderer::new(size, scale_milli, background_color);
+    /// # Panics
+    ///
+    /// Panics if wgpu offers no adapter or no device.
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let (adapter, device, queue) = pollster::block_on(async {
             let adapter = instance
@@ -55,7 +53,6 @@ impl WgpuRenderer {
 
         Self {
             instance,
-            cpu,
             adapter,
             device,
             queue,
@@ -432,62 +429,5 @@ impl WgpuRenderer {
 
         self.queue.submit(std::iter::once(encoder.finish()));
         frame.present();
-    }
-}
-
-impl Renderer for WgpuRenderer {
-    fn resize(&mut self, size: FrameSize) {
-        self.cpu.resize(size);
-        self.resize_surface(
-            (size.width * size.scale_milli as f32 / 1000.0)
-                .round()
-                .max(1.0) as u32,
-            (size.height * size.scale_milli as f32 / 1000.0)
-                .round()
-                .max(1.0) as u32,
-        );
-    }
-
-    fn set_background_color(&mut self, color: Color) {
-        self.cpu.set_background_color(color);
-    }
-
-    fn composite(&mut self, root: &dyn Element, dirty_ids: &[ElementId]) {
-        self.cpu.composite(root, dirty_ids);
-        let (width, height) = {
-            let buf = self.cpu.buffer();
-            (buf.width(), buf.height())
-        };
-        self.resize_surface(width, height);
-        let buf = self.cpu.buffer();
-        upload_frame_texture(
-            &self.device,
-            &self.queue,
-            self.pipeline.as_ref(),
-            self.sampler.as_ref(),
-            &mut self.texture,
-            &mut self.texture_view,
-            &mut self.texture_width,
-            &mut self.texture_height,
-            &mut self.bind_group,
-            buf.as_slice(),
-            buf.width(),
-            buf.height(),
-            None,
-        );
-    }
-
-    fn render_paint(&mut self, _ctx: &PaintContext<'_>) {}
-
-    fn buffer(&self) -> &Buffer {
-        self.cpu.buffer()
-    }
-
-    fn buffer_mut(&mut self) -> &mut Buffer {
-        self.cpu.buffer_mut()
-    }
-
-    fn damage(&self) -> Option<&[DamageRect]> {
-        self.cpu.damage()
     }
 }

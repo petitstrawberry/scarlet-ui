@@ -463,8 +463,4 @@ impl RenderObject for VStackRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {
-        // Container doesn't directly render.
-    }
 }

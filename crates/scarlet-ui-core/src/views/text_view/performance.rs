@@ -324,7 +324,7 @@ fn text_view_verified_scroll_benchmark() {
         let initial_ms = started.elapsed().as_secs_f64() * 1000.0;
         let mut previous_hash = {
             let mut paint = PaintContext::new();
-            assert!(object.paint(&mut paint, Point::ZERO));
+            object.paint(&mut paint, Point::ZERO);
             verified_paint_witness(&paint).2
         };
         for record in [false, true] {
@@ -352,22 +352,21 @@ fn text_view_verified_scroll_benchmark() {
                         source: ScrollSource::Trackpad,
                     },
                 );
-                let mut painted = false;
                 if record {
                     object.update(&view);
                     object.layout(LayoutConstraints::tight(640.0, 480.0));
-                    painted = object.paint(&mut paint, Point::ZERO);
+                    object.paint(&mut paint, Point::ZERO);
                 }
                 black_box(&object.layout);
                 let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
                 // Assertions, witness hashing and recording in wheel-only mode
                 // are deliberately outside the measured interval.
                 if !record {
-                    painted = object.paint(&mut paint, Point::ZERO);
+                    object.paint(&mut paint, Point::ZERO);
                 }
                 let (draw_text, body_text, hash) = verified_paint_witness(&paint);
                 let after_y = object.scroll.y;
-                assert!(handled && painted);
+                assert!(handled && !paint.is_empty());
                 assert_eq!(
                     after_y,
                     before_y - delta_y,

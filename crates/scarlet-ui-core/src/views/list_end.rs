@@ -149,8 +149,6 @@ impl RenderObject for WithFooterRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 #[cfg(test)]

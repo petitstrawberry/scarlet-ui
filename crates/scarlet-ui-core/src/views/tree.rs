@@ -683,12 +683,10 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for TreeRenderObj
         true
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
-        let focused = self.shared.focused.0.get();
-        if focused {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
+        if self.shared.focused.0.get() {
             style::control_focus(ctx, Rect::new(origin, self.size), &ColorPalette::current());
         }
-        focused
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -698,8 +696,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for TreeRenderObj
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 /// The rows, at least as large as the visible region.
@@ -906,8 +902,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for ContentRender
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 struct Row<T: 'static, K> {
@@ -1053,7 +1047,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for RowRenderObje
         true
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let palette = ColorPalette::current();
         let selected = self.selected.load(Ordering::Relaxed);
         self.painted.set(selected);
@@ -1074,7 +1068,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for RowRenderObje
             );
             paint_arrow(ctx, center, self.turn.value(), palette.text_secondary());
         }
-        true
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1084,8 +1077,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for RowRenderObje
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 #[cfg(test)]

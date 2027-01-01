@@ -243,13 +243,11 @@ impl RenderObject for HeaderBarRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn reads_backdrop(&self) -> bool {
         self.material.is_some()
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let rect = crate::geometry::Rect::new(origin, self.size);
         if let Some(material) = self.material {
             style::paint_glass_material(ctx, rect, self.corner_radius, material);
@@ -267,7 +265,6 @@ impl RenderObject for HeaderBarRenderObject {
                 self.border,
             );
         }
-        true
     }
 
     fn as_any(&self) -> &dyn Any {

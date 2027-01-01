@@ -16,9 +16,10 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
 #[doc(inline)]
-pub use crate::compositor::DamageRect;
-#[doc(inline)]
 pub use crate::renderer::{CompositorBackendKind, RendererBackendKind};
+
+/// A changed region of a window in physical pixels: x, y, width and height.
+pub type DamageRect = (u32, u32, u32, u32);
 
 /// Platform-specific defaults applied while building top-level windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

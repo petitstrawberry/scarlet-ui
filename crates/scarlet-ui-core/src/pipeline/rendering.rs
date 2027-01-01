@@ -3,10 +3,8 @@
 //! RenderingPipeline is the main entry point for the rendering system.
 //! It orchestrates all phases of the rendering pipeline.
 
-#![allow(deprecated)]
-
 use crate::buffer::Buffer;
-use crate::compositor::DamageRect;
+use crate::platform::DamageRect;
 use crate::element::{
     Element, ElementId, ElementTree, LayoutConstraints, Space, subtree_transform,
 };
@@ -19,7 +17,7 @@ use crate::pipeline::layers::{
 use crate::pipeline::retained_paint::touched_pixels;
 use crate::pipeline::{PipelineId, PipelineOwner, damage};
 use crate::renderer::{
-    BackendFrame, CpuPaintBackend, CpuPaintRenderer, CpuRenderer, PaintBackend, PaintContext,
+    BackendFrame, CpuPaintBackend, CpuPaintRenderer, PaintBackend, PaintContext,
     PresentedFrame,
 };
 use crate::views::{WindowBackdrop, WindowInfo, WindowRenderObject};
@@ -42,14 +40,6 @@ mod keyboard;
 #[path = "text_editing.rs"]
 mod text_editing;
 const MAX_REPAINT_BOUNDARY_CACHE_PIXELS: u64 = 16_000_000;
-
-struct PaintCache {
-    buffer: Arc<Buffer>,
-    logical_size: Size,
-    scale_milli: u32,
-    valid: bool,
-    invalidated_by: Option<ElementId>,
-}
 
 struct WindowBackdropCache {
     backdrop: WindowBackdrop,
@@ -104,9 +94,6 @@ pub(crate) struct PaintTestCounters {
 pub struct RenderingPipeline {
     element_tree: ElementTree,
     pipeline_owner: PipelineOwner,
-    renderer: core::cell::OnceCell<Box<dyn crate::renderer::Renderer>>,
-    /// Since [`Self::layout_initial`], there is a size to draw at.
-    is_laid_out: bool,
     window_size: Size,
     scale_milli: u32,
     event_dispatcher: EventDispatcher,
@@ -121,7 +108,6 @@ pub struct RenderingPipeline {
     context_menu_swallow_release: bool,
     /// The key that is held down, which repeats.
     held_key: Option<crate::event::KeyCode>,
-    legacy_context_menu_was_visible: bool,
     paint_renderer: Option<CpuPaintRenderer>,
     paint_backend: Box<dyn PaintBackend>,
     last_paint_bounds: BTreeMap<ElementId, Rect>,
@@ -135,7 +121,6 @@ pub struct RenderingPipeline {
     // An unaccepted direct frame must be retried even without another dirty event.
     direct_paint_deferred: bool,
     paint_background_color: Option<crate::color::Color>,
-    paint_enabled: bool,
     // Backdrop filters depend on preceding scene pixels, not just their own
     // retained picture. Use ordered dependency-aware replay for those scenes,
     // rather than the isolated CPU picture compositor.
@@ -146,7 +131,6 @@ pub struct RenderingPipeline {
     scene_has_opacity: bool,
     select_overlay_active: bool,
     select_popup_input_synced: bool,
-    paint_caches: BTreeMap<ElementId, PaintCache>,
     window_backdrop_cache: Option<WindowBackdropCache>,
     layer_store: LayerStore,
     retained_ctx: PaintContext<'static>,
@@ -170,8 +154,6 @@ impl RenderingPipeline {
         Self {
             element_tree: ElementTree::with_pipeline_id(pipeline_id),
             pipeline_owner: PipelineOwner::with_pipeline_id(pipeline_id),
-            renderer: core::cell::OnceCell::new(),
-            is_laid_out: false,
             window_size: Size::new(800.0, 600.0),
             scale_milli: 1000,
             event_dispatcher: EventDispatcher::new(),
@@ -183,7 +165,6 @@ impl RenderingPipeline {
             context_menu_damage: Vec::new(),
             context_menu_swallow_release: false,
             held_key: None,
-            legacy_context_menu_was_visible: false,
             paint_renderer: None,
             paint_backend: Box::new(CpuPaintBackend::new(
                 Size::new(800.0, 600.0),
@@ -197,7 +178,6 @@ impl RenderingPipeline {
             only_resized: false,
             direct_paint_deferred: false,
             paint_background_color: None,
-            paint_enabled: true,
             scene_metadata: Default::default(),
             metadata_changes: Default::default(),
             scene_reads_backdrop: false,
@@ -205,7 +185,6 @@ impl RenderingPipeline {
             scene_has_opacity: false,
             select_overlay_active: false,
             select_popup_input_synced: false,
-            paint_caches: BTreeMap::new(),
             window_backdrop_cache: None,
             layer_store: LayerStore::new(),
             retained_ctx: PaintContext::new(),
@@ -217,10 +196,6 @@ impl RenderingPipeline {
             #[cfg(test)]
             paint_test_counters: PaintTestCounters::default(),
         }
-    }
-
-    pub fn set_paint_enabled(&mut self, enabled: bool) {
-        self.paint_enabled = enabled;
     }
 
     /// Install a paint backend.
@@ -244,7 +219,6 @@ impl RenderingPipeline {
         self.paint_needs_full = true;
         self.only_resized = false;
         self.paint_background_color = None;
-        self.paint_caches.clear();
         self.window_backdrop_cache = None;
         self.layer_store.clear();
         self.retained_ctx.clear();
@@ -283,21 +257,17 @@ impl RenderingPipeline {
         self.set_text_clipboard(None);
         self.drop_context_menus();
         self.context_menu_swallow_release = false;
-        self.legacy_context_menu_was_visible = false;
         self.cancel_animations();
         self.visual_animations.clear(self.pipeline_id());
         self.element_tree.clear_root();
         self.scene_metadata.clear();
         crate::pipeline::clear_global_dirty(self.pipeline_id());
-        self.renderer.take();
-        self.is_laid_out = false;
         self.paint_renderer = None;
         self.last_paint_bounds.clear();
         self.paint_damage = None;
         self.paint_needs_full = true;
         self.only_resized = false;
         self.paint_background_color = None;
-        self.paint_caches.clear();
         self.window_backdrop_cache = None;
         self.layer_store.clear();
         self.retained_ctx.clear();
@@ -311,7 +281,6 @@ impl RenderingPipeline {
         self.pipeline_owner.forget_layouts();
         self.scale_milli = scale_milli.max(1);
         crate::graphics::set_current_scale_milli(self.scale_milli);
-        self.renderer.take();
         if let Some(ref mut paint_renderer) = self.paint_renderer {
             paint_renderer.resize(self.window_size, self.scale_milli);
         }
@@ -321,16 +290,12 @@ impl RenderingPipeline {
         self.paint_damage = None;
         self.paint_needs_full = true;
         self.only_resized = false;
-        self.paint_caches.clear();
         self.window_backdrop_cache = None;
         self.layer_store.clear();
         self.retained_ctx.clear();
         self.retained_paint.clear();
         self.retained_backdrop = None;
         self.last_direct_scene = None;
-        if let Some(root) = self.element_tree.root_mut() {
-            root.clear_buffers();
-        }
         if let Some(root) = self.element_tree.root() {
             self.pipeline_owner.mark_needs_layout(root.id());
         }
@@ -375,7 +340,6 @@ impl RenderingPipeline {
         self.last_direct_scene = None;
         self.paint_needs_full = true;
         self.only_resized = false;
-        self.paint_caches.clear();
         self.window_backdrop_cache = None;
         self.layer_store.clear();
         if let Some(root) = self.element_tree.root() {
@@ -441,16 +405,12 @@ impl RenderingPipeline {
         self.paint_damage = None;
         self.paint_needs_full = true;
         self.only_resized = false;
-        self.paint_caches.clear();
         self.window_backdrop_cache = None;
         self.layer_store.clear();
         self.retained_ctx.clear();
         self.retained_paint.clear();
         self.retained_backdrop = None;
         self.last_direct_scene = None;
-        if let Some(root) = self.element_tree.root_mut() {
-            root.clear_buffers();
-        }
         if let Some(root) = self.element_tree.root() {
             let id = root.id();
             self.pipeline_owner.mark_needs_build(id);
@@ -557,10 +517,10 @@ impl RenderingPipeline {
         paint_renderer: &mut CpuPaintRenderer,
         scale_milli: u32,
         #[cfg(test)] paint_test_counters: &mut PaintTestCounters,
-    ) -> bool {
+    ) {
         let Some((backdrop, origin)) = deferred_backdrop else {
             *cache = None;
-            return false;
+            return;
         };
         let size = backdrop.size();
         // A size-only backdrop cache cannot hold exterior shadow pixels when
@@ -571,7 +531,7 @@ impl RenderingPipeline {
         if !cacheable {
             *cache = None;
             backdrop.paint(ctx, origin);
-            return true;
+            return;
         }
 
         let needs_rebuild = cache.as_ref().is_none_or(|cached| {
@@ -614,10 +574,9 @@ impl RenderingPipeline {
         }
 
         let Some(cached) = cache.as_ref() else {
-            return false;
+            return;
         };
         Self::paint_cached_window_backdrop(ctx, cached, damage_clip);
-        true
     }
 
     fn paint_cached_window_backdrop<'a>(
@@ -674,8 +633,6 @@ impl RenderingPipeline {
 
         // Create renderer with the window size
         crate::graphics::set_current_scale_milli(self.scale_milli);
-        self.renderer.take();
-        self.is_laid_out = true;
         self.window_size = window_size;
         self.paint_backend.resize(window_size, self.scale_milli);
         self.paint_needs_full = true;
@@ -697,7 +654,6 @@ impl RenderingPipeline {
         }
         self.window_size = new_size;
         crate::graphics::set_current_scale_milli(self.scale_milli);
-        self.renderer.take();
         if let Some(ref mut paint_renderer) = self.paint_renderer {
             paint_renderer.resize(new_size, self.scale_milli);
         }
@@ -706,16 +662,12 @@ impl RenderingPipeline {
         self.paint_damage = None;
         self.only_resized |= !self.paint_needs_full;
         self.paint_needs_full = true;
-        self.paint_caches.clear();
         self.window_backdrop_cache = None;
         self.layer_store.clear();
         self.retained_ctx.clear();
         self.retained_backdrop = None;
         self.last_direct_scene = None;
 
-        if let Some(root) = self.element_tree.root_mut() {
-            root.clear_buffers();
-        }
 
         // Mark entire tree for relayout
         // Note: In a full implementation, we would mark specific elements
@@ -733,7 +685,6 @@ impl RenderingPipeline {
             element: &mut dyn Element,
             around: Space,
             viewport: Rect,
-            legacy: bool,
             active: &mut bool,
         ) -> bool {
             *active |= RenderingPipeline::shows_select_popup(element);
@@ -745,14 +696,11 @@ impl RenderingPipeline {
             }) {
                 if select.set_popup_viewport(space.local_rect(viewport)) {
                     changed = true;
-                    if legacy {
-                        crate::element::RenderObject::render(select);
-                    }
                 }
             }
             let around = space.children_of(element);
             for child in element.visit_children_mut() {
-                changed |= visit(child.as_mut(), around, viewport, legacy, active);
+                changed |= visit(child.as_mut(), around, viewport, active);
             }
             changed
         }
@@ -771,7 +719,6 @@ impl RenderingPipeline {
                 root.as_mut(),
                 Space::WINDOW,
                 viewport,
-                !self.paint_enabled,
                 &mut self.select_overlay_active,
             )
         });
@@ -780,84 +727,12 @@ impl RenderingPipeline {
         changed
     }
 
-    /// Handle a render frame
+    /// Render a frame like [`Self::render_for_present`] and return its picture.
     ///
-    /// This flushes all dirty phases and renders to the window buffer.
+    /// Returns `None` if nothing changed, and for a backend that presents its
+    /// frames by itself.
     pub fn render(&mut self) -> Option<&Buffer> {
-        if crate::debug::is_enabled() {
-            crate::logln!("[RenderingPipeline] render() starting...");
-        }
-        // Flush all dirty phases (build, layout, paint)
-        crate::graphics::set_current_scale_milli(self.scale_milli);
-        self.pipeline_owner.flush_before_paint(
-            &mut self.element_tree,
-            self.window_size,
-            !self.paint_enabled,
-            |tree, scope| {
-                let changes = self.scene_metadata.sync(tree, scope);
-                changes.note();
-                if scope.geometry || changes.topology || changes.popup {
-                    self.select_popup_input_synced = false;
-                }
-                if changes.input || scope.geometry {
-                    #[cfg(test)]
-                    {
-                        self.paint_test_counters.focus_reconciliations += 1;
-                    }
-                    self.event_dispatcher
-                        .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
-                }
-                self.event_dispatcher.forget_missing_gestures(tree);
-                self.overlays.apply(tree);
-            },
-        );
-        if crate::debug::is_enabled() {
-            crate::logln!("[RenderingPipeline] flush() completed");
-        }
-
-        self.refresh_painted_metadata();
-        let popup_geometry_changed =
-            if !self.select_popup_input_synced || self.select_overlay_active {
-                self.sync_select_popup_viewports()
-            } else {
-                false
-            };
-        let background_color = self.extract_background_color();
-
-        if self.paint_enabled {
-            return match self.render_paint_path(background_color).ok()? {
-                PresentedFrame::Cpu { buffer, .. } => Some(buffer),
-                PresentedFrame::External | PresentedFrame::Idle => None,
-            };
-        }
-
-        self.legacy_renderer();
-        if let Some(renderer) = self.renderer.get_mut() {
-            renderer.set_background_color(background_color);
-            if let Some(root) = self.element_tree.root() {
-                let dirty_ids = if popup_geometry_changed
-                    || self.context_menu.is_some()
-                    || self.leaving_context_menu.is_some()
-                    || self.legacy_context_menu_was_visible
-                {
-                    &[]
-                } else {
-                    self.pipeline_owner.last_paint_ids()
-                };
-                renderer.composite(root, dirty_ids);
-            }
-
-            let menus = [&mut self.leaving_context_menu, &mut self.context_menu];
-            for popup in menus.into_iter().flatten() {
-                popup.composite(renderer.buffer_mut());
-            }
-            self.context_menu_damage.clear();
-            self.legacy_context_menu_was_visible =
-                self.leaving_context_menu.is_some() || self.context_menu.is_some();
-            Some(renderer.buffer())
-        } else {
-            None
-        }
+        self.render_with_damage().map(|(buffer, _)| buffer)
     }
 
     fn render_paint_path(
@@ -1024,11 +899,11 @@ impl RenderingPipeline {
         } else {
             damage_clip
         };
-        let any_painted = if let Some(root) = self.element_tree.root() {
+        if let Some(root) = self.element_tree.root() {
             let Some(paint_renderer) = self.paint_renderer.as_mut() else {
                 return Err(crate::error::Error::RenderError);
             };
-            let backdrop_painted = Self::paint_deferred_window_backdrop(
+            Self::paint_deferred_window_backdrop(
                 &mut ctx,
                 deferred_window_backdrop,
                 damage_clip,
@@ -1038,12 +913,11 @@ impl RenderingPipeline {
                 #[cfg(test)]
                 &mut self.paint_test_counters,
             );
-            let base_painted = Self::walk_and_paint(
+            Self::walk_and_paint(
                 &mut ctx,
                 root,
                 Point::ZERO,
                 walk_damage,
-                &mut self.paint_caches,
                 &mut self.layer_store,
                 paint_renderer,
                 self.scale_milli,
@@ -1051,20 +925,12 @@ impl RenderingPipeline {
                 #[cfg(test)]
                 &mut self.paint_test_counters,
             );
-            let overlay_painted =
-                Self::paint_select_overlays(&mut ctx, root, Space::WINDOW, damage_clip);
+            Self::paint_select_overlays(&mut ctx, root, Space::WINDOW, damage_clip);
             let menus = [&self.leaving_context_menu, &self.context_menu];
             for popup in menus.into_iter().flatten() {
                 popup.paint(&mut ctx);
             }
-            backdrop_painted
-                || base_painted
-                || overlay_painted
-                || !menu_damage.is_empty()
-                || self.context_menu.is_some()
-        } else {
-            false
-        };
+        }
         if walk_damage.is_none() {
             if let Some(root) = self.element_tree.root() {
                 if has_paint_extensions {
@@ -1091,8 +957,6 @@ impl RenderingPipeline {
             self.layer_store.prune_unmarked(layer_generation);
         }
 
-        let should_render = force_full || any_painted;
-
         self.paint_needs_full = false;
         self.only_resized = false;
         self.paint_background_color = Some(background_color);
@@ -1102,9 +966,8 @@ impl RenderingPipeline {
             Self::collect_paint_bounds(root, window, None, &mut self.last_paint_bounds);
         }
 
-        // Rebuilt/clipped views can paint commands while dirtying no visible
-        // pixels. Empty damage is an idle frame, not an invalid GPU submission.
-        if !should_render || self.paint_damage.as_ref().is_some_and(Vec::is_empty) {
+        // A view can be painted again without a visible pixel to change.
+        if self.paint_damage.as_ref().is_some_and(Vec::is_empty) {
             return Ok(PresentedFrame::Idle);
         }
 
@@ -1130,19 +993,9 @@ impl RenderingPipeline {
         }
     }
 
-    fn subtree_reads_backdrop(element: &dyn Element) -> bool {
-        element
-            .render_object()
-            .is_some_and(|object| object.reads_backdrop())
-            || element
-                .children()
-                .iter()
-                .any(|child| Self::subtree_reads_backdrop(child.as_ref()))
-    }
-
     fn refresh_painted_metadata(&mut self) {
-        // Focus/keyboard avoidance and legacy buffer rendering can produce more
-        // work during prepaint. Read the final facts on those painted branches;
+        // Focus/keyboard avoidance and the preparation for painting can produce
+        // more work during prepaint. Read the final facts on those painted branches;
         // do not assume that paint-command metadata stayed unchanged.
         let self_ids = self.pipeline_owner.last_self_paint_ids();
         let mut scope = core::mem::take(&mut self.metadata_changes);
@@ -1183,7 +1036,6 @@ impl RenderingPipeline {
         let (reads_backdrop, has_extensions, has_opacity) = self.scene_metadata.dependencies();
         self.scene_has_extensions = has_extensions;
         if reads_backdrop != self.scene_reads_backdrop || has_opacity != self.scene_has_opacity {
-            self.paint_caches.clear();
             self.layer_store.clear();
             self.paint_needs_full = true;
             self.only_resized = false;
@@ -1805,13 +1657,12 @@ impl RenderingPipeline {
         element: &'a dyn Element,
         origin: Point,
         damage_rects: Option<&[Rect]>,
-        paint_caches: &mut BTreeMap<ElementId, PaintCache>,
         layer_store: &mut LayerStore,
         paint_renderer: &mut CpuPaintRenderer,
         scale_milli: u32,
         layer_generation: u64,
         #[cfg(test)] paint_test_counters: &mut PaintTestCounters,
-    ) -> bool {
+    ) {
         #[cfg(test)]
         {
             paint_test_counters.walk_and_paint_calls += 1;
@@ -1824,7 +1675,9 @@ impl RenderingPipeline {
         let should_paint_self = damage_rects
             .map(|rects| Self::overlaps_any(paint_bounds, rects))
             .unwrap_or(true);
-        let mut painted = should_paint_self && Self::paint_element_self(ctx, element, abs);
+        if should_paint_self {
+            Self::paint_element_self(ctx, element, abs);
+        }
         let clip = Self::clip_for_element(element, abs);
         let mut painted_boundary = false;
 
@@ -1837,7 +1690,6 @@ impl RenderingPipeline {
                 ctx,
                 element,
                 abs,
-                paint_caches,
                 layer_store,
                 paint_renderer,
                 scale_milli,
@@ -1845,47 +1697,36 @@ impl RenderingPipeline {
                 #[cfg(test)]
                 paint_test_counters,
             );
-            if painted_boundary {
-                painted = true;
-            }
         }
 
         if !painted_boundary {
             for child in element.children() {
-                if Self::walk_and_paint(
+                Self::walk_and_paint(
                     ctx,
                     child.as_ref(),
                     abs,
                     damage_rects,
-                    paint_caches,
                     layer_store,
                     paint_renderer,
                     scale_milli,
                     layer_generation,
                     #[cfg(test)]
                     paint_test_counters,
-                ) {
-                    painted = true;
-                }
+                );
             }
         }
 
-        if Self::paint_element_overlay(ctx, element, abs) {
-            painted = true;
-        }
+        Self::paint_element_overlay(ctx, element, abs);
 
         if clip.is_some() {
             ctx.pop_clip();
         }
-
-        painted
     }
 
     fn paint_repaint_boundary<'a>(
         ctx: &mut PaintContext<'a>,
         element: &'a dyn Element,
         abs: Point,
-        paint_caches: &mut BTreeMap<ElementId, PaintCache>,
         layer_store: &mut LayerStore,
         paint_renderer: &mut CpuPaintRenderer,
         scale_milli: u32,
@@ -1893,7 +1734,6 @@ impl RenderingPipeline {
         #[cfg(test)] paint_test_counters: &mut PaintTestCounters,
     ) -> bool {
         if Self::subtree_emits_paint_extension(element) {
-            paint_caches.remove(&element.id());
             return false;
         }
         let Some(render_object) = element.render_object() else {
@@ -1917,7 +1757,6 @@ impl RenderingPipeline {
                     size.height
                 );
             }
-            paint_caches.remove(&element.id());
             return false;
         };
 
@@ -1934,7 +1773,6 @@ impl RenderingPipeline {
                     max_cache_pixels
                 );
             }
-            paint_caches.remove(&element.id());
             return false;
         }
 
@@ -1984,7 +1822,6 @@ impl RenderingPipeline {
                         element.id().get()
                     );
                 }
-                paint_caches.remove(&element.id());
                 return false;
             }
         } else {
@@ -3077,15 +2914,14 @@ impl RenderingPipeline {
         element: &'a dyn Element,
         around: Space,
         damage_rects: Option<&[Rect]>,
-    ) -> bool {
+    ) {
         let space = around.enter(element);
         let abs = space.origin;
-        let mut painted = false;
         // A popup is window-level content, not part of its ancestor's scroll
         // clip. EventDispatcher's select-overlay traversal uses the same rule.
         let around = space.children_of(element);
         for child in element.children() {
-            painted |= Self::paint_select_overlays(ctx, child.as_ref(), around, damage_rects);
+            Self::paint_select_overlays(ctx, child.as_ref(), around, damage_rects);
         }
         if Self::shows_select_popup(element)
             && damage_rects.is_none_or(|rects| {
@@ -3099,13 +2935,12 @@ impl RenderingPipeline {
             let _scope = element.environment().map(|environment| environment.enter());
             if let Some(outer) = space.outer {
                 let mut inner = PaintContext::new();
-                painted |= ro.paint(&mut inner, abs);
+                ro.paint(&mut inner, abs);
                 ctx.draw_transformed(outer, inner.into_display_list());
             } else {
-                painted |= ro.paint(ctx, abs);
+                ro.paint(ctx, abs);
             }
         }
-        painted
     }
 
     fn subtree_has_select_overlay(element: &dyn Element) -> bool {
@@ -3166,21 +3001,8 @@ impl RenderingPipeline {
         }
         let before = ctx.commands().len();
         let _scope = element.environment().map(|environment| environment.enter());
-        if ro.paint(ctx, abs) || ctx.commands().len() > before {
-            return true;
-        }
-
-        if let Some(buf) = element.get_buffer() {
-            let offset = ro.buffer_origin();
-            let rect = crate::geometry::Rect::new(
-                Point::new(abs.x + offset.x, abs.y + offset.y),
-                Size::new(buf.logical_width() as f32, buf.logical_height() as f32),
-            );
-            ctx.draw_buffer_ref(rect, buf);
-            return true;
-        }
-
-        false
+        ro.paint(ctx, abs);
+        ctx.commands().len() > before
     }
 
     fn subtree_emits_paint_extension(element: &dyn Element) -> bool {
@@ -3204,7 +3026,8 @@ impl RenderingPipeline {
 
         let before = ctx.commands().len();
         let _scope = element.environment().map(|environment| environment.enter());
-        ro.paint_overlay(ctx, abs) || ctx.commands().len() > before
+        ro.paint_overlay(ctx, abs);
+        ctx.commands().len() > before
     }
 
     fn invalidate_repaint_boundary_caches(&mut self) {
@@ -3220,7 +3043,6 @@ impl RenderingPipeline {
                 element: &dyn Element,
                 owner: LayerId,
                 ids: &[ElementId],
-                caches: &mut BTreeMap<ElementId, PaintCache>,
                 layers: &mut LayerStore,
             ) -> bool {
                 let is_resized = RenderingPipeline::is_resized_picture(element, layers);
@@ -3236,16 +3058,10 @@ impl RenderingPipeline {
                 let is_dirty = ids.binary_search(&element.id()).is_ok();
                 let mut moved = false;
                 for child in element.children() {
-                    moved |= invalidate(child.as_ref(), owner, ids, caches, layers);
+                    moved |= invalidate(child.as_ref(), owner, ids, layers);
                 }
                 if is_dirty || moved {
                     layers.invalidate_layer(owner, element.id());
-                    if let LayerId::Boundary(id) = owner {
-                        if let Some(cache) = caches.get_mut(&id) {
-                            cache.valid = false;
-                            cache.invalidated_by = Some(element.id());
-                        }
-                    }
                 }
                 is_resized
             }
@@ -3254,7 +3070,6 @@ impl RenderingPipeline {
                     root,
                     LayerId::Root,
                     &self.dirty_scratch.ids,
-                    &mut self.paint_caches,
                     &mut self.layer_store,
                 );
             }
@@ -3281,27 +3096,23 @@ impl RenderingPipeline {
                     .map(LayerId::Boundary)
                     .unwrap_or(LayerId::Root);
 
-                let legacy_id = match layer_id {
+                let boundary_id = match layer_id {
                     LayerId::Boundary(id) => Some(id),
                     LayerId::Root | LayerId::Chunk { .. } => None,
                 };
                 if crate::debug::repaint_boundary_log_enabled() {
                     crate::logln!(
                         "[RepaintBoundary] invalidate id={} dirty_id={} retained_layer={:?} path_len={}",
-                        legacy_id.map_or(0, ElementId::get),
+                        boundary_id.map_or(0, ElementId::get),
                         dirty_id.get(),
                         layer_id,
                         self.dirty_scratch.path.len(),
                     );
                 }
                 self.layer_store.invalidate_layer(layer_id, dirty_id);
-                let Some(id) = legacy_id else {
+                let Some(id) = boundary_id else {
                     break;
                 };
-                if let Some(cache) = self.paint_caches.get_mut(&id) {
-                    cache.valid = false;
-                    cache.invalidated_by = Some(dirty_id);
-                }
                 let path = &mut self.dirty_scratch.path;
                 while path.last().is_some_and(|last| *last != id) {
                     path.pop();
@@ -3389,24 +3200,10 @@ impl RenderingPipeline {
         render_object: &dyn crate::element::RenderObject,
         absolute_origin: Point,
     ) -> Rect {
-        let mut bounds = Self::apply_paint_outsets(
+        let bounds = Self::apply_paint_outsets(
             Rect::new(absolute_origin, render_object.size()),
             render_object.paint_outsets(),
         );
-        if let Some(buffer) = render_object.get_buffer() {
-            let offset = render_object.buffer_origin();
-            let buffer_bounds = Rect::from_xywh(
-                absolute_origin.x + offset.x,
-                absolute_origin.y + offset.y,
-                buffer.logical_width() as f32,
-                buffer.logical_height() as f32,
-            );
-            let left = bounds.left().min(buffer_bounds.left());
-            let top = bounds.top().min(buffer_bounds.top());
-            let right = bounds.right().max(buffer_bounds.right());
-            let bottom = bounds.bottom().max(buffer_bounds.bottom());
-            bounds = Rect::from_xywh(left, top, right - left, bottom - top);
-        }
         bounds
     }
 
@@ -3818,6 +3615,7 @@ impl RenderingPipeline {
         }
     }
 
+    #[cfg(test)]
     fn present_damage_rects(
         rects: &[Rect],
         window_size: Size,
@@ -3982,17 +3780,6 @@ impl RenderingPipeline {
     ///
     /// The frame presentation state, or a backend rendering error.
     pub fn render_for_present(&mut self) -> crate::error::Result<PresentedFrame<'_>> {
-        if !self.paint_enabled {
-            let _ = self.render();
-            let Some(renderer) = self.legacy_renderer() else {
-                return Ok(PresentedFrame::Idle);
-            };
-            return Ok(PresentedFrame::Cpu {
-                buffer: renderer.buffer(),
-                damage: renderer.damage(),
-            });
-        }
-
         let started = crate::debug::frame_log_enabled().then(crate::clock::Instant::now);
         crate::graphics::set_current_scale_milli(self.scale_milli);
         let mut focus_us = 0;
@@ -4000,7 +3787,6 @@ impl RenderingPipeline {
         let timings = self.pipeline_owner.flush_before_paint(
             &mut self.element_tree,
             self.window_size,
-            false,
             |tree, scope| {
                 let input_started = started.map(|_| crate::clock::Instant::now());
                 let changes = self.scene_metadata.sync(tree, scope);
@@ -4056,30 +3842,6 @@ impl RenderingPipeline {
             );
         }
         result
-    }
-
-    pub fn window_buffer(&self) -> Option<&Buffer> {
-        self.legacy_renderer().map(|r| r.buffer())
-    }
-
-    pub fn window_buffer_mut(&mut self) -> Option<&mut Buffer> {
-        self.legacy_renderer();
-        self.renderer.get_mut().map(|r| r.buffer_mut())
-    }
-
-    /// The renderer for elements that draw into buffers of their own. Its picture
-    /// takes as much memory as the window, so it is made when something asks for
-    /// it. Paint backends do not.
-    fn legacy_renderer(&self) -> Option<&dyn crate::renderer::Renderer> {
-        self.is_laid_out.then(|| {
-            &**self.renderer.get_or_init(|| {
-                Box::new(CpuRenderer::new(
-                    self.window_size,
-                    self.scale_milli,
-                    self.extract_background_color(),
-                ))
-            })
-        })
     }
 
     /// Get the current window size
@@ -4559,7 +4321,6 @@ mod tests {
             Some(crate::color::Color::rgb(996usize as u8, 20, 50).to_bgra())
         );
         assert!(pipeline.paint_renderer.is_none());
-        assert!(pipeline.paint_caches.is_empty());
         assert!(
             pipeline
                 .layer_store
@@ -4807,9 +4568,8 @@ mod tests {
                 })
             }
         }
-        // CPU pictures, legacy buffers, direct commands, and retained command lists.
-        for mode in 0..4 {
-            let legacy = mode == 1;
+        // CPU pictures, direct commands, and retained command lists.
+        for mode in 0..3 {
             let selected = State::new(1);
             let select = Select::new(
                 alloc::vec![
@@ -4823,15 +4583,14 @@ mod tests {
             .width(260.0);
             let expanded = select.expanded().clone();
             let mut pipeline = RenderingPipeline::new();
-            pipeline.set_paint_enabled(!legacy);
-            if mode >= 2 {
+            if mode >= 1 {
                 pipeline.set_paint_backend(Box::new(CommandBackend {
                     renderer: CpuPaintRenderer::new(
                         Size::new(400.0, 240.0),
                         1000,
                         crate::Color::WHITE,
                     ),
-                    retained: mode == 3,
+                    retained: mode == 2,
                 }));
             }
             pipeline.set_root(
@@ -5228,11 +4987,8 @@ mod tests {
             self.size
         }
 
-        fn render(&mut self) {}
-
-        fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+        fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
             ctx.draw_extension(Rect::new(origin, self.size), Arc::new(0u8));
-            true
         }
 
         fn emits_paint_extension(&self) -> bool {
@@ -5459,11 +5215,8 @@ mod tests {
             self.size
         }
 
-        fn render(&mut self) {}
-
-        fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+        fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
             ctx.fill_rect(Rect::new(origin, self.size), self.color);
-            true
         }
 
         fn update(&mut self, new_view: &dyn View) -> crate::element::UpdateResult {
@@ -5598,7 +5351,6 @@ mod tests {
             .get_pixel(20, 20)
             .unwrap();
         assert!(pipeline.scene_reads_backdrop);
-        assert!(pipeline.paint_caches.is_empty());
         assert_eq!(pipeline.paint_test_counters.boundary_rebuilds, 0);
 
         color.set(Color::rgb(40, 80, 220));

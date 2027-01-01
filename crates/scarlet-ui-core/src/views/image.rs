@@ -499,7 +499,6 @@ pub struct ImageRenderObject {
     fit_mode: ImageFit,
     tint: Option<Color>,
     size: Size,
-    buffer: Option<Buffer>,
 }
 
 impl ImageRenderObject {
@@ -510,7 +509,6 @@ impl ImageRenderObject {
             fit_mode,
             tint: None,
             size: Size::ZERO,
-            buffer: None,
         }
     }
 
@@ -622,12 +620,6 @@ impl RenderObject for ImageRenderObject {
             return self.size;
         }
         self.size = self.calculate_size(intrinsic, constraints);
-        if !matches!(self.source, ImageSource::Bitmap(_)) {
-            self.buffer = None;
-            return self.size;
-        }
-        // Paint borrows the shared source. Allocate a scaled destination only
-        // when the legacy buffer renderer is explicitly invoked.
         self.size
     }
 
@@ -643,49 +635,7 @@ impl RenderObject for ImageRenderObject {
         self
     }
 
-    fn render(&mut self) {
-        if matches!(self.source, ImageSource::Bitmap(_)) {
-            let width = libm::ceilf(self.size.width.max(1.0)) as u32;
-            let height = libm::ceilf(self.size.height.max(1.0)) as u32;
-            if self
-                .buffer
-                .as_ref()
-                .is_none_or(|b| b.logical_width() != width || b.logical_height() != height)
-            {
-                self.buffer = Some(Buffer::from_logical_dimensions(width, height));
-            }
-        }
-        if let Some(buffer) = self.buffer.as_mut() {
-            match &self.source {
-                ImageSource::Bitmap(image) if self.tint.is_some() => render_raw_image(
-                    buffer,
-                    image.pixels_for(1.0, self.tint).as_slice(),
-                    image.width(),
-                    image.height(),
-                    self.fit_mode,
-                ),
-                ImageSource::Bitmap(image) => render_raw_image(
-                    buffer,
-                    image.pixels(),
-                    image.width(),
-                    image.height(),
-                    self.fit_mode,
-                ),
-                ImageSource::Vector(_) => {}
-                ImageSource::Placeholder { .. } => buffer.clear(Color::rgb(226u8, 229u8, 235u8)),
-            }
-        }
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
-    }
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let rect = Rect::new(origin, self.size);
         match &self.source {
             ImageSource::Placeholder { .. } => ctx.fill_rect(rect, Color::rgb(226u8, 229u8, 235u8)),
@@ -704,7 +654,7 @@ impl RenderObject for ImageRenderObject {
                     || self.size.width <= 0.0
                     || self.size.height <= 0.0
                 {
-                    return false;
+                    return;
                 }
                 let mut dst = rect;
                 let mut src = Rect::from_xywh(0.0, 0.0, width, height);
@@ -750,7 +700,6 @@ impl RenderObject for ImageRenderObject {
                 ctx.draw_buffer_rect_shared(dst, src, buffer, opacity);
             }
         }
-        true
     }
 
     fn update(&mut self, new_view: &dyn View) -> crate::element::UpdateResult {
@@ -826,68 +775,6 @@ fn paint_vector_image(
                 tint.with_opacity(tint.a * triangle.color.a)
             }),
         );
-    }
-}
-
-fn render_raw_image(
-    buffer: &mut Buffer,
-    data: &[u32],
-    source_width: u32,
-    source_height: u32,
-    fit_mode: ImageFit,
-) {
-    let dest_width = buffer.width();
-    let dest_height = buffer.height();
-    if source_width == 0 || source_height == 0 || dest_width == 0 || dest_height == 0 {
-        buffer.clear(Color::TRANSPARENT);
-        return;
-    }
-
-    let mut draw_x = 0u32;
-    let mut draw_y = 0u32;
-    let mut draw_width = dest_width;
-    let mut draw_height = dest_height;
-
-    match fit_mode {
-        ImageFit::Contain | ImageFit::None => {
-            let scale_x = dest_width as f32 / source_width as f32;
-            let scale_y = dest_height as f32 / source_height as f32;
-            let scale = scale_x.min(scale_y).max(0.001);
-            draw_width = ((source_width as f32 * scale) as u32)
-                .max(1)
-                .min(dest_width);
-            draw_height = ((source_height as f32 * scale) as u32)
-                .max(1)
-                .min(dest_height);
-            draw_x = (dest_width - draw_width) / 2;
-            draw_y = (dest_height - draw_height) / 2;
-        }
-        ImageFit::Cover => {
-            let scale_x = dest_width as f32 / source_width as f32;
-            let scale_y = dest_height as f32 / source_height as f32;
-            let scale = scale_x.max(scale_y).max(0.001);
-            draw_width = ((source_width as f32 * scale) as u32).max(1);
-            draw_height = ((source_height as f32 * scale) as u32).max(1);
-        }
-        ImageFit::Fill => {}
-    }
-
-    buffer.clear(Color::TRANSPARENT);
-    let dest = buffer.as_mut_slice();
-    for y in 0..dest_height {
-        for x in 0..dest_width {
-            if x < draw_x || y < draw_y || x >= draw_x + draw_width || y >= draw_y + draw_height {
-                continue;
-            }
-            let local_x = x - draw_x;
-            let local_y = y - draw_y;
-            let src_x = (local_x as u64 * source_width as u64 / draw_width as u64) as u32;
-            let src_y = (local_y as u64 * source_height as u64 / draw_height as u64) as u32;
-            let Some(pixel) = data.get((src_y * source_width + src_x) as usize).copied() else {
-                continue;
-            };
-            dest[(y * dest_width + x) as usize] = pixel;
-        }
     }
 }
 
@@ -1023,8 +910,6 @@ mod tests {
                 "Image layout allocated a scaled bitmap"
             );
             render.paint(&mut ctx, Point::ZERO);
-            assert!(!render.requires_buffer_render_for_paint());
-            assert!(render.buffer.is_none());
             let buffer = ctx.buffers()[0].as_buffer();
             if side < 120.0 {
                 // Less than half as large is drawn from a half that is kept.

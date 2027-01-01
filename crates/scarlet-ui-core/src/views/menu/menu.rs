@@ -2,7 +2,6 @@
 //!
 //! Menu displays dropdown menu items vertically.
 
-use crate::buffer::Buffer;
 use crate::color::ColorPalette;
 use crate::element::{Element, RenderElement};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
@@ -297,7 +296,6 @@ pub struct MenuRenderObject {
     width: f32,
     hovered_index: Option<usize>,
     size: Size,
-    buffer: Option<Buffer>,
 }
 
 impl MenuRenderObject {
@@ -364,7 +362,6 @@ impl MenuRenderObject {
             width,
             hovered_index: None,
             size: Size { width, height },
-            buffer: None,
         }
     }
 
@@ -469,17 +466,6 @@ impl crate::element::RenderObject for MenuRenderObject {
 
         self.size = Size { width, height };
 
-        // Create buffer for the menu
-        let w = libm::ceilf(width) as u32;
-        let h = libm::ceilf(height) as u32;
-
-        let needs_resize = self
-            .buffer
-            .as_ref()
-            .map_or(true, |b| b.logical_width() != w || b.logical_height() != h);
-        if needs_resize {
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-        }
 
         self.size
     }
@@ -498,125 +484,6 @@ impl crate::element::RenderObject for MenuRenderObject {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // Render menu to buffer
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[MenuRenderObject] render: buffer={}",
-                self.buffer.is_some()
-            );
-        }
-
-        let palette = ColorPalette::current();
-        let bg_color = style::opaque_menu_fill();
-        let text_color = palette.text_primary();
-        let hover_color = palette.menu_hover();
-        let separator_color = palette.divider();
-        let item_height = self.effective_item_height();
-
-        if let Some(ref mut buffer) = self.buffer {
-            let mut canvas = graphics::Canvas::for_buffer(buffer);
-            let width = canvas.width();
-            let height = canvas.height();
-
-            // Legacy popup windows are opaque. Keep their full rectangular
-            // background so transparent rounded corners cannot appear black.
-            canvas.fill_rect(0, 0, width, height, bg_color);
-
-            // Draw items
-            let mut current_y = MENU_EDGE_PADDING;
-            let font_size = MENU_FONT_SIZE;
-
-            for (i, item) in self.items.iter().enumerate() {
-                if matches!(item.action, MenuAction::Separator) {
-                    // Draw separator line
-                    let sep_y = (current_y + MENU_SEPARATOR_ROW_HEIGHT / 2.0).floor() as i32;
-                    canvas.fill_rect(
-                        MENU_TEXT_INSET as i32,
-                        sep_y,
-                        width.saturating_sub((MENU_TEXT_INSET * 2.0) as u32),
-                        1,
-                        separator_color,
-                    );
-                    current_y += MENU_SEPARATOR_ROW_HEIGHT;
-                } else {
-                    // Draw hover background
-                    if self.hovered_index == Some(i) && item.enabled {
-                        canvas.fill_rect(
-                            MENU_EDGE_PADDING as i32,
-                            current_y as i32,
-                            width.saturating_sub((MENU_EDGE_PADDING * 2.0) as u32),
-                            libm::ceilf(item_height) as u32,
-                            hover_color,
-                        );
-                    }
-
-                    // Draw text
-                    let text_x = (MENU_TEXT_INSET + leading_check_gutter(&self.items)) as i32;
-                    let text_y = current_y as i32 + ((item_height as i32 - 16) / 2).max(0);
-
-                    let text_color = if item.enabled {
-                        text_color
-                    } else {
-                        palette.text_tertiary()
-                    };
-
-                    if item.checked {
-                        let x = MENU_TEXT_INSET as i32;
-                        let y = (current_y + item_height / 2.0) as i32;
-                        canvas.draw_line(x, y, x + 3, y + 3, text_color);
-                        canvas.draw_line(x + 3, y + 3, x + 9, y - 4, text_color);
-                    }
-                    canvas.draw_text_sized(text_x, text_y, &item.label, text_color, font_size);
-
-                    // Draw shortcut if present
-                    if let Some(ref shortcut) = item.shortcut {
-                        let (shortcut_w, _) = graphics::measure_text_sized(shortcut, font_size);
-                        let shortcut_x = (width as i32)
-                            - shortcut_w as i32
-                            - MENU_TEXT_INSET as i32
-                            - if self
-                                .items
-                                .iter()
-                                .any(|item| matches!(item.action, MenuAction::Submenu))
-                            {
-                                MENU_CHECK_GUTTER as i32
-                            } else {
-                                0
-                            };
-                        canvas.draw_text_sized(
-                            shortcut_x,
-                            text_y,
-                            shortcut,
-                            if item.enabled {
-                                palette.text_secondary()
-                            } else {
-                                palette.text_tertiary()
-                            },
-                            font_size,
-                        );
-                    }
-
-                    if matches!(item.action, MenuAction::Submenu) {
-                        let x = width as i32 - MENU_TEXT_INSET as i32 - 4;
-                        let y = (current_y + item_height / 2.0) as i32;
-                        canvas.draw_line(x - 2, y - 4, x + 2, y, text_color);
-                        canvas.draw_line(x + 2, y, x - 2, y + 4, text_color);
-                    }
-                    current_y += item_height;
-                }
-            }
-        }
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
     }
 
     fn reads_backdrop(&self) -> bool {
@@ -652,10 +519,9 @@ impl crate::element::RenderObject for MenuRenderObject {
         true
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         self.paint_surface(ctx, Rect::new(origin, self.size));
         self.paint_items(ctx, origin);
-        true
     }
 }
 
@@ -990,8 +856,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
-    fn legacy_popup_is_readable_opaque_fallback_and_retained_menu_reads_backdrop() {
+    fn a_menu_filters_what_is_behind_it() {
         let _environment = install_test_input_environment(pointer_environment());
         let palette = ColorPalette::default();
         let mut menu = MenuRenderObject::new_adaptive(
@@ -1004,44 +869,9 @@ mod tests {
         );
         menu.set_hovered(Some(0));
         menu.layout(LayoutConstraints::unconstrained());
-        // These assertions inspect physical 1x pixels. Other pipeline tests
-        // change the process-wide UI scale, so pin this fixture explicitly.
-        menu.buffer = Some(Buffer::from_logical_dimensions_with_scale(
-            menu.size.width as u32,
-            menu.size.height as u32,
-            1000,
-        ));
-        menu.render();
-
-        let buffer = menu
-            .get_buffer()
-            .expect("layout creates a legacy popup buffer");
-        assert_eq!(
-            buffer.get_pixel(0, 0),
-            Some(
-                style::GlassMaterial::menu()
-                    .tint
-                    .with_opacity(1.0)
-                    .to_bgra()
-            )
-        );
-        assert_eq!(
-            buffer.get_pixel(60, 0),
-            Some(
-                style::GlassMaterial::menu()
-                    .tint
-                    .with_opacity(1.0)
-                    .to_bgra()
-            )
-        );
-        assert_eq!(
-            buffer.get_pixel(50, 10),
-            Some(palette.menu_hover().to_bgra())
-        );
-        assert_eq!(buffer.get_pixel(16, 38), Some(palette.divider().to_bgra()));
 
         let mut paint = PaintContext::new();
-        assert!(menu.paint(&mut paint, Point::ZERO));
+        menu.paint(&mut paint, Point::ZERO);
         assert!(menu.reads_backdrop());
         assert!(paint.commands().iter().any(|command| matches!(
             command,
@@ -1092,6 +922,5 @@ mod tests {
                 .iter()
                 .any(|command| matches!(command, PaintCommand::BackdropFilterRoundedRect { .. }))
         );
-        assert_eq!(style::opaque_menu_fill(), gray);
     }
 }

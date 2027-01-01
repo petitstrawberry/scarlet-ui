@@ -11,7 +11,7 @@ use core::cell::{Cell, RefCell};
 use core::num::NonZeroU32;
 use core::sync::atomic::{AtomicU32, Ordering};
 use scarlet_ui_core::buffer::Buffer;
-use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::element::TextInputElementState;
 use scarlet_ui_core::error::{Error, Result};
 use scarlet_ui_core::event::{

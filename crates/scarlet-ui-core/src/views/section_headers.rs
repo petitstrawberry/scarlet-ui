@@ -258,8 +258,6 @@ impl RenderObject for WithHeaderRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 /// The headers near the visible region, as the stack with the items has them.

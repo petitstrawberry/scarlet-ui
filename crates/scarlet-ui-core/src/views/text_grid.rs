@@ -6,7 +6,6 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
-use crate::buffer::Buffer;
 use crate::color::Color;
 use crate::element::{
     Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
@@ -627,7 +626,6 @@ pub struct TextGridRenderObject {
     cursor: Option<TextGridCursor>,
     cursor_color: Color,
     size: Size,
-    buffer: Option<Buffer>,
 }
 
 /// What is the same for the characters of all cells in one paint.
@@ -678,7 +676,6 @@ impl TextGridRenderObject {
             cursor,
             cursor_color,
             size: Size::ZERO,
-            buffer: None,
         }
     }
 
@@ -986,14 +983,6 @@ impl RenderObject for TextGridRenderObject {
         };
 
         self.size = Size { width, height };
-        let w = libm::ceilf(width).max(1.0) as u32;
-        let h = libm::ceilf(height).max(1.0) as u32;
-        let needs_resize = self.buffer.as_ref().map_or(true, |buffer| {
-            buffer.logical_width() != w || buffer.logical_height() != h
-        });
-        if needs_resize {
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-        }
         self.update_default_fonts();
 
         self.size
@@ -1007,32 +996,7 @@ impl RenderObject for TextGridRenderObject {
         point.x >= 0.0 && point.y >= 0.0 && point.x < self.size.width && point.y < self.size.height
     }
 
-    fn render(&mut self) {
-        let Some(mut buffer) = self.buffer.take() else {
-            return;
-        };
-
-        let mut ctx = PaintContext::new();
-        self.paint(&mut ctx, Point::ZERO);
-        #[allow(deprecated)]
-        crate::renderer::CpuPaintRenderer::execute_into_buffer(
-            &mut buffer,
-            Color::CLEAR,
-            &ctx,
-            None,
-        );
-        self.buffer = Some(buffer);
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
-    }
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let width = libm::ceilf(self.size.width).max(1.0) as u32;
         let height = libm::ceilf(self.size.height).max(1.0) as u32;
         ctx.fill_rect(Rect::new(origin, self.size), self.background_color);
@@ -1053,7 +1017,6 @@ impl RenderObject for TextGridRenderObject {
         }
         self.paint_remainder(ctx, origin, width, height);
         self.paint_cursor(ctx, origin);
-        true
     }
 
     fn as_any(&self) -> &dyn Any {

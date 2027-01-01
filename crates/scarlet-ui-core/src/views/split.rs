@@ -856,7 +856,7 @@ impl<A: View + Clone + 'static, B: View + Clone + 'static> RenderObject
         }
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let rect = Rect::from_xywh(
             origin.x + self.divider_rect.origin.x,
             origin.y + self.divider_rect.origin.y,
@@ -869,7 +869,6 @@ impl<A: View + Clone + 'static, B: View + Clone + 'static> RenderObject
             self.divider_color
         };
         ctx.fill_rect(rect, color);
-        true
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -878,10 +877,6 @@ impl<A: View + Clone + 'static, B: View + Clone + 'static> RenderObject
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // PaintCommand path handles divider drawing.
     }
 }
 

@@ -60,7 +60,6 @@ fn captured_selection_crosses_view_edges_rebuilds_and_stops_on_release_or_blur()
             .size(Size::new(420., 160.))
         };
         let mut pipeline = RenderingPipeline::new();
-        pipeline.set_paint_enabled(false);
         pipeline.set_root(window().create_element());
         pipeline.layout_initial();
         pipeline.render();

@@ -84,14 +84,12 @@ impl RenderObject for HudRenderer {
     fn allows_hit_testing(&self) -> bool {
         false
     }
-    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) {
         let rect = Rect::new(origin, self.size);
         context.push_clip(rect);
         (self.view.paint)(context, rect, &self.view.hud.0.get());
         context.pop_clip();
-        true
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -389,7 +387,7 @@ impl RenderObject for TrackedRenderer {
     fn size(&self) -> Size {
         self.size
     }
-    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) {
         let mut x = origin.x;
         for c in self.view.text.chars() {
             let c = c.to_string();
@@ -397,9 +395,7 @@ impl RenderObject for TrackedRenderer {
             context.draw_text(Point::new(x, origin.y), c, self.view.color, self.view.size);
             x += width + self.view.tracking;
         }
-        true
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -517,7 +513,7 @@ impl RenderObject for MeterRenderer {
     fn size(&self) -> Size {
         self.size
     }
-    fn paint(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         let view = &self.view;
         let number = grouped(self.value.value(), view.decimals);
         let width = text_width(&number, view.size);
@@ -525,7 +521,7 @@ impl RenderObject for MeterRenderer {
             ctx.draw_text(origin, number, view.color, view.size);
             let unit = Point::new(origin.x + width + 4.0, origin.y + view.size * 0.34);
             ctx.draw_text(unit, view.unit, dim(0.5), 11.0);
-            return true;
+            return;
         }
         let center = Point::new(origin.x + self.size.width * 0.5, origin.y + self.size.height * 0.5);
         let r = self.size.width.min(self.size.height) * 0.5 - 4.0;
@@ -540,9 +536,7 @@ impl RenderObject for MeterRenderer {
         ctx.draw_text(Point::new(center.x - width * 0.5, center.y - view.size * 0.78), number, INK, view.size);
         let unit = text_width(view.unit, 10.0);
         ctx.draw_text(Point::new(center.x - unit * 0.5, center.y + 8.0), view.unit, dim(0.55), 10.0);
-        true
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }

@@ -2,7 +2,7 @@ use super::*;
 use crate::accessibility::AccessibilityRole;
 use crate::animation::without_animation;
 use crate::color::{Color, ColorPalette, ColorScheme};
-use crate::compositor::DamageRect;
+use crate::platform::DamageRect;
 use crate::element::{ComponentElement, ElementTree};
 use crate::event::{Event, MouseEvent, ScrollSource, WheelPhase};
 use crate::geometry::Rect;

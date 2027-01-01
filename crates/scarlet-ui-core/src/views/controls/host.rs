@@ -426,8 +426,6 @@ impl<B: Behaviour> RenderObject for HostRenderObject<B> {
         self.behaviour.interrupted();
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }

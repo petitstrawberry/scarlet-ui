@@ -2,7 +2,6 @@
 //!
 //! MenuBar displays menu items horizontally, similar to macOS menu bar.
 
-#![allow(deprecated)]
 
 use crate::element::{Element, ElementId, LayoutConstraints};
 use crate::event::Event;
@@ -313,12 +312,5 @@ impl Element for MenuBarElement {
     fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
         use crate::accessibility::{AccessibilityProperties, AccessibilityRole};
         Some(AccessibilityProperties::new(AccessibilityRole::MenuBar).into())
-    }
-
-    fn render(&mut self) {
-        // Render all children
-        for child in self.children.iter_mut() {
-            child.render();
-        }
     }
 }

@@ -399,13 +399,10 @@ impl RenderObject for BadgeRenderObject {
         )
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         let at = self.corner();
         self.badge.paint(ctx, origin.x + at.x, origin.y + at.y);
-        self.badge.is_shown()
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

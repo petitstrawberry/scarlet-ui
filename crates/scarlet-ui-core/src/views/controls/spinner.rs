@@ -144,9 +144,7 @@ impl RenderObject for SpinnerRenderObject {
         Size::new(self.size, self.size)
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let color = ColorPalette::current().text_primary();
         paint_spokes(
             ctx,
@@ -155,7 +153,6 @@ impl RenderObject for SpinnerRenderObject {
             self.first(),
             SPOKES,
         );
-        true
     }
 
     fn accessibility(&self) -> Option<AccessibilityInfo> {

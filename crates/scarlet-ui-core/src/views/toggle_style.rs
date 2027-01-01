@@ -266,13 +266,11 @@ impl RenderObject for ToggleFace {
         self.0.reads_backdrop()
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         self.0.paint(ctx, origin)
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         self.0.paint_overlay(ctx, origin)
     }
 

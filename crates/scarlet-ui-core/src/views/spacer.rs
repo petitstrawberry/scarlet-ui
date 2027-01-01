@@ -89,10 +89,6 @@ impl RenderObject for SpacerRenderObject {
         self
     }
 
-    fn render(&mut self) {
-        // Spacer is invisible
-    }
-
     fn update(&mut self, new_view: &dyn View) -> crate::element::UpdateResult {
         if new_view.as_any().downcast_ref::<Spacer>().is_some() {
             crate::element::UpdateResult::NoChange

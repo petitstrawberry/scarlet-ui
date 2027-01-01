@@ -220,9 +220,7 @@ impl RenderObject for IconRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let side = self.size.width.min(self.size.height);
         let icon_origin = Point::new(
             origin.x + (self.size.width - side) * 0.5,
@@ -236,7 +234,6 @@ impl RenderObject for IconRenderObject {
             badge::beside_badge(self.style, self.badge_height, side),
             self.color.unwrap_or_else(|| ColorPalette::current().text()),
         );
-        true
     }
 
     fn as_any(&self) -> &dyn Any {

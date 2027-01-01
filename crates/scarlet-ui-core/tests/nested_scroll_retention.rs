@@ -4,7 +4,7 @@
 
 use scarlet_ui_core::{
     buffer::Buffer,
-    compositor::DamageRect,
+    platform::DamageRect,
     event::{Event, MouseEvent, ScrollSource, WheelPhase},
     pipeline::RenderingPipeline,
     prelude::*,

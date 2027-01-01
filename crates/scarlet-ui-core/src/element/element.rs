@@ -699,37 +699,6 @@ pub trait Element {
         self.bounds().contains(point)
     }
 
-    /// Render the Element to its buffer.
-    ///
-    /// This is called during the paint phase to update the Element's buffer.
-    /// For RenderElement, this calls render_object.render().
-    /// For other Elements, this does nothing by default.
-    ///
-    /// Legacy buffer rendering is kept during the PaintCommand migration. New
-    /// custom render objects should implement `RenderObject::paint()` instead.
-    #[deprecated(
-        since = "0.1.0",
-        note = "legacy buffer rendering path; implement RenderObject::paint() and emit PaintCommand instead"
-    )]
-    fn render(&mut self) {}
-
-    /// Get the buffer for this Element (if any).
-    ///
-    /// Returns the buffer if this Element has one to composite.
-    /// For RenderElement, this delegates to render_object.get_buffer().
-    /// For other Elements, returns None.
-    ///
-    /// Legacy buffer compositing is kept during the PaintCommand migration.
-    /// Pixel-producing views should use `PaintCommand::DrawBuffer` from
-    /// `RenderObject::paint()` with `PaintContext::draw_buffer_ref`.
-    #[deprecated(
-        since = "0.1.0",
-        note = "legacy buffer compositing path; emit PaintCommand from RenderObject::paint() instead"
-    )]
-    fn get_buffer(&self) -> Option<&crate::buffer::Buffer> {
-        None
-    }
-
     /// What surrounds this element, which its render object can read while it
     /// draws. `None` for elements that do not know.
     #[doc(hidden)]
@@ -906,13 +875,6 @@ pub trait Element {
         _reveal: bool,
     ) -> bool {
         false
-    }
-
-    /// Drop cached buffers for this element and its descendants.
-    fn clear_buffers(&mut self) {
-        for child in self.children_mut().iter_mut() {
-            child.clear_buffers();
-        }
     }
 
     /// Whether this element wants to fill available width from its parent.

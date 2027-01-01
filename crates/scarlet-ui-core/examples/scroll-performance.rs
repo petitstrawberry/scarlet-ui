@@ -15,7 +15,7 @@ impl PaintBackend for CommandBackend {
         context: &PaintContext<'_>,
         _: Color,
         _: Option<&[Rect]>,
-        _: Option<&[scarlet_ui_core::compositor::DamageRect]>,
+        _: Option<&[scarlet_ui_core::platform::DamageRect]>,
     ) -> scarlet_ui_core::Result<BackendFrame<'a>> {
         self.0.set(context.commands().len());
         Ok(BackendFrame::External)

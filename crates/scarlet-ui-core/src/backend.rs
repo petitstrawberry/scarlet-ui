@@ -31,7 +31,7 @@ pub use crate::renderer::{
 #[doc(hidden)]
 pub use crate::graphics::{text_origin_physical, text_origin_y_physical};
 #[doc(hidden)]
-pub use crate::renderer::{CpuRenderer, Frame, FrameSize, Renderer, open_line_points};
+pub use crate::renderer::open_line_points;
 
 use crate::drawing::PaintContext;
 

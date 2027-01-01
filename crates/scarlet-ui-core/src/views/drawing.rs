@@ -268,9 +268,7 @@ impl RenderObject for DrawingRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         // The retained renderer records each element on its own, at the origin.
         if origin == Point::ZERO && ctx.is_empty() {
             (self.view.draw)(ctx, self.size);
@@ -287,7 +285,6 @@ impl RenderObject for DrawingRenderObject {
                 ctx.draw_display_list(origin, recording.into_display_list());
             }
         }
-        true
     }
 
     fn paint_outsets(&self) -> EdgeInsets {

@@ -1495,7 +1495,7 @@ mod tests {
             let mut buffer = Buffer::new(Size::new(8., 8.));
             buffer.clear(color);
             let mut ctx = PaintContext::new();
-            ctx.draw_buffer(r(10., 10., 8., 8.), buffer);
+            ctx.draw_temporary_buffer(r(10., 10., 8., 8.), buffer);
             ctx.into_display_list()
         };
         let a = record(Color::BLACK);

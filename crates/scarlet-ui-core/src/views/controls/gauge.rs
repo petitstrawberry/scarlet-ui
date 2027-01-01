@@ -388,16 +388,13 @@ impl RenderObject for GaugeRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let palette = ColorPalette::current();
         let bounds = Rect::new(origin, self.size);
         match self.view.style {
             GaugeStyle::Linear => self.paint_linear(ctx, bounds, &palette),
             GaugeStyle::Circular => self.paint_circular(ctx, bounds, &palette),
         }
-        true
     }
 
     fn accessibility(&self) -> Option<AccessibilityInfo> {

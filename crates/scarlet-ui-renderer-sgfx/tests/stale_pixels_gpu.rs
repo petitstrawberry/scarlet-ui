@@ -6,7 +6,7 @@
 mod random_scene;
 
 use random_scene::{CLIP, Change, Host, Part, SIZE, Script};
-use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::prelude::*;
 use scarlet_ui_core::renderer::{BackendFrame, PaintBackend};
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;

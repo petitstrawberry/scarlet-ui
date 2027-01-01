@@ -47,7 +47,6 @@ pub mod clipboard;
 mod clock;
 pub mod color;
 pub mod command;
-pub mod compositor;
 pub mod debug;
 pub mod drawing;
 pub mod element;
@@ -73,7 +72,6 @@ pub mod pipeline;
 pub mod platform;
 #[cfg(feature = "preview")]
 pub mod preview;
-pub mod render;
 pub mod renderer;
 pub mod scene;
 mod schedule;
@@ -123,7 +121,6 @@ pub use color::{
     AdaptiveColor, Color, ColorPalette, ColorScheme, SemanticColor, SystemColor, SystemColors,
 };
 pub use command::{dismiss_window, open_new_window, open_url, open_window, request_attention};
-pub use compositor::Compositor;
 pub use element::{
     ComponentElement, DirtyFlags, Element, ElementId, ElementTree, LayoutConstraints,
     RenderElement, RenderObject,
@@ -165,7 +162,6 @@ pub use platform::{
     PlatformBackend, PlatformWindow, PlatformWindowDefaults, WindowCreateRequest, WindowDecoration,
     WindowFrame, WindowPlacement, WindowTitleBar,
 };
-pub use render::{RenderNode, RenderTree};
 pub use renderer::{
     BackendFrame, CompositorBackendKind, CpuPaintBackend, PaintBackend, PresentedFrame,
     RendererBackendKind,

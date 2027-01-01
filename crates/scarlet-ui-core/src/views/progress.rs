@@ -3,11 +3,9 @@
 //! ProgressView displays the progress of a long-running task.
 
 use crate::animation::{Animated, Animation};
-use crate::buffer::Buffer;
-use crate::color::{Color, ColorPalette};
+use crate::color::ColorPalette;
 use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
-use crate::graphics;
 use crate::renderer::PaintContext;
 use crate::view::View;
 use crate::views::{motion, style};
@@ -72,7 +70,6 @@ pub struct ProgressViewRenderObject {
     /// Only a view is given time to move. Other users see each state at once.
     animates: bool,
     size: Size,
-    buffer: Option<Buffer>,
 }
 
 impl ProgressViewRenderObject {
@@ -83,7 +80,6 @@ impl ProgressViewRenderObject {
             shown: Animated::new(value.clamp(0.0, 1.0)),
             animates: false,
             size: Size::new(200.0, 4.0),
-            buffer: None,
         }
     }
 
@@ -113,39 +109,6 @@ impl ProgressViewRenderObject {
             height,
         )
     }
-
-    fn draw_progress(&mut self) {
-        let width = libm::ceilf(self.size.width) as u32;
-        let height = libm::ceilf(self.size.height) as u32;
-        if self.buffer.as_ref().is_none_or(|buffer| {
-            buffer.logical_width() != width || buffer.logical_height() != height
-        }) {
-            self.buffer = Some(Buffer::from_logical_dimensions(width, height));
-        }
-        let rect = self.track_rect(Point::ZERO);
-        if let Some(ref mut buffer) = self.buffer {
-            let mut canvas = graphics::Canvas::for_buffer(buffer);
-            canvas.fill_rect(0, 0, canvas.width(), canvas.height(), Color::TRANSPARENT);
-            let palette = ColorPalette::current();
-            let y = libm::roundf(rect.origin.y) as i32;
-            let width = libm::ceilf(rect.size.width) as u32;
-            let height = libm::ceilf(rect.size.height) as u32;
-            canvas.fill_rect(
-                0,
-                y,
-                width,
-                height,
-                style::track_color(&palette),
-            );
-            canvas.fill_rect(
-                0,
-                y,
-                (self.shown.value() * rect.size.width) as u32,
-                height,
-                palette.primary(),
-            );
-        }
-    }
 }
 
 impl RenderObject for ProgressViewRenderObject {
@@ -174,19 +137,6 @@ impl RenderObject for ProgressViewRenderObject {
         };
 
         self.size = constraints.constrain(Size::new(width, 4.0));
-        let Size { width, height } = self.size;
-
-        // Create buffer
-        let w = libm::ceilf(width) as u32;
-        let h = libm::ceilf(height) as u32;
-        let needs_resize = self
-            .buffer
-            .as_ref()
-            .map_or(true, |b| b.logical_width() != w || b.logical_height() != h);
-        if needs_resize {
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-        }
-
         self.size
     }
 
@@ -202,19 +152,7 @@ impl RenderObject for ProgressViewRenderObject {
         self
     }
 
-    fn render(&mut self) {
-        self.draw_progress();
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
-    }
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let palette = ColorPalette::current();
         let bg_color = style::track_color(&palette);
         let fill_color = palette.primary();
@@ -228,7 +166,6 @@ impl RenderObject for ProgressViewRenderObject {
                 fill_color,
             );
         }
-        true
     }
 
     fn update(&mut self, new_view: &dyn crate::view::View) -> crate::element::UpdateResult {
@@ -249,18 +186,18 @@ impl RenderObject for ProgressViewRenderObject {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color::Color;
     use crate::element::LayoutConstraints;
     use crate::renderer::{CpuPaintRenderer, PaintCommand};
 
     #[test]
-    fn framed_progress_centers_the_track_in_both_render_paths_and_can_shrink_again() {
+    fn framed_progress_centers_the_track_and_can_shrink_again() {
         let mut progress = ProgressViewRenderObject::new(0.5);
         for height in [18., 28., 2., 0.] {
             assert_eq!(
                 progress.layout(LayoutConstraints::tight(80., height)),
                 Size::new(80., height)
             );
-            progress.render();
             let mut paint = PaintContext::new();
             progress.paint(&mut paint, Point::new(3., 5.));
             let track_height = height.min(4.);
@@ -269,18 +206,14 @@ mod tests {
                 panic!("missing progress track")
             };
             assert_eq!(*rect, Rect::from_xywh(3., 5. + top, 80., track_height));
-            let mut gpu_commands =
+            let mut renderer =
                 CpuPaintRenderer::new(Size::new(90., height + 10.), 1000, Color::TRANSPARENT);
-            gpu_commands.execute(&paint);
+            renderer.execute(&paint);
             for y in 0..height as u32 {
                 let inside = y >= top as u32 && y < (top + track_height) as u32;
                 // Sample the track interior, away from rounded edge antialiasing.
-                for pixel in [
-                    progress.get_buffer().unwrap().get_pixel(10, y).unwrap(),
-                    gpu_commands.buffer().get_pixel(13, y + 5).unwrap(),
-                ] {
-                    assert_eq!(pixel >> 24 != 0, inside, "height={height}, y={y}");
-                }
+                let pixel = renderer.buffer().get_pixel(13, y + 5).unwrap();
+                assert_eq!(pixel >> 24 != 0, inside, "height={height}, y={y}");
             }
         }
         assert_eq!(

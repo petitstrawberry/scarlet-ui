@@ -237,7 +237,7 @@ impl RenderObject for StageRenderer {
     fn size(&self) -> Size {
         self.size
     }
-    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) {
         artwork::paint(
             context,
             origin,
@@ -248,9 +248,7 @@ impl RenderObject for StageRenderer {
             self.burst.value().clamp(0.0, 1.0),
             self.model.palette,
         );
-        true
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }

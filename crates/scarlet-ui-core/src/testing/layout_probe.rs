@@ -44,7 +44,6 @@ impl RenderObject for ProbeObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-    fn render(&mut self) {}
     fn update(&mut self, _: &dyn View) -> UpdateResult {
         UpdateResult::NoChange
     }

@@ -6,8 +6,6 @@
 //! PipelineOwner also owns the StateRegistry, ensuring there is only one
 //! registry per application.
 
-#![allow(deprecated)]
-
 use crate::element::{ElementId, ElementTree, LayoutConstraints};
 use crate::geometry::Size;
 use crate::id::IdAllocator;
@@ -415,17 +413,7 @@ impl PipelineOwner {
     ///
     /// This processes build, layout, and paint in order.
     pub fn flush(&mut self, element_tree: &mut ElementTree, window_size: Size) {
-        self.flush_with_legacy_paint(element_tree, window_size, true);
-    }
-
-    /// Flush all dirty phases, optionally rendering legacy element buffers.
-    pub fn flush_with_legacy_paint(
-        &mut self,
-        element_tree: &mut ElementTree,
-        window_size: Size,
-        render_legacy_paint: bool,
-    ) {
-        self.flush_before_paint(element_tree, window_size, render_legacy_paint, |_, _| {});
+        self.flush_before_paint(element_tree, window_size, |_, _| {});
     }
 
     /// Reconcile input ownership after rebuilding/layout and before recording
@@ -434,7 +422,6 @@ impl PipelineOwner {
         &mut self,
         element_tree: &mut ElementTree,
         window_size: Size,
-        render_legacy_paint: bool,
         before_paint: impl FnOnce(&mut ElementTree, &PrepaintChanges),
     ) -> Option<PrepaintTimings> {
         let started = crate::debug::frame_log_enabled().then(crate::clock::Instant::now);
@@ -508,7 +495,7 @@ impl PipelineOwner {
         let paint_ids = self.dirty_paint.len() + self.dirty_self_paint.len();
 
         // 3. Paint Phase: Repaint dirty elements
-        self.flush_paint(element_tree, render_legacy_paint);
+        self.flush_paint(element_tree);
         started.map(|_| PrepaintTimings {
             collect_us: collected,
             build_us: built - collected,
@@ -889,7 +876,7 @@ impl PipelineOwner {
     }
 
     /// Flush the paint phase
-    fn flush_paint(&mut self, element_tree: &mut ElementTree, render_legacy_paint: bool) {
+    fn flush_paint(&mut self, element_tree: &mut ElementTree) {
         let mut dirty_paint = core::mem::take(&mut self.dirty_paint);
         let unpainted_pass = self.unpainted_pass.take();
         self.last_children_ids.clear();
@@ -931,191 +918,73 @@ impl PipelineOwner {
         );
         self.dirty_composite.clear();
 
-        if !render_legacy_paint {
-            // Full layout can leave both root and descendant paint IDs queued.
-            // The root covers every buffer, including self-only descendants;
-            // do not search and walk those subtrees again for a sparse queue.
-            // Keep the original IDs above for retained damage bookkeeping.
-            if let Some(root) = element_tree.root_mut()
-                && dirty_paint.contains(&root.id())
-            {
-                // What a layout left alone only needs this if it asked for it.
-                let since = unpainted_pass.filter(|_| !dirty_subtrees.contains(&root.id()));
-                Self::render_paint_buffers_recursive(root, since);
-                if since.is_none() {
-                    return;
-                }
-                dirty_paint.retain(|id| dirty_subtrees.contains(id));
-            }
-            if dirty_paint.len() + dirty_self_paint.len() > MAX_TARGETED_UPDATES {
-                fn render_dirty(
-                    element: &mut dyn crate::element::Element,
-                    subtree_ids: &BTreeSet<ElementId>,
-                    self_ids: &BTreeSet<ElementId>,
-                    inherited: bool,
-                ) {
-                    let subtree = inherited || subtree_ids.contains(&element.id());
-                    let own = subtree || self_ids.contains(&element.id());
-                    for child in element.visit_children_mut() {
-                        render_dirty(child.as_mut(), subtree_ids, self_ids, subtree);
-                    }
-                    if own {
-                        if let Some(object) = element.render_object_mut() {
-                            object.prepare_paint();
-                        }
-                        let requires_buffer = element
-                            .render_object()
-                            .is_some_and(|object| object.requires_buffer_render_for_paint());
-                        if requires_buffer {
-                            if subtree {
-                                PipelineOwner::render_object_of(element);
-                            } else {
-                                element.render();
-                            }
-                        }
-                    }
-                }
-                if let Some(root) = element_tree.root_mut() {
-                    render_dirty(root.as_mut(), &dirty_paint, &dirty_self_paint, false);
-                }
+        // Full layout can leave both root and descendant paint IDs queued.
+        // The root covers all of them, including self-only descendants;
+        // do not search and walk those subtrees again for a sparse queue.
+        // Keep the original IDs above for retained damage bookkeeping.
+        if let Some(root) = element_tree.root_mut()
+            && dirty_paint.contains(&root.id())
+        {
+            // What a layout left alone only needs this if it asked for it.
+            let since = unpainted_pass.filter(|_| !dirty_subtrees.contains(&root.id()));
+            Self::prepare_subtree(root.as_mut(), since);
+            if since.is_none() {
                 return;
             }
-            for id in dirty_paint.iter().copied() {
-                if let Some(element) = element_tree.find_element_mut(id) {
-                    Self::render_paint_buffers_recursive(element, None);
+            dirty_paint.retain(|id| dirty_subtrees.contains(id));
+        }
+        if dirty_paint.len() + dirty_self_paint.len() > MAX_TARGETED_UPDATES {
+            fn prepare_dirty(
+                element: &mut dyn crate::element::Element,
+                subtree_ids: &BTreeSet<ElementId>,
+                self_ids: &BTreeSet<ElementId>,
+                inherited: bool,
+            ) {
+                let subtree = inherited || subtree_ids.contains(&element.id());
+                let own = subtree || self_ids.contains(&element.id());
+                for child in element.visit_children_mut() {
+                    prepare_dirty(child.as_mut(), subtree_ids, self_ids, subtree);
+                }
+                if own {
+                    PipelineOwner::prepare_element(element);
                 }
             }
-            for id in dirty_self_paint.iter().copied() {
-                if dirty_paint.contains(&id) {
-                    continue;
-                }
-                if let Some(element) = element_tree.find_element_mut(id) {
-                    if let Some(object) = element.render_object_mut() {
-                        object.prepare_paint();
-                    }
-                    let requires_buffer = element.render_object().is_some_and(|render_object| {
-                        render_object.requires_buffer_render_for_paint()
-                    });
-                    if requires_buffer {
-                        element.render();
-                    }
-                }
+            if let Some(root) = element_tree.root_mut() {
+                prepare_dirty(root.as_mut(), &dirty_paint, &dirty_self_paint, false);
             }
             return;
         }
-
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[PipelineOwner] flush_paint: {} dirty elements",
-                dirty_paint.len()
-            );
-        }
-
-        for id in dirty_paint {
-            if crate::debug::is_enabled() {
-                crate::logln!(
-                    "[PipelineOwner] flush_paint: rendering element id={}",
-                    id.get()
-                );
-            }
-            // Find the element and call render()
+        for id in dirty_paint.iter().copied() {
             if let Some(element) = element_tree.find_element_mut(id) {
-                // Render this element and all its descendants
-                // Containers like VStack/HStack don't have buffers, but their children do
-                Self::render_recursive(element, 0);
+                Self::prepare_subtree(element.as_mut(), None);
             }
         }
-
-        for id in dirty_self_paint {
-            if crate::debug::is_enabled() {
-                crate::logln!(
-                    "[PipelineOwner] flush_paint: rendering self element id={}",
-                    id.get()
-                );
-            }
+        for id in dirty_self_paint.difference(&dirty_paint).copied() {
             if let Some(element) = element_tree.find_element_mut(id) {
-                if let Some(object) = element.render_object_mut() {
-                    object.prepare_paint();
-                }
-                element.render();
+                Self::prepare_element(element.as_mut());
             }
         }
     }
 
-    /// Recursively render an element and all its descendants
-    fn render_recursive(element: &mut Box<dyn crate::element::Element>, depth: usize) {
-        let indent = "  ".repeat(depth);
-        let type_name = element.type_name_debug();
-        let has_buffer = element.get_buffer().is_some();
-
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[PipelineOwner] {}render: {} (buffer={})",
-                indent,
-                type_name,
-                has_buffer
-            );
-        }
-
-        // Render children before the parent so parent renderers that composite
-        // child buffers, such as WindowRenderElement, see fresh child content.
-        let children = element.children();
-        if crate::debug::is_enabled() {
-            crate::logln!("[PipelineOwner] {}has {} children", indent, children.len());
-        }
-
-        for (i, child) in element.children_mut().iter_mut().enumerate() {
-            if crate::debug::is_enabled() {
-                crate::logln!(
-                    "[PipelineOwner] {}child #{}: {}",
-                    indent,
-                    i,
-                    child.type_name_debug()
-                );
-            }
-            Self::render_recursive(child, depth + 1);
-        }
-
-        // Render this element
-        if let Some(object) = element.render_object_mut() {
-            object.prepare_paint();
-        }
-        element.render();
-    }
-
-    /// Render only legacy buffers that are still referenced by PaintCommand output.
-    /// With a pass, leave out what was not laid out since.
-    fn render_paint_buffers_recursive(
-        element: &mut Box<dyn crate::element::Element>,
-        since: Option<u32>,
-    ) {
+    /// Prepare an element and all below it for painting. With a pass, leave out
+    /// what was not laid out since.
+    fn prepare_subtree(element: &mut dyn crate::element::Element, since: Option<u32>) {
         if element.has_plain_layout()
-            || since.is_some_and(|pass| {
-                crate::element::layout_state::unchanged_since(element.as_ref(), pass)
-            })
+            || since
+                .is_some_and(|pass| crate::element::layout_state::unchanged_since(element, pass))
         {
             return;
         }
         for child in element.visit_children_mut() {
-            Self::render_paint_buffers_recursive(child, since);
+            Self::prepare_subtree(child.as_mut(), since);
         }
-
-        if let Some(object) = element.render_object_mut() {
-            object.prepare_paint();
-        }
-        let requires_buffer = element
-            .render_object()
-            .is_some_and(|render_object| render_object.requires_buffer_render_for_paint());
-        if requires_buffer {
-            Self::render_object_of(element.as_mut());
-        }
+        Self::prepare_element(element);
     }
 
-    /// Render the legacy buffer of an element without those below it.
-    fn render_object_of(element: &mut dyn crate::element::Element) {
+    fn prepare_element(element: &mut dyn crate::element::Element) {
         let _scope = element.environment().map(|environment| environment.enter());
         if let Some(object) = element.render_object_mut() {
-            object.render();
+            object.prepare_paint();
         }
     }
 
@@ -1447,7 +1316,7 @@ mod dense_update_tests {
     struct Calls {
         visits: usize,
         rebuilt: Vec<ElementId>,
-        rendered: Vec<ElementId>,
+        prepared: Vec<ElementId>,
         layouts: usize,
     }
     struct Probe {
@@ -1508,9 +1377,6 @@ mod dense_update_tests {
         fn bounds(&self) -> crate::geometry::Rect {
             crate::geometry::Rect::from_xywh(0., 0., 10., 10.)
         }
-        fn render(&mut self) {
-            self.calls.borrow_mut().rendered.push(self.id);
-        }
         fn render_object(&self) -> Option<&dyn RenderObject> {
             Some(self)
         }
@@ -1525,11 +1391,8 @@ mod dense_update_tests {
         fn size(&self) -> Size {
             Size::new(10., 10.)
         }
-        fn render(&mut self) {
-            Element::render(self);
-        }
-        fn requires_buffer_render_for_paint(&self) -> bool {
-            true
+        fn prepare_paint(&mut self) {
+            self.calls.borrow_mut().prepared.push(self.id);
         }
         fn as_any(&self) -> &dyn Any {
             self
@@ -1572,7 +1435,7 @@ mod dense_update_tests {
     }
 
     #[test]
-    fn root_paint_prepares_descendant_buffers_once_and_keeps_damage_ids() {
+    fn root_paint_prepares_descendants_once_and_keeps_damage_ids() {
         let calls = Rc::new(RefCell::new(Calls::default()));
         let mut root = Probe::new(&calls);
         let root_id = root.id;
@@ -1589,15 +1452,15 @@ mod dense_update_tests {
         owner.mark_needs_paint(child_id);
         owner.mark_needs_self_paint(leaf_id);
 
-        owner.flush_paint(&mut tree, false);
+        owner.flush_paint(&mut tree);
 
-        assert_eq!(calls.borrow().rendered, [leaf_id, child_id, root_id]);
+        assert_eq!(calls.borrow().prepared, [leaf_id, child_id, root_id]);
         assert_eq!(owner.last_paint_ids, [root_id, child_id, leaf_id]);
         assert_eq!(owner.last_self_paint_ids, [leaf_id]);
     }
 
     #[test]
-    fn dense_paint_renders_overlapping_subtrees_once_and_preserves_self_only_scope() {
+    fn dense_paint_prepares_overlapping_subtrees_once_and_preserves_self_only_scope() {
         let calls = Rc::new(RefCell::new(Calls::default()));
         let mut root = Probe::new(&calls);
         let mut owner = PipelineOwner::new();
@@ -1620,11 +1483,11 @@ mod dense_update_tests {
         root.children.push(Box::new(Probe::new(&calls)));
         let mut tree = ElementTree::new();
         tree.set_root(Box::new(root));
-        owner.flush_paint(&mut tree, false);
+        owner.flush_paint(&mut tree);
         let calls = calls.borrow();
-        assert_eq!(calls.rendered.len(), expected.len());
+        assert_eq!(calls.prepared.len(), expected.len());
         assert_eq!(
-            calls.rendered.iter().copied().collect::<BTreeSet<_>>(),
+            calls.prepared.iter().copied().collect::<BTreeSet<_>>(),
             expected
         );
         assert!(

@@ -353,17 +353,6 @@ pub(crate) fn paint_menu_material(ctx: &mut PaintContext<'_>, rect: Rect, radius
     }
 }
 
-/// What the menus of a separate window, which cannot be seen through, are
-/// filled with.
-pub(crate) fn opaque_menu_fill() -> Color {
-    let color = match PanelStyle::current().map(|style| style.face) {
-        None => GlassMaterial::menu().tint,
-        Some(Face::Glass(glass)) => glass.current().tint,
-        Some(Face::Solid(color)) => color.current(),
-    };
-    color.with_opacity(1.0)
-}
-
 /// Text on it covers arbitrary other text, so retain more diffusion than a
 /// navigation lens even in Refractive quality. The rim is the shared one.
 pub(crate) fn paint_reading_material(

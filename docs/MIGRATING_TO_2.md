@@ -177,9 +177,33 @@ The extension trait `ElementRenderObject` is now named `RenderObject`, as in
 the architecture guide. Import `RenderObject` from the prelude or from
 `element` instead.
 
-Its legacy `render` method now has an empty default. An implementation that
-paints with `paint` no longer needs to write `fn render(&mut self) {}`. The
-legacy buffer path still calls `render` for objects that implement it.
+A render object paints only with `paint` and `paint_overlay`. They return
+nothing now; an object that has nothing to show draws nothing:
+
+```rust
+fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
+    ctx.fill_rect(Rect::new(origin, self.size), self.color);
+}
+```
+
+Gone from `RenderObject` are `render`, `get_buffer`, `clear_buffer`,
+`buffer_origin` and `requires_buffer_render_for_paint`. An object
+that makes pixels by itself does so in `prepare_paint`, keeps them in a `Buffer`
+of its own, and draws that in `paint` with `PaintContext::draw_buffer_ref`.
+
+With them went the path that put buffers of elements together:
+
+- the modules `compositor` and `render`; `DamageRect` is in `platform`;
+- `render`, `get_buffer` and `clear_buffers` of `Element`;
+- `Renderer`, `CpuRenderer`, `Frame` and `FrameSize`. To get the pixels of a
+  tree, call `RenderingPipeline::render`; to draw paint commands into a buffer,
+  use `backend::CpuPaintRenderer`;
+- `set_paint_enabled` and `window_buffer` of `RenderingPipeline`;
+- `draw_buffer` and `draw_buffer_rect` of `PaintContext`. Use
+  `draw_buffer_ref` or `draw_temporary_buffer`, or the same names with `_rect`.
+
+`WgpuRenderer::new` of `scarlet-ui-renderer-wgpu` takes no arguments. It presents
+finished pictures and draws no views.
 
 ## Types that can grow
 
@@ -220,7 +244,6 @@ same items, so nothing has to change yet. The older paths go away before 2.0.
 | `EventDispatcher` | `event` | `backend` |
 | `TextViewLayout`, `VisualLine` | `views::text_view` | `backend::text` |
 | `PresentedFrame` | `renderer` | `pipeline` |
-| `DamageRect` | `compositor` | `platform` |
 | `RendererBackendKind`, `CompositorBackendKind` | `renderer` | `platform` |
 
 What moves to `backend` also leaves the root and the prelude. `RendererBackendKind`

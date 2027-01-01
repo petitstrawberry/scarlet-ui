@@ -4,7 +4,6 @@
 //! StateRegistry is now managed by PipelineOwner to ensure there's only
 //! one registry per application.
 
-#![allow(deprecated)]
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
@@ -901,15 +900,13 @@ impl ElementTree {
         let type_name = element.type_name_debug();
         let id = element.id().get();
         let children = element.children();
-        let has_buffer = element.get_buffer().is_some();
 
         crate::logln!(
-            "{}[{}] id={} (children={}, buffer={})",
+            "{}[{}] id={} (children={})",
             indent,
             type_name,
             id,
-            children.len(),
-            has_buffer
+            children.len()
         );
 
         for child in children {

@@ -245,13 +245,8 @@ impl RenderObject for BackgroundRenderObject {
         self
     }
 
-    fn render(&mut self) {
-        // Modifier doesn't directly render - child handles its own rendering
-    }
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         ctx.fill_rect(Rect::new(origin, self.size), self.current_color());
-        true
     }
 }
 

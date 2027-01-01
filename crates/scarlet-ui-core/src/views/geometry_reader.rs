@@ -219,12 +219,6 @@ impl Element for GeometryReaderElement {
     fn fill_height(&self) -> bool {
         true
     }
-
-    fn clear_buffers(&mut self) {
-        if let Some(child) = &mut self.child {
-            child.clear_buffers();
-        }
-    }
 }
 
 #[cfg(test)]

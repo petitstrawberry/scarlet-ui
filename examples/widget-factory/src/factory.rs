@@ -55,14 +55,13 @@ impl scarlet_ui::RenderObject for MaterialBackdropRender {
     fn size(&self) -> Size {
         self.size
     }
-    fn render(&mut self) {}
     fn hit_test(&self, _: Point) -> bool {
         false
     }
     fn paint_outsets(&self) -> scarlet_ui::EdgeInsets {
         scarlet_ui::EdgeInsets::all(12.0)
     }
-    fn paint(&self, ctx: &mut scarlet_ui::renderer::PaintContext<'_>, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut scarlet_ui::renderer::PaintContext<'_>, origin: Point) {
         let panel = Rect::from_xywh(
             origin.x - 12.0,
             origin.y,
@@ -105,7 +104,6 @@ impl scarlet_ui::RenderObject for MaterialBackdropRender {
             }
         }
         ctx.pop_clip();
-        true
     }
     fn as_any(&self) -> &dyn core::any::Any {
         self
@@ -3300,7 +3298,7 @@ mod tests {
                 context: &scarlet_ui::renderer::PaintContext<'_>,
                 color: Color,
                 logical: Option<&[Rect]>,
-                physical: Option<&[scarlet_ui::compositor::DamageRect]>,
+                physical: Option<&[scarlet_ui::platform::DamageRect]>,
             ) -> Result<scarlet_ui::renderer::BackendFrame<'a>> {
                 self.0.render(context, color, logical, physical)
             }
@@ -4620,7 +4618,7 @@ mod tests {
                 ctx: &PaintContext<'_>,
                 _: Color,
                 _: Option<&[Rect]>,
-                _: Option<&[scarlet_ui::compositor::DamageRect]>,
+                _: Option<&[scarlet_ui::platform::DamageRect]>,
             ) -> scarlet_ui::Result<BackendFrame<'a>> {
                 let mut lists = self.0.borrow_mut();
                 lists.clear();
@@ -4757,7 +4755,7 @@ mod tests {
         use std::{cell::RefCell, rc::Rc, sync::Arc};
         struct Capture(
             Rc<RefCell<Option<Arc<DisplayList>>>>,
-            Rc<RefCell<Option<Vec<scarlet_ui::compositor::DamageRect>>>>,
+            Rc<RefCell<Option<Vec<scarlet_ui::platform::DamageRect>>>>,
         );
         impl PaintBackend for Capture {
             fn supports_retained_display_lists(&self) -> bool {
@@ -4769,7 +4767,7 @@ mod tests {
                 ctx: &PaintContext<'_>,
                 _: Color,
                 _: Option<&[Rect]>,
-                damage: Option<&[scarlet_ui::compositor::DamageRect]>,
+                damage: Option<&[scarlet_ui::platform::DamageRect]>,
             ) -> scarlet_ui::Result<BackendFrame<'a>> {
                 *self.1.borrow_mut() = damage.map(|d| d.to_vec());
                 for command in ctx.commands() {

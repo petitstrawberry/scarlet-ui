@@ -5,7 +5,7 @@
 use crate::{
     buffer::Buffer,
     color::Color,
-    compositor::DamageRect,
+    platform::DamageRect,
     event::{Event, MouseEvent, WindowEvent},
     geometry::{Rect, Size},
     pipeline::RenderingPipeline,

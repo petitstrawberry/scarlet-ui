@@ -729,8 +729,6 @@ impl RenderObject for PresenterRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -1065,13 +1063,10 @@ impl RenderObject for ModalLayerRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         if let Some(color) = self.scrim {
             ctx.fill_rect(Rect::new(origin, self.size), color);
         }
-        true
     }
 
     fn as_any(&self) -> &dyn Any {

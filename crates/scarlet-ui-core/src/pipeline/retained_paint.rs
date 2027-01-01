@@ -1264,7 +1264,6 @@ mod tests {
             fn size(&self) -> Size {
                 self.size
             }
-            fn render(&mut self) {}
             fn paint_outsets(&self) -> EdgeInsets {
                 EdgeInsets::all(self.pad)
             }
@@ -1278,7 +1277,7 @@ mod tests {
                 self.pad = view.pad;
                 UpdateResult::Updated
             }
-            fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+            fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
                 ctx.fill_rect(
                     Rect::from_xywh(
                         origin.x - self.pad,
@@ -1288,7 +1287,6 @@ mod tests {
                     ),
                     Color::BLUE,
                 );
-                true
             }
             fn as_any(&self) -> &dyn Any {
                 self
@@ -1548,7 +1546,7 @@ mod tests {
             context: &PaintContext<'_>,
             background: Color,
             damage: Option<&[Rect]>,
-            _: Option<&[crate::compositor::DamageRect]>,
+            _: Option<&[crate::platform::DamageRect]>,
         ) -> crate::Result<BackendFrame<'a>> {
             self.lists.borrow_mut().clear();
             for command in context.commands() {

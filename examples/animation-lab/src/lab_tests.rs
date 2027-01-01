@@ -27,7 +27,7 @@ impl PaintBackend for HeadlessPaint {
         _: &PaintContext<'_>,
         _: Color,
         _: Option<&[Rect]>,
-        _: Option<&[scarlet_ui::compositor::DamageRect]>,
+        _: Option<&[scarlet_ui::platform::DamageRect]>,
     ) -> scarlet_ui::Result<BackendFrame<'a>> {
         Ok(BackendFrame::External)
     }
@@ -222,7 +222,7 @@ impl PaintBackend for RecordingPaint {
         context: &PaintContext<'_>,
         _: Color,
         _: Option<&[Rect]>,
-        _: Option<&[scarlet_ui::compositor::DamageRect]>,
+        _: Option<&[scarlet_ui::platform::DamageRect]>,
     ) -> scarlet_ui::Result<BackendFrame<'a>> {
         let mut frame = self.0.borrow_mut();
         frame.text.clear();

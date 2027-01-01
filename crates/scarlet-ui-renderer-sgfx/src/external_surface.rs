@@ -280,9 +280,7 @@ impl RenderObject for ExternalGpuSurfaceRenderObject {
         self.resizable
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let rect = Rect::new(origin, self.size);
         ctx.fill_rect(rect, self.placeholder);
         ctx.draw_extension_with_dependencies(
@@ -293,7 +291,6 @@ impl RenderObject for ExternalGpuSurfaceRenderObject {
             }),
             crate::canvas::image_dependencies(rect),
         );
-        true
     }
 
     fn emits_paint_extension(&self) -> bool {
@@ -500,7 +497,7 @@ mod tests {
         let render = element.render_object().unwrap();
         assert_eq!(render.size(), Size::new(320.0, 240.0));
         let mut paint = PaintContext::new();
-        assert!(render.paint(&mut paint, Point::ZERO));
+        render.paint(&mut paint, Point::ZERO);
         let payloads: Vec<_> = paint
             .commands()
             .iter()

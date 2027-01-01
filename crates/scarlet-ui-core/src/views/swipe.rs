@@ -571,10 +571,10 @@ impl RenderObject for SwipeRenderObject {
         motion::advance(&mut self.offset, None)
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let offset = self.offset.value();
         if offset == 0.0 {
-            return false;
+            return;
         }
         let palette = ColorPalette::current();
         let actions = self.side(offset);
@@ -608,7 +608,6 @@ impl RenderObject for SwipeRenderObject {
             );
             ctx.pop_clip();
         }
-        true
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -618,8 +617,6 @@ impl RenderObject for SwipeRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 /// Black or white, whichever can be read on a color.

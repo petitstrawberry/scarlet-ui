@@ -973,7 +973,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for TableRenderOb
         Some(Rect::new(origin, header))
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let palette = ColorPalette::current();
         let header = Rect::from_xywh(origin.x, origin.y, self.size.width, HEADER_HEIGHT);
         let style = TextStyle::Caption;
@@ -1054,15 +1054,12 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for TableRenderOb
             palette.divider(),
         );
         ctx.pop_clip();
-        true
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
-        let focused = self.shared.focused.0.get();
-        if focused {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
+        if self.shared.focused.0.get() {
             style::control_focus(ctx, Rect::new(origin, self.size), &ColorPalette::current());
         }
-        focused
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1072,8 +1069,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for TableRenderOb
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 /// The rows, at least as large as the visible region.
@@ -1258,8 +1253,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for ContentRender
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 struct Row<T: 'static, K> {
@@ -1407,7 +1400,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for RowRenderObje
         activate
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let selected = self.selected.load(Ordering::Relaxed);
         self.painted.set(selected);
         if selected {
@@ -1421,7 +1414,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for RowRenderObje
             let color = style::selected_item_tint(palette.primary());
             style::item_highlight(ctx, rect, color);
         }
-        true
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1431,8 +1423,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for RowRenderObje
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 #[cfg(test)]

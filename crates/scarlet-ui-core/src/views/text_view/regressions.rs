@@ -457,7 +457,6 @@ fn mounted_pipeline_scroll_rebuild_keeps_measured_layout_and_keyboard_focus() {
         .scroll_state(scroll.clone())
         .autofocus(true);
     let mut pipeline = RenderingPipeline::new();
-    pipeline.set_paint_enabled(false);
     pipeline.set_root(view.create_element());
     pipeline.layout_initial();
     pipeline.resize(Size::new(320.0, 180.0));
@@ -558,7 +557,6 @@ fn selection_drag_keeps_scrolled_editor_geometry_without_ancestor_layout() {
         |_| {},
     );
     let mut pipeline = RenderingPipeline::new();
-    pipeline.set_paint_enabled(false);
     pipeline.set_root(
         Window::new("Selection", VStack::new((view, Text::new("status"))))
             .decorated(false)
@@ -712,7 +710,7 @@ fn borderless_document_surface_has_square_fill_and_no_control_outline() {
     .autofocus(true);
     let object = render_object_with_size(&view, 240.0, 120.0);
     let mut context = PaintContext::new();
-    assert!(object.paint(&mut context, Point::ZERO));
+    object.paint(&mut context, Point::ZERO);
     assert!(
         !context.commands().iter().any(|command| matches!(
             command,

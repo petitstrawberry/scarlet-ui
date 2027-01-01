@@ -242,8 +242,6 @@ impl RenderObject for FocusableRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 impl<V: View, F: Fn() + Clone + 'static> OnClick<V, F> {
@@ -426,10 +424,6 @@ impl RenderObject for OnClickRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {
-        // Modifier doesn't directly render
-    }
 }
 
 /// Hover event modifier - adds hover enter handler to any view
@@ -582,10 +576,6 @@ impl RenderObject for OnHoverRenderObject {
             _ => {}
         }
         false
-    }
-
-    fn render(&mut self) {
-        // Modifier doesn't directly render
     }
 }
 
@@ -762,8 +752,6 @@ impl RenderObject for OnMouseDeltaRenderObject {
         }
         false
     }
-
-    fn render(&mut self) {}
 }
 
 /// Mouse-button modifier for press and release events.
@@ -888,8 +876,6 @@ impl RenderObject for OnMouseButtonRenderObject {
             _ => false,
         }
     }
-
-    fn render(&mut self) {}
 }
 
 impl<V: View, F: Fn(f32, f32) + Clone + 'static> OnMouseMove<V, F> {
@@ -1020,8 +1006,6 @@ impl RenderObject for OnMouseMoveRenderObject {
         }
         false
     }
-
-    fn render(&mut self) {}
 }
 
 fn update_on_exit_render_object<V, F>(
@@ -1123,10 +1107,6 @@ impl RenderObject for OnExitRenderObject {
             _ => {}
         }
         false
-    }
-
-    fn render(&mut self) {
-        // Modifier doesn't directly render
     }
 }
 
@@ -1265,8 +1245,6 @@ impl RenderObject for OnEventRenderObject {
             false
         }
     }
-
-    fn render(&mut self) {}
 }
 
 impl<V: View, F: Fn(KeyEvent) -> bool + Clone + 'static> OnKey<V, F> {
@@ -1433,10 +1411,6 @@ impl RenderObject for OnKeyRenderObject {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // Modifier doesn't directly render.
     }
 }
 

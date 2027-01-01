@@ -109,7 +109,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             );
         }
         for (control, origin) in &controls {
-            assert!(control.paint(&mut ctx, *origin));
+            control.paint(&mut ctx, *origin);
         }
         ctx.draw_text(
             Point::new(28.0, 452.0),

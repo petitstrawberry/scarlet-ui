@@ -371,8 +371,6 @@ macro_rules! transparent_render_object {
                 crate::geometry::Rect::new(Point::ZERO, self.size).contains(point)
             }
 
-            fn render(&mut self) {}
-
             fn as_any(&self) -> &dyn Any {
                 self
             }

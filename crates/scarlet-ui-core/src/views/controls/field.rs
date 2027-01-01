@@ -121,8 +121,6 @@ impl<T: 'static> RenderObject for PopupRenderObject<T> {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }

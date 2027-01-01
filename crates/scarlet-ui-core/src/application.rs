@@ -2269,7 +2269,7 @@ mod tests {
             _: &crate::renderer::PaintContext<'_>,
             _: crate::color::Color,
             _: Option<&[Rect]>,
-            damage: Option<&[crate::compositor::DamageRect]>,
+            damage: Option<&[crate::platform::DamageRect]>,
         ) -> Result<crate::renderer::BackendFrame<'a>> {
             let mut probe = self.0.borrow_mut();
             probe.attempts += 1;

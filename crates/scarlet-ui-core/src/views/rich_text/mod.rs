@@ -517,11 +517,9 @@ impl RenderObject for RichTextRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         if self.size.width <= 0.0 || self.size.height <= 0.0 {
-            return true;
+            return;
         }
         let outsets = self.paint_outsets();
         ctx.push_clip(Rect::from_xywh(
@@ -598,7 +596,6 @@ impl RenderObject for RichTextRenderObject {
             }
         }
         ctx.pop_clip();
-        true
     }
 
     /// Slanted letters lean out of their advance, and backgrounds have a rim.

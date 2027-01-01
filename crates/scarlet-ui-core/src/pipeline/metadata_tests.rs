@@ -19,7 +19,7 @@ impl PaintBackend for Commands {
         _: &PaintContext<'_>,
         _: Color,
         _: Option<&[Rect]>,
-        _: Option<&[crate::compositor::DamageRect]>,
+        _: Option<&[crate::platform::DamageRect]>,
     ) -> crate::error::Result<BackendFrame<'a>> {
         Ok(BackendFrame::External)
     }
@@ -185,7 +185,6 @@ impl RenderObject for MaterialObject {
     fn size(&self) -> Size {
         Size::new(40., 40.)
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -210,7 +209,7 @@ impl RenderObject for MaterialObject {
     fn update(&mut self, _: &dyn View) -> UpdateResult {
         UpdateResult::NoChange
     }
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let rect = Rect::new(origin, self.size());
         ctx.fill_rect(rect, Color::RED);
         if self.reads_backdrop() {
@@ -219,7 +218,6 @@ impl RenderObject for MaterialObject {
         if self.emits_paint_extension() {
             ctx.draw_extension(rect, alloc::sync::Arc::new(1u32));
         }
-        true
     }
 }
 #[test]
@@ -355,7 +353,6 @@ impl RenderObject for PreparedObject {
     fn size(&self) -> Size {
         Size::new(10., 10.)
     }
-    fn render(&mut self) {}
     fn depends_only_on_children(&self) -> bool {
         true
     }

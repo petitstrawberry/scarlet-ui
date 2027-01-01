@@ -335,7 +335,7 @@ fn an_animated_transform_reuses_the_recorded_content() {
             context: &PaintContext<'_>,
             background: Color,
             _: Option<&[Rect]>,
-            _: Option<&[crate::compositor::DamageRect]>,
+            _: Option<&[crate::platform::DamageRect]>,
         ) -> crate::Result<crate::renderer::BackendFrame<'a>> {
             fn collect(context: &PaintContext<'_>, out: &mut Vec<(Affine, Arc<DisplayList>)>) {
                 for command in context.commands() {

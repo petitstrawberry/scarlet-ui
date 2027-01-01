@@ -3,7 +3,7 @@
 //! are where the spots are, in the same frame and with the same pixels as a
 //! frame that is drawn from nothing.
 
-use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::element::{ComponentElement, Element, UpdateResult};
 use scarlet_ui_core::event::{Event, MouseEvent, ScrollSource, WheelPhase};
 use scarlet_ui_core::pipeline::RenderingPipeline;
@@ -137,11 +137,8 @@ impl RenderObject for LeafObject {
         false
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         ctx.fill_rect(Rect::new(origin, self.size), self.leaf.color);
-        true
     }
 
     fn as_any(&self) -> &dyn Any {

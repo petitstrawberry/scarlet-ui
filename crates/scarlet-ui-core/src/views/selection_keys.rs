@@ -246,16 +246,12 @@ impl RenderObject for SelectionKeysRenderObject {
         true
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
-        let focused = self.focused.get();
-        if focused {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
+        if self.focused.get() {
             let bounds = Rect::new(origin, self.viewport.get());
             style::control_focus(ctx, bounds, &ColorPalette::current());
         }
-        focused
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

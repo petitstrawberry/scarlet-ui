@@ -1,5 +1,5 @@
 //! Merging of damaged regions, in physical pixels.
-use crate::compositor::DamageRect;
+use crate::platform::DamageRect;
 use alloc::vec::Vec;
 
 pub(super) const MAX_PRESENT_DAMAGE_RECTS: usize = 4;

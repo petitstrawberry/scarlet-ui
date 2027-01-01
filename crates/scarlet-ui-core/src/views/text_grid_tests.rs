@@ -60,7 +60,6 @@ fn retained_grid_paint_preserves_explicit_fonts_for_plain_and_bold_cells() {
     );
     object.layout(LayoutConstraints::tight(20.0, 20.0));
     assert!(matches!(object.update(&view), UpdateResult::NoChange));
-    object.render();
     let mut paint = PaintContext::new();
     object.paint(&mut paint, Point::ZERO);
     let fonts: Vec<_> = paint
@@ -75,14 +74,4 @@ fn retained_grid_paint_preserves_explicit_fonts_for_plain_and_bold_cells() {
         })
         .collect();
     assert_eq!(fonts, vec![Some(font.cache_id()); 3]);
-
-    // The retained commands used by accelerated renderers must have the same
-    // font and baseline as the direct CPU path, including synthetic bold.
-    let mut renderer =
-        crate::renderer::CpuPaintRenderer::new(Size::new(20.0, 20.0), 1000, Color::BLACK);
-    renderer.execute(&paint);
-    assert_eq!(
-        object.get_buffer().unwrap().as_slice(),
-        renderer.buffer().as_slice()
-    );
 }

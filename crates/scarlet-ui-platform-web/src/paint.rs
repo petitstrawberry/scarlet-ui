@@ -1,7 +1,7 @@
 use scarlet_ui_core::{
     Error, RenderFailure, RenderFailureKind, Result,
     color::Color,
-    compositor::DamageRect,
+    platform::DamageRect,
     geometry::{Point, Rect, Size},
     renderer::{BackendFrame, PaintBackend, PaintContext},
 };

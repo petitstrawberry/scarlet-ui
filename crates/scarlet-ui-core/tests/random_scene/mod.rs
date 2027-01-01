@@ -283,15 +283,12 @@ impl RenderObject for LeafObject {
         false
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         ctx.fill_rect(Rect::new(origin, self.size), self.color);
         let mark = Rect::from_xywh(origin.x + 2.5, origin.y + 1.5, 4.0, 3.0);
         if self.size.width >= 7.0 && self.size.height >= 5.0 {
             ctx.fill_rounded_rect(mark, 1.0, Color::WHITE);
         }
-        true
     }
 
     fn as_any(&self) -> &dyn Any {

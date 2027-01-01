@@ -1303,7 +1303,7 @@ impl RenderObject for TabViewRenderObject {
         )
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let tab_bar_y = origin.y + self.tab_bar_origin_y();
         let bar = self.bar_at(origin);
         self.painted_lens.set(self.lens_bounds());
@@ -1430,13 +1430,12 @@ impl RenderObject for TabViewRenderObject {
             self.paint_indicator(ctx, origin, mark);
         }
         ctx.pop_clip();
-        true
     }
 
     /// The lens rises out of the bar, so that it has to be above the content.
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         let Some((material, mark)) = self.lens() else {
-            return false;
+            return;
         };
         let bar = self.bar_at(origin);
         let lens = self.mark_rect(bar, mark);
@@ -1456,7 +1455,6 @@ impl RenderObject for TabViewRenderObject {
         self.push_bar_clip(ctx, bar);
         self.paint_indicator(ctx, origin, Some(mark));
         ctx.pop_clip();
-        true
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1561,10 +1559,6 @@ impl RenderObject for TabViewRenderObject {
 
     fn touch_drag_axis(&self, at: Point) -> Option<TouchDragAxis> {
         self.tab_index_at(at).map(|_| TouchDragAxis::Horizontal)
-    }
-
-    fn render(&mut self) {
-        // PaintCommand path handles tab strip drawing.
     }
 }
 
@@ -2225,7 +2219,9 @@ mod tests {
                 let bar = Rect::from_xywh(0.0, y, 320.0, tabs.tab_bar_height);
                 let paint = |tabs: &TabViewRenderObject| {
                     tabs.paint(&mut PaintContext::new(), Point::ZERO);
-                    tabs.paint_overlay(&mut PaintContext::new(), Point::ZERO)
+                    let mut overlay = PaintContext::new();
+                    tabs.paint_overlay(&mut overlay, Point::ZERO);
+                    !overlay.is_empty()
                 };
                 let assert_rests = |tabs: &TabViewRenderObject| {
                     assert!(!paint(tabs));

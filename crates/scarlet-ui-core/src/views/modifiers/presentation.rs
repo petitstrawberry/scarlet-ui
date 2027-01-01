@@ -197,8 +197,6 @@ impl RenderObject for OffsetRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -361,8 +359,6 @@ impl RenderObject for OpacityRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -520,8 +516,6 @@ impl RenderObject for TransformRenderObject {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

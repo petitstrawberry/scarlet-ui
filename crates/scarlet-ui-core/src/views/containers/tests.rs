@@ -38,7 +38,6 @@ mod tests {
         fn fill_height(&self) -> bool {
             self.fills_height
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn core::any::Any {
             self
         }

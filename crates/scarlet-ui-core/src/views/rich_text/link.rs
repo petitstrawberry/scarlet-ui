@@ -140,11 +140,9 @@ impl RenderObject for LinkRenderObject {
         self.lines.iter().any(|line| line.contains(point))
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         if !self.enabled || !(self.hovered || self.pressed || self.focused) {
-            return true;
+            return;
         }
         let palette = ColorPalette::current();
         for line in &self.lines {
@@ -164,7 +162,6 @@ impl RenderObject for LinkRenderObject {
                 ctx.stroke_rounded_rect(rect, 3.0, 1.5, color);
             }
         }
-        true
     }
 
     fn paint_outsets(&self) -> EdgeInsets {

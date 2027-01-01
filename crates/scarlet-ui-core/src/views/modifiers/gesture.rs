@@ -238,8 +238,6 @@ impl RenderObject for GestureRenderObject {
         self.cancel_after_update();
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }

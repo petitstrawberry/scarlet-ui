@@ -3,7 +3,6 @@
 //! MenuItem represents a single menu item in the menu bar (e.g., "File", "Edit").
 //! When clicked, it can show a dropdown menu.
 
-use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
@@ -246,7 +245,6 @@ pub struct MenuItemRenderObject {
     hovered: bool,
     pressed: crate::views::press::PressSources,
     size: Size,
-    buffer: Option<Buffer>,
 }
 
 impl MenuItemRenderObject {
@@ -265,7 +263,6 @@ impl MenuItemRenderObject {
             hovered: false,
             pressed: crate::views::press::PressSources::default(),
             size: Size::ZERO,
-            buffer: None,
         }
     }
 
@@ -389,26 +386,6 @@ impl RenderObject for MenuItemRenderObject {
 
         self.size = Size { width, height };
 
-        // Create buffer for this menu item
-        let w = libm::ceilf(width) as u32;
-        let h = libm::ceilf(height) as u32;
-
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[MenuItemRenderObject] layout: final size={}x{}, buffer needed={} bytes",
-                w,
-                h,
-                w * h * 4
-            );
-        }
-
-        let needs_resize = self
-            .buffer
-            .as_ref()
-            .map_or(true, |b| b.logical_width() != w || b.logical_height() != h);
-        if needs_resize {
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-        }
 
         self.size
     }
@@ -442,52 +419,7 @@ impl RenderObject for MenuItemRenderObject {
         self
     }
 
-    fn render(&mut self) {
-        // Render menu item to buffer
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[MenuItemRenderObject] render: label='{}', buffer={}",
-                self.label,
-                self.buffer.is_some()
-            );
-        }
-        let background = self.current_background();
-        let palette = ColorPalette::current();
-        let text_color = self
-            .foreground_color
-            .unwrap_or_else(|| palette.text_primary());
-
-        if let Some(ref mut buffer) = self.buffer {
-            let mut canvas = graphics::Canvas::for_buffer(buffer);
-            let width = canvas.width();
-            let height = canvas.height();
-
-            // Clear to avoid blending text on top of previous frames.
-            canvas.fill_rect(0, 0, width, height, Color::TRANSPARENT);
-
-            // Fill background (only if hovered or pressed)
-            if self.hovered || self.pressed.is_pressed() || self.selected {
-                canvas.fill_rect(0, 0, width, height, background);
-            }
-
-            // Draw text centered
-            let (text_w, text_h) = graphics::measure_text_sized(&self.label, self.font_size);
-            let x = ((width as i32) - (text_w as i32)) / 2;
-            let y = ((height as i32) - text_h as i32) / 2;
-
-            canvas.draw_text_sized(x.max(0), y.max(0), &self.label, text_color, self.font_size);
-        }
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
-    }
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let background = self.current_background();
         let palette = ColorPalette::current();
         let text_color = self
@@ -546,7 +478,6 @@ impl RenderObject for MenuItemRenderObject {
                 self.font_size,
             );
         }
-        true
     }
 }
 

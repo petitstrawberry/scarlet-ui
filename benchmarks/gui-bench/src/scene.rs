@@ -221,8 +221,7 @@ impl RenderObject for FlowLayout {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-    fn paint<'a>(&'a self, _: &mut scarlet_ui::renderer::PaintContext<'a>, _: Point) -> bool {
-        true
+    fn paint<'a>(&'a self, _: &mut scarlet_ui::renderer::PaintContext<'a>, _: Point) {
     }
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.0 = constraints.constrain(Size::ZERO);

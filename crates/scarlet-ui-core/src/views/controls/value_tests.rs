@@ -315,7 +315,7 @@ impl PaintBackend for Commands {
         _: &PaintContext<'_>,
         _: Color,
         _: Option<&[Rect]>,
-        _: Option<&[crate::compositor::DamageRect]>,
+        _: Option<&[crate::platform::DamageRect]>,
     ) -> crate::error::Result<BackendFrame<'a>> {
         Ok(BackendFrame::External)
     }

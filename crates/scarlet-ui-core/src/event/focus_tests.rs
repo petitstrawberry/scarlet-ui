@@ -1165,7 +1165,6 @@ mod custom_objects {
         fn size(&self) -> Size {
             self.size
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn core::any::Any {
             self
         }
@@ -1309,7 +1308,6 @@ mod custom_objects {
         fn size(&self) -> Size {
             self.0.size()
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn core::any::Any {
             self
         }
@@ -1384,7 +1382,6 @@ mod custom_objects {
         fn size(&self) -> Size {
             self.pad.size()
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn core::any::Any {
             self
         }

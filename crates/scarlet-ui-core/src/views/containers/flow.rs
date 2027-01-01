@@ -198,8 +198,6 @@ impl RenderObject for FlowRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }

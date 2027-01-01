@@ -10,7 +10,6 @@ use alloc::vec::Vec;
 use core::any::Any;
 use core::time::Duration;
 
-use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
@@ -260,7 +259,6 @@ pub struct SelectRenderObject {
     /// How far the wheel moved since the last row.
     wheel_rest: f32,
     popup_viewport: Option<Rect>,
-    buffer_origin: Point,
     hovered_index: Option<usize>,
     reveal: Reveal,
     /// The popup that was closed and still fades. It takes no input.
@@ -272,7 +270,6 @@ pub struct SelectRenderObject {
     hovered: bool,
     pressed: bool,
     size: Size,
-    buffer: Option<Buffer>,
 }
 
 impl SelectRenderObject {
@@ -312,7 +309,6 @@ impl SelectRenderObject {
             scroll_offset: 0,
             wheel_rest: 0.0,
             popup_viewport: None,
-            buffer_origin: Point::ZERO,
             hovered_index: None,
             reveal: Reveal::new(expanded),
             leaving: None,
@@ -322,7 +318,6 @@ impl SelectRenderObject {
             hovered: false,
             pressed: false,
             size: Size::ZERO,
-            buffer: None,
         };
         render_object.selected_index = render_object.clamped_selected_index();
         render_object
@@ -741,15 +736,6 @@ impl SelectRenderObject {
         }
     }
 
-    fn buffer_bounds(&self) -> Rect {
-        let outsets = self.paint_outsets();
-        let left = libm::floorf(-outsets.left);
-        let top = libm::floorf(-outsets.top);
-        let right = libm::ceilf(self.size.width + outsets.right);
-        let bottom = libm::ceilf(self.size.height + outsets.bottom);
-        Rect::from_xywh(left, top, right - left, bottom - top)
-    }
-
     fn preferred_row_height(&self) -> f32 {
         self.row_height
             .unwrap_or_else(style::control_height)
@@ -838,46 +824,6 @@ impl SelectRenderObject {
         self.drop_faded();
         revealed
     }
-
-    fn draw_select(&mut self) {
-        if self.size.width <= 0.0 {
-            return;
-        }
-        let bounds = self.buffer_bounds();
-        self.buffer_origin = bounds.origin;
-        let w = bounds.size.width as u32;
-        let h = bounds.size.height as u32;
-        if self
-            .buffer
-            .as_ref()
-            .is_none_or(|buffer| buffer.logical_width() != w || buffer.logical_height() != h)
-        {
-            let scale = self
-                .buffer
-                .as_ref()
-                .map_or(crate::graphics::current_scale_milli(), Buffer::scale_milli);
-            self.buffer = Some(Buffer::from_logical_dimensions_with_scale(w, h, scale));
-        }
-        // One command list is authoritative for both retained and legacy CPU paths.
-        let Some(mut buffer) = self.buffer.take() else {
-            return;
-        };
-        {
-            let mut ctx = PaintContext::new();
-            self.paint(
-                &mut ctx,
-                Point::new(-self.buffer_origin.x, -self.buffer_origin.y),
-            );
-            #[allow(deprecated)]
-            crate::renderer::CpuPaintRenderer::execute_into_buffer(
-                &mut buffer,
-                Color::CLEAR,
-                &ctx,
-                None,
-            );
-        }
-        self.buffer = Some(buffer);
-    }
 }
 
 impl RenderObject for SelectRenderObject {
@@ -896,18 +842,6 @@ impl RenderObject for SelectRenderObject {
     fn layout(&mut self, constraints: crate::element::LayoutConstraints) -> Size {
         self.size =
             constraints.constrain(Size::new(self.width.max(0.0), self.preferred_row_height()));
-
-        let bounds = self.buffer_bounds();
-        self.buffer_origin = bounds.origin;
-        let w = bounds.size.width as u32;
-        let h = bounds.size.height as u32;
-        if self
-            .buffer
-            .as_ref()
-            .is_none_or(|buffer| buffer.logical_width() != w || buffer.logical_height() != h)
-        {
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-        }
 
         self.size
     }
@@ -929,10 +863,6 @@ impl RenderObject for SelectRenderObject {
             (popup.right() + shadow.right - self.size.width).max(0.0),
             (popup.bottom() + shadow.bottom - self.size.height).max(0.0),
         )
-    }
-
-    fn buffer_origin(&self) -> Point {
-        self.buffer_origin
     }
 
     fn captures_wheel_event(&self, event: &crate::event::MouseEvent) -> bool {
@@ -958,26 +888,14 @@ impl RenderObject for SelectRenderObject {
             }
     }
 
-    fn render(&mut self) {
-        self.draw_select();
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
-    }
-
     fn reads_backdrop(&self) -> bool {
         true
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let w = self.size.width;
         if w <= 0.0 {
-            return true;
+            return;
         }
         let trigger_h = self.effective_row_height();
         let selected_index = self.clamped_selected_index();
@@ -1125,7 +1043,6 @@ impl RenderObject for SelectRenderObject {
         } else if let Some(leaving) = &self.leaving {
             self.paint_popup(ctx, origin, leaving, text);
         }
-        true
     }
 
     fn update(&mut self, new_view: &dyn crate::view::View) -> crate::element::UpdateResult {
@@ -1237,7 +1154,6 @@ mod tests {
                 if width == 0.0 {
                     assert!(ctx.commands().is_empty());
                     assert!(!select.hit_test(Point::ZERO));
-                    select.render(); // Zero-width CPU fallback must not underflow.
                 } else if width <= 44.0 {
                     if width < 24.0 && !expanded {
                         assert!(
@@ -1527,50 +1443,6 @@ mod tests {
         assert_eq!(after(&[crate::event::WHEEL_LINE / -8.0; 24]), 0);
         // What is left of one way does not hold up the way back.
         assert_eq!(after(&[27.0, -crate::event::WHEEL_LINE]), -row);
-    }
-
-    #[test]
-    fn menu_select_legacy_buffer_preserves_negative_paint_and_shadow_at_both_scales() {
-        for scale in [1000, 2000] {
-            let mut select = menu_select(true);
-            select.buffer = Some(Buffer::from_logical_dimensions_with_scale(260, 36, scale));
-            select.draw_select();
-            let offset = select.buffer_origin();
-            assert!(offset.y < 0.0);
-            let mut ctx = PaintContext::new();
-            select.paint(&mut ctx, Point::new(40.0, 80.0));
-            let mut direct = crate::renderer::CpuPaintRenderer::new(
-                Size::new(400.0, 240.0),
-                scale,
-                Color::CLEAR,
-            );
-            direct.execute(&ctx);
-            let mut composited = Buffer::from_logical_dimensions_with_scale(400, 240, scale);
-            composited.composite(
-                select.get_buffer().unwrap(),
-                ((40.0 + offset.x) * scale as f32 / 1000.0) as i32,
-                ((80.0 + offset.y) * scale as f32 / 1000.0) as i32,
-                1.0,
-            );
-            assert_eq!(select.get_buffer().unwrap().scale_milli(), scale);
-            let mismatch = composited
-                .as_slice()
-                .iter()
-                .zip(direct.buffer().as_slice())
-                .enumerate()
-                .find(|(_, (actual, expected))| {
-                    // The isolated legacy buffer has a finite transparent
-                    // sampling edge, unlike the full-scene backdrop. One alpha
-                    // quantization step can differ after premultiplied blur.
-                    // Preserve geometry and fully opaque foreground parity.
-                    (**actual >> 24).abs_diff(**expected >> 24) > 1
-                        || (**expected >> 24 == 255 && actual != expected)
-                });
-            assert!(
-                mismatch.is_none(),
-                "legacy negative-origin coverage/opaque pixels differ at scale {scale}: {mismatch:?}"
-            );
-        }
     }
 
     #[test]

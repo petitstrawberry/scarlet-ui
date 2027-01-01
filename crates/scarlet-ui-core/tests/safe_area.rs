@@ -377,7 +377,6 @@ fn safe_area_scrolling_does_not_relayout_content() {
         fn size(&self) -> Size {
             self.size
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn Any {
             self
         }

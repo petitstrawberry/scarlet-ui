@@ -558,9 +558,7 @@ impl RenderObject for ControlRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let bounds = Rect::from_xywh(origin.x, origin.y, self.size.width, self.size.height);
         let place = |at: Point| Point::new(at.x + origin.x, at.y + origin.y);
         let state = Interaction {
@@ -572,7 +570,6 @@ impl RenderObject for ControlRenderObject {
             enabled: self.enabled,
         };
         self.control.paint(ctx, bounds, &state);
-        true
     }
 
     fn paint_outsets(&self) -> EdgeInsets {

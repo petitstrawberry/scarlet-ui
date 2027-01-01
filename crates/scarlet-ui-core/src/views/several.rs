@@ -283,8 +283,6 @@ impl RenderObject for SelectableItemRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 /// What is at a point.
@@ -465,8 +463,6 @@ impl RenderObject for SelectionAreaRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 #[cfg(test)]

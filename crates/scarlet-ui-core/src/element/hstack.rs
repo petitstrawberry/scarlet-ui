@@ -2,7 +2,6 @@
 //!
 //! Arranges children in a horizontal row with spacing and alignment.
 
-#![allow(deprecated)]
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -262,12 +261,6 @@ impl Element for HStackElement {
         Rect {
             origin: self.position,
             size: self.size,
-        }
-    }
-
-    fn render(&mut self) {
-        for child in &mut self.children {
-            child.render();
         }
     }
 }

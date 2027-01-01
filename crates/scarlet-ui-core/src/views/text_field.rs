@@ -633,14 +633,6 @@ impl RenderObject for TextFieldRenderObject {
         point.x >= 0.0 && point.y >= 0.0 && point.x < self.size.width && point.y < self.size.height
     }
 
-    fn render(&mut self) {}
-
-    fn get_buffer(&self) -> Option<&crate::buffer::Buffer> {
-        None
-    }
-
-    fn clear_buffer(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -735,7 +727,7 @@ impl RenderObject for TextFieldRenderObject {
         self.material.is_some()
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let palette = ColorPalette::current();
         let background = if self.enabled {
             self.background_color
@@ -818,7 +810,6 @@ impl RenderObject for TextFieldRenderObject {
         if self.is_search {
             ctx.pop_clip();
         }
-        true
     }
 }
 
@@ -1729,7 +1720,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn focus_ring_is_visible_without_darkening_light_or_dark_glass() {
         for palette in [ColorPalette::light(), ColorPalette::dark()] {
             let material =
@@ -1744,14 +1734,13 @@ mod tests {
                 object.set_focused(focused);
                 let mut context = PaintContext::new();
                 object.paint(&mut context, Point::ZERO);
-                let mut buffer =
-                    crate::buffer::Buffer::from_logical_dimensions_with_scale(160, 36, 1000);
-                crate::renderer::CpuPaintRenderer::execute_into_buffer(
-                    &mut buffer,
+                let mut renderer = crate::renderer::CpuPaintRenderer::new(
+                    object.size(),
+                    1000,
                     palette.background(),
-                    &context,
-                    None,
                 );
+                renderer.execute(&context);
+                let buffer = renderer.buffer();
                 face_samples[index] = buffer.as_slice()[18 * 160 + 80];
                 ring_samples[index] = buffer.as_slice()[160 + 80];
                 assert!(

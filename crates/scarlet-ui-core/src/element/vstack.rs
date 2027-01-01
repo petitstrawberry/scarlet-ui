@@ -2,7 +2,6 @@
 //!
 //! Arranges children in a vertical column with spacing and alignment.
 
-#![allow(deprecated)]
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -112,13 +111,9 @@ impl Element for VStackElement {
         // First pass: measure all children to calculate total height and max width
         let mut total_height: f32 = 0.0;
         let mut max_width: f32 = 0.0;
-        let mut flex_total: u32 = 0;
         let mut child_sizes: Vec<Size> = Vec::with_capacity(self.children.len());
 
         for child in self.children.iter_mut() {
-            let flex = child.flex_factor();
-            flex_total += flex;
-
             // Layout all children with loose constraints to get their sizes
             let child_constraints =
                 LayoutConstraints::loose(constraints.max_width, constraints.max_height);
@@ -219,12 +214,6 @@ impl Element for VStackElement {
         Rect {
             origin: self.position,
             size: self.size,
-        }
-    }
-
-    fn render(&mut self) {
-        for child in &mut self.children {
-            child.render();
         }
     }
 }

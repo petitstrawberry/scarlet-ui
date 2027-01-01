@@ -32,7 +32,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use scarlet_ui_core::ApplicationWaker;
 use scarlet_ui_core::buffer::Buffer;
 use scarlet_ui_core::color::Color;
-use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::element::{TextInputElementState, WindowSizeLimits};
 use scarlet_ui_core::error::{Error, Result};
 use scarlet_ui_core::event::{

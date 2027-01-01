@@ -6,19 +6,11 @@ use core::fmt::Debug;
 
 use crate::buffer::Buffer;
 use crate::color::Color;
-use crate::compositor::{Compositor, DamageRect};
+use crate::platform::DamageRect;
 use crate::drawing::Path;
-use crate::element::{Element, ElementId};
 use crate::error::Result;
 use crate::geometry::{Affine, Offset, Point, Rect, Size};
 use crate::icon::{Icon, IconStyle};
-
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct FrameSize {
-    pub width: f32,
-    pub height: f32,
-    pub scale_milli: u32,
-}
 
 #[path = "paint_dependencies.rs"]
 mod dependencies;
@@ -1365,14 +1357,6 @@ impl<'a> PaintContext<'a> {
         BufferHandle(idx)
     }
 
-    #[deprecated(
-        since = "0.1.0",
-        note = "use draw_buffer_ref for retained buffers or draw_temporary_buffer for one-frame compatibility buffers"
-    )]
-    pub fn draw_buffer(&mut self, dst: Rect, buffer: Buffer) -> BufferHandle {
-        self.draw_temporary_buffer(dst, buffer)
-    }
-
     pub fn draw_buffer_rect_ref(
         &mut self,
         dst: Rect,
@@ -1425,20 +1409,6 @@ impl<'a> PaintContext<'a> {
             opacity,
         });
         BufferHandle(idx)
-    }
-
-    #[deprecated(
-        since = "0.1.0",
-        note = "use draw_buffer_rect_ref for retained buffers or draw_temporary_buffer_rect for one-frame compatibility buffers"
-    )]
-    pub fn draw_buffer_rect(
-        &mut self,
-        dst: Rect,
-        src: Rect,
-        buffer: Buffer,
-        opacity: f32,
-    ) -> BufferHandle {
-        self.draw_temporary_buffer_rect(dst, src, buffer, opacity)
     }
 
     pub fn push_clip(&mut self, rect: Rect) {
@@ -1975,64 +1945,6 @@ pub enum PresentedFrame<'a> {
     Idle,
 }
 
-pub struct Frame<'a> {
-    pub buffer: &'a Buffer,
-    pub damage: Option<&'a [DamageRect]>,
-}
-
-pub trait Renderer {
-    fn resize(&mut self, size: FrameSize);
-    fn set_background_color(&mut self, color: Color);
-    fn composite(&mut self, root: &dyn Element, dirty_ids: &[ElementId]);
-    fn render_paint(&mut self, ctx: &PaintContext<'_>);
-    fn buffer(&self) -> &Buffer;
-    fn buffer_mut(&mut self) -> &mut Buffer;
-    fn damage(&self) -> Option<&[DamageRect]>;
-}
-
-pub struct CpuRenderer {
-    compositor: Compositor,
-}
-
-impl CpuRenderer {
-    pub fn new(size: Size, scale_milli: u32, background_color: Color) -> Self {
-        Self {
-            compositor: Compositor::new(size, scale_milli, background_color),
-        }
-    }
-    pub fn compositor(&self) -> &Compositor {
-        &self.compositor
-    }
-    pub fn compositor_mut(&mut self) -> &mut Compositor {
-        &mut self.compositor
-    }
-}
-
-impl Renderer for CpuRenderer {
-    fn resize(&mut self, size: FrameSize) {
-        let logical = Size::new(size.width, size.height);
-        self.compositor.set_scale_milli(size.scale_milli, logical);
-        self.compositor.resize(logical);
-    }
-    fn set_background_color(&mut self, color: Color) {
-        self.compositor.set_background_color(color);
-    }
-    fn composite(&mut self, root: &dyn Element, dirty_ids: &[ElementId]) {
-        self.compositor
-            .composite_elements_with_dirty(root, dirty_ids);
-    }
-    fn render_paint(&mut self, _ctx: &PaintContext<'_>) {}
-    fn buffer(&self) -> &Buffer {
-        self.compositor.window_buffer()
-    }
-    fn buffer_mut(&mut self) -> &mut Buffer {
-        self.compositor.window_buffer_mut()
-    }
-    fn damage(&self) -> Option<&[DamageRect]> {
-        self.compositor.last_damage_rects()
-    }
-}
-
 pub struct CpuPaintRenderer {
     buffer: Buffer,
     background_color: Color,
@@ -2358,34 +2270,6 @@ impl CpuPaintRenderer {
             backdrop: BackdropScratch::default(),
             base_opacity: 1.0,
         }
-    }
-
-    #[deprecated(
-        since = "0.1.0",
-        note = "use execute_into_external_buffer on a retained CpuPaintRenderer to reuse raster scratch"
-    )]
-    pub fn execute_into_buffer(
-        buffer: &mut Buffer,
-        background_color: Color,
-        ctx: &PaintContext<'_>,
-        damage_rects: Option<&[Rect]>,
-    ) {
-        let scale_milli = buffer.scale_milli();
-        let mut renderer = Self {
-            buffer: core::mem::replace(buffer, Buffer::empty()),
-            background_color,
-            scale_milli,
-            layer_stack: Vec::new(),
-            layer_pool: Vec::new(),
-            clip_stack: Vec::new(),
-            clip_entries: Vec::new(),
-            scratch: RasterScratch::new(),
-            shadow_cache: Vec::new(),
-            backdrop: BackdropScratch::default(),
-            base_opacity: 1.0,
-        };
-        renderer.execute_with_damage(ctx, damage_rects);
-        *buffer = renderer.into_buffer();
     }
 
     pub fn execute_into_external_buffer(

@@ -6,7 +6,6 @@
 //! - Proper event handling for window controls
 //! - Content area for child views
 
-#![allow(deprecated)]
 
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -20,7 +19,6 @@ use crate::accessibility::{
     AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityPart,
     AccessibilityProperties, AccessibilityRole,
 };
-use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette, ColorScheme, SystemColor};
 use crate::element::{
     Element, ElementId, RenderObject, LayoutConstraints, UpdateResult, WindowSizeLimits,
@@ -1050,7 +1048,6 @@ struct WindowTitleBarRenderObject {
     focused: bool,
     draw_frame_edges: bool,
     size: Size,
-    buffer: Option<Buffer>,
     // Button hover states (0=none, 1=hover, 2=pressed)
     close_button_state: u8,
     maximize_button_state: u8,
@@ -1064,7 +1061,6 @@ impl WindowTitleBarRenderObject {
             focused,
             draw_frame_edges,
             size: Size::new(0.0, titlebar_height() as f32),
-            buffer: None,
             close_button_state: 0,
             maximize_button_state: 0,
             minimize_button_state: 0,
@@ -1111,50 +1107,12 @@ impl RenderObject for WindowTitleBarRenderObject {
         };
         self.size = Size::new(width, titlebar_height() as f32);
 
-        let w = libm::ceilf(self.size.width) as u32;
-        let h = libm::ceilf(self.size.height) as u32;
-        let needs_resize = self
-            .buffer
-            .as_ref()
-            .map_or(true, |b| b.logical_width() != w || b.logical_height() != h);
-        if needs_resize {
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-        }
 
         self.size
     }
 
     fn size(&self) -> Size {
         self.size
-    }
-
-    fn render(&mut self) {
-        if let Some(ref mut buffer) = self.buffer {
-            use crate::graphics::Canvas;
-
-            let mut canvas = Canvas::for_buffer(buffer);
-            let width = canvas.width();
-            let height = canvas.height();
-            WindowRenderObject::draw_titlebar_canvas_with_states(
-                &self.title,
-                self.focused,
-                &mut canvas,
-                width,
-                height,
-                self.close_button_state,
-                self.maximize_button_state,
-                self.minimize_button_state,
-                self.draw_frame_edges,
-            );
-        }
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1165,7 +1123,7 @@ impl RenderObject for WindowTitleBarRenderObject {
         self
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let width_px = libm::ceilf(self.size.width.max(0.0)) as u32;
         let width = width_px as f32;
         let titlebar_rect = Rect::from_xywh(origin.x, origin.y, width, titlebar_height() as f32);
@@ -1280,8 +1238,7 @@ impl RenderObject for WindowTitleBarRenderObject {
         );
 
         let titlebar_border = palette.window_titlebar_border();
-        // Chrome lines are pixel strips, not centered strokes. This keeps the
-        // retained paint path aligned with the Canvas-backed window renderer.
+        // Chrome lines are pixel strips, not centered strokes.
         ctx.fill_rect(
             Rect::from_xywh(
                 origin.x,
@@ -1291,7 +1248,6 @@ impl RenderObject for WindowTitleBarRenderObject {
             ),
             titlebar_border,
         );
-        true
     }
 
     fn update(&mut self, new_view: &dyn View) -> UpdateResult {
@@ -1465,7 +1421,6 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
         info.size = self.render_object.size;
         self.reconcile_titlebar_presence(&info);
         self.render_object.update_from_window_info(&info);
-        self.render_object.clear_buffer();
         // Platform presentation is also replayed after the pipeline's layout
         // phase when a rebuild creates a new Window. Refresh child geometry
         // now so this frame's caret avoidance, hit testing and paint all use
@@ -1914,24 +1869,6 @@ impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
             y: point.y - self.position.y,
         };
         self.render_object.hit_test(local_point)
-    }
-
-    fn render(&mut self) {
-        // Render the window background and border. The titlebar and content are
-        // independent children so their paint invalidation stays separate.
-        let _scope = self.inner.enter();
-        self.render_object.render();
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.render_object.get_buffer()
-    }
-
-    fn clear_buffers(&mut self) {
-        self.render_object.clear_buffer();
-        for child in self.children.iter_mut() {
-            child.clear_buffers();
-        }
     }
 
     fn render_object(&self) -> Option<&dyn RenderObject> {
@@ -2411,9 +2348,7 @@ impl WindowBackdrop {
 
 /// WindowRenderObject - renders window with titlebar and background
 ///
-/// This RenderObject owns a single buffer that contains:
-/// - Window background (WHITE or custom)
-/// - Window border (if decorated)
+/// It paints the background of the window and, if decorated, its border.
 pub struct WindowRenderObject {
     content_safe_area_edges: SafeAreaEdges,
     size: Size,
@@ -2424,7 +2359,6 @@ pub struct WindowRenderObject {
     safe_area_insets: EdgeInsets,
     shadow_elevation: ElevationRole,
     deferred_backdrop: bool,
-    buffer: Option<Buffer>,
 }
 
 impl WindowRenderObject {
@@ -2445,7 +2379,6 @@ impl WindowRenderObject {
             content_safe_area_edges: SafeAreaEdges::ALL,
             shadow_elevation: ElevationRole::Flat,
             deferred_backdrop: false,
-            buffer: None,
         }
     }
 
@@ -2469,13 +2402,11 @@ impl WindowRenderObject {
             content_safe_area_edges: SafeAreaEdges::ALL,
             shadow_elevation: info.shadow_elevation,
             deferred_backdrop: false,
-            buffer: None,
         }
     }
 
     fn with_deferred_backdrop(mut self) -> Self {
         self.deferred_backdrop = true;
-        self.buffer = None;
         self
     }
 
@@ -2649,250 +2580,6 @@ impl WindowRenderObject {
             .blend_over(palette.window_titlebar_background())
     }
 
-    /// Draw the window background and titlebar using Canvas
-    fn draw(&mut self) {
-        let width = libm::ceilf(self.size.width) as usize;
-        let height = libm::ceilf(self.size.height) as usize;
-        let custom_frame = self.decoration.frame.is_custom();
-        let geometry = self.window_geometry_rect(Point::ZERO);
-
-        // Create or resize buffer
-        let w = width as u32;
-        let h = height as u32;
-        let needs_resize = self
-            .buffer
-            .as_ref()
-            .map_or(true, |b| b.logical_width() != w || b.logical_height() != h);
-        if needs_resize {
-            if crate::debug::is_enabled() {
-                crate::logln!("[WindowRenderObject] Creating buffer: {}x{}", width, height);
-            }
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-        }
-
-        if let Some(ref mut buffer) = self.buffer {
-            use crate::graphics::Canvas;
-            let mut canvas = Canvas::for_buffer(buffer);
-            let w = canvas.width();
-            let h = canvas.height();
-
-            // Shadow outsets remain transparent in the legacy buffer path.
-            // Retained rendering below supplies the real blurred shadow.
-            canvas.fill_rect(0, 0, w, h, Color::TRANSPARENT);
-            let geometry_x = geometry.origin.x.max(0.0) as i32;
-            let geometry_y = geometry.origin.y.max(0.0) as i32;
-            let geometry_width = geometry.size.width.max(1.0) as u32;
-            let geometry_height = geometry.size.height.max(1.0) as u32;
-            canvas.fill_rect(
-                geometry_x,
-                geometry_y,
-                geometry_width,
-                geometry_height,
-                self.background_color,
-            );
-
-            // Draw border
-            if custom_frame {
-                Self::draw_border_canvas(
-                    &mut canvas,
-                    geometry_x,
-                    geometry_y,
-                    geometry_width,
-                    geometry_height,
-                );
-            }
-        }
-    }
-
-    /// Draw the simplified titlebar fallback using the Canvas API.
-    fn draw_titlebar_canvas_with_states(
-        title: &str,
-        focused: bool,
-        canvas: &mut crate::graphics::Canvas,
-        width: u32,
-        _height: u32,
-        close_button_state: u8,
-        maximize_button_state: u8,
-        minimize_button_state: u8,
-        draw_frame_edges: bool,
-    ) {
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[WindowRenderObject] draw_titlebar_canvas: width={}, title='{}'",
-                width,
-                title
-            );
-        }
-
-        let palette = ColorPalette::current();
-        let base_color = palette.window_titlebar_background();
-
-        let close_rect = Self::control_button_rect_static(width, 0);
-        let maximize_rect = Self::control_button_rect_static(width, 1);
-        let minimize_rect = Self::control_button_rect_static(width, 2);
-
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[WindowRenderObject] close_rect: origin={:?}, size={:?}",
-                close_rect.origin,
-                close_rect.size
-            );
-        }
-
-        // Button colors based on hover/pressed state
-        let close_color = Self::button_color(&palette, close_button_state);
-        let maximize_color = Self::button_color(&palette, maximize_button_state);
-        let minimize_color = Self::button_color(&palette, minimize_button_state);
-
-        // Draw titlebar with button colors
-        for y in 0..titlebar_height() {
-            // No corner rounding (WINDOW_CORNER_RADIUS = 0)
-            canvas.fill_rect(0, y as i32, width, 1, base_color);
-            canvas.fill_rect(
-                close_rect.origin.x as i32,
-                y as i32,
-                close_rect.size.width as u32,
-                1,
-                close_color,
-            );
-            canvas.fill_rect(
-                maximize_rect.origin.x as i32,
-                y as i32,
-                maximize_rect.size.width as u32,
-                1,
-                maximize_color,
-            );
-            canvas.fill_rect(
-                minimize_rect.origin.x as i32,
-                y as i32,
-                minimize_rect.size.width as u32,
-                1,
-                minimize_color,
-            );
-        }
-
-        let title_x: i32 = 10;
-        let title_y = title_text_top() as i32;
-        let title_font_size = style::metrics().chrome_title_font_size;
-        let title_color = if focused {
-            palette.window_titlebar_text_active()
-        } else {
-            palette.window_titlebar_text_inactive()
-        };
-        let title_padding_right: f32 = 4.0;
-
-        // minimize is the leftmost control button (index_from_right=2)
-        let available_width = if minimize_rect.origin.x > title_x as f32 {
-            (minimize_rect.origin.x - title_x as f32 - title_padding_right).max(0.0) as u32
-        } else {
-            0
-        };
-
-        let display_title = if available_width == 0 {
-            alloc::string::String::new()
-        } else {
-            let full_width = crate::graphics::measure_text_sized(title, title_font_size).0;
-            if full_width <= available_width {
-                alloc::string::String::from(title)
-            } else {
-                let ellipsis = "...";
-                let ellipsis_width =
-                    crate::graphics::measure_text_sized(ellipsis, title_font_size).0;
-                let max_text_width = available_width.saturating_sub(ellipsis_width);
-
-                // binary search: find longest char prefix that fits within max_text_width
-                let chars: Vec<char> = title.chars().collect();
-                let mut lo = 0usize;
-                let mut hi = chars.len();
-                while lo < hi {
-                    let mid = lo + (hi - lo) / 2;
-                    let prefix: String = chars[..mid].iter().collect();
-                    let pw = crate::graphics::measure_text_sized(&prefix, title_font_size).0;
-                    if pw <= max_text_width {
-                        lo = mid + 1;
-                    } else {
-                        hi = mid;
-                    }
-                }
-                // lo is the first index where prefix doesn't fit; lo chars fit
-                let cut = lo.min(chars.len());
-                let mut result: alloc::string::String = chars[..cut].iter().collect();
-                result.push_str(ellipsis);
-                result
-            }
-        };
-
-        canvas.draw_text_sized(
-            title_x,
-            title_y,
-            &display_title,
-            title_color,
-            title_font_size,
-        );
-
-        // Draw button icons (exact Scarlet_old design)
-        let icon_color = Self::button_icon_color(&palette);
-
-        // Close button: X mark (double-stroke lines)
-        let cx = close_rect.origin.x + close_rect.size.width / 2.0;
-        let cy = close_rect.origin.y + close_rect.size.height / 2.0;
-        let size: i32 = 10;
-        let half = size / 2;
-        let x0 = cx as i32 - half;
-        let x1 = cx as i32 + half - 1;
-        let y0 = cy as i32 - half;
-        let y1 = cy as i32 + half - 1;
-        canvas.draw_line(x0, y0, x1, y1, icon_color);
-        canvas.draw_line(x1, y0, x0, y1, icon_color);
-
-        // Maximize button: square outline
-        let mx = maximize_rect.origin.x + maximize_rect.size.width / 2.0;
-        let my = maximize_rect.origin.y + maximize_rect.size.height / 2.0;
-        let msize: i32 = 10;
-        let mhalf = msize / 2;
-        let mx0 = mx as i32 - mhalf;
-        let my0 = my as i32 - mhalf;
-        canvas.draw_rect(mx0, my0, msize as u32, msize as u32, icon_color);
-
-        // Minimize button: horizontal line
-        let nx = minimize_rect.origin.x + minimize_rect.size.width / 2.0;
-        let ny = minimize_rect.origin.y + minimize_rect.size.height / 2.0 + 3.0;
-        let nsize: i32 = 12;
-        let nhalf = nsize / 2;
-        canvas.draw_line(
-            nx as i32 - nhalf,
-            ny as i32,
-            nx as i32 + nhalf,
-            ny as i32,
-            icon_color,
-        );
-
-        // Draw border at bottom of titlebar (matching slint-scarlet)
-        let border_color = palette.window_titlebar_border();
-        canvas.draw_line(
-            0,
-            titlebar_height() as i32 - 1,
-            width as i32 - 1,
-            titlebar_height() as i32 - 1,
-            border_color,
-        );
-
-        // The titlebar is composited above the window background, so it must
-        // carry the border segments that overlap its own bounds.
-        if draw_frame_edges && width > 0 {
-            let outer_border_color = palette.window_border();
-            canvas.draw_line(0, 0, width as i32 - 1, 0, outer_border_color);
-            canvas.draw_line(0, 0, 0, titlebar_height() as i32 - 1, outer_border_color);
-            canvas.draw_line(
-                width as i32 - 1,
-                0,
-                width as i32 - 1,
-                titlebar_height() as i32 - 1,
-                outer_border_color,
-            );
-        }
-    }
-
     /// Static helper for button rect calculation
     fn control_button_rect_static(width: u32, index_from_right: u32) -> Rect {
         if width < TITLEBAR_CONTROL_COUNT {
@@ -2909,31 +2596,6 @@ impl WindowRenderObject {
         let right_x0 = (width - total_w) as i32;
         let x = right_x0 + (total_w as i32) - (seg_w as i32) * (index_from_right as i32 + 1);
         Rect::from_xywh(x as f32, 0.0, seg_w as f32, titlebar_height() as f32)
-    }
-
-    /// Draw window border (exact Scarlet_old design)
-    fn draw_border_canvas(
-        canvas: &mut crate::graphics::Canvas,
-        x: i32,
-        y: i32,
-        width: u32,
-        height: u32,
-    ) {
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[WindowRenderObject] draw_border_canvas: {}x{}",
-                width,
-                height
-            );
-        }
-
-        // Match the titlebar outline: one physical-looking stroke, no extra inner highlight.
-        let border_color = ColorPalette::current().window_border();
-        if width == 0 || height == 0 {
-            return;
-        }
-
-        canvas.draw_rect(x, y, width, height, border_color);
     }
 }
 
@@ -3063,40 +2725,6 @@ impl RenderObject for WindowRenderObject {
         self.window_geometry_rect(Point::ZERO).contains(point)
     }
 
-    fn render(&mut self) {
-        if self.should_defer_backdrop() {
-            self.buffer = None;
-            return;
-        }
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[WindowRenderObject] render: size={}x{}, decoration={:?}",
-                self.size.width,
-                self.size.height,
-                self.decoration
-            );
-        }
-        self.draw();
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[WindowRenderObject] render: complete, buffer={}",
-                self.buffer.is_some()
-            );
-        }
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        if self.should_defer_backdrop() {
-            None
-        } else {
-            self.buffer.as_ref()
-        }
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
-    }
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -3105,15 +2733,14 @@ impl RenderObject for WindowRenderObject {
         self
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         if self.should_defer_backdrop() {
-            return false;
+            return;
         }
         self.backdrop().paint(ctx, origin);
-        true
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         let border_rect = self.window_geometry_rect(origin);
         if self.decoration.frame.is_custom()
             && border_rect.size.width > 0.0
@@ -3127,9 +2754,8 @@ impl RenderObject for WindowRenderObject {
                 stroke_width,
                 border_color,
             );
-            return true;
+            return;
         }
-        false
     }
 
     fn clip_bounds(&self, origin: Point) -> Option<(Rect, f32)> {
@@ -3211,6 +2837,7 @@ mod tests {
 
     #[test]
     fn opaque_backdrop_culls_only_fully_hidden_shadow_pixels() {
+        use crate::buffer::Buffer;
         use crate::renderer::CpuPaintRenderer;
 
         for scale in [1_000, 1_250, 2_000] {

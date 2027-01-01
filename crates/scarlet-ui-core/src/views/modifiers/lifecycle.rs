@@ -327,8 +327,6 @@ impl<O: Observes> RenderObject for Observer<O> {
         self.observes.removed();
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }

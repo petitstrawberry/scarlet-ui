@@ -5,7 +5,6 @@
 use super::controls::steady::Room;
 use super::text_fit::{self, FittedLine, Truncation, Wrapping};
 use super::text_selection::{self, SelectableText, Selecting, SelectionLine, TextSelectionEnabled};
-use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::LayoutConstraints;
 use crate::element::{Element, RenderObject, RenderElement, UpdateResult};
@@ -362,7 +361,6 @@ pub struct TextRenderObject {
     wrapping: Option<(usize, Wrapping)>,
     size: Size,
     selecting: Option<Box<Selecting>>,
-    buffer: Option<Buffer>,
     // Intrinsic measurement is independent of parent constraints. Keep it with
     // the label rather than depending on a small shared cache during relayout.
     intrinsic_measurement: Option<(usize, (u32, u32))>,
@@ -395,7 +393,6 @@ impl TextRenderObject {
             wrapping: None,
             size: Size::ZERO,
             selecting: None,
-            buffer: None,
             intrinsic_measurement: None,
             reserved: None,
             #[cfg(test)]
@@ -405,16 +402,6 @@ impl TextRenderObject {
 
     pub(crate) fn content(&self) -> &str {
         &self.content
-    }
-
-    /// Get the buffer
-    pub fn buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    /// Get the buffer mutably
-    pub fn buffer_mut(&mut self) -> Option<&mut Buffer> {
-        self.buffer.as_mut()
     }
 }
 
@@ -440,13 +427,6 @@ impl TextRenderObject {
         }
         self.selecting = selectable.then(|| Box::new(Selecting::new(&self.content)));
         true
-    }
-
-    fn buffer_size(&self) -> (u32, u32) {
-        (
-            libm::ceilf(self.size.width) as u32,
-            libm::ceilf(self.size.height) as u32,
-        )
     }
 
     /// Make the lines for a width the content does not fit in.
@@ -591,15 +571,6 @@ impl RenderObject for TextRenderObject {
         if let Some(selecting) = &mut self.selecting {
             selecting.layout_changed();
         }
-        // Only `render` needs pixels; painting does not.
-        let (w, h) = self.buffer_size();
-        if self
-            .buffer
-            .as_ref()
-            .is_some_and(|b| b.logical_width() != w || b.logical_height() != h)
-        {
-            self.buffer = None;
-        }
 
         self.size
     }
@@ -624,62 +595,11 @@ impl RenderObject for TextRenderObject {
         self
     }
 
-    fn render(&mut self) {
-        // Render text to buffer
-        if self.buffer.is_none() {
-            let (w, h) = self.buffer_size();
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-        }
-        if let Some(ref mut buffer) = self.buffer {
-            let mut canvas = graphics::Canvas::for_buffer(buffer);
-            let width = canvas.width();
-            let height = canvas.height();
-
-            if crate::debug::is_enabled() {
-                crate::logln!(
-                    "[TextRenderObject] render: buffer {}x{}, data.len()={}",
-                    width,
-                    height,
-                    width.saturating_mul(height).saturating_mul(4)
-                );
-            }
-
-            // Clear to avoid blending text on top of previous frames.
-            canvas.fill_rect(0, 0, width, height, Color::TRANSPARENT);
-
-            // Draw text
-            for (index, line) in self.lines.iter().enumerate() {
-                let y = libm::roundf(index as f32 * self.line_height) as i32;
-                let position = Point::new(0.0, y as f32);
-                canvas.draw_text_at(
-                    position,
-                    line,
-                    self.color,
-                    self.font_size,
-                    self.font_stack.as_deref(),
-                    None,
-                );
-            }
-        } else {
-            if crate::debug::is_enabled() {
-                crate::logln!("[TextRenderObject] render: NO BUFFER!");
-            }
-        }
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
-    }
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         if self.size.width <= 0.0 || self.size.height <= 0.0 {
-            return true;
+            return;
         }
-        // Match the bounds of the CPU text buffer. Ancestor clips (including
+        // Stay within the layout. Ancestor clips (including
         // edge-to-edge scroll viewports) can be wider than this text's layout.
         // Slanted letters lean out of their advance.
         let lean = self.paint_outsets().right;
@@ -702,7 +622,6 @@ impl RenderObject for TextRenderObject {
             }
         }
         ctx.pop_clip();
-        true
     }
 
     fn paint_outsets(&self) -> EdgeInsets {
@@ -955,7 +874,7 @@ mod tests {
             let size = text.layout(LayoutConstraints::loose(width, height));
             assert!(size.width == 0.0 || size.height == 0.0);
             let mut ctx = PaintContext::new();
-            assert!(text.paint(&mut ctx, Point::ZERO));
+            text.paint(&mut ctx, Point::ZERO);
             assert!(ctx.commands().is_empty());
         }
     }

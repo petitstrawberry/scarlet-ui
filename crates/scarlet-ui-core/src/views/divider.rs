@@ -2,11 +2,9 @@
 //!
 //! Divider is a visual separator that can be horizontal or vertical.
 
-use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, SystemColor};
 use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{Point, Rect, Size};
-use crate::graphics;
 use crate::renderer::PaintContext;
 use crate::view::View;
 use alloc::boxed::Box;
@@ -117,7 +115,6 @@ pub struct DividerRenderObject {
     color: Color,
     thickness: f32,
     size: Size,
-    buffer: Option<Buffer>,
 }
 
 impl DividerRenderObject {
@@ -128,7 +125,6 @@ impl DividerRenderObject {
             color,
             thickness,
             size: Size::ZERO,
-            buffer: None,
         }
     }
 
@@ -171,16 +167,6 @@ impl RenderObject for DividerRenderObject {
 
                 self.size = Size { width, height };
 
-                // Create buffer
-                let w = libm::ceilf(width) as u32;
-                let h = libm::ceilf(height) as u32;
-                let needs_resize = self
-                    .buffer
-                    .as_ref()
-                    .map_or(true, |b| b.logical_width() != w || b.logical_height() != h);
-                if needs_resize {
-                    self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-                }
             }
             DividerOrientation::Vertical => {
                 // Vertical divider: use thickness for width, fill height
@@ -194,16 +180,6 @@ impl RenderObject for DividerRenderObject {
 
                 self.size = Size { width, height };
 
-                // Create buffer
-                let w = libm::ceilf(width) as u32;
-                let h = libm::ceilf(height) as u32;
-                let needs_resize = self
-                    .buffer
-                    .as_ref()
-                    .map_or(true, |b| b.logical_width() != w || b.logical_height() != h);
-                if needs_resize {
-                    self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-                }
             }
         }
 
@@ -222,28 +198,8 @@ impl RenderObject for DividerRenderObject {
         self
     }
 
-    fn render(&mut self) {
-        if let Some(ref mut buffer) = self.buffer {
-            let mut canvas = graphics::Canvas::for_buffer(buffer);
-            let width = canvas.width();
-            let height = canvas.height();
-
-            // Fill with the divider color
-            canvas.fill_rect(0, 0, width, height, self.color);
-        }
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
-    }
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         ctx.fill_rect(Rect::new(origin, self.size), self.color);
-        true
     }
 
     fn update(&mut self, new_view: &dyn View) -> crate::element::UpdateResult {

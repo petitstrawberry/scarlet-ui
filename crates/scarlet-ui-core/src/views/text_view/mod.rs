@@ -30,7 +30,6 @@ pub(crate) use editing::{
 pub use layout::{TextViewLayout, VisualLine};
 pub use selection::{TabMode, TextSelection, TextViewScroll, WrapMode};
 
-use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::{
     Element, RenderObject, LayoutConstraints, RenderElement, TextInputElementState,
@@ -1124,8 +1123,6 @@ impl RenderObject for TextViewRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn hit_test(&self, point: Point) -> bool {
         Rect::new(Point::ZERO, self.size).contains(point)
     }
@@ -1134,7 +1131,7 @@ impl RenderObject for TextViewRenderObject {
         self.material.is_some() && !self.borderless
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let paint_content = if let Some(material) = self.material.filter(|_| !self.borderless) {
             style::paint_glass_material(
                 ctx,
@@ -1179,14 +1176,7 @@ impl RenderObject for TextViewRenderObject {
             &self.decorations,
             self.borderless,
         );
-        true
     }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        None
-    }
-
-    fn clear_buffer(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

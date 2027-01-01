@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::buffer::Buffer;
-use crate::compositor::DamageRect;
+use crate::platform::DamageRect;
 use crate::element::{ComponentElement, Element, TextInputElementState};
 use crate::error::Error;
 use crate::event::{Event, WindowEvent};
@@ -108,7 +108,6 @@ pub trait PreviewSession {
         true
     }
     fn render(&mut self) -> Option<PreviewFrame<'_>>;
-    fn set_paint_enabled(&mut self, _enabled: bool) {}
 }
 
 /// Preview library loaded from a Rust dylib.
@@ -348,10 +347,6 @@ impl PreviewSession for ViewPreviewSession {
         let (buffer, damage) = self.pipeline.render_with_damage()?;
         Some(PreviewFrame { buffer, damage })
     }
-
-    fn set_paint_enabled(&mut self, enabled: bool) {
-        self.pipeline.set_paint_enabled(enabled);
-    }
 }
 
 /// Loaded preview dylib.
@@ -480,12 +475,6 @@ impl PreviewHost {
     fn effective_scale_milli(&self) -> u32 {
         self.scale_override_milli
             .unwrap_or_else(|| self.window.output_scale_milli())
-    }
-
-    pub fn set_paint_enabled(&mut self, enabled: bool) {
-        if let Some(session) = self.session.as_mut() {
-            session.set_paint_enabled(enabled);
-        }
     }
 
     /// Replace the loaded preview library after a successful rebuild.

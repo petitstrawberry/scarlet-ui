@@ -84,7 +84,6 @@ impl View for Page {
 fn what_is_passed_over_could_not_be_hit() {
     let height = State::new(10.0);
     let mut pipeline = RenderingPipeline::new();
-    pipeline.set_paint_enabled(false);
     pipeline.set_root(
         Window::new("Test", Page(height.clone()))
             .decorated(false)
@@ -153,7 +152,6 @@ fn many_rows_and_columns_are_hit_where_they_are() {
     }
     for beside in [false, true] {
         let mut pipeline = RenderingPipeline::new();
-        pipeline.set_paint_enabled(false);
         pipeline.set_root(
             Window::new("Test", Many(height.clone(), beside))
                 .decorated(false)
@@ -174,7 +172,6 @@ fn many_rows_and_columns_are_hit_where_they_are() {
 #[test]
 fn looking_for_what_encloses_an_element_keeps_its_place() {
     let mut pipeline = RenderingPipeline::new();
-    pipeline.set_paint_enabled(false);
     let height = State::new(10.0);
     pipeline.set_root(Window::new("Test", Page(height)).create_element());
     pipeline.layout_initial();

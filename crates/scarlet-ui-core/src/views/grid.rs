@@ -497,8 +497,6 @@ impl RenderObject for GridRowRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -931,12 +929,6 @@ impl<T: Clone + 'static> Element for GridContentElement<T> {
 
     fn hit_test(&self, point: Point) -> bool {
         self.bounds().contains(point)
-    }
-
-    fn clear_buffers(&mut self) {
-        for child in &mut self.children {
-            child.clear_buffers();
-        }
     }
 }
 

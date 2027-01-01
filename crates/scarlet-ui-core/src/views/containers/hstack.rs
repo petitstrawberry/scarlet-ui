@@ -560,8 +560,4 @@ impl RenderObject for HStackRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {
-        // Container doesn't directly render.
-    }
 }

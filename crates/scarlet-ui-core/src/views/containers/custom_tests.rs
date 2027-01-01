@@ -1,7 +1,7 @@
 use super::*;
 use crate::animation::{Animation, Transition, with_animation};
 use crate::color::Color;
-use crate::compositor::DamageRect;
+use crate::platform::DamageRect;
 use crate::element::{ComponentElement, ElementId};
 use crate::event::EventDispatcher;
 use crate::pipeline::RenderingPipeline;
@@ -163,8 +163,6 @@ impl RenderObject for LeafObject {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

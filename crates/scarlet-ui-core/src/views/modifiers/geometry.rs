@@ -125,8 +125,6 @@ where
         }
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -211,7 +209,7 @@ mod tests {
         projected.set(1);
         let mut owner = PipelineOwner::with_pipeline_id(tree.pipeline_id());
         owner.mark_needs_layout(observer_id);
-        owner.flush_with_legacy_paint(&mut tree, Size::new(100.0, 100.0), false);
+        owner.flush(&mut tree, Size::new(100.0, 100.0));
         assert_eq!(&*values.borrow(), &[0, 1]);
     }
 }

@@ -921,12 +921,6 @@ impl Element for LazyVStackElement {
     fn hit_test(&self, point: Point) -> bool {
         self.bounds().contains(point)
     }
-
-    fn clear_buffers(&mut self) {
-        for child in self.children.iter_mut() {
-            child.clear_buffers();
-        }
-    }
 }
 
 #[cfg(test)]

@@ -303,8 +303,6 @@ impl RenderObject for WholeRowRenderObject {
         self.0
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }

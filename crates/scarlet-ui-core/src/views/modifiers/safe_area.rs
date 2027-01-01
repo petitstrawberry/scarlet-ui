@@ -88,7 +88,6 @@ impl RenderObject for SafeAreaRenderObject {
     fn size(&self) -> Size {
         self.padding.size()
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }

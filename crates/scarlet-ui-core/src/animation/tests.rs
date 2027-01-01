@@ -193,7 +193,7 @@ impl crate::renderer::PaintBackend for RetainedPixels {
         ctx: &crate::renderer::PaintContext<'_>,
         background: Color,
         damage: Option<&[crate::Rect]>,
-        _: Option<&[crate::compositor::DamageRect]>,
+        _: Option<&[crate::platform::DamageRect]>,
     ) -> crate::Result<crate::renderer::BackendFrame<'a>> {
         self.0.set_background_color(background);
         self.0.execute_with_damage(ctx, damage);
@@ -302,12 +302,10 @@ fn retained_offset_motion_reuses_paint_and_layout_and_tracks_hit_testing() {
         fn size(&self) -> Size {
             self.size
         }
-        fn paint(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+        fn paint(&self, ctx: &mut PaintContext<'_>, origin: Point) {
             self.tile.paints.set(self.tile.paints.get() + 1);
             ctx.fill_rect(Rect::new(origin, self.size), Color::WHITE);
-            true
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn Any {
             self
         }
@@ -326,7 +324,7 @@ fn retained_offset_motion_reuses_paint_and_layout_and_tracks_hit_testing() {
             _: &PaintContext<'_>,
             _: Color,
             _: Option<&[Rect]>,
-            _: Option<&[crate::compositor::DamageRect]>,
+            _: Option<&[crate::platform::DamageRect]>,
         ) -> crate::Result<BackendFrame<'a>> {
             Ok(BackendFrame::External)
         }

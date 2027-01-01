@@ -21,7 +21,7 @@ use web_time::Instant;
 
 use scarlet_ui_core::buffer::Buffer;
 use scarlet_ui_core::color::Color as UiColor;
-use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::geometry::Affine;
 use scarlet_ui_core::graphics::{
     GlyphRasterKey, RasterizedGlyph, rasterize_text_cached, rasterize_text_cached_with_font_stack,

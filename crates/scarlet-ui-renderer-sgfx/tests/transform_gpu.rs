@@ -125,7 +125,7 @@ fn card() -> Arc<DisplayList> {
     paint.draw_text(Point::new(12., 36.), "Rotate", Color::BLACK, 14.);
     let mut image = Buffer::new(Size::new(20., 20.));
     image.clear(Color::rgb(0., 0.6, 0.2));
-    paint.draw_buffer(Rect::from_xywh(60., 12., 20., 20.), image);
+    paint.draw_temporary_buffer(Rect::from_xywh(60., 12., 20., 20.), image);
     paint.push_clip(Rect::from_xywh(12., 56., 30., 14.));
     paint.fill_rect(
         Rect::from_xywh(0., 50., 100., 100.),

@@ -120,11 +120,7 @@ fn explicit_stack_controls_em_metrics_tabs_wrap_carets_hit_testing_and_selection
         caret: TextPosition::new(9),
     };
     let mut ctx = PaintContext::new();
-    assert!(object.paint(&mut ctx, Point::ZERO));
-    #[allow(deprecated)]
-    {
-        assert!(object.get_buffer().is_none());
-    }
+    object.paint(&mut ctx, Point::ZERO);
     assert_text_stacks(&ctx, &stack);
     assert!(ctx.commands().iter().any(|command| matches!(command,
         PaintCommand::FillPath { path, color }

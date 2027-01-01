@@ -436,7 +436,7 @@ impl RenderObject for CodePaint {
     fn hit_test(&self, _: Point) -> bool {
         false
     }
-    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) {
         let font = font();
         for (row, line) in self.0.lines.iter().enumerate() {
             let y = origin.y + 12.0 + row as f32 * LINE_HEIGHT;
@@ -460,9 +460,7 @@ impl RenderObject for CodePaint {
                 font.clone(),
             );
         }
-        true
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }

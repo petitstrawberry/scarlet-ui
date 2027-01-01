@@ -180,9 +180,7 @@ impl RenderObject for ArrangedRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let palette = ColorPalette::current();
         let font_size = self.look.font_size;
         let line = crate::graphics::font_metrics_sized(font_size).height();
@@ -236,7 +234,6 @@ impl RenderObject for ArrangedRenderObject {
                 ctx.fill_rounded_rect(bounds, 8.0, palette.text_primary().with_opacity(0.05));
             }
         }
-        true
     }
 
     fn accessibility(&self) -> Option<AccessibilityInfo> {
@@ -400,9 +397,7 @@ impl RenderObject for CellsRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let palette = ColorPalette::current();
         let line = palette.text_primary().with_opacity(0.14);
         let bounds = Rect::from_xywh(origin.x, origin.y, self.size.width, self.size.height);
@@ -422,7 +417,6 @@ impl RenderObject for CellsRenderObject {
             ctx.fill_rect(Rect::from_xywh(origin.x + 1.0, y, inside, 1.0), line);
         }
         ctx.stroke_rounded_rect(bounds, 6.0, 1.0, line);
-        true
     }
 
     fn accessibility(&self) -> Option<AccessibilityInfo> {

@@ -14,7 +14,7 @@ use crate::ui::Orbit;
 use scarlet_ui::{
     application::ApplicationRunner,
     buffer::Buffer,
-    compositor::DamageRect,
+    platform::DamageRect,
     event::{KeyCode, KeyModifiers, ScrollSource, WheelPhase},
     platform::{PlatformBackend, PlatformWindow, WindowCreateRequest},
     prelude::*,

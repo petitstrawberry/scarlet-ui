@@ -239,7 +239,6 @@ impl RenderObject for ContentShellRenderObject {
     fn size(&self) -> Size {
         self.size
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }

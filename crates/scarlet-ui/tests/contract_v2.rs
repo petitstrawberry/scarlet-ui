@@ -8,67 +8,12 @@ use scarlet_ui::backend::{
 use scarlet_ui::drawing::{self, PaintContext};
 use scarlet_ui::element::{Element, RenderObject, LayoutConstraints, RenderElement};
 use scarlet_ui::pipeline::{PresentedFrame, RenderingPipeline};
-use scarlet_ui::platform::{self, DamageRect};
+use scarlet_ui::platform::DamageRect;
 use scarlet_ui::{Affine, Buffer, Color, Point, Rect, Size, View};
-use std::any::{Any, TypeId};
+use std::any::Any;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-
-/// Each function has a type of its own.
-fn function<F: 'static>(_: F) -> TypeId {
-    TypeId::of::<F>()
-}
-
-// The older paths go away before 2.0, and this test with them.
-#[test]
-fn old_and_new_paths_name_the_same_items() {
-    use scarlet_ui::{compositor, element, event, graphics, icon, pipeline, renderer, views};
-
-    macro_rules! same {
-        ($($new:ty = $old:ty),* $(,)?) => {
-            $(assert_eq!(TypeId::of::<$new>(), TypeId::of::<$old>(), stringify!($new));)*
-        };
-    }
-    macro_rules! same_function {
-        ($new:ident, $old:ident: $($name:ident),*) => {
-            $(assert_eq!(function($new::$name), function($old::$name), stringify!($name));)*
-        };
-    }
-
-    same! {
-        drawing::PaintContext<'static> = renderer::PaintContext<'static>,
-
-        backend::BackendFrame<'static> = renderer::BackendFrame<'static>,
-        backend::BufferHandle = renderer::BufferHandle,
-        backend::CpuPaintBackend = renderer::CpuPaintBackend,
-        backend::CpuPaintRenderer = renderer::CpuPaintRenderer,
-        backend::DisplayList = renderer::DisplayList,
-        dyn backend::PaintBackend = dyn renderer::PaintBackend,
-        backend::PaintBuffer<'static> = renderer::PaintBuffer<'static>,
-        backend::PaintCommand = renderer::PaintCommand,
-        backend::PaintDependencies = renderer::PaintDependencies,
-        dyn backend::PaintExtension = dyn renderer::PaintExtension,
-        backend::PaintRegion = renderer::PaintRegion,
-        backend::ElementTree = element::ElementTree,
-        backend::EventDispatcher = event::EventDispatcher,
-        backend::GlyphRasterKey = graphics::GlyphRasterKey,
-        backend::RasterizedGlyph = graphics::RasterizedGlyph,
-        backend::IconMaskKey = icon::IconMaskKey,
-        backend::RasterizedIcon = icon::RasterizedIcon,
-        backend::text::TextViewLayout = views::text_view::TextViewLayout,
-        backend::text::VisualLine = views::text_view::VisualLine,
-
-        platform::DamageRect = compositor::DamageRect,
-        platform::RendererBackendKind = renderer::RendererBackendKind,
-        platform::CompositorBackendKind = renderer::CompositorBackendKind,
-        pipeline::PresentedFrame<'static> = renderer::PresentedFrame<'static>,
-    }
-    same_function!(backend, graphics:
-        rasterize_text, rasterize_text_cached, rasterize_text_cached_with_font_stack,
-        rasterize_text_with_font_stack);
-    same_function!(backend, icon: rasterize_icon);
-}
 
 const AREA: Rect = Rect {
     origin: Point { x: 10.0, y: 5.0 },
@@ -301,9 +246,8 @@ impl RenderObject for MarkObject {
         self.size
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         ctx.fill_path(drawing::Path::rect(Rect::new(origin, self.size)), self.color);
-        true
     }
 
     fn as_any(&self) -> &dyn Any {

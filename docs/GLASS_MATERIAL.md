@@ -198,9 +198,6 @@ The finished pixels of glass are kept while nothing in or behind it changes, so
 content that scrolls on a panel does not blur it again. This starts with the
 second frame, or with the first one if the glass covers a third of the window.
 
-A standalone legacy popup window cannot see the parent app's pixels. Its Menu
-buffer remains opaque and readable rather than claiming cross-window blur.
-
 ## Performance and quality policy
 
 Short virtual rows without backdrop reads share their enclosing scroll layer's

@@ -2,7 +2,6 @@
 //!
 //! Button displays a label and triggers an action when clicked.
 
-use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::{Element, RenderObject, RenderElement};
 use crate::environment::EnvironmentKey;
@@ -460,7 +459,6 @@ pub struct ButtonRenderObject {
     /// The last update can have changed the size, unlike a frame of motion.
     was_updated: bool,
     size: Size,
-    buffer: Option<Buffer>,
 }
 
 impl ButtonRenderObject {
@@ -629,7 +627,6 @@ impl ButtonRenderObject {
             reaction: reaction::Press::default(),
             was_updated: true,
             size: Size::ZERO,
-            buffer: None,
         }
     }
 
@@ -883,28 +880,6 @@ impl RenderObject for ButtonRenderObject {
         self.size = Size { width, height };
         self.was_updated = false;
 
-        // Explicit-color controls retain their shadow outside the layout/hit box.
-        let outsets = self.resting_outsets();
-        let w = libm::ceilf(width + outsets.left + outsets.right) as u32;
-        let h = libm::ceilf(height + outsets.top + outsets.bottom) as u32;
-
-        if crate::debug::is_enabled() {
-            crate::logln!(
-                "[ButtonRenderObject] layout: final size={}x{}, buffer needed={} bytes",
-                w,
-                h,
-                w * h * 4
-            );
-        }
-
-        let needs_resize = self
-            .buffer
-            .as_ref()
-            .map_or(true, |b| b.logical_width() != w || b.logical_height() != h);
-        if needs_resize {
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-        }
-
         self.size
     }
 
@@ -919,11 +894,6 @@ impl RenderObject for ButtonRenderObject {
         )
     }
 
-    fn buffer_origin(&self) -> Point {
-        let outsets = self.resting_outsets();
-        Point::new(-outsets.left, -outsets.top)
-    }
-
     fn size(&self) -> Size {
         self.size
     }
@@ -936,72 +906,12 @@ impl RenderObject for ButtonRenderObject {
         self
     }
 
-    fn render(&mut self) {
-        // Preserve the straight-alpha contract of compact legacy header buffers.
-        if self.appearance == ButtonAppearance::Header {
-            let background = self.current_background();
-            let text_color = self.current_text();
-            if let Some(buffer) = self.buffer.as_mut() {
-                let mut canvas = graphics::Canvas::for_buffer(buffer);
-                let width = canvas.width();
-                let height = canvas.height();
-                canvas.fill_rect(0, 0, width, height, Color::CLEAR);
-                canvas_fill_rounded_rect(
-                    &mut canvas,
-                    width,
-                    height,
-                    style::metrics().control_radius,
-                    background,
-                );
-                let (text_width, _) = graphics::measure_text_sized(&self.label, self.font_size);
-                canvas.draw_text_at(
-                    Point::new(
-                        ((self.size.width - text_width as f32) * 0.5).max(0.0),
-                        style::control_text_y(self.size.height, self.font_size),
-                    ),
-                    &self.label,
-                    text_color,
-                    self.font_size,
-                    None,
-                    None,
-                );
-            }
-            return;
-        }
-        // Keep the deprecated buffer route visually identical to retained paint.
-        let Some(mut buffer) = self.buffer.take() else {
-            return;
-        };
-        {
-            let mut ctx = PaintContext::new();
-            let origin = self.buffer_origin();
-            self.paint(&mut ctx, Point::new(-origin.x, -origin.y));
-            #[allow(deprecated)]
-            crate::renderer::CpuPaintRenderer::execute_into_buffer(
-                &mut buffer,
-                Color::CLEAR,
-                &ctx,
-                None,
-            );
-        }
-        self.buffer = Some(buffer);
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
-    }
-
     fn reads_backdrop(&self) -> bool {
         self.appearance == ButtonAppearance::Raised && self.material.is_some()
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
-        let shown = self.focus_ring && self.is_focused();
-        if shown {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
+        if self.focus_ring && self.is_focused() {
             let rect = self
                 .reaction
                 .grown(Rect::new(origin, self.size), self.growth());
@@ -1010,10 +920,9 @@ impl RenderObject for ButtonRenderObject {
                 .map_or_else(|| self.current_background(), |material| material.tint);
             style::keyboard_focus(ctx, rect, self.radius(rect), Some(face));
         }
-        shown
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let bounds = Rect::new(origin, self.size);
         let rect = self.reaction.grown(bounds, self.growth());
         let radius = self.radius(rect);
@@ -1074,7 +983,6 @@ impl RenderObject for ButtonRenderObject {
         }
 
         reaction::paint_moved(ctx, bounds, rect, |ctx| self.paint_content(ctx, origin));
-        true
     }
 
     fn update(&mut self, new_view: &dyn View) -> crate::element::UpdateResult {
@@ -1104,41 +1012,11 @@ impl RenderObject for ButtonRenderObject {
     }
 }
 
-fn canvas_fill_rounded_rect(
-    canvas: &mut graphics::Canvas<'_>,
-    width: u32,
-    height: u32,
-    radius: f32,
-    color: Color,
-) {
-    if width == 0 || height == 0 || color.a <= 0.0 {
-        return;
-    }
-
-    let radius = radius
-        .max(0.0)
-        .min(width as f32 * 0.5)
-        .min(height as f32 * 0.5);
-    for row in 0..height {
-        for column in 0..width {
-            let point_x = column as f32 + 0.5;
-            let point_y = row as f32 + 0.5;
-            let nearest_x = point_x.clamp(radius, width as f32 - radius);
-            let nearest_y = point_y.clamp(radius, height as f32 - radius);
-            let dx = point_x - nearest_x;
-            let dy = point_y - nearest_y;
-            if dx * dx + dy * dy <= radius * radius {
-                canvas.put_pixel(column as i32, row as i32, color);
-            }
-        }
-    }
-}
-
 #[cfg(test)]
-#[allow(deprecated)]
 mod tests {
     use super::*;
     use crate::element::{RenderObject, LayoutConstraints, UpdateResult};
+    use crate::buffer::Buffer;
     use crate::renderer::PaintCommand;
 
     fn laid_out(button: Button) -> ButtonRenderObject {
@@ -1147,32 +1025,17 @@ mod tests {
         render_object
     }
 
-    #[test]
-    fn header_buffer_and_paint_keep_the_same_fractional_label_origin() {
-        let mut button = Button::new("Visible")
-            .header_style()
-            .font_size(17.25)
-            .background_color(Color::CLEAR)
-            .text_color(Color::WHITE)
-            .build_render_object();
-        button.layout(LayoutConstraints::tight(90.5, 29.5));
-        button.render();
-        let mut ctx = PaintContext::new();
-        button.paint(&mut ctx, Point::ZERO);
-        let mut expected = Buffer::from_logical_dimensions(91, 30);
-        crate::renderer::CpuPaintRenderer::execute_into_buffer(
-            &mut expected,
-            Color::CLEAR,
-            &ctx,
-            None,
-        );
-        assert_eq!(button.get_buffer().unwrap().as_slice(), expected.as_slice());
+    fn buffer_of(render_object: &ButtonRenderObject) -> Buffer {
+        let mut context = PaintContext::new();
+        render_object.paint(&mut context, Point::ZERO);
+        let mut renderer =
+            crate::renderer::CpuPaintRenderer::new(render_object.size(), 1000, Color::CLEAR);
+        renderer.execute(&context);
+        renderer.buffer().clone()
     }
 
     fn center_pixel(render_object: &ButtonRenderObject) -> u32 {
-        let buffer = render_object
-            .get_buffer()
-            .expect("button buffer should exist");
+        let buffer = buffer_of(render_object);
         let x = buffer.width() / 2;
         let y = buffer.height() / 2;
         buffer.as_slice()[(y * buffer.width() + x) as usize]
@@ -1218,11 +1081,8 @@ mod tests {
             assert!(paint.commands().iter().any(|command| matches!(command,
                 PaintCommand::DrawText { color, .. }
                 if *color == palette.text().with_opacity(palette.text().a * 0.45))));
-            button.render();
             assert!(
-                button
-                    .get_buffer()
-                    .unwrap()
+                buffer_of(&button)
                     .as_slice()
                     .iter()
                     .any(|pixel| pixel >> 24 == 0),
@@ -1365,7 +1225,6 @@ mod tests {
         let palette = ColorPalette::current();
 
         assert_eq!(render_object.current_background(), Color::CLEAR);
-        render_object.render();
         assert_eq!(center_pixel(&render_object), Color::CLEAR.to_bgra());
 
         render_object.set_hovered(true);
@@ -1374,7 +1233,6 @@ mod tests {
             palette.header_button_hover()
         );
         assert!(render_object.current_background().a > 0.0);
-        render_object.render();
         assert_eq!(
             center_pixel(&render_object),
             palette.header_button_hover().to_bgra()
@@ -1390,7 +1248,6 @@ mod tests {
             palette.header_button_pressed()
         );
         assert!(palette.header_button_pressed().a > palette.header_button_hover().a);
-        render_object.render();
         assert_eq!(
             center_pixel(&render_object),
             palette.header_button_pressed().to_bgra()
@@ -1478,16 +1335,15 @@ mod tests {
     }
 
     #[test]
-    fn header_buffer_and_retained_paint_share_the_current_background() {
+    fn header_paints_the_current_background() {
         let mut render_object = laid_out(Button::new("").header_style());
         render_object.set_hovered(true);
         let expected = render_object.current_background();
-        render_object.render();
 
         assert_eq!(center_pixel(&render_object), expected.to_bgra());
 
         let mut context = PaintContext::new();
-        assert!(render_object.paint(&mut context, Point::new(0.0, 0.0)));
+        render_object.paint(&mut context, Point::new(0.0, 0.0));
         let Some(PaintCommand::FillRoundedRect {
             color,
             corner_radius,
@@ -1509,7 +1365,7 @@ mod tests {
 
         let render_object = laid_out(button);
         let mut context = PaintContext::new();
-        assert!(render_object.paint(&mut context, Point::ZERO));
+        render_object.paint(&mut context, Point::ZERO);
         let Some(rect) = context.commands().iter().find_map(|command| match command {
             PaintCommand::DrawIcon { rect, .. } => Some(rect),
             _ => None,

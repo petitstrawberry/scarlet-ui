@@ -521,22 +521,3 @@ fn letters_are_monospaced_and_begin_at_their_cells() {
     places.sort_by(|a, b| a.0.total_cmp(&b.0));
     assert_eq!(places, [(0.0, id), (8.0, id), (9.0, id)]);
 }
-
-#[test]
-#[allow(deprecated)]
-fn a_buffer_shows_the_same_as_the_paint_commands() {
-    for scale in SCALES {
-        set_current_scale_milli(scale);
-        let mut object = object(grid(&["a┌┬╮", "b╞╬╳"], |cell| cell), (8.0, 17.0), None);
-        object.render();
-        let mut paint = PaintContext::new();
-        object.paint(&mut paint, Point::ZERO);
-        let mut renderer = CpuPaintRenderer::new(object.size(), scale, Color::CLEAR);
-        renderer.execute(&paint);
-        set_current_scale_milli(1000);
-        assert_eq!(
-            object.get_buffer().unwrap().as_slice(),
-            renderer.buffer().as_slice()
-        );
-    }
-}

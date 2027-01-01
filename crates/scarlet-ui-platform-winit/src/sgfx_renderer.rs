@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use scarlet_ui_core::color::Color;
-use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::geometry::{Rect, Size};
 use scarlet_ui_core::renderer::{BackendFrame, PaintBackend, PaintContext};
 use scarlet_ui_core::{Error, RenderFailure, RenderFailureKind, Result};

@@ -3182,8 +3182,6 @@ mod tests {
             self.size
         }
 
-        fn render(&mut self) {}
-
         fn captures_wheel_event(&self, event: &MouseEvent) -> bool {
             self.captures_wheel && matches!(event, MouseEvent::Wheel { .. })
         }

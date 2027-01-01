@@ -429,10 +429,10 @@ impl RenderObject for RefreshRenderObject {
         motion::advance(&mut self.shift, None)
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let shift = self.shift.value();
         if shift <= 0.0 {
-            return false;
+            return;
         }
         let spinner = self.spinner();
         let spinner = Rect::new(
@@ -452,7 +452,6 @@ impl RenderObject for RefreshRenderObject {
             paint_spokes(ctx, spinner, color, last, count.min(SPOKES));
         }
         ctx.pop_clip();
-        true
     }
 
     fn accessibility(&self) -> Option<AccessibilityInfo> {
@@ -470,8 +469,6 @@ impl RenderObject for RefreshRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 #[cfg(test)]

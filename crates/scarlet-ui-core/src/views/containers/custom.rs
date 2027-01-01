@@ -582,8 +582,6 @@ impl<L: Layout> RenderObject for LayoutRenderObject<L> {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }

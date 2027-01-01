@@ -705,11 +705,6 @@ field scarlet_ui::preview::PreviewRegistration.preferred_size
 field scarlet_ui::renderer::BufferHandle.0
 field scarlet_ui::renderer::ClipRegion.corner_radius
 field scarlet_ui::renderer::ClipRegion.rect
-field scarlet_ui::renderer::Frame.buffer
-field scarlet_ui::renderer::Frame.damage
-field scarlet_ui::renderer::FrameSize.height
-field scarlet_ui::renderer::FrameSize.scale_milli
-field scarlet_ui::renderer::FrameSize.width
 field scarlet_ui::renderer::PaintBuffer::Borrowed.0
 field scarlet_ui::renderer::PaintBuffer::Shared.0
 field scarlet_ui::renderer::PaintBuffer::Temporary.0
@@ -1196,18 +1191,6 @@ method scarlet_ui::ComponentElement::new_with_builder
 method scarlet_ui::ComponentElement::new_with_optional_builder
 method scarlet_ui::ComponentElement::view
 method scarlet_ui::ComponentElement::view_mut
-method scarlet_ui::Compositor::clear
-method scarlet_ui::Compositor::composite_elements
-method scarlet_ui::Compositor::composite_elements_with_dirty
-method scarlet_ui::Compositor::composite_tree
-method scarlet_ui::Compositor::composite_tree_with_dirty
-method scarlet_ui::Compositor::last_damage_rects
-method scarlet_ui::Compositor::new
-method scarlet_ui::Compositor::resize
-method scarlet_ui::Compositor::set_background_color
-method scarlet_ui::Compositor::set_scale_milli
-method scarlet_ui::Compositor::window_buffer
-method scarlet_ui::Compositor::window_buffer_mut
 method scarlet_ui::ContentShell::header
 method scarlet_ui::ContentShell::new
 method scarlet_ui::ContentShell::scrolling
@@ -1322,12 +1305,10 @@ method scarlet_ui::Element::begin_insertion
 method scarlet_ui::Element::begin_removal
 method scarlet_ui::Element::bounds
 method scarlet_ui::Element::cancel_removal
-method scarlet_ui::Element::clear_buffers
 method scarlet_ui::Element::fill_height
 method scarlet_ui::Element::fill_width
 method scarlet_ui::Element::finish_visual_animation
 method scarlet_ui::Element::flex_factor
-method scarlet_ui::Element::get_buffer
 method scarlet_ui::Element::get_window_info
 method scarlet_ui::Element::get_window_size_limits
 method scarlet_ui::Element::handle_event
@@ -1351,7 +1332,6 @@ method scarlet_ui::Element::press_repeat_timing
 method scarlet_ui::Element::release_removed_children
 method scarlet_ui::Element::remembered_frame
 method scarlet_ui::Element::removal_finished
-method scarlet_ui::Element::render
 method scarlet_ui::Element::render_object
 method scarlet_ui::Element::render_object_mut
 method scarlet_ui::Element::resolve_scroll_anchor
@@ -1735,7 +1715,6 @@ method scarlet_ui::PipelineId::generate
 method scarlet_ui::PipelineId::get
 method scarlet_ui::PipelineId::new
 method scarlet_ui::PipelineOwner::flush
-method scarlet_ui::PipelineOwner::flush_with_legacy_paint
 method scarlet_ui::PipelineOwner::get_state
 method scarlet_ui::PipelineOwner::get_state_ref
 method scarlet_ui::PipelineOwner::has_dirty
@@ -1847,10 +1826,6 @@ method scarlet_ui::RenderElement::view_mut
 method scarlet_ui::RenderElement::with_children
 method scarlet_ui::RenderElement::with_view_children
 method scarlet_ui::RenderElement::with_view_children_and_updater
-method scarlet_ui::RenderNode::children
-method scarlet_ui::RenderNode::id
-method scarlet_ui::RenderNode::position
-method scarlet_ui::RenderNode::render_object
 method scarlet_ui::RenderObject::accepts_focus
 method scarlet_ui::RenderObject::accepts_touch_scroll
 method scarlet_ui::RenderObject::accessibility
@@ -1860,12 +1835,10 @@ method scarlet_ui::RenderObject::animates_child_positions
 method scarlet_ui::RenderObject::apply_scroll_offset
 method scarlet_ui::RenderObject::apply_view_scroll_offset
 method scarlet_ui::RenderObject::avoid_input_occlusion
-method scarlet_ui::RenderObject::buffer_origin
 method scarlet_ui::RenderObject::can_defer_offscreen_paint
 method scarlet_ui::RenderObject::captures_wheel_event
 method scarlet_ui::RenderObject::child_safe_area_insets
 method scarlet_ui::RenderObject::child_update_transaction
-method scarlet_ui::RenderObject::clear_buffer
 method scarlet_ui::RenderObject::clip_bounds
 method scarlet_ui::RenderObject::context_menu
 method scarlet_ui::RenderObject::context_menu_opens
@@ -1879,7 +1852,6 @@ method scarlet_ui::RenderObject::finish_visual_animation
 method scarlet_ui::RenderObject::flush_layout_notifications
 method scarlet_ui::RenderObject::focus_changed
 method scarlet_ui::RenderObject::forwards_transitions
-method scarlet_ui::RenderObject::get_buffer
 method scarlet_ui::RenderObject::handle_event
 method scarlet_ui::RenderObject::has_focus
 method scarlet_ui::RenderObject::has_opacity_scope
@@ -1898,11 +1870,9 @@ method scarlet_ui::RenderObject::perform_accessibility_action
 method scarlet_ui::RenderObject::prepare_paint
 method scarlet_ui::RenderObject::presentation_affects_subtree_bounds
 method scarlet_ui::RenderObject::reads_backdrop
-method scarlet_ui::RenderObject::render
 method scarlet_ui::RenderObject::repaint_boundary_cache_nested_boundaries
 method scarlet_ui::RenderObject::repaint_boundary_max_cache_pixels
 method scarlet_ui::RenderObject::repaint_boundary_size
-method scarlet_ui::RenderObject::requires_buffer_render_for_paint
 method scarlet_ui::RenderObject::retained_overlay_primitives
 method scarlet_ui::RenderObject::reveal_text_input
 method scarlet_ui::RenderObject::self_paint_bounds
@@ -1917,8 +1887,6 @@ method scarlet_ui::RenderObject::update
 method scarlet_ui::RenderObject::update_needs_composite
 method scarlet_ui::RenderObject::update_needs_layout
 method scarlet_ui::RenderObject::update_needs_subtree_paint
-method scarlet_ui::RenderTree::build
-method scarlet_ui::RenderTree::root
 method scarlet_ui::RenderingPipeline::accessibility_tree
 method scarlet_ui::RenderingPipeline::advance_animations
 method scarlet_ui::RenderingPipeline::advance_visual_animations
@@ -1949,7 +1917,6 @@ method scarlet_ui::RenderingPipeline::resize
 method scarlet_ui::RenderingPipeline::safe_area_insets
 method scarlet_ui::RenderingPipeline::scale_milli
 method scarlet_ui::RenderingPipeline::set_paint_backend
-method scarlet_ui::RenderingPipeline::set_paint_enabled
 method scarlet_ui::RenderingPipeline::set_root
 method scarlet_ui::RenderingPipeline::set_safe_area_insets
 method scarlet_ui::RenderingPipeline::set_scale_milli
@@ -1959,8 +1926,6 @@ method scarlet_ui::RenderingPipeline::state_registry_mut
 method scarlet_ui::RenderingPipeline::take_emitted_events
 method scarlet_ui::RenderingPipeline::take_text_clipboard_error
 method scarlet_ui::RenderingPipeline::teardown
-method scarlet_ui::RenderingPipeline::window_buffer
-method scarlet_ui::RenderingPipeline::window_buffer_mut
 method scarlet_ui::RenderingPipeline::window_size
 method scarlet_ui::RenderingPipeline::with_pipeline_id
 method scarlet_ui::RichText::alignment
@@ -2680,8 +2645,6 @@ method scarlet_ui::drawing::PaintContext::clear
 method scarlet_ui::drawing::PaintContext::command_context
 method scarlet_ui::drawing::PaintContext::commands
 method scarlet_ui::drawing::PaintContext::dependent_damage
-method scarlet_ui::drawing::PaintContext::draw_buffer
-method scarlet_ui::drawing::PaintContext::draw_buffer_rect
 method scarlet_ui::drawing::PaintContext::draw_buffer_rect_ref
 method scarlet_ui::drawing::PaintContext::draw_buffer_rect_shared
 method scarlet_ui::drawing::PaintContext::draw_buffer_ref
@@ -2817,18 +2780,15 @@ method scarlet_ui::preview::PreviewHost::close
 method scarlet_ui::preview::PreviewHost::new_with_backend
 method scarlet_ui::preview::PreviewHost::reload
 method scarlet_ui::preview::PreviewHost::set_gpu_present
-method scarlet_ui::preview::PreviewHost::set_paint_enabled
 method scarlet_ui::preview::PreviewHost::switch_preview
 method scarlet_ui::preview::PreviewHost::tick
 method scarlet_ui::preview::PreviewHost::window
 method scarlet_ui::preview::PreviewId::as_str
 method scarlet_ui::preview::PreviewId::new
 method scarlet_ui::preview::PreviewSession::has_dirty
-method scarlet_ui::preview::PreviewSession::set_paint_enabled
 method scarlet_ui::renderer::CpuPaintRenderer::backdrop_fallback_count
 method scarlet_ui::renderer::CpuPaintRenderer::buffer
 method scarlet_ui::renderer::CpuPaintRenderer::execute
-method scarlet_ui::renderer::CpuPaintRenderer::execute_into_buffer
 method scarlet_ui::renderer::CpuPaintRenderer::execute_into_external_buffer
 method scarlet_ui::renderer::CpuPaintRenderer::execute_with_damage
 method scarlet_ui::renderer::CpuPaintRenderer::into_buffer
@@ -2836,9 +2796,6 @@ method scarlet_ui::renderer::CpuPaintRenderer::new
 method scarlet_ui::renderer::CpuPaintRenderer::reserve_scratch_for_path
 method scarlet_ui::renderer::CpuPaintRenderer::resize
 method scarlet_ui::renderer::CpuPaintRenderer::set_background_color
-method scarlet_ui::renderer::CpuRenderer::compositor
-method scarlet_ui::renderer::CpuRenderer::compositor_mut
-method scarlet_ui::renderer::CpuRenderer::new
 method scarlet_ui::renderer::DisplayList::cache_identity
 method scarlet_ui::renderer::DisplayList::context
 method scarlet_ui::renderer::DisplayList::context_for_region
@@ -2940,8 +2897,6 @@ method scarlet_ui::views::TabViewRenderObject::tab_bar_position
 method scarlet_ui::views::TabViewRenderObject::with_placement
 method scarlet_ui::views::TextFieldRenderObject::from_view
 method scarlet_ui::views::TextGridRenderObject::new
-method scarlet_ui::views::TextRenderObject::buffer
-method scarlet_ui::views::TextRenderObject::buffer_mut
 method scarlet_ui::views::TextRenderObject::new
 method scarlet_ui::views::ToggleRenderObject::get_is_on
 method scarlet_ui::views::ToggleRenderObject::is_focused
@@ -3043,7 +2998,6 @@ mod scarlet_ui::color::scheme
 mod scarlet_ui::color::semantic
 mod scarlet_ui::color::system
 mod scarlet_ui::command
-mod scarlet_ui::compositor
 mod scarlet_ui::debug
 mod scarlet_ui::drawing
 mod scarlet_ui::element
@@ -3064,7 +3018,6 @@ mod scarlet_ui::pipeline
 mod scarlet_ui::platform
 mod scarlet_ui::prelude
 mod scarlet_ui::preview
-mod scarlet_ui::render
 mod scarlet_ui::renderer
 mod scarlet_ui::scene
 mod scarlet_ui::state
@@ -3131,7 +3084,6 @@ reexport scarlet_ui::color::system::PurpleColors = scarlet_ui::PurpleColors
 reexport scarlet_ui::color::system::RedColors = scarlet_ui::RedColors
 reexport scarlet_ui::color::system::SystemColors = scarlet_ui::SystemColors
 reexport scarlet_ui::color::system::YellowColors = scarlet_ui::YellowColors
-reexport scarlet_ui::compositor::Compositor = scarlet_ui::Compositor
 reexport scarlet_ui::dismiss_window = scarlet_ui::command::dismiss_window
 reexport scarlet_ui::element::ComponentElement = scarlet_ui::ComponentElement
 reexport scarlet_ui::element::DirtyFlags = scarlet_ui::DirtyFlags
@@ -3227,7 +3179,6 @@ reexport scarlet_ui::pipeline::PresentedFrame = scarlet_ui::PresentedFrame
 reexport scarlet_ui::pipeline::RenderingPipeline = scarlet_ui::RenderingPipeline
 reexport scarlet_ui::pipeline::StateRegistry = scarlet_ui::StateRegistry
 reexport scarlet_ui::platform::CompositorBackendKind = scarlet_ui::CompositorBackendKind
-reexport scarlet_ui::platform::DamageRect = scarlet_ui::compositor::DamageRect
 reexport scarlet_ui::platform::PlatformBackend = scarlet_ui::PlatformBackend
 reexport scarlet_ui::platform::PlatformWindow = scarlet_ui::PlatformWindow
 reexport scarlet_ui::platform::PlatformWindowDefaults = scarlet_ui::PlatformWindowDefaults
@@ -3523,8 +3474,6 @@ reexport scarlet_ui::prelude::without_animation = scarlet_ui::animation::without
 reexport scarlet_ui::rasterize_icon = scarlet_ui::icon::rasterize_icon
 reexport scarlet_ui::rasterize_text = scarlet_ui::graphics::rasterize_text
 reexport scarlet_ui::rasterize_text_with_font_stack = scarlet_ui::graphics::rasterize_text_with_font_stack
-reexport scarlet_ui::render::RenderNode = scarlet_ui::RenderNode
-reexport scarlet_ui::render::RenderTree = scarlet_ui::RenderTree
 reexport scarlet_ui::renderer::BackendFrame = scarlet_ui::BackendFrame
 reexport scarlet_ui::renderer::CompositorBackendKind = scarlet_ui::CompositorBackendKind
 reexport scarlet_ui::renderer::CpuPaintBackend = scarlet_ui::CpuPaintBackend
@@ -3880,13 +3829,6 @@ required-method scarlet_ui::preview::PreviewSession::size
 required-method scarlet_ui::preview::PreviewSession::take_emitted_events
 required-method scarlet_ui::preview::PreviewSession::title
 required-method scarlet_ui::renderer::PaintExtension::as_any
-required-method scarlet_ui::renderer::Renderer::buffer
-required-method scarlet_ui::renderer::Renderer::buffer_mut
-required-method scarlet_ui::renderer::Renderer::composite
-required-method scarlet_ui::renderer::Renderer::damage
-required-method scarlet_ui::renderer::Renderer::render_paint
-required-method scarlet_ui::renderer::Renderer::resize
-required-method scarlet_ui::renderer::Renderer::set_background_color
 required-method scarlet_ui::view::ViewClone::clone_view
 required-method scarlet_ui::views::containers::ViewTuple::clone_views
 required-method scarlet_ui::views::containers::ViewTuple::collect_listenables
@@ -3934,7 +3876,6 @@ struct scarlet_ui::Color
 struct scarlet_ui::ColorPalette
 struct scarlet_ui::ColorPicker
 struct scarlet_ui::ComponentElement
-struct scarlet_ui::Compositor
 struct scarlet_ui::ContentShell
 struct scarlet_ui::CpuPaintBackend
 struct scarlet_ui::Date
@@ -4031,8 +3972,6 @@ struct scarlet_ui::ReduceMotion
 struct scarlet_ui::Refreshable
 struct scarlet_ui::RenderElement
 struct scarlet_ui::RenderFailure
-struct scarlet_ui::RenderNode
-struct scarlet_ui::RenderTree
 struct scarlet_ui::RenderingPipeline
 struct scarlet_ui::RichText
 struct scarlet_ui::SafeArea
@@ -4173,10 +4112,7 @@ struct scarlet_ui::preview::PreviewRegistration
 struct scarlet_ui::renderer::BufferHandle
 struct scarlet_ui::renderer::ClipRegion
 struct scarlet_ui::renderer::CpuPaintRenderer
-struct scarlet_ui::renderer::CpuRenderer
 struct scarlet_ui::renderer::DisplayList
-struct scarlet_ui::renderer::Frame
-struct scarlet_ui::renderer::FrameSize
 struct scarlet_ui::renderer::PaintDependencies
 struct scarlet_ui::scene::WindowDeclaration
 struct scarlet_ui::views::AlignmentRenderObject
@@ -4276,15 +4212,14 @@ trait scarlet_ui::file_drop::FileContents
 trait scarlet_ui::preview::PreviewLibrary
 trait scarlet_ui::preview::PreviewSession
 trait scarlet_ui::renderer::PaintExtension
-trait scarlet_ui::renderer::Renderer
 trait scarlet_ui::view::ViewClone
 trait scarlet_ui::views::containers::ViewTuple
 type scarlet_ui::NotificationResult
 type scarlet_ui::Result
-type scarlet_ui::compositor::DamageRect
 type scarlet_ui::file_dialog::FileDialogResult
 type scarlet_ui::file_drop::FileReadCallback
 type scarlet_ui::menu_model::MenuCallback
+type scarlet_ui::platform::DamageRect
 type scarlet_ui::state::AnyCallback
 type scarlet_ui::state::SubscriberCallback
 type scarlet_ui::views::ButtonCallback

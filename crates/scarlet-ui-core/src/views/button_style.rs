@@ -395,13 +395,11 @@ impl RenderObject for ButtonFace {
         self.0.reads_backdrop()
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         self.0.paint(ctx, origin)
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         self.0.paint_overlay(ctx, origin)
     }
 
@@ -566,9 +564,7 @@ impl RenderObject for LabelRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let mut x = origin.x + ((self.size.width - self.width) / 2.0).max(0.0);
         if let Some(icon) = self.label.icon() {
             let side = self.label.icon_side();
@@ -592,7 +588,6 @@ impl RenderObject for LabelRenderObject {
                 font_size,
             );
         }
-        true
     }
 
     fn update(&mut self, new_view: &dyn View) -> UpdateResult {
