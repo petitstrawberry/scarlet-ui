@@ -201,7 +201,7 @@ fn custom_example(
 
 fn basics_example(implicit: bool) -> Example {
     let file = SourceFile::Basics;
-    let content = method(file, "impl Basics {", "fn content(&self)");
+    let content = method(file, "impl Basics {", "fn body(&self)");
     let stage = item(file, "fn motion_stage(");
     let tile = through_statement(stage, "let small =", "let tile =");
     if implicit {
@@ -261,8 +261,8 @@ fn basics_example(implicit: bool) -> Example {
 
 fn layout_example() -> Example {
     let file = SourceFile::Layout;
-    let content = method(file, "impl LayoutLab {", "fn content(&self)");
-    let card = method(file, "impl MetricCard {", "fn content(&self)");
+    let content = method(file, "impl LayoutLab {", "fn body(&self)");
+    let card = method(file, "impl MetricCard {", "fn body(&self)");
     let pose = item(file, "fn card_pose(");
     Example {
         title: "Cards and layouts",
@@ -311,7 +311,7 @@ fn layout_example() -> Example {
 
 fn charts_example() -> Example {
     let file = SourceFile::Layout;
-    let chart = method(file, "impl MiniChart {", "fn content(&self)");
+    let chart = method(file, "impl MiniChart {", "fn body(&self)");
     Example {
         title: "Refreshing charts",
         summary: "A revision changes the data; each bar gets its own easing duration.",
@@ -345,7 +345,7 @@ fn charts_example() -> Example {
 
 fn theme_example() -> Example {
     let file = SourceFile::Layout;
-    let card = method(file, "impl MetricCard {", "fn content(&self)");
+    let card = method(file, "impl MetricCard {", "fn body(&self)");
     Example {
         title: "Changing the theme",
         summary: "Change a palette in state and animate the resulting background colors.",
@@ -381,7 +381,7 @@ fn theme_example() -> Example {
 
 fn parent_animation() -> &'static str {
     block_tail(
-        method(SourceFile::Layout, "impl LayoutLab {", "fn content(&self)"),
+        method(SourceFile::Layout, "impl LayoutLab {", "fn body(&self)"),
         ".background(p.canvas)",
     )
 }

@@ -60,16 +60,15 @@ This complete app keeps the same view structure while changing its properties:
 ```rust
 use core::time::Duration;
 use scarlet_ui::{platform::WindowPlacement, prelude::*};
-use scarlet_ui_macros::View;
+use scarlet_ui_macros::{ApplicationState, View};
 
-#[derive(View, Clone)]
-#[view(body = content)]
-struct MotionApp {
+#[derive(View, Clone, Default)]
+struct Motion {
     expanded: State<bool>,
 }
 
-impl MotionApp {
-    fn content(&self) -> impl View + Clone + 'static {
+impl Motion {
+    fn body(&self) -> impl View + Clone + 'static {
         let expanded = self.expanded.get();
         let toggle = self.expanded.clone();
         let reset = self.expanded.clone();
@@ -93,9 +92,14 @@ impl MotionApp {
     }
 }
 
+#[derive(ApplicationState, Clone, Default)]
+struct MotionApp {
+    motion: Motion,
+}
+
 impl Application for MotionApp {
     fn scenes(&self) -> impl Scene {
-        Window::new("Motion", self.content())
+        Window::new("Motion", self.motion.clone())
             .scene_key("motion")
             .size(Size::new(400.0, 300.0))
             .placement(WindowPlacement::At { x: 80, y: 80 })
@@ -388,7 +392,7 @@ A component that moves something by other means, such as a canvas, asks
 `ReduceMotion::current()` while it describes its content:
 
 ```rust
-fn content(&self) -> impl View + Clone {
+fn body(&self) -> impl View + Clone {
     Confetti::new(!ReduceMotion::current())
 }
 ```

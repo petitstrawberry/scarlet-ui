@@ -116,7 +116,7 @@ impl AnimationLab {
             .shows_icons(true).sidebar_width(174.0)
             .minimum_content_size(Size::new(420.0, 0.0))
     }
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         // The window consumes no safe-area padding. Paint the full viewport;
         // NavigationView and ScrollView still keep controls inside the safe area.
         self.navigation().background(self.surface())
@@ -154,14 +154,13 @@ impl AnimationLab {
 ///
 /// The application describes it again whenever one of its states changes.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct LabPage {
     app: AnimationLab,
     index: usize,
 }
 
 impl LabPage {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let (app, index) = (&self.app, self.index);
         let code = app.code[index].clone();
         let width = app.width.get();
@@ -184,7 +183,7 @@ impl View for AnimationLab {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(scarlet_ui::ComponentElement::new_with_builder(
             self.clone(),
-            |app| Box::new(app.content()),
+            |app| Box::new(app.body()),
         ))
     }
     fn listenables(&self) -> Vec<&dyn scarlet_ui::state::Listenable> {

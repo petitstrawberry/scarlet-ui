@@ -62,7 +62,7 @@ struct Words {
 impl View for Words {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(ComponentElement::new_with_builder(self.clone(), |words| {
-            Box::new(words.content())
+            Box::new(words.body())
         }))
     }
 
@@ -76,7 +76,7 @@ impl View for Words {
 }
 
 impl Words {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn body(&self) -> impl View + Clone + use<> {
         let chosen = self.chosen.get();
         // Blocks instead of words, as the fonts of machines differ.
         let words = [30.0, 50.0, 80.0].into_iter().enumerate();

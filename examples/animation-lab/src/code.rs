@@ -153,7 +153,7 @@ impl View for CodePage {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(scarlet_ui::ComponentElement::new_with_builder(
             self.clone(),
-            |page| Box::new(page.content()),
+            |page| Box::new(page.body()),
         ))
     }
     fn listenables(&self) -> Vec<&dyn Listenable> {
@@ -164,7 +164,7 @@ impl View for CodePage {
     }
 }
 impl CodePage {
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let padding = if self.width < 600.0 { 16.0 } else { 24.0 };
         let width = (self.width - padding * 2.0).max(0.0);
         let mut rows: Vec<Box<dyn View>> = Vec::new();

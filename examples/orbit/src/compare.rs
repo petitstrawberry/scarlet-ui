@@ -50,7 +50,6 @@ pub const METRICS: [Metric; 6] = [
 ];
 
 #[derive(View, Clone)]
-#[view(body = content)]
 pub struct Comparison {
     pub model: Model,
     pub open: State<bool>,
@@ -143,7 +142,7 @@ impl Comparison {
         ZStack::new(buttons).alignment(Alignment::TopLeading).frame(width, lines * 40.0 - 6.0)
     }
 
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let size = self.size.get();
         let shown = self.open.get().then(|| {
             let outer = (size.width - 28.0).min(720.0);

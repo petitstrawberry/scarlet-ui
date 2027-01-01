@@ -2600,6 +2600,7 @@ mod scarlet_ui::views::window_type
 mod scarlet_ui::window_chrome
 mod scarlet_ui_macros
 proc-macro scarlet_ui::preview
+proc-macro scarlet_ui_macros::ApplicationState
 proc-macro scarlet_ui_macros::View
 reexport scarlet_ui::accessibility::AccessibilityAction = scarlet_ui::AccessibilityAction
 reexport scarlet_ui::accessibility::AccessibilityActionRequest = scarlet_ui::AccessibilityActionRequest
@@ -2618,6 +2619,7 @@ reexport scarlet_ui::animation::Transaction = scarlet_ui::Transaction
 reexport scarlet_ui::animation::Transition = scarlet_ui::Transition
 reexport scarlet_ui::application::Application = scarlet_ui::Application
 reexport scarlet_ui::application::ApplicationRunner = scarlet_ui::ApplicationRunner
+reexport scarlet_ui::application::ApplicationState = scarlet_ui::ApplicationState
 reexport scarlet_ui::application::ApplicationWaker = scarlet_ui::ApplicationWaker
 reexport scarlet_ui::buffer::Buffer = scarlet_ui::Buffer
 reexport scarlet_ui::color::AdaptiveColor = scarlet_ui::AdaptiveColor
@@ -2762,6 +2764,7 @@ reexport scarlet_ui::prelude::AnyView = scarlet_ui::AnyView
 reexport scarlet_ui::prelude::Application = scarlet_ui::Application
 reexport scarlet_ui::prelude::ApplicationRunExt = scarlet_ui::ApplicationRunExt
 reexport scarlet_ui::prelude::ApplicationRunner = scarlet_ui::ApplicationRunner
+reexport scarlet_ui::prelude::ApplicationState = scarlet_ui::ApplicationState
 reexport scarlet_ui::prelude::AutomaticButtonStyle = scarlet_ui::AutomaticButtonStyle
 reexport scarlet_ui::prelude::AutomaticToggleStyle = scarlet_ui::AutomaticToggleStyle
 reexport scarlet_ui::prelude::Background = scarlet_ui::Background
@@ -3297,6 +3300,7 @@ required-assoc-type scarlet_ui::LayoutValueKey::Value
 required-assoc-type scarlet_ui::PreferenceKey::Value
 required-method scarlet_ui::Animatable::interpolate
 required-method scarlet_ui::Application::scenes
+required-method scarlet_ui::ApplicationState::states
 required-method scarlet_ui::ButtonStyle::body
 required-method scarlet_ui::Element::as_any
 required-method scarlet_ui::Element::as_any_mut
@@ -3645,6 +3649,7 @@ struct scarlet_ui::window_chrome::WindowChrome
 trait scarlet_ui::Animatable
 trait scarlet_ui::Application
 trait scarlet_ui::ApplicationRunExt
+trait scarlet_ui::ApplicationState
 trait scarlet_ui::ButtonStyle
 trait scarlet_ui::Element
 trait scarlet_ui::EnvironmentKey

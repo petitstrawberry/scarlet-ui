@@ -18,7 +18,7 @@ mod touch;
 mod wake;
 mod wheel;
 use scarlet_ui_core::{
-    Application, ApplicationRunner, Buffer, Error, Result, View,
+    Application, ApplicationRunner, Buffer, Error, Result,
     event::{
         Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, ScrollSource,
         WHEEL_LINE, shortcut_is_registered,
@@ -243,7 +243,7 @@ fn tick_now(state: &Rc<RefCell<FrameLoop>>) {
 /// their containing DOM layout already owns safe-area positioning.
 /// Native WebView hosts can instead forward their OS API result through
 /// [`WebApp::set_safe_area_insets`], including subsequent safe-area changes.
-pub async fn run<A: Application + View>(
+pub async fn run<A: Application>(
     canvas: HtmlCanvasElement,
     app: A,
 ) -> std::result::Result<WebApp, JsValue> {
@@ -251,7 +251,7 @@ pub async fn run<A: Application + View>(
 }
 
 /// Start a canvas application with explicit safe-area layout ownership.
-pub async fn run_with_options<A: Application + View>(
+pub async fn run_with_options<A: Application>(
     canvas: HtmlCanvasElement,
     app: A,
     options: WebOptions,

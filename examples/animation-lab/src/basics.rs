@@ -68,7 +68,7 @@ impl Basics {
         });
     }
 
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let padding = if self.width < 600.0 { 16.0 } else { 24.0 };
         let width = (self.width - 2.0 * padding).max(0.0);
         let columns = if width >= 720.0 { 2 } else { 1 };
@@ -145,7 +145,7 @@ impl Basics {
 impl View for Basics {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
-            Box::new(view.content())
+            Box::new(view.body())
         }))
     }
     fn listenables(&self) -> Vec<&dyn Listenable> {

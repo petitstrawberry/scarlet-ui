@@ -17,9 +17,9 @@
 //! # Backend Integration
 //!
 //! ```no_run
-//! # use scarlet_ui_core::{Application, ApplicationRunner, View};
+//! # use scarlet_ui_core::{Application, ApplicationRunner};
 //! # use scarlet_ui_core::platform::PlatformBackend;
-//! # fn run_with_backend<A: Application + View>(
+//! # fn run_with_backend<A: Application>(
 //! #     my_backend: Box<dyn PlatformBackend>, app: &mut A,
 //! # ) -> scarlet_ui_core::Result<()> {
 //! ApplicationRunner::new(my_backend).run(app)
@@ -113,7 +113,7 @@ pub use animation::{
     Animatable, AnimatedValue, Animation, Edge, Transaction, Transition, with_animation,
     with_transaction, without_animation,
 };
-pub use application::{Application, ApplicationRunner, ApplicationWaker};
+pub use application::{Application, ApplicationRunner, ApplicationState, ApplicationWaker};
 pub use buffer::Buffer;
 pub use color::system::{
     BlueColors, GrayColors, GreenColors, OrangeColors, PinkColors, PurpleColors, RedColors,
@@ -230,7 +230,7 @@ pub mod prelude {
         Animatable, AnimatedValue, Animation, Edge, Transaction, Transition, with_animation,
         with_transaction, without_animation,
     };
-    pub use crate::application::{Application, ApplicationRunner};
+    pub use crate::application::{Application, ApplicationRunner, ApplicationState};
     pub use crate::color::{
         AdaptiveColor, Color, ColorPalette, ColorScheme, SemanticColor, SystemColor,
     };
@@ -328,8 +328,8 @@ pub mod prelude {
         TextGrid, TextGridBuffer, TextGridCell, TextGridCursor, text_grid_cell_width,
     };
 
-    // Note: The View derive macro must be imported from scarlet_ui_macros:
-    // use scarlet_ui_macros::View;
+    // Note: The derive macros must be imported from scarlet_ui_macros:
+    // use scarlet_ui_macros::{ApplicationState, View};
     //
     // Declarative macros (vstack!, hstack!, zstack!, scenes!) can be imported as:
     // use scarlet_ui::{vstack, hstack, zstack, scenes};

@@ -2755,6 +2755,7 @@ version = "1.0.0"
 dependencies = [
  "console_error_panic_hook",
  "scarlet-ui",
+ "scarlet-ui-macros",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

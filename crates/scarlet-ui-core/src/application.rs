@@ -57,10 +57,64 @@ fn env_flag_enabled(value: &str) -> bool {
     matches!(value, "1" | "true" | "TRUE" | "yes" | "YES" | "on" | "ON")
 }
 
+/// The states that an application depends on.
+///
+/// The windows of the application are described again when one of them changes.
+/// `#[derive(ApplicationState)]` from `scarlet_ui_macros` lists every `State`,
+/// `Binding` and `FocusState` field. Write it by hand where the states are
+/// elsewhere:
+///
+/// ```rust
+/// use scarlet_ui_core::ApplicationState;
+/// use scarlet_ui_core::prelude::*;
+/// use scarlet_ui_core::state::Listenable;
+///
+/// #[derive(Clone)]
+/// struct Document {
+///     title: State<String>,
+/// }
+///
+/// #[derive(Clone)]
+/// struct Editor {
+///     document: Document,
+/// }
+///
+/// impl ApplicationState for Editor {
+///     fn states(&self) -> Vec<&dyn Listenable> {
+///         vec![&self.document.title]
+///     }
+/// }
+///
+/// impl Application for Editor {
+///     fn scenes(&self) -> impl Scene {
+///         let title = self.document.title.get();
+///         WindowGroup::new("main", Window::new(title, Text::new("Hello")))
+///     }
+/// }
+/// ```
+///
+/// A [`View`] has it already, with its [`listenables`](View::listenables).
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not say which states it depends on",
+    label = "needs `ApplicationState`",
+    note = "add `#[derive(ApplicationState)]` from `scarlet_ui_macros`"
+)]
+pub trait ApplicationState {
+    /// The states whose changes describe the windows again.
+    fn states(&self) -> Vec<&dyn Listenable>;
+}
+
+impl<V: View> ApplicationState for V {
+    fn states(&self) -> Vec<&dyn Listenable> {
+        self.listenables()
+    }
+}
+
 /// Application trait - main entry point for ScarletUI apps.
 ///
-/// Applications declare top-level windows via `scenes()`.
-pub trait Application: Clone + 'static {
+/// Applications declare top-level windows via `scenes()`. An application is not
+/// a [`View`]: what its windows show is.
+pub trait Application: ApplicationState + Clone + 'static {
     /// Native gamepad input not consumed by a focused element.
     fn on_gamepad(&mut self, _ctx: &WindowContext, _event: crate::event::GamepadEvent) {}
     /// Returns the scene graph of top-level application windows.
@@ -406,7 +460,7 @@ impl ApplicationRunner {
     /// # Returns
     ///
     /// `Ok(())` when the application exits normally.
-    pub fn run<A: Application + View>(&mut self, app: &mut A) -> Result<()> {
+    pub fn run<A: Application>(&mut self, app: &mut A) -> Result<()> {
         let _dialog_guard = crate::file_dialog::RunnerDialogGuard;
         crate::debug::set_enabled(app.debug_logging());
         crate::debug::set_wheel_log_enabled(wheel_log_env_enabled());
@@ -452,7 +506,7 @@ impl ApplicationRunner {
     /// never enters the backend's blocking event loop. The callback owns the
     /// application, windows, and dialog cleanup guard until it is dropped.
     /// Calls after termination return `None` without invoking application hooks.
-    pub fn into_tick<A: Application + View>(
+    pub fn into_tick<A: Application>(
         mut self,
         mut app: A,
     ) -> Result<impl FnMut() -> Result<Option<Duration>> + 'static> {
@@ -490,7 +544,7 @@ impl ApplicationRunner {
         })
     }
 
-    fn create_slots<A: Application + View>(
+    fn create_slots<A: Application>(
         &mut self,
         app: &mut A,
         declarations: Vec<WindowDeclaration>,
@@ -504,7 +558,7 @@ impl ApplicationRunner {
         Ok(slots)
     }
 
-    fn create_slot<A: Application + View>(
+    fn create_slot<A: Application>(
         &mut self,
         app: &mut A,
         declaration: WindowDeclaration,
@@ -513,7 +567,7 @@ impl ApplicationRunner {
         Self::create_slot_with_backend(self.backend.as_mut(), app, declaration, is_primary)
     }
 
-    fn create_slot_with_backend<A: Application + View>(
+    fn create_slot_with_backend<A: Application>(
         backend: &mut dyn PlatformBackend,
         app: &mut A,
         declaration: WindowDeclaration,
@@ -604,7 +658,7 @@ impl ApplicationRunner {
         })
     }
 
-    fn run_loop<A: Application + View>(
+    fn run_loop<A: Application>(
         &mut self,
         app: &mut A,
         slots: &mut Vec<WindowSlot<A>>,
@@ -618,7 +672,7 @@ impl ApplicationRunner {
         Ok(())
     }
 
-    fn run_cycle<A: Application + View>(
+    fn run_cycle<A: Application>(
         backend: &mut dyn PlatformBackend,
         app: &mut A,
         slots: &mut Vec<WindowSlot<A>>,
@@ -885,7 +939,7 @@ impl ApplicationRunner {
     }
 
     #[cfg(test)]
-    fn handle_application_commands<A: Application + View>(
+    fn handle_application_commands<A: Application>(
         &mut self,
         app: &mut A,
         slots: &mut Vec<WindowSlot<A>>,
@@ -893,7 +947,7 @@ impl ApplicationRunner {
         Self::handle_application_commands_with_backend(self.backend.as_mut(), app, slots)
     }
 
-    fn handle_application_commands_with_backend<A: Application + View>(
+    fn handle_application_commands_with_backend<A: Application>(
         backend: &mut dyn PlatformBackend,
         app: &mut A,
         slots: &mut Vec<WindowSlot<A>>,
@@ -1786,7 +1840,7 @@ fn decode_app_change_payload(data: &[u8]) -> Option<(u32, String, String, String
     Some((window_id, app_name, title, menu_titles))
 }
 
-struct SceneWindowRootElement<A: Application + View> {
+struct SceneWindowRootElement<A: Application> {
     id: ElementId,
     app: A,
     scene_key: SceneWindowKey,
@@ -1798,7 +1852,7 @@ struct SceneWindowRootElement<A: Application + View> {
     subscriptions: Vec<SubscriptionId>,
 }
 
-impl<A: Application + View> SceneWindowRootElement<A> {
+impl<A: Application> SceneWindowRootElement<A> {
     fn new(
         app: A,
         scene_key: SceneWindowKey,
@@ -1824,9 +1878,9 @@ impl<A: Application + View> SceneWindowRootElement<A> {
     }
 }
 
-impl<A: Application + View> crate::element::Sealed for SceneWindowRootElement<A> {}
+impl<A: Application> crate::element::Sealed for SceneWindowRootElement<A> {}
 
-impl<A: Application + View> Element for SceneWindowRootElement<A> {
+impl<A: Application> Element for SceneWindowRootElement<A> {
     fn id(&self) -> ElementId {
         self.id
     }
@@ -1879,7 +1933,7 @@ impl<A: Application + View> Element for SceneWindowRootElement<A> {
         let listenables = self
             .app
             .scene_listenables(&self.scene_key)
-            .unwrap_or_else(|| View::listenables(&self.app));
+            .unwrap_or_else(|| self.app.states());
         for listenable in listenables {
             let element_id = self.id;
             let pipeline_id = self.pipeline_id;
@@ -1910,7 +1964,7 @@ impl<A: Application + View> Element for SceneWindowRootElement<A> {
         let listenables = self
             .app
             .scene_listenables(&self.scene_key)
-            .unwrap_or_else(|| View::listenables(&self.app));
+            .unwrap_or_else(|| self.app.states());
         for (listenable, subscription_id) in listenables.iter().zip(self.subscriptions.iter()) {
             listenable.unsubscribe(*subscription_id);
         }
@@ -2011,6 +2065,11 @@ mod tests {
         #[derive(Clone, Default)]
         struct LegacyApp {
             calls: Vec<(u32, String, String)>,
+        }
+        impl ApplicationState for LegacyApp {
+            fn states(&self) -> Vec<&dyn Listenable> {
+                Vec::new()
+            }
         }
         impl Application for LegacyApp {
             fn scenes(&self) -> impl Scene {
@@ -2495,6 +2554,11 @@ mod tests {
         observed: Rc<Cell<Option<bool>>>,
     }
 
+    impl ApplicationState for PointerLockLifecycleApp {
+        fn states(&self) -> Vec<&dyn Listenable> {
+            Vec::new()
+        }
+    }
     impl Application for PointerLockLifecycleApp {
         fn scenes(&self) -> impl Scene {}
 

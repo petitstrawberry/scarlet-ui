@@ -72,12 +72,9 @@ impl Application for Stress {
         scarlet_ui::dismiss_window("stress");
     }
 }
-impl View for Stress {
-    fn create_element(&self) -> Box<dyn Element> {
-        Text::new("Scroll stress").create_element()
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
+impl ApplicationState for Stress {
+    fn states(&self) -> Vec<&dyn Listenable> {
+        Vec::new()
     }
 }
 fn main() {

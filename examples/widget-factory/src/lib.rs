@@ -27,7 +27,7 @@ pub async fn start_specimen() -> std::result::Result<(), JsValue> {
     .await
 }
 
-async fn start_app<A: scarlet_ui::Application + scarlet_ui::View>(
+async fn start_app<A: scarlet_ui::Application>(
     app: A,
     safe_area: scarlet_ui::SafeAreaMode,
 ) -> std::result::Result<(), JsValue> {

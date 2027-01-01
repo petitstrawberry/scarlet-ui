@@ -733,13 +733,12 @@ fn image_phase(phase: ImagePhase) -> impl View + Clone {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct ButtonStyles {
     added: State<u32>,
 }
 
 impl ButtonStyles {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let added = self.added.clone();
         FlowStack::new((
             Button::new("Search").icon(Icon::Search),
@@ -760,7 +759,6 @@ impl ButtonStyles {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct MenuCard {
     command: State<String>,
     starred: State<bool>,
@@ -769,7 +767,7 @@ struct MenuCard {
 }
 
 impl MenuCard {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let choose = |label: &'static str| {
             let command = self.command.clone();
             MenuItemContent::new(label).callback(move || command.set(format!("Chosen: {label}")))
@@ -812,7 +810,6 @@ impl MenuCard {
 
 /// Lights up below the pointer and tells where that is.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct HoverCard {
     pointer: State<Option<(f32, f32)>>,
     #[view(untracked)]
@@ -820,7 +817,7 @@ struct HoverCard {
 }
 
 impl HoverCard {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let (entered, moved, left) = (
             self.pointer.clone(),
             self.pointer.clone(),
@@ -852,7 +849,6 @@ impl HoverCard {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct Choices {
     toppings: State<[bool; 3]>,
     #[view(untracked)]
@@ -860,7 +856,7 @@ struct Choices {
 }
 
 impl Choices {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let on = self.toppings.get().iter().filter(|on| **on).count();
         let all = self.toppings.bind_map(
             |toppings| toppings.iter().all(|on| *on),
@@ -911,7 +907,6 @@ const THINGS: [(Icon, &str); 12] = [
 
 /// Icons that wrap to the width. A grid has a selection for the keyboard, too.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct ThingGrid {
     #[view(untracked)]
     things: State<Vec<(Icon, &'static str)>>,
@@ -924,7 +919,7 @@ struct ThingGrid {
 }
 
 impl ThingGrid {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let (things, opened) = (self.things.clone(), self.opened.clone());
         let thing = self.thing.clone();
         vstack![
@@ -1022,7 +1017,6 @@ fn cities(range: std::ops::Range<usize>) -> Vec<City> {
 /// A long list: with headers, rows in two shades, and more that is loaded when
 /// the end comes near.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct CityList {
     #[view(untracked)]
     cities: State<Vec<City>>,
@@ -1034,7 +1028,7 @@ struct CityList {
 }
 
 impl CityList {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let width = self.width;
         let (starring, chosen) = (self.cities.clone(), self.city.clone());
         let (cities, loading) = (self.cities.clone(), self.loading.clone());
@@ -1142,7 +1136,6 @@ fn boats(names: &[&str]) -> usize {
 /// An editor for code: line numbers, the current line, a hint that is no part
 /// of the text, and long lines that wrap or not.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct CodeSample {
     code: State<TextDocument>,
     #[view(untracked)]
@@ -1153,7 +1146,7 @@ struct CodeSample {
 }
 
 impl CodeSample {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let code = self.code.get();
         let code = code.as_str();
         let color = |light, dark| AdaptiveColor::new(light, dark).current();
@@ -1207,7 +1200,6 @@ impl CodeSample {
 
 /// Takes the focus, and moves its marker with the arrow keys.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct KeyBoard {
     marker: State<(i32, i32)>,
     focused: State<bool>,
@@ -1218,7 +1210,7 @@ impl KeyBoard {
     const ROWS: i32 = 3;
     const CELL: f32 = 28.0;
 
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let marker = self.marker.clone();
         let (x, y) = marker.get();
         let focused = self.focused.get();
@@ -1286,13 +1278,12 @@ impl KeyBoard {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct ShortcutSample {
     saved: State<u32>,
 }
 
 impl ShortcutSample {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let (saved, cleared) = (self.saved.clone(), self.saved.clone());
         let keys = if cfg!(target_os = "macos") {
             "Command+S saves, with Shift it starts over"
@@ -1324,13 +1315,12 @@ impl ShortcutSample {
 
 /// Changes how the squares are drawn. Their places in the row stay the same.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct Effects {
     transformed: State<bool>,
 }
 
 impl Effects {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let on = self.transformed.get();
         let transformed = self.transformed.clone();
         let square = || {
@@ -1367,13 +1357,12 @@ impl Effects {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct Transitions {
     shown: State<bool>,
 }
 
 impl Transitions {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let (shown, change) = (self.shown.get(), self.shown.clone());
         let slot = |name: &'static str, transition: Transition| {
             let chip = shown.then(|| {
@@ -1412,7 +1401,6 @@ impl Transitions {
 
 /// The same way at the same time, each with another animation.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct Curves {
     moved: State<bool>,
     #[view(untracked)]
@@ -1420,7 +1408,7 @@ struct Curves {
 }
 
 impl Curves {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let (moved, change) = (self.moved.get(), self.moved.clone());
         let time = Duration::from_millis(900);
         let track = self.width - 100.0;
@@ -1508,13 +1496,12 @@ impl Layout for Ring {
 
 /// The icons keep their identity, so they glide to their new places.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct IconRing {
     turned: State<usize>,
 }
 
 impl IconRing {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         const COUNT: usize = 8;
         let first = self.turned.get();
         let icons = (0..COUNT)
@@ -1539,7 +1526,6 @@ impl IconRing {
 
 /// Scrolls so that the chosen row can be seen.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct ChosenRow {
     row: State<Option<usize>>,
     #[view(untracked)]
@@ -1550,7 +1536,7 @@ impl ChosenRow {
     const ROWS: usize = 1000;
     const HEIGHT: f32 = 28.0;
 
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let width = self.width;
         let chosen = self.row.get();
         let go = |label: &'static str, further: usize| {
@@ -1592,7 +1578,6 @@ impl ChosenRow {
 
 /// A frame around tabs that the application keeps itself.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct DocumentPane {
     document: State<usize>,
     #[view(untracked)]
@@ -1600,7 +1585,7 @@ struct DocumentPane {
 }
 
 impl DocumentPane {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let shown = self.document.get();
         let tab = |index: usize, name: &'static str| {
             let document = self.document.clone();

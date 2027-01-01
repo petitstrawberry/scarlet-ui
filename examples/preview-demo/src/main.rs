@@ -3,14 +3,14 @@ use scarlet_ui::{NavigationLink, NavigationPresentation};
 use scarlet_ui::hstack;
 use scarlet_ui::prelude::*;
 use scarlet_ui::vstack;
-use scarlet_ui_macros::View;
+use scarlet_ui_macros::{ApplicationState, View};
 
-#[derive(Clone)]
-struct PreviewApp {
+#[derive(View, Clone)]
+struct Counter {
     count: State<i32>,
 }
 
-impl Default for PreviewApp {
+impl Default for Counter {
     fn default() -> Self {
         Self {
             count: State::new(0),
@@ -18,8 +18,8 @@ impl Default for PreviewApp {
     }
 }
 
-impl PreviewApp {
-    fn content(&self) -> impl View + Clone {
+impl Counter {
+    fn body(&self) -> impl View + Clone {
         vstack! {
             Text::new("ScarletUI Preview").font_size(28.0),
             Text::new(format!("Count: {}", self.count.get())).font_size(20.0),
@@ -33,25 +33,16 @@ impl PreviewApp {
     }
 }
 
-impl View for PreviewApp {
-    fn create_element(&self) -> Box<dyn Element> {
-        self.content().create_element()
-    }
-
-    fn listenables(&self) -> Vec<&dyn Listenable> {
-        vec![&self.count as &dyn Listenable]
-    }
-
-    fn as_any(&self) -> &dyn core::any::Any {
-        self
-    }
+#[derive(ApplicationState, Clone, Default)]
+struct PreviewApp {
+    counter: Counter,
 }
 
 impl Application for PreviewApp {
     fn scenes(&self) -> impl Scene {
         WindowGroup::new(
             "main",
-            Window::new("Preview Demo", self.content()).size(Size::new(420.0, 260.0)),
+            Window::new("Preview Demo", self.counter.clone()).size(Size::new(420.0, 260.0)),
         )
     }
 }
@@ -255,13 +246,12 @@ impl WidgetFactory {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct OverviewPage {
     factory: WidgetFactory,
 }
 
 impl OverviewPage {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let factory = &self.factory;
         let content = vstack! {
             Text::new("Widget Factory").font_size(28.0),
@@ -280,13 +270,12 @@ impl OverviewPage {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct ControlsPage {
     factory: WidgetFactory,
 }
 
 impl ControlsPage {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let factory = &self.factory;
         let content = vstack! {
             Text::new("Controls").font_size(24.0),
@@ -302,13 +291,12 @@ impl ControlsPage {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct InputsPage {
     factory: WidgetFactory,
 }
 
 impl InputsPage {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let factory = &self.factory;
         let content = vstack! {
             Text::new("Inputs").font_size(24.0),
@@ -325,13 +313,12 @@ impl InputsPage {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct DisplayPage {
     factory: WidgetFactory,
 }
 
 impl DisplayPage {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let factory = &self.factory;
         let content = vstack! {
             Text::new("Display").font_size(24.0),
@@ -353,7 +340,7 @@ impl DisplayPage {
 
 #[scarlet_ui::preview(width = 420.0, height = 260.0)]
 fn counter_preview() -> impl View + Clone {
-    PreviewApp::default()
+    Counter::default()
 }
 
 #[scarlet_ui::preview(width = 320.0, height = 180.0)]

@@ -89,12 +89,9 @@ impl Probe {
         }
     }
 }
-impl View for Probe {
-    fn create_element(&self) -> Box<dyn Element> {
-        Text::new("Dialog probe").create_element()
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
+impl ApplicationState for Probe {
+    fn states(&self) -> Vec<&dyn Listenable> {
+        Vec::new()
     }
 }
 fn main() {

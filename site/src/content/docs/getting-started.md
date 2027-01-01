@@ -34,9 +34,11 @@ and [development commands](../reference/development/).
 
 ## Understand the application model
 
-- `View` values describe UI structure; `State` handles notify the retained tree
-  when application state changes.
-- `Application::scenes()` declares windows. Platform features select the backend
+- A part of the interface is a struct that derives `View` and describes its
+  content in the method `body`. When one of its `State` fields changes, `body`
+  runs again and the retained tree is updated.
+- `Application::scenes()` declares windows, and each window shows a view. The
+  application derives `ApplicationState`. Platform features select the backend
   rather than introducing a separate application model.
 - The [architecture reference](../reference/architecture/) describes view,
   element and render-object lifetimes.

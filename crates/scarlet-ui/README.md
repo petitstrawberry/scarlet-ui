@@ -158,15 +158,15 @@ cargo run --manifest-path tools/preview/Cargo.toml -- \
 ```rust
 use scarlet_ui::prelude::*;
 use scarlet_ui::{hstack, vstack};
-use scarlet_ui_macros::View;
+use scarlet_ui_macros::{ApplicationState, View};
 
 #[derive(View, Clone, Default)]
-struct CounterApp {
+struct Counter {
     count: State<i32>,
 }
 
-impl CounterApp {
-    fn content(&self) -> impl View {
+impl Counter {
+    fn body(&self) -> impl View + Clone {
         vstack! {
             Text::new("Counter").font_size(24.0),
             Text::new(format!("Count: {}", self.count.get())),
@@ -186,11 +186,16 @@ impl CounterApp {
     }
 }
 
+#[derive(ApplicationState, Clone, Default)]
+struct CounterApp {
+    counter: Counter,
+}
+
 impl Application for CounterApp {
     fn scenes(&self) -> impl Scene {
         WindowGroup::new(
             "main",
-            Window::new("Counter", self.content())
+            Window::new("Counter", self.counter.clone())
                 .app_id("org.scarlet-os.counter")
                 .size(Size::new(400.0, 300.0)),
         )
@@ -205,9 +210,9 @@ fn main() -> scarlet_ui::Result<()> {
 
 ## Application Model
 
-`Application::scenes()` is the application UI entry point. `body()` is still used
-by `#[derive(View)]` for reusable view components, but it is not the top-level
-application entry point.
+`Application::scenes()` says which windows there are. What a window shows is a
+`View`: a struct that derives `View` and describes its content in `body`.
+`#[derive(ApplicationState)]` lists the states that `scenes()` itself reads.
 
 Each scene declaration produces a top-level `Window`. At runtime, ScarletUI
 creates one `WindowSlot` per opened window:

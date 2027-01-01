@@ -146,7 +146,6 @@ pub fn pill(
 // ---------------------------------------------------------------- top bar
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct TopBar {
     model: Model,
     hot: State<Option<&'static str>>,
@@ -163,7 +162,7 @@ impl TopBar {
         .spacing(10.0)
     }
 
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let icon = |id, label, icon, command| {
             let model = self.model.clone();
             pill(&self.model, id, label, Some(icon), Size::new(34.0, 34.0), dim(0.07), INK, move || {
@@ -197,7 +196,6 @@ impl TopBar {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct Options {
     #[view(untracked)]
     layers: State<crate::world::Layers>,
@@ -208,7 +206,7 @@ impl Options {
     fn new(model: &Model) -> Self {
         Self { layers: model.layers.clone(), glass: model.glass.clone() }
     }
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let row = |label: &str, value: Binding<bool>| {
             hstack! {
                 Text::new(label).text_style(TextStyle::Callout),
@@ -245,7 +243,6 @@ impl Options {
 // ------------------------------------------------------- panel about a body
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct InfoPanel {
     model: Model,
     selected: State<Option<BodyId>>,
@@ -262,7 +259,7 @@ struct InfoPanel {
 }
 
 impl InfoPanel {
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let cards: Vec<_> = self
             .selected
             .get()
@@ -420,13 +417,12 @@ impl InfoPanel {
 
 /// Reads its color from the environment that the panel sets.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct ScaleFill {
     part: f32,
 }
 
 impl ScaleFill {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         Spacer::new()
             .frame(self.part, 6.0)
             .background(Accent::current())
@@ -438,7 +434,6 @@ impl ScaleFill {
 // -------------------------------------------------------------------- dock
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct Dock {
     model: Model,
     pointer: State<Option<f32>>,
@@ -456,7 +451,7 @@ impl Dock {
         slot * BODIES.len() as f32 + Self::PADDING * 2.0
     }
 
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let pointer = self.pointer.get();
         let items: Vec<_> = (0..BODIES.len()).map(|body| self.item(body, pointer).key(body)).collect();
         let (enter, leave) = (self.pointer.clone(), self.pointer.clone());
@@ -520,7 +515,6 @@ impl Dock {
 // ------------------------------------------------------------- flight plan
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct FlightPlan {
     model: Model,
     route: State<Vec<Stop>>,
@@ -585,7 +579,7 @@ impl FlightPlan {
         .key(u64::from(id))
     }
 
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let route = self.route.get();
         let targeted = self.targeted.get();
         let rows: Vec<_> = route
@@ -678,7 +672,6 @@ impl FlightPlan {
 // -------------------------------------------------------------------- time
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct TimeBar {
     model: Model,
     paused: State<bool>,
@@ -686,7 +679,7 @@ struct TimeBar {
 }
 
 impl TimeBar {
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let (toggle, change) = (self.model.clone(), self.model.clone());
         let icon = if self.paused.get() { Icon::PlayerPlay } else { Icon::PlayerPause };
         let body = vstack! {
@@ -710,7 +703,6 @@ impl TimeBar {
 // --------------------------------------------------------- words, countdown
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct Words {
     model: Model,
     banner: State<Option<crate::model::Banner>>,
@@ -765,7 +757,7 @@ impl Words {
         .spacing(14.0)
     }
 
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let size = self.size.get();
         let banner = self.banner.get().map(|banner| self.letters(&banner, size.width));
         let model = self.model.clone();
@@ -794,7 +786,6 @@ fn floating(view: impl View + Clone, x: f32, y: f32) -> impl View + Clone {
 // --------------------------------------------------------- command palette
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct Palette {
     model: Model,
     open: State<bool>,
@@ -838,7 +829,7 @@ impl Palette {
         .key(command.title())
     }
 
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let size = self.size.get();
         let shown = self.open.get().then(|| {
             let commands = self.model.matches();
@@ -955,7 +946,6 @@ struct Stage {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 pub struct Orbit {
     pub model: Model,
     stage: Stage,
@@ -1091,7 +1081,7 @@ impl Orbit {
         }
     }
 
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let model = &self.model;
         let size = self.size.get();
         let (w, h) = (size.width, size.height);
