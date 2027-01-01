@@ -43,17 +43,16 @@ import { showcase } from '../data/showcase.mjs';
     margin-block-start: 2rem;
   }
   .lead { grid-column: 1 / -1; }
-  .picture { display: block; border-radius: .75rem; }
+  .picture { display: block; }
   .picture img {
     display: block;
     width: 100%;
     height: auto;
-    border: 1px solid var(--sl-color-gray-5);
-    border-radius: .75rem;
-    box-shadow: 0 12px 32px -12px rgb(0 0 0 / .35);
-    transition: transform .25s ease, box-shadow .25s ease;
+    /* Follows the corners that a captured window has of its own. */
+    filter: drop-shadow(0 0 1px rgb(0 0 0 / .35)) drop-shadow(0 8px 14px rgb(0 0 0 / .18));
+    transition: transform .25s ease;
   }
-  .picture:hover img { transform: translateY(-3px); box-shadow: 0 20px 40px -14px rgb(0 0 0 / .45); }
+  .picture:hover img { transform: translateY(-3px); }
   :global([data-theme='light']) .picture.dark,
   :global([data-theme='dark']) .picture.light { display: none; }
   .about { margin-block-start: 1.25rem; color: var(--sl-color-gray-2); line-height: 1.6; }
