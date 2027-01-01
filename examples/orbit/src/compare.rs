@@ -64,7 +64,7 @@ pub struct Comparison {
 impl Comparison {
     const PADDING: f32 = 24.0;
 
-    fn row(&self, body: BodyId, rank: usize, metric: &Metric, width: f32, height: f32) -> impl View + Clone + 'static + use<> {
+    fn row(&self, body: BodyId, rank: usize, metric: &Metric, width: f32, height: f32) -> impl View + Clone + 'static {
         let about = &BODIES[body];
         let hot = self.hot.get() == Some(about.name);
         let here = self.model.selected.get() == Some(body);

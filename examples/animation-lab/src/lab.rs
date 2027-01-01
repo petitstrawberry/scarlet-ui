@@ -47,7 +47,7 @@ impl AnimationLab {
         app.selected = app.navigation().selected_index_state().clone();
         app
     }
-    fn scroll_page<V: View + Clone>(&self, page: V) -> impl View + Clone + use<V> {
+    fn scroll_page<V: View + Clone>(&self, page: V) -> impl View + Clone {
         let width = self.width.clone();
         // The page owns the scroll position. Its nested keys preserve animated
         // card identity, but must not anchor scrolling when controls reflow or
@@ -89,7 +89,7 @@ impl AnimationLab {
             .spacing(10.0)
         })
     }
-    fn page(&self, index: usize) -> impl View + Clone + 'static + use<> {
+    fn page(&self, index: usize) -> impl View + Clone + 'static {
         let code = self.code[index].clone();
         let width = self.width.get();
         let body: Box<dyn View> = if code.is_open() {
@@ -120,11 +120,11 @@ impl AnimationLab {
         let basics = self.clone();
         let layout = self.clone();
         scarlet_ui::navigation! {
-            NavigationLink::new("Play", move || play.page(0))
+            NavigationLink::new("Play", move || AnyView::new(play.page(0)))
                 .icon(Icon::Heart).custom_header(Self::header(Icon::Heart, self.code[0].clone())),
-            NavigationLink::new("Basics", move || basics.page(1))
+            NavigationLink::new("Basics", move || AnyView::new(basics.page(1)))
                 .icon(Icon::Adjustments).custom_header(Self::header(Icon::Adjustments, self.code[1].clone())),
-            NavigationLink::new("Layout", move || layout.page(2))
+            NavigationLink::new("Layout", move || AnyView::new(layout.page(2)))
                 .icon(Icon::LayoutGrid).custom_header(Self::header(Icon::LayoutGrid, self.code[2].clone())),
         }.presentation(NavigationPresentation::Automatic)
             .floating_bar_bottom_overlap(if cfg!(target_arch = "wasm32") { 12.0 } else { 0.0 })

@@ -188,6 +188,55 @@ So a `Spacer` is of use between views with a size of their own. For a gap next t
 a view that fills the space, use `spacing`, `padding`, or
 `Spacer::new().frame_height(12.0)`.
 
+### Parts of a view in functions of their own
+
+A function or method that describes a part of a view returns
+`impl View + Clone`. `Clone` lets the caller use modifiers on the result.
+
+```rust
+use scarlet_ui_core::prelude::*;
+use scarlet_ui_core::{NavigationLink, NavigationView};
+
+#[derive(Clone)]
+struct Library {
+    albums: State<Vec<String>>,
+}
+
+impl Library {
+    fn title(&self) -> impl View + Clone {
+        Text::new("Library").text_style(TextStyle::Headline)
+    }
+
+    fn count(albums: &[String]) -> impl View + Clone + use<> {
+        Text::new(format!("{} albums", albums.len()))
+    }
+
+    fn page(&self) -> impl View + Clone {
+        let albums = self.albums.get();
+        VStack::new((self.title(), Self::count(&albums)))
+    }
+
+    fn content(&self) -> impl View + Clone {
+        let library = self.clone();
+        NavigationView::new([NavigationLink::new("Library", move || {
+            AnyView::new(library.page())
+        })])
+    }
+}
+```
+
+Rust assumes that the returned view borrows from every reference among the
+arguments, `self` included. That matters where the view outlives what was
+borrowed. The compiler then reports that `albums` does not live long enough, or
+that a lifetime may not. There are two ways out:
+
+- `count` gets a reference to `albums`, which ends with `page`. `+ use<>` says
+  that the view borrows nothing. A function with a type parameter names it:
+  `+ use<V>`.
+- `library` belongs to the closure of the link, and the page leaves the closure.
+  `AnyView::new` makes a view that borrows nothing, so that `page` and the methods
+  it calls need no `use<>`.
+
 ### Different views in one place
 
 `AnyView` holds a view of any type, for an `if` with two kinds of content or a

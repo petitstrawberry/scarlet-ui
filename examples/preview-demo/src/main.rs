@@ -16,7 +16,7 @@ impl Default for PreviewApp {
 }
 
 impl PreviewApp {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         vstack! {
             Text::new("ScarletUI Preview").font_size(28.0),
             Text::new(format!("Count: {}", self.count.get())).font_size(20.0),
@@ -83,13 +83,13 @@ impl WidgetFactory {
         &self,
         content: V,
         content_height: f32,
-    ) -> impl View + Clone + use<V> {
+    ) -> impl View + Clone {
         ScrollView::new(content)
             .vertical()
             .content_size(0.0, content_height)
     }
 
-    fn row<V: View + Clone>(&self, name: &str, control: V) -> impl View + Clone + use<V> {
+    fn row<V: View + Clone>(&self, name: &str, control: V) -> impl View + Clone {
         hstack! {
             Text::new(name.to_owned()).font_size(14.0).frame(150.0, 32.0),
             control,
@@ -97,27 +97,27 @@ impl WidgetFactory {
         .spacing(18.0)
     }
 
-    fn button(&self) -> impl View + Clone + use<> {
+    fn button(&self) -> impl View + Clone {
         Button::new("Factory Button").padding(12.0)
     }
 
-    fn text_field(&self) -> impl View + Clone + use<> {
+    fn text_field(&self) -> impl View + Clone {
         TextField::new(self.text_value.clone()).placeholder("Enter value")
     }
 
-    fn slider(&self) -> impl View + Clone + use<> {
+    fn slider(&self) -> impl View + Clone {
         Slider::new(self.slider_value.clone()).min(0.0).max(1.0)
     }
 
-    fn toggle(&self) -> impl View + Clone + use<> {
+    fn toggle(&self) -> impl View + Clone {
         Toggle::new(self.toggle_on.clone())
     }
 
-    fn progress(&self) -> impl View + Clone + use<> {
+    fn progress(&self) -> impl View + Clone {
         ProgressView::new(0.68)
     }
 
-    fn select(&self) -> impl View + Clone + use<> {
+    fn select(&self) -> impl View + Clone {
         Select::new(
             vec![
                 String::from("Compact"),
@@ -128,7 +128,7 @@ impl WidgetFactory {
         )
     }
 
-    fn rectangle(&self) -> impl View + Clone + use<> {
+    fn rectangle(&self) -> impl View + Clone {
         Rectangle::new()
             .fill(Color::rgb(235u8, 242u8, 255u8))
             .corner_radius(8.0)
@@ -136,11 +136,11 @@ impl WidgetFactory {
             .frame(220.0, 28.0)
     }
 
-    fn divider(&self) -> impl View + Clone + use<> {
+    fn divider(&self) -> impl View + Clone {
         Divider::new().frame(220.0, 1.0)
     }
 
-    fn text_view(&self) -> impl View + Clone + use<> {
+    fn text_view(&self) -> impl View + Clone {
         TextView::with_document(self.text_document.clone(), self.text_selection.clone())
             .placeholder("Type something...")
             .font_size(14.0)
@@ -148,7 +148,7 @@ impl WidgetFactory {
             .frame_height(200.0)
     }
 
-    fn scroll_view(&self) -> impl View + Clone + use<> {
+    fn scroll_view(&self) -> impl View + Clone {
         ScrollView::new(
             vstack! {
                 Text::new("ScrollView content").font_size(16.0),
@@ -170,7 +170,7 @@ impl WidgetFactory {
         .frame(320.0, 160.0)
     }
 
-    fn horizontal_scroll_view(&self) -> impl View + Clone + use<> {
+    fn horizontal_scroll_view(&self) -> impl View + Clone {
         ScrollView::new(
             hstack! {
                 Text::new("Clip 01").frame(120.0, 40.0),
@@ -186,7 +186,7 @@ impl WidgetFactory {
         .frame(240.0, 64.0)
     }
 
-    fn vertical_scroll_view(&self) -> impl View + Clone + use<> {
+    fn vertical_scroll_view(&self) -> impl View + Clone {
         ScrollView::new(
             vstack! {
                 Text::new("Row 01"),
@@ -206,7 +206,7 @@ impl WidgetFactory {
         .frame(160.0, 96.0)
     }
 
-    fn split_view(&self) -> impl View + Clone + use<> {
+    fn split_view(&self) -> impl View + Clone {
         SplitView::new(
             Text::new("Track List")
                 .font_size(13.0)
@@ -226,7 +226,7 @@ impl WidgetFactory {
         .frame(320.0, 160.0)
     }
 
-    fn tab_view(&self) -> impl View + Clone + use<> {
+    fn tab_view(&self) -> impl View + Clone {
         TabView::new(vec![
             TabItem::new("Mixer", || {
                 hstack! {
@@ -250,7 +250,7 @@ impl WidgetFactory {
         .frame(320.0, 150.0)
     }
 
-    fn overview_page(&self) -> impl View + Clone + use<> {
+    fn overview_page(&self) -> impl View + Clone {
         let content = vstack! {
             Text::new("Widget Factory").font_size(28.0),
             Text::new("PaintCommand default rendering").font_size(15.0),
@@ -266,7 +266,7 @@ impl WidgetFactory {
         self.scroll_page(content, 760.0)
     }
 
-    fn controls_page(&self) -> impl View + Clone + use<> {
+    fn controls_page(&self) -> impl View + Clone {
         let content = vstack! {
             Text::new("Controls").font_size(24.0),
             self.row("Button", self.button()),
@@ -279,7 +279,7 @@ impl WidgetFactory {
         self.scroll_page(content, 360.0)
     }
 
-    fn inputs_page(&self) -> impl View + Clone + use<> {
+    fn inputs_page(&self) -> impl View + Clone {
         let content = vstack! {
             Text::new("Inputs").font_size(24.0),
             self.row("TextField", self.text_field()),
@@ -293,7 +293,7 @@ impl WidgetFactory {
         self.scroll_page(content, 560.0)
     }
 
-    fn display_page(&self) -> impl View + Clone + use<> {
+    fn display_page(&self) -> impl View + Clone {
         let content = vstack! {
             Text::new("Display").font_size(24.0),
             self.row("Text", Text::new("Factory text sample").font_size(16.0)),

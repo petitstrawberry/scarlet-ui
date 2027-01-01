@@ -8,7 +8,7 @@ struct Counter {
     compact: bool,
 }
 impl Counter {
-    fn controls(&self) -> impl View + Clone + use<> {
+    fn controls(&self) -> impl View + Clone {
         let count = self.count.clone();
         // docs:counter-controls:start
         vstack! {
@@ -27,7 +27,7 @@ impl Counter {
         // docs:counter-controls:end
     }
 
-    fn body(&self) -> impl View + Clone + use<> {
+    fn body(&self) -> impl View + Clone {
         if self.compact {
             Either::A(vstack![
                 Spacer::new(),

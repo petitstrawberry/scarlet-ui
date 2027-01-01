@@ -13,7 +13,7 @@ to the chosen one and can be picked up.
 ```rust
 use scarlet_ui_core::prelude::*;
 
-fn knob(level: &State<f32>) -> impl View + Clone + use<> {
+fn knob(level: &State<f32>) -> impl View + Clone {
     ValueControl::new(level.clone(), -60.0..=6.0)
         .snap(0.5)
         .reset_to(0.0)
@@ -113,7 +113,7 @@ reaches what is behind it elsewhere:
 ```rust
 use scarlet_ui_core::prelude::*;
 
-fn fader(gain: &State<f32>) -> impl View + Clone + use<> {
+fn fader(gain: &State<f32>) -> impl View + Clone {
     ValueControl::new(gain.clone(), 0.0..=1.0)
         .drag(DragMapping::vertical_track(6.0, 6.0))
         .hit_area(|at, size| (at.x - size.width / 2.0).abs() <= 12.0)
@@ -209,7 +209,7 @@ enum Page {
 }
 
 /// Call this in the body of a view.
-fn pages(page: &State<Page>) -> impl View + Clone + use<> {
+fn pages(page: &State<Page>) -> impl View + Clone {
     let chosen = page.get();
     let pages = [(Page::Inbox, "Inbox"), (Page::Drafts, "Drafts"), (Page::Sent, "Sent")];
     let rows = pages.map(|(page, name)| {
@@ -295,7 +295,7 @@ impl ButtonStyle for Tinted {
     }
 }
 
-fn transport() -> impl View + Clone + use<> {
+fn transport() -> impl View + Clone {
     HStack::new((
         Button::new("Play"),
         Button::new("Stop").enabled(false),

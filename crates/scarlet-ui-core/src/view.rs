@@ -1037,7 +1037,7 @@ pub trait ViewExt: View {
     /// ```rust
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// fn clip(cut: &State<Option<f32>>) -> impl View + Clone + use<> {
+    /// fn clip(cut: &State<Option<f32>>) -> impl View + Clone {
     ///     let (at, cut) = (cut.get(), cut.clone());
     ///     let line = at.map(|at| {
     ///         Rectangle::new()

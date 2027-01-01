@@ -472,7 +472,7 @@ impl Specimen {
         self.frame.set(Arc::new(frame));
     }
 
-    fn swatch(&self, index: usize) -> impl View + Clone + use<> {
+    fn swatch(&self, index: usize) -> impl View + Clone {
         let selected = self.color.clone();
         let rgba = Self::COLORS[index];
         let color = Color::rgba_f32(rgba[0], rgba[1], rgba[2], rgba[3]);
@@ -486,7 +486,7 @@ impl Specimen {
         };
         button.frame(26.0, 26.0)
     }
-    fn body(&self) -> impl View + Clone + use<> {
+    fn body(&self) -> impl View + Clone {
         let undo = self.clone();
         let clear = self.clone();
         let paper = self.clone();
@@ -699,7 +699,7 @@ impl Board {
         });
     }
 
-    fn card(&self, card: &Card, width: f32) -> impl View + Clone + use<> {
+    fn card(&self, card: &Card, width: f32) -> impl View + Clone {
         let (title, column) = (card.title, card.column);
         let (cards, dragged) = (self.cards.clone(), self.dragged.clone());
         let opacity = if self.dragged.get() == Some(title) {
@@ -729,7 +729,7 @@ impl Board {
         .key(title)
     }
 
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let width = (self.width - 16.0) / 3.0;
         let columns = (0..COLUMNS.len())
             .map(|column| {
@@ -816,7 +816,7 @@ impl DropArea {
         }
     }
 
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let Dropped { targeted, files } = self.dropped.get();
         let text = if files.is_empty() {
             String::from("Drop files here")
@@ -865,7 +865,7 @@ impl MovableSquare {
         with_animation(Animation::spring(Duration::from_millis(350), 0.8), change);
     }
 
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let (at, before) = (self.at.clone(), self.before.clone());
         let (home, marked) = (self.at.clone(), self.marked.clone());
         let most = Offset::new(self.width - Self::SIDE, Self::HEIGHT - Self::SIDE);
@@ -928,7 +928,7 @@ struct CutStrip {
 impl CutStrip {
     const HEIGHT: f32 = 58.0;
 
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let cut = self.cut.clone();
         let hint = Text::new("Hold Alt or Option here")
             .text_style(TextStyle::Callout)
@@ -1079,7 +1079,7 @@ struct LevelKnob {
 }
 
 impl LevelKnob {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let spoken = |level: f32| format!("{level:.0} dB");
         let knob = ValueControl::new(self.level.clone(), -60.0..=6.0)
             .snap(1.0)
@@ -1120,7 +1120,7 @@ impl KnobFace {
     const START: f32 = 135.0;
     const SWEEP: f32 = 270.0;
 
-    fn view(state: ValueControlState<f32>) -> impl View + Clone + use<> {
+    fn view(state: ValueControlState<f32>) -> impl View + Clone {
         let face = Self {
             fraction: state.fraction as f32,
             dragging: state.dragging,
@@ -1191,7 +1191,7 @@ impl SizePicker {
         ("Extra large", 30.0),
     ];
 
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let words = Self::SIZES.into_iter().enumerate().map(|(index, size)| {
             Text::new(size.0)
                 .font_size(size.1)
@@ -1218,7 +1218,7 @@ struct SystemServices {
 }
 
 impl SystemServices {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let notified = self.notified.clone();
         vstack![
             hstack![
@@ -1270,7 +1270,7 @@ struct SettingRow {
 }
 
 impl SettingRow {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         hstack![
             Toggle::new(self.value.clone()).accessibility_label(self.title),
             Text::new(self.title)
@@ -1298,7 +1298,7 @@ impl NotificationSettings {
         }
     }
 
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let enabled = self.enabled.get();
         vstack![
             SettingRow {
@@ -1410,7 +1410,7 @@ impl SystemPanel {
         .join("\n")
     }
 
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let moved = self.moved.clone();
         // It follows the system unless this asks for less.
         let reduces = self.reduces_motion.get() || ReduceMotion::current();
@@ -1471,7 +1471,7 @@ struct OrderForm {
 }
 
 impl OrderForm {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let copies = self.order.bind(|order| &mut order.copies);
         let (order, toasts) = (self.order.clone(), self.toasts.clone());
         let field_width = (self.width - 24.0).min(240.0);
@@ -1537,7 +1537,7 @@ struct SignIn {
 }
 
 impl SignIn {
-    fn form(&self, width: f32) -> impl View + Clone + use<> {
+    fn form(&self, width: f32) -> impl View + Clone {
         let next = self.focus.clone();
         let (by_key, by_button) = (self.clone(), self.clone());
         vstack![
@@ -1594,7 +1594,7 @@ struct AppointmentForm {
 }
 
 impl AppointmentForm {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let appointment = &self.appointment;
         let presets = [
             ("Red", Color::rgb(0xD9u8, 0x3Au8, 0x32u8)),
@@ -1845,7 +1845,7 @@ impl WidgetFactory {
         self.control_width().min(preferred)
     }
 
-    fn scroll_page<V: View + Clone>(&self, content: V) -> impl View + Clone + use<V> {
+    fn scroll_page<V: View + Clone>(&self, content: V) -> impl View + Clone {
         let width = self.page_width.clone();
         // The page owns the same opaque surface as its Window, so its static
         // glass and backdrop can be retained together as one scroll layer.
@@ -1861,11 +1861,11 @@ impl WidgetFactory {
         )
     }
 
-    fn row<V: View + Clone>(&self, name: &str, control: V) -> impl View + Clone + use<V> {
+    fn row<V: View + Clone>(&self, name: &str, control: V) -> impl View + Clone {
         self.row_aligned(name, control, Alignment::Center)
     }
 
-    fn row_top<V: View + Clone>(&self, name: &str, control: V) -> impl View + Clone + use<V> {
+    fn row_top<V: View + Clone>(&self, name: &str, control: V) -> impl View + Clone {
         self.row_aligned(name, control, Alignment::Top)
     }
 
@@ -1874,7 +1874,7 @@ impl WidgetFactory {
         name: &str,
         control: V,
         alignment: Alignment,
-    ) -> impl View + Clone + use<V> {
+    ) -> impl View + Clone {
         let label = Text::new(name.to_owned()).text_style(TextStyle::Callout);
         if self.stacked_rows() {
             Either::A(
@@ -1900,11 +1900,11 @@ impl WidgetFactory {
         }
     }
 
-    fn button(&self) -> impl View + Clone + use<> {
+    fn button(&self) -> impl View + Clone {
         Button::new("Factory Button")
     }
 
-    fn modals(&self) -> impl View + Clone + use<> {
+    fn modals(&self) -> impl View + Clone {
         let (open, ask) = (self.sheet_shown.clone(), self.alert_shown.clone());
         let (done, name) = (self.sheet_shown.clone(), self.text_value.clone());
         let cleared = self.text_value.clone();
@@ -1950,7 +1950,7 @@ impl WidgetFactory {
         .spacing(8.0)
     }
 
-    fn table(&self) -> impl View + Clone + use<> {
+    fn table(&self) -> impl View + Clone {
         Table::new(
             self.planets.clone(),
             |planet: &Planet| planet.name,
@@ -1976,7 +1976,7 @@ impl WidgetFactory {
         .frame(self.demo_width(420.0), 170.0)
     }
 
-    fn song_list(&self) -> impl View + Clone + use<> {
+    fn song_list(&self) -> impl View + Clone {
         let width = self.demo_width(240.0);
         let (removed, restored) = (self.songs.clone(), self.songs.clone());
         let songs = ListView::new(
@@ -2021,7 +2021,7 @@ impl WidgetFactory {
         .alignment(Alignment::Leading)
     }
 
-    fn tree(&self) -> impl View + Clone + use<> {
+    fn tree(&self) -> impl View + Clone {
         TreeView::new(
             self.places.clone(),
             |place: &&'static str| *place,
@@ -2034,13 +2034,13 @@ impl WidgetFactory {
         .frame(self.demo_width(240.0), 170.0)
     }
 
-    fn text_field(&self) -> impl View + Clone + use<> {
+    fn text_field(&self) -> impl View + Clone {
         TextField::new(self.text_value.clone())
             .placeholder("Enter value")
             .frame_width(self.demo_width(320.0))
     }
 
-    fn slider(&self) -> impl View + Clone + use<> {
+    fn slider(&self) -> impl View + Clone {
         Slider::new(self.slider_value.clone())
             .min(0.0)
             .max(1.0)
@@ -2048,7 +2048,7 @@ impl WidgetFactory {
             .frame_width(self.demo_width(320.0))
     }
 
-    fn toggle(&self) -> impl View + Clone + use<> {
+    fn toggle(&self) -> impl View + Clone {
         hstack![
             hstack![
                 Toggle::new(self.toggle_off.clone()).accessibility_label("First toggle"),
@@ -2073,11 +2073,11 @@ impl WidgetFactory {
         .alignment(Alignment::Center)
     }
 
-    fn progress(&self) -> impl View + Clone + use<> {
+    fn progress(&self) -> impl View + Clone {
         ProgressView::new(0.68).frame_width(self.demo_width(320.0))
     }
 
-    fn gauges(&self) -> impl View + Clone + use<> {
+    fn gauges(&self) -> impl View + Clone {
         let gauge = |value: f32, label: &str| {
             Gauge::new(value)
                 .range(0.0..=100.0)
@@ -2102,7 +2102,7 @@ impl WidgetFactory {
         .alignment(Alignment::Leading)
     }
 
-    fn knobs(&self) -> impl View + Clone + use<> {
+    fn knobs(&self) -> impl View + Clone {
         let knob = |enabled| LevelKnob {
             level: self.level.clone(),
             enabled,
@@ -2110,7 +2110,7 @@ impl WidgetFactory {
         hstack![knob(true), knob(false)].spacing(16.0)
     }
 
-    fn styled_buttons(&self) -> impl View + Clone + use<> {
+    fn styled_buttons(&self) -> impl View + Clone {
         hstack![
             Button::new("Play")
                 .icon(Icon::PlayerPlay)
@@ -2126,7 +2126,7 @@ impl WidgetFactory {
         .offset(-4.0, 0.0)
     }
 
-    fn styled_toggles(&self) -> impl View + Clone + use<> {
+    fn styled_toggles(&self) -> impl View + Clone {
         let toggle = Toggle::new(self.check_switch.clone());
         hstack![
             toggle.clone().accessibility_label("Own style"),
@@ -2139,7 +2139,7 @@ impl WidgetFactory {
         .toggle_style(CheckSwitch)
     }
 
-    fn badges(&self) -> impl View + Clone + use<> {
+    fn badges(&self) -> impl View + Clone {
         // They stand out of their views at the top and on the right.
         hstack![
             Button::new("Inbox").badge(Badge::count(3).label("3 unread messages")),
@@ -2152,7 +2152,7 @@ impl WidgetFactory {
         .padding(6.0)
     }
 
-    fn select(&self) -> impl View + Clone + use<> {
+    fn select(&self) -> impl View + Clone {
         Select::new(
             vec![
                 String::from("Compact"),
@@ -2164,7 +2164,7 @@ impl WidgetFactory {
         .width(self.demo_width(260.0))
     }
 
-    fn rectangle(&self) -> impl View + Clone + use<> {
+    fn rectangle(&self) -> impl View + Clone {
         Rectangle::new()
             .fill(AdaptiveColor::new(
                 Color::rgb(235, 242, 255),
@@ -2175,7 +2175,7 @@ impl WidgetFactory {
             .frame(self.demo_width(220.0), 28.0)
     }
 
-    fn drawings(&self) -> impl View + Clone + use<> {
+    fn drawings(&self) -> impl View + Clone {
         FlowStack::new((
             ring(&self.slider_value),
             chart([0.3, 0.45, 0.4, 0.7, 0.55, 0.62, 0.9, 0.78]),
@@ -2189,11 +2189,11 @@ impl WidgetFactory {
         .alignment(Alignment::Center)
     }
 
-    fn divider(&self) -> impl View + Clone + use<> {
+    fn divider(&self) -> impl View + Clone {
         Divider::new().frame(self.demo_width(220.0), 1.0)
     }
 
-    fn sgfx_cube(&self) -> impl View + Clone + use<> {
+    fn sgfx_cube(&self) -> impl View + Clone {
         SgfxCanvas::from_state(
             self.cube_canvas,
             self.demo_width(320.0),
@@ -2202,7 +2202,7 @@ impl WidgetFactory {
         )
     }
 
-    fn text_view(&self) -> impl View + Clone + use<> {
+    fn text_view(&self) -> impl View + Clone {
         let document = self.text_document.get();
         let (headings, diagnostics) = text_decorations(&document.as_str());
         TextView::with_document(self.text_document.clone(), self.text_selection.clone())
@@ -2214,7 +2214,7 @@ impl WidgetFactory {
             .frame(self.demo_width(320.0), 200.0)
     }
 
-    fn scroll_view(&self) -> impl View + Clone + use<> {
+    fn scroll_view(&self) -> impl View + Clone {
         ScrollView::new(
             vstack! {
                 Text::new("ScrollView content").font_size(16.0),
@@ -2237,7 +2237,7 @@ impl WidgetFactory {
         .frame(self.demo_width(320.0), 160.0)
     }
 
-    fn horizontal_scroll_view(&self) -> impl View + Clone + use<> {
+    fn horizontal_scroll_view(&self) -> impl View + Clone {
         ScrollView::new(
             hstack! {
                 Text::new("Clip 01").frame(120.0, 40.0),
@@ -2253,7 +2253,7 @@ impl WidgetFactory {
         .frame(self.demo_width(240.0), 64.0)
     }
 
-    fn vertical_scroll_view(&self) -> impl View + Clone + use<> {
+    fn vertical_scroll_view(&self) -> impl View + Clone {
         ScrollView::new(
             vstack! {
                 Text::new("Row 01"),
@@ -2273,7 +2273,7 @@ impl WidgetFactory {
         .frame(self.demo_width(160.0), 96.0)
     }
 
-    fn split_view(&self) -> impl View + Clone + use<> {
+    fn split_view(&self) -> impl View + Clone {
         let selection = self.split_layout.get();
         let (axis, axis_policy) = split_layout_for_selection(selection);
         let (min_first, min_second) = split_minimum_extents_for_selection(selection);
@@ -2296,7 +2296,7 @@ impl WidgetFactory {
         .frame(self.demo_width(320.0), 160.0)
     }
 
-    fn split_layout_select(&self) -> impl View + Clone + use<> {
+    fn split_layout_select(&self) -> impl View + Clone {
         Select::new(
             vec![
                 String::from("Horizontal"),
@@ -2308,7 +2308,7 @@ impl WidgetFactory {
         .width(self.demo_width(220.0))
     }
 
-    fn tab_view(&self) -> impl View + Clone + use<> {
+    fn tab_view(&self) -> impl View + Clone {
         TabView::new(vec![
             TabItem::new("Mixer", || {
                 hstack! {
@@ -2337,7 +2337,7 @@ impl WidgetFactory {
         .frame(self.demo_width(320.0), 112.0)
     }
 
-    fn tab_bar_placement_select(&self) -> impl View + Clone + use<> {
+    fn tab_bar_placement_select(&self) -> impl View + Clone {
         Select::new(
             vec![
                 String::from("Top"),
@@ -2349,7 +2349,7 @@ impl WidgetFactory {
         .width(self.demo_width(220.0))
     }
 
-    fn configurable_layouts(&self) -> impl View + Clone + use<> {
+    fn configurable_layouts(&self) -> impl View + Clone {
         // The ordinary layout gallery should show TabView itself. The colored
         // material stress scene belongs to Controls, not behind tab content.
         vstack! {
@@ -2379,16 +2379,16 @@ impl WidgetFactory {
         let inputs = self.clone();
         let display = self.clone();
         scarlet_ui::navigation! {
-            NavigationLink::new("Overview", move || overview.overview_page())
+            NavigationLink::new("Overview", move || AnyView::new(overview.overview_page()))
                 .icon(Icon::Home)
                 .custom_header(Self::page_header("Widget Factory", Icon::Home)),
-            NavigationLink::new("Controls", move || controls.controls_page())
+            NavigationLink::new("Controls", move || AnyView::new(controls.controls_page()))
                 .icon(Icon::Adjustments)
                 .custom_header(Self::page_header("Controls", Icon::Adjustments)),
-            NavigationLink::new("Inputs", move || inputs.inputs_page())
+            NavigationLink::new("Inputs", move || AnyView::new(inputs.inputs_page()))
                 .icon(Icon::FileText)
                 .custom_header(Self::page_header("Inputs", Icon::FileText)),
-            NavigationLink::new("Display", move || display.display_page())
+            NavigationLink::new("Display", move || AnyView::new(display.display_page()))
                 .icon(Icon::Photo)
                 .custom_header(Self::page_header("Display", Icon::Photo)),
         }
@@ -2404,7 +2404,7 @@ impl WidgetFactory {
         // ScrollView consumes this reservation once; do not add page top insets.
     }
 
-    fn overview_page(&self) -> impl View + Clone + use<> {
+    fn overview_page(&self) -> impl View + Clone {
         let content = vstack! {
             Text::new("Native controls and Bubble Glass.").text_style(TextStyle::Callout).tone(TextTone::Secondary),
             self.row_top("System", self.system.clone()),
@@ -2421,7 +2421,7 @@ impl WidgetFactory {
     }
 
     // Trial surface: real stock controls, not a separate skin or HTML specimen.
-    fn control_study(&self) -> impl View + Clone + use<> {
+    fn control_study(&self) -> impl View + Clone {
         let width = self.row_width().min(760.0);
         let count = self.study_count.clone();
         let button = vstack![
@@ -2553,7 +2553,7 @@ impl WidgetFactory {
         .alignment(Alignment::Leading)
     }
 
-    fn controls_page(&self) -> impl View + Clone + use<> {
+    fn controls_page(&self) -> impl View + Clone {
         let content = vstack! {
             self.control_study(),
             Divider::new().frame(self.row_width(), 1.0),
@@ -2575,7 +2575,7 @@ impl WidgetFactory {
         self.scroll_page(content)
     }
 
-    fn inputs_page(&self) -> impl View + Clone + use<> {
+    fn inputs_page(&self) -> impl View + Clone {
         let content = vstack! {
             self.row("TextField", self.text_field()),
             self.row("Select", self.select()),
@@ -2656,7 +2656,7 @@ impl WidgetFactory {
 
     // These come before the other controls of the page: the browser test looks
     // for the toggle at its end, where nothing else may move.
-    fn more_controls(&self) -> impl View + Clone + use<> {
+    fn more_controls(&self) -> impl View + Clone {
         let samples = &self.samples;
         let width = self.demo_width(320.0);
         vstack![
@@ -2671,7 +2671,7 @@ impl WidgetFactory {
         .alignment(Alignment::Leading)
     }
 
-    fn more_inputs(&self) -> impl View + Clone + use<> {
+    fn more_inputs(&self) -> impl View + Clone {
         let samples = &self.samples;
         let width = self.demo_width(320.0);
         vstack![
@@ -2689,7 +2689,7 @@ impl WidgetFactory {
         .alignment(Alignment::Leading)
     }
 
-    fn more_display(&self) -> impl View + Clone + use<> {
+    fn more_display(&self) -> impl View + Clone {
         let samples = &self.samples;
         let width = self.demo_width(320.0);
         vstack![
@@ -2719,7 +2719,7 @@ impl WidgetFactory {
         .alignment(Alignment::Leading)
     }
 
-    fn icons(&self) -> impl View + Clone + use<> {
+    fn icons(&self) -> impl View + Clone {
         hstack! {
             IconView::new(Icon::Folder)
                 .size(IconSize::Large)
@@ -2745,7 +2745,7 @@ impl WidgetFactory {
         .spacing(14.0)
     }
 
-    fn surface_styles(&self) -> impl View + Clone + use<> {
+    fn surface_styles(&self) -> impl View + Clone {
         let width = self.demo_width(320.0);
         let material = GlassMaterial::regular().opacity(0.55).blur_radius(12.0);
         let card = |label| {
@@ -2771,7 +2771,7 @@ impl WidgetFactory {
         ))
     }
 
-    fn rich_text() -> impl View + Clone + use<> {
+    fn rich_text() -> impl View + Clone {
         vstack![
             RichText::markdown(
                 "Mix **bold**, *italic*, ***both***, ~~struck~~ and `code` in one \
@@ -2799,7 +2799,7 @@ impl WidgetFactory {
         .text_selection(true)
     }
 
-    fn pictures() -> impl View + Clone + use<> {
+    fn pictures() -> impl View + Clone {
         hstack![
             LANDSCAPE.clone().frame(96.0, 64.0),
             LANDSCAPE
@@ -2817,7 +2817,7 @@ impl WidgetFactory {
         .alignment(Alignment::Center)
     }
 
-    fn aspect_ratio() -> impl View + Clone + use<> {
+    fn aspect_ratio() -> impl View + Clone {
         let tile = |mode| {
             LANDSCAPE
                 .clone()
@@ -2838,7 +2838,7 @@ impl WidgetFactory {
             .alignment(Alignment::Center)
     }
 
-    fn display_page(&self) -> impl View + Clone + use<> {
+    fn display_page(&self) -> impl View + Clone {
         let content = vstack! {
             self.row_top(
                 "Text",
@@ -2886,7 +2886,7 @@ impl WidgetFactory {
 }
 
 /// A part of a whole, which is drawn again while its state changes.
-fn ring(part: &State<f32>) -> impl View + Clone + use<> {
+fn ring(part: &State<f32>) -> impl View + Clone {
     let shown = part.clone();
     Drawing::new(move |ctx, size| {
         let palette = ColorPalette::current();
@@ -2904,7 +2904,7 @@ fn ring(part: &State<f32>) -> impl View + Clone + use<> {
 }
 
 /// Values from 0 to 1 as a line, which is drawn again only for other values.
-fn chart<const N: usize>(values: [f32; N]) -> impl View + Clone + use<N> {
+fn chart<const N: usize>(values: [f32; N]) -> impl View + Clone {
     Drawing::of(values, |ctx, size, values| {
         let palette = ColorPalette::current();
         for quarter in 0..=4 {

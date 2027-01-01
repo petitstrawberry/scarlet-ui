@@ -100,7 +100,7 @@ For a list whose rows make room during the drag, move the dragged item as soon
 as it comes above another one. The drop itself then has nothing left to do:
 
 ```rust
-fn row(items: State<Vec<Item>>, item: &Item) -> impl View + Clone + use<> {
+fn row(items: State<Vec<Item>>, item: &Item) -> impl View + Clone {
     let id = item.id;
     item_view(item)
         .draggable(ItemId(id))

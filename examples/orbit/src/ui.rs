@@ -281,7 +281,7 @@ impl InfoPanel {
         ZStack::new(cards).alignment(Alignment::TopLeading)
     }
 
-    fn card(&self, id: BodyId) -> impl View + Clone + 'static + use<> {
+    fn card(&self, id: BodyId) -> impl View + Clone + 'static {
         let body = &BODIES[id];
         let rows = self.rows.get();
         let accent = body.color();
@@ -394,12 +394,12 @@ impl InfoPanel {
         )
     }
 
-    fn gauge(label: &str, meter: Meter) -> impl View + Clone + use<> {
+    fn gauge(label: &str, meter: Meter) -> impl View + Clone {
         vstack! { meter, Tracked::caps(label, dim(0.48)) }.spacing(0.0).frame_width(88.0)
     }
 
     /// Compares the diameter with that of the Earth.
-    fn scale_bar(&self, id: BodyId, width: f32, grown: bool) -> impl View + Clone + 'static + use<> {
+    fn scale_bar(&self, id: BodyId, width: f32, grown: bool) -> impl View + Clone + 'static {
         let ratio = BODIES[id].diameter_km / 12_756.0;
         // Every tenfold size is a third of the bar, or only the Sun would show.
         let part = ((ratio.log10() + 0.8) / 2.9).clamp(0.05, 1.0);
@@ -426,7 +426,7 @@ struct ScaleFill {
 }
 
 impl ScaleFill {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         Spacer::new()
             .frame(self.part, 6.0)
             .background(Accent::current())
@@ -475,7 +475,7 @@ impl Dock {
         .on_exit(move || leave.set(None))
     }
 
-    fn item(&self, body: BodyId, pointer: Option<f32>) -> impl View + Clone + 'static + use<> {
+    fn item(&self, body: BodyId, pointer: Option<f32>) -> impl View + Clone + 'static {
         // Grows with the nearness of the pointer to its place at rest.
         let center = Self::PADDING + (body as f32 + 0.5) * self.slot;
         let near = pointer.map_or(0.0, |x| (-((x - center) / (self.slot * 1.15)).powi(2)).exp());
@@ -536,7 +536,7 @@ impl FlightPlan {
     const ROW: f32 = 46.0;
     const INNER: f32 = PLAN_WIDTH - 28.0;
 
-    fn row(&self, index: usize, stop: Stop, from: Option<BodyId>) -> impl View + Clone + 'static + use<> {
+    fn row(&self, index: usize, stop: Stop, from: Option<BodyId>) -> impl View + Clone + 'static {
         let body = &BODIES[stop.body];
         let now = matches!(self.voyage.get(), Voyage::Leg { index: at, .. } if at == index);
         let visited = matches!(self.voyage.get(), Voyage::Leg { index: at, .. } if at > index);
@@ -807,7 +807,7 @@ impl Palette {
     const WIDTH: f32 = 520.0;
     const ROW: f32 = 48.0;
 
-    fn row(&self, index: usize, command: Command) -> impl View + Clone + 'static + use<> {
+    fn row(&self, index: usize, command: Command) -> impl View + Clone + 'static {
         let chosen = self.cursor.get() == index;
         let (run, hover) = (self.model.clone(), self.cursor.clone());
         let picture = match command {

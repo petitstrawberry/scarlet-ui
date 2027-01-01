@@ -96,7 +96,7 @@ impl Samples {
 
     // Controls
 
-    pub fn spinners() -> impl View + Clone + use<> {
+    pub fn spinners() -> impl View + Clone {
         hstack![
             Spinner::new().size(14.0),
             hstack![
@@ -111,13 +111,13 @@ impl Samples {
         .spacing(24.0)
     }
 
-    pub fn button_styles(&self) -> impl View + Clone + use<> {
+    pub fn button_styles(&self) -> impl View + Clone {
         ButtonStyles {
             added: self.added.clone(),
         }
     }
 
-    pub fn toasts(&self) -> impl View + Clone + use<> {
+    pub fn toasts(&self) -> impl View + Clone {
         let show = |label: &'static str, toast: fn(&State<Vec<Toast>>) -> Toast| {
             let toasts = self.toasts.clone();
             Button::new(label).on_click(move || {
@@ -141,7 +141,7 @@ impl Samples {
     }
 
     /// The two materials, each on another side of its button.
-    pub fn popover_styles(&self) -> impl View + Clone + use<> {
+    pub fn popover_styles(&self) -> impl View + Clone {
         let popover = |label: &'static str, shown: &State<bool>, edge| {
             let open = shown.clone();
             Button::new(label)
@@ -162,7 +162,7 @@ impl Samples {
         .spacing(8.0)
     }
 
-    pub fn context_menu(&self, width: f32) -> impl View + Clone + use<> {
+    pub fn context_menu(&self, width: f32) -> impl View + Clone {
         MenuCard {
             command: self.command.clone(),
             starred: self.starred.clone(),
@@ -170,7 +170,7 @@ impl Samples {
         }
     }
 
-    pub fn hover(&self, width: f32) -> impl View + Clone + use<> {
+    pub fn hover(&self, width: f32) -> impl View + Clone {
         HoverCard {
             pointer: self.pointer.clone(),
             width,
@@ -179,18 +179,18 @@ impl Samples {
 
     // Inputs
 
-    pub fn choices(&self) -> impl View + Clone + use<> {
+    pub fn choices(&self) -> impl View + Clone {
         Choices {
             toppings: self.toppings.clone(),
             size: self.size.clone(),
         }
     }
 
-    pub fn calendar(&self) -> impl View + Clone + use<> {
+    pub fn calendar(&self) -> impl View + Clone {
         Calendar::new(self.day.clone()).today(Date::new(2027, 3, 1).unwrap())
     }
 
-    pub fn decimals(&self) -> impl View + Clone + use<> {
+    pub fn decimals(&self) -> impl View + Clone {
         hstack![
             NumberField::new(self.weight.clone())
                 .range(0.0..=10.0)
@@ -206,7 +206,7 @@ impl Samples {
         .spacing(12.0)
     }
 
-    pub fn grid(&self, width: f32) -> impl View + Clone + use<> {
+    pub fn grid(&self, width: f32) -> impl View + Clone {
         let grid = ThingGrid {
             things: self.things.clone(),
             thing: self.thing.clone(),
@@ -219,7 +219,7 @@ impl Samples {
         }
     }
 
-    pub fn sections(&self, width: f32) -> impl View + Clone + use<> {
+    pub fn sections(&self, width: f32) -> impl View + Clone {
         let list = CityList {
             cities: self.cities.clone(),
             city: self.city.clone(),
@@ -232,7 +232,7 @@ impl Samples {
         }
     }
 
-    pub fn code(&self, width: f32) -> impl View + Clone + use<> {
+    pub fn code(&self, width: f32) -> impl View + Clone {
         CodeSample {
             code: self.code.clone(),
             selection: self.code_selection.clone(),
@@ -241,20 +241,20 @@ impl Samples {
         }
     }
 
-    pub fn board(&self) -> impl View + Clone + use<> {
+    pub fn board(&self) -> impl View + Clone {
         KeyBoard {
             marker: self.marker.clone(),
             focused: self.board_focused.clone(),
         }
     }
 
-    pub fn shortcut(&self) -> impl View + Clone + use<> {
+    pub fn shortcut(&self) -> impl View + Clone {
         ShortcutSample {
             saved: self.saved.clone(),
         }
     }
 
-    pub fn file_dialogs(&self, width: f32) -> impl View + Clone + use<> {
+    pub fn file_dialogs(&self, width: f32) -> impl View + Clone {
         let ask = |label: &'static str, mode: FileDialogMode| {
             let (window, chosen) = (self.window.clone(), self.chosen_file.clone());
             Button::new(label).on_click(move || {
@@ -298,7 +298,7 @@ impl Samples {
 
     // Display
 
-    pub fn text_options(width: f32) -> impl View + Clone + use<> {
+    pub fn text_options(width: f32) -> impl View + Clone {
         let path = |truncation| {
             Text::new("projects/harbour/drawings/lighthouse.svg")
                 .text_style(TextStyle::Callout)
@@ -339,7 +339,7 @@ impl Samples {
         .alignment(Alignment::Leading)
     }
 
-    pub fn terminal(&self) -> impl View + Clone + use<> {
+    pub fn terminal(&self) -> impl View + Clone {
         TextGrid::new(self.terminal.clone())
             .cell_size(8.0, 17.0)
             .font_size(13.0)
@@ -350,7 +350,7 @@ impl Samples {
             .clip_radius(8.0)
     }
 
-    pub fn image_fits() -> impl View + Clone + use<> {
+    pub fn image_fits() -> impl View + Clone {
         let tile = |name, fit| {
             let picture = LANDSCAPE.clone().fit_mode(fit);
             captioned(tile(picture.frame(72.0, 72.0)), name)
@@ -366,7 +366,7 @@ impl Samples {
     }
 
     /// The first tile stays as it is while a picture is read.
-    pub fn image_loading() -> impl View + Clone + use<> {
+    pub fn image_loading() -> impl View + Clone {
         let picture = Image::load_with("landscape", || {
             Ok::<_, String>(include_bytes!("../../assets/landscape.svg"))
         });
@@ -382,13 +382,13 @@ impl Samples {
         .spacing(10.0)
     }
 
-    pub fn effects(&self) -> impl View + Clone + use<> {
+    pub fn effects(&self) -> impl View + Clone {
         Effects {
             transformed: self.transformed.clone(),
         }
     }
 
-    pub fn clips() -> impl View + Clone + use<> {
+    pub fn clips() -> impl View + Clone {
         // Larger than its frame, and turned.
         let picture = || {
             LANDSCAPE
@@ -408,20 +408,20 @@ impl Samples {
         .spacing(6.0)
     }
 
-    pub fn transitions(&self) -> impl View + Clone + use<> {
+    pub fn transitions(&self) -> impl View + Clone {
         Transitions {
             shown: self.shown.clone(),
         }
     }
 
-    pub fn curves(&self, width: f32) -> impl View + Clone + use<> {
+    pub fn curves(&self, width: f32) -> impl View + Clone {
         Curves {
             moved: self.moved.clone(),
             width,
         }
     }
 
-    pub fn tags(width: f32) -> impl View + Clone + use<> {
+    pub fn tags(width: f32) -> impl View + Clone {
         let tags = [
             "Coast",
             "Harbour",
@@ -446,13 +446,13 @@ impl Samples {
             .content_alignment(Alignment::Leading)
     }
 
-    pub fn own_layout(&self) -> impl View + Clone + use<> {
+    pub fn own_layout(&self) -> impl View + Clone {
         IconRing {
             turned: self.turned.clone(),
         }
     }
 
-    pub fn geometry_reader(width: f32) -> impl View + Clone + use<> {
+    pub fn geometry_reader(width: f32) -> impl View + Clone {
         GeometryReader::new(|size| {
             Text::new(format!("{:.0} by {:.0}", size.width, size.height))
                 .text_style(TextStyle::Callout)
@@ -463,7 +463,7 @@ impl Samples {
         .clip_radius(8.0)
     }
 
-    pub fn lazy_stack(width: f32) -> impl View + Clone + use<> {
+    pub fn lazy_stack(width: f32) -> impl View + Clone {
         let messages = LazyVStack::fitting(10_000, 40.0, move |index| {
             let text = match index % 3 {
                 0 => "Are you coming?",
@@ -485,14 +485,14 @@ impl Samples {
             .frame(width - 12.0, 130.0)
     }
 
-    pub fn scroll_to(&self, width: f32) -> impl View + Clone + use<> {
+    pub fn scroll_to(&self, width: f32) -> impl View + Clone {
         ChosenRow {
             row: self.row_in_view.clone(),
             width,
         }
     }
 
-    pub fn shell(width: f32) -> impl View + Clone + use<> {
+    pub fn shell(width: f32) -> impl View + Clone {
         let line = |text: &'static str| Text::new(text).text_style(TextStyle::Callout);
         let lines = (1..=12)
             .map(|number| {
@@ -532,14 +532,14 @@ impl Samples {
             .border_rounded(SystemColor::Border, 1.0, 12.0)
     }
 
-    pub fn tab_pane(&self, width: f32) -> impl View + Clone + use<> {
+    pub fn tab_pane(&self, width: f32) -> impl View + Clone {
         DocumentPane {
             document: self.document.clone(),
             width,
         }
     }
 
-    pub fn simple_tabs(width: f32) -> impl View + Clone + use<> {
+    pub fn simple_tabs(width: f32) -> impl View + Clone {
         let page = |text: &'static str| {
             move || {
                 Text::new(text)
@@ -557,7 +557,7 @@ impl Samples {
         .frame(width, 88.0)
     }
 
-    pub fn vertical_dividers() -> impl View + Clone + use<> {
+    pub fn vertical_dividers() -> impl View + Clone {
         let line = || {
             Divider::new()
                 .orientation(DividerOrientation::Vertical)
@@ -569,7 +569,7 @@ impl Samples {
             .alignment(Alignment::Center)
     }
 
-    pub fn elevations() -> impl View + Clone + use<> {
+    pub fn elevations() -> impl View + Clone {
         let card = |name: &'static str, elevation| {
             Surface::new(
                 Text::new(name)
@@ -591,7 +591,7 @@ impl Samples {
         .padding(12.0)
     }
 
-    pub fn color_schemes(&self) -> impl View + Clone + use<> {
+    pub fn color_schemes(&self) -> impl View + Clone {
         let card = |name: &'static str| {
             Surface::new(
                 vstack![
@@ -627,7 +627,7 @@ impl Samples {
         .line_spacing(10.0)
     }
 
-    pub fn system_colors(width: f32) -> impl View + Clone + use<> {
+    pub fn system_colors(width: f32) -> impl View + Clone {
         let colors = [
             ("Primary", SystemColor::Primary),
             ("Secondary", SystemColor::Secondary),
@@ -656,7 +656,7 @@ impl Samples {
     }
 
     /// Pixels that the application computes, here from two waves.
-    pub fn pixels() -> impl View + Clone + use<> {
+    pub fn pixels() -> impl View + Clone {
         CanvasView::new(
             160.0,
             64.0,
@@ -704,7 +704,7 @@ impl<V: View + Clone> View for Steady<V> {
 }
 
 /// A small text below a view.
-fn captioned<V: View + Clone>(view: V, caption: &'static str) -> impl View + Clone + use<V> {
+fn captioned<V: View + Clone>(view: V, caption: &'static str) -> impl View + Clone {
     vstack![
         view,
         Text::new(caption)
@@ -715,7 +715,7 @@ fn captioned<V: View + Clone>(view: V, caption: &'static str) -> impl View + Clo
     .alignment(Alignment::Center)
 }
 
-fn tile<V: View + Clone>(content: V) -> impl View + Clone + use<V> {
+fn tile<V: View + Clone>(content: V) -> impl View + Clone {
     content
         .frame(72.0, 72.0)
         .background(SystemColor::SurfaceVariant)
@@ -739,7 +739,7 @@ struct ButtonStyles {
 }
 
 impl ButtonStyles {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let added = self.added.clone();
         FlowStack::new((
             Button::new("Search").icon(Icon::Search),
@@ -769,7 +769,7 @@ struct MenuCard {
 }
 
 impl MenuCard {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let choose = |label: &'static str| {
             let command = self.command.clone();
             MenuItemContent::new(label).callback(move || command.set(format!("Chosen: {label}")))
@@ -820,7 +820,7 @@ struct HoverCard {
 }
 
 impl HoverCard {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let (entered, moved, left) = (
             self.pointer.clone(),
             self.pointer.clone(),
@@ -860,7 +860,7 @@ struct Choices {
 }
 
 impl Choices {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let on = self.toppings.get().iter().filter(|on| **on).count();
         let all = self.toppings.bind_map(
             |toppings| toppings.iter().all(|on| *on),
@@ -924,7 +924,7 @@ struct ThingGrid {
 }
 
 impl ThingGrid {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let (things, opened) = (self.things.clone(), self.opened.clone());
         let thing = self.thing.clone();
         vstack![
@@ -1034,7 +1034,7 @@ struct CityList {
 }
 
 impl CityList {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let width = self.width;
         let (starring, chosen) = (self.cities.clone(), self.city.clone());
         let (cities, loading) = (self.cities.clone(), self.loading.clone());
@@ -1153,7 +1153,7 @@ struct CodeSample {
 }
 
 impl CodeSample {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let code = self.code.get();
         let code = code.as_str();
         let color = |light, dark| AdaptiveColor::new(light, dark).current();
@@ -1218,7 +1218,7 @@ impl KeyBoard {
     const ROWS: i32 = 3;
     const CELL: f32 = 28.0;
 
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let marker = self.marker.clone();
         let (x, y) = marker.get();
         let focused = self.focused.get();
@@ -1292,7 +1292,7 @@ struct ShortcutSample {
 }
 
 impl ShortcutSample {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let (saved, cleared) = (self.saved.clone(), self.saved.clone());
         let keys = if cfg!(target_os = "macos") {
             "Command+S saves, with Shift it starts over"
@@ -1330,7 +1330,7 @@ struct Effects {
 }
 
 impl Effects {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let on = self.transformed.get();
         let transformed = self.transformed.clone();
         let square = || {
@@ -1373,7 +1373,7 @@ struct Transitions {
 }
 
 impl Transitions {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let (shown, change) = (self.shown.get(), self.shown.clone());
         let slot = |name: &'static str, transition: Transition| {
             let chip = shown.then(|| {
@@ -1420,7 +1420,7 @@ struct Curves {
 }
 
 impl Curves {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let (moved, change) = (self.moved.get(), self.moved.clone());
         let time = Duration::from_millis(900);
         let track = self.width - 100.0;
@@ -1514,7 +1514,7 @@ struct IconRing {
 }
 
 impl IconRing {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         const COUNT: usize = 8;
         let first = self.turned.get();
         let icons = (0..COUNT)
@@ -1550,7 +1550,7 @@ impl ChosenRow {
     const ROWS: usize = 1000;
     const HEIGHT: f32 = 28.0;
 
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let width = self.width;
         let chosen = self.row.get();
         let go = |label: &'static str, further: usize| {
@@ -1600,7 +1600,7 @@ struct DocumentPane {
 }
 
 impl DocumentPane {
-    fn content(&self) -> impl View + Clone + use<> {
+    fn content(&self) -> impl View + Clone {
         let shown = self.document.get();
         let tab = |index: usize, name: &'static str| {
             let document = self.document.clone();
