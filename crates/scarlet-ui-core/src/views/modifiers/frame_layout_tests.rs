@@ -3,7 +3,7 @@ use crate::{
     color::Color,
     element::{Element, RenderObject, LayoutConstraints},
     geometry::{Alignment, Point, Rect, Size},
-    state::{State, generate_state_id},
+    state::State,
     view::{View, ViewExt},
     views::{
         BackgroundRenderObject, Button, Frame, HStack, Rectangle, RectangleRenderObject, Slider,
@@ -37,7 +37,7 @@ fn bounds<R: RenderObject + 'static>(root: &dyn Element) -> Vec<Rect> {
 }
 
 fn slider() -> Slider {
-    Slider::new(State::new(generate_state_id(), 0.8))
+    Slider::new(State::new(0.8))
 }
 
 fn assert_centers(root: &mut dyn Element, expected_height: Option<f32>) {

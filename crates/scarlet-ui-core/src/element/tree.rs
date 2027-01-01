@@ -929,13 +929,13 @@ mod text_input_tests {
     use super::*;
     use crate::element::LayoutConstraints;
     use crate::event::{Event, EventDispatcher, MouseEvent, ScrollSource, WheelPhase};
-    use crate::state::{State, generate_state_id};
+    use crate::state::State;
     use crate::view::{View, ViewExt};
     use crate::views::{ScrollView, TextField};
 
     #[test]
     fn input_bounds_respect_scroll_clip_without_clipping_caret_or_losing_identity() {
-        let text = State::new(generate_state_id(), "long text beyond viewport ".repeat(8));
+        let text = State::new("long text beyond viewport ".repeat(8));
         let root = ScrollView::new(
             TextField::new(text.clone())
                 .autofocus(true)

@@ -1319,7 +1319,7 @@ mod tests {
         for available in [324.0, 428.0, 168.0] {
             let select = Select::new(
                 alloc::vec![String::from("Regular")],
-                State::new(crate::state::generate_state_id(), 0),
+                State::new(0),
             );
             let remaining = available - 150.0 - 18.0;
             let mut row = HStack::new((

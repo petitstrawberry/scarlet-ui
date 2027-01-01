@@ -233,22 +233,17 @@ fn access<T, R>(
 }
 
 impl<T> State<T> {
-    /// Create a new State with a specific ID and initial value
-    ///
-    /// This is the primary constructor for State, allowing explicit
-    /// specification of both the ID and the initial value.
+    /// Create a new State with an initial value and an id of its own.
     ///
     /// # Example
-    /// ```no_run
-    /// use scarlet_ui_core::{State, StateId};
-    ///
-    /// let state = State::new(StateId::new(1), 42);
     /// ```
-    pub fn new(id: StateId, value: T) -> Self {
-        Self {
-            id,
-            inner: Storage::Own(Arc::new(StateInner::new(value))),
-        }
+    /// use scarlet_ui_core::State;
+    ///
+    /// let state = State::new(42);
+    /// assert_eq!(state.get(), 42);
+    /// ```
+    pub fn new(value: T) -> Self {
+        Self::with_id(generate_state_id(), value)
     }
 
     /// Create a state with an id of your choice, for tests and tools that look
@@ -261,7 +256,10 @@ impl<T> State<T> {
     /// assert_eq!(state.id(), StateId::new(1));
     /// ```
     pub fn with_id(id: StateId, value: T) -> Self {
-        Self::new(id, value)
+        Self {
+            id,
+            inner: Storage::Own(Arc::new(StateInner::new(value))),
+        }
     }
 
     /// Get the State's unique ID
@@ -378,10 +376,7 @@ impl<T: Default> State<T> {
     /// assert_eq!(counter.get(), 0);
     /// ```
     pub fn initial(id: StateId) -> Self {
-        Self {
-            id,
-            inner: Storage::Own(Arc::new(StateInner::new(T::default()))),
-        }
+        Self::with_id(id, T::default())
     }
 }
 
@@ -396,7 +391,7 @@ impl<T: Default> State<T> {
 /// ```
 impl<T: Default> Default for State<T> {
     fn default() -> Self {
-        Self::with_id(generate_state_id(), T::default())
+        Self::new(T::default())
     }
 }
 
@@ -427,7 +422,7 @@ mod tests {
             }
         }
         let clones = Arc::new(AtomicUsize::new(0));
-        let state = State::new(generate_state_id(), alloc::vec![Item(clones.clone())]);
+        let state = State::new(alloc::vec![Item(clones.clone())]);
         assert_eq!(state.len(), 1);
         assert!(!state.is_empty());
         state.update(|items| items.clear());

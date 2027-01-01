@@ -1485,7 +1485,7 @@ mod tests {
         use crate::pipeline::RenderingPipeline;
         use crate::views::Window;
 
-        let text = State::new(crate::state::generate_state_id(), String::from("before"));
+        let text = State::new(String::from("before"));
         let updated = text.clone();
         let view = Text::from_state(text.clone())
             .frame(320.0, 240.0)
@@ -1584,7 +1584,7 @@ mod tests {
         use crate::pipeline::RenderingPipeline;
         use crate::views::TextField;
 
-        let text = State::new(crate::state::generate_state_id(), "address".into());
+        let text = State::new("address".into());
         let phases = Rc::new(core::cell::RefCell::new(Vec::new()));
         let bubble_phases = phases.clone();
         let inner_phases = phases.clone();
@@ -1652,7 +1652,7 @@ mod tests {
         use crate::pipeline::RenderingPipeline;
         use crate::views::TextField;
 
-        let text = State::new(crate::state::generate_state_id(), String::new());
+        let text = State::new(String::new());
         let phases = Rc::new(core::cell::RefCell::new(Vec::new()));
         let inner_phases = phases.clone();
         let outer_phases = phases.clone();
@@ -1957,7 +1957,7 @@ mod tests {
         use crate::event::{EventDispatcher, KeyCode, KeyModifiers};
         let events = Rc::new(core::cell::RefCell::new(Vec::new()));
         let recorded = Rc::clone(&events);
-        let focused = State::new(crate::state::generate_state_id(), true);
+        let focused = State::new(true);
         let view = Text::new("embedded editor")
             .on_event(move |event| {
                 recorded.borrow_mut().push(format!("{event:?}"));
@@ -2001,10 +2001,8 @@ mod tests {
 
     #[test]
     fn embedded_text_input_state_tracks_focus_and_editor_updates() {
-        let focused = State::new(crate::state::generate_state_id(), true);
-        let input = State::new(
-            crate::state::generate_state_id(),
-            Some(TextInputElementState {
+        let focused = State::new(true);
+        let input = State::new(Some(TextInputElementState {
                 editor_id: None,
                 input_rect: crate::geometry::Rect::new(
                     crate::geometry::Point::ZERO,
@@ -2018,8 +2016,7 @@ mod tests {
                 surrounding_text: "日本語".into(),
                 cursor_byte: 9,
                 anchor_byte: 0,
-            }),
-        );
+            }));
         let mut element = Text::new("editor")
             .focusable(focused.clone())
             .text_input(input.clone())

@@ -5,7 +5,7 @@ use crate::accessibility::{
 use crate::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent};
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::ViewExt;
 use crate::views::{Text, TextRenderObject, VStack, Window};
 use core::cell::RefCell;
@@ -522,7 +522,7 @@ impl View for Changing {
 
 #[test]
 fn changed_text_moves_its_links_and_keeps_what_did_not_change() {
-    let state = State::new(generate_state_id(), String::from("a [one](1)"));
+    let state = State::new(String::from("a [one](1)"));
     let log = Log::default();
     let mut host = Host::new(Changing(state.clone(), log.clone()));
     host.key(KeyCode::Tab);

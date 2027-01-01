@@ -4,6 +4,11 @@ A `State` owns a value. A `Binding` gives a view a value that something else
 owns, and lets it change that value. The environment gives a value to everything
 inside a view, without passing it from one to the next.
 
+`State::new(value)` gives the state an id of its own. `#[derive(View)]` only
+implements `View`; write the component's `Default` or constructor and create
+its states with `State::new`. For a chosen id, for example in a test, use
+`State::with_id(id, value)`.
+
 ## Bindings
 
 Every control accepts a `State` or a `Binding`. Bind a field to edit it where it
@@ -18,10 +23,7 @@ struct Settings {
     volume: f32,
 }
 
-let settings = State::new(
-    StateId::new(1),
-    Settings { sound: true, volume: 0.5 },
-);
+let settings = State::new(Settings { sound: true, volume: 0.5 });
 let form = VStack::new((
     Toggle::new(settings.bind(|settings| &mut settings.sound)),
     Slider::new(settings.bind(|settings| &mut settings.volume)),

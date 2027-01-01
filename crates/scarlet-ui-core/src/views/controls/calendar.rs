@@ -13,7 +13,7 @@ use crate::element::{Element, LayoutConstraints, RenderElement};
 use crate::event::KeyCode;
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
-use crate::state::{Binding, Listenable, State, generate_state_id};
+use crate::state::{Binding, Listenable, State};
 use crate::view::{View, ViewExt};
 use crate::views::style;
 use alloc::boxed::Box;
@@ -439,7 +439,7 @@ impl Control for CalendarControl {
 /// ```rust
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let due = State::new(StateId::new(1), Date::new(2028, 2, 29).unwrap());
+/// let due = State::new(Date::new(2028, 2, 29).unwrap());
 /// let view = DatePicker::new(due).format(CalendarFormat::japanese());
 /// ```
 #[derive(Clone)]
@@ -454,7 +454,7 @@ impl DatePicker {
         Self {
             options: Options::new(date.into()),
             label: String::new(),
-            is_open: State::new(generate_state_id(), false),
+            is_open: State::new(false),
         }
     }
 

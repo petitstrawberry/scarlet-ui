@@ -80,10 +80,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     }
                     button.create_element()
                 } else {
-                    let mut field = TextField::new(State::new(
-                        scarlet_ui_core::generate_state_id(),
-                        String::from("Project Atlas"),
-                    ))
+                    let mut field = TextField::new(State::new(String::from("Project Atlas")))
                     .text_color(palette.text_primary());
                     if group == 2 {
                         field = field.material(GlassMaterial::new(

@@ -1584,7 +1584,7 @@ mod tests {
                 "Retained",
                 ListView::new(
                     items,
-                    State::new(crate::generate_state_id(), None),
+                    State::new(None),
                     20.,
                     |_, id, _| {
                         Rectangle::new()
@@ -1653,7 +1653,7 @@ mod tests {
 
     #[test]
     fn composite_and_virtualization_reuse_recordings_and_match_direct_pixels() {
-        let items = State::new(crate::generate_state_id(), (0..100).collect());
+        let items = State::new((0..100).collect());
         let (mut retained, pixels, lists) = pipeline(items.clone(), true);
         let (mut direct, expected, _) = pipeline(items, false);
         let original = lists.borrow().clone();
@@ -1673,7 +1673,7 @@ mod tests {
     }
     #[test]
     fn content_update_scroll_and_shrink_are_committed_together() {
-        let items = State::new(crate::generate_state_id(), (0..100).collect());
+        let items = State::new((0..100).collect());
         let (mut retained, pixels, _) = pipeline(items.clone(), true);
         let (mut direct, expected, _) = pipeline(items.clone(), false);
         wheel(&mut retained, -400.0);
@@ -1987,7 +1987,7 @@ mod tests {
 
     #[test]
     fn offscreen_content_commit_is_not_lost_on_an_idle_frame() {
-        let content = State::new(crate::generate_state_id(), "AAA".to_string());
+        let content = State::new("AAA".to_string());
         let mut pipelines = Vec::new();
         for retained in [true, false] {
             let pixels = Rc::new(RefCell::new(Buffer::new(Size::new(200., 100.))));

@@ -11,7 +11,7 @@ use crate::element::{
 use crate::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
-use crate::state::{InvalidationKind, Listenable, State, generate_state_id};
+use crate::state::{InvalidationKind, Listenable, State};
 use crate::view::{View, ViewExt};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -85,7 +85,7 @@ impl<V: View + Clone + 'static> SelectionKeys<V> {
         activate: Option<Rc<dyn Fn(usize)>>,
         layout: impl Fn(Size) -> Layout + 'static,
     ) -> Self {
-        let focused = State::new(generate_state_id(), false);
+        let focused = State::new(false);
         Self {
             scroll,
             selected,

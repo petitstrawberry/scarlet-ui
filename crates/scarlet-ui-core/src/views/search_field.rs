@@ -11,7 +11,7 @@ use core::any::Any;
 /// ```rust
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let query = State::new(StateId::new(1), String::new());
+/// let query = State::new(String::new());
 /// let view = SearchField::new(query).placeholder("Search songs");
 /// ```
 ///

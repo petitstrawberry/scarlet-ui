@@ -3,7 +3,7 @@ use crate::event::{Event, MouseEvent, ScrollSource, WheelPhase};
 use crate::geometry::Size;
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::{View, ViewExt};
 use crate::views::{
     GridView, LazyVStack, ListView, Rectangle, ScrollView, Table, TableColumn, VStack, Window,
@@ -18,7 +18,7 @@ const ROW: f32 = 20.0;
 const GREEN: u32 = 0xff00_ff00;
 
 fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn row(item: usize) -> impl View + Clone + use<> {

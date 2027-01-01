@@ -6,7 +6,7 @@ use core::time::Duration;
 use scarlet_ui::{
     element::{ComponentElement, Element},
     prelude::*,
-    state::{Listenable, generate_state_id},
+    state::Listenable,
     views::containers::ViewTuple,
 };
 use scarlet_ui_macros::View;
@@ -152,7 +152,7 @@ pub(crate) struct LayoutLab {
 impl Default for LayoutLab {
     fn default() -> Self {
         Self {
-            state: State::new(generate_state_id(), Model::default()),
+            state: State::new(Model::default()),
             width: 960.0,
             code: CodeBrowser::default(),
         }

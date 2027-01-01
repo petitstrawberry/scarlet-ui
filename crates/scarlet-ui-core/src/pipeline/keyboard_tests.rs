@@ -1,6 +1,6 @@
 use super::*;
 use crate::event::{KeyCode, KeyModifiers, Shortcut};
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::{View, ViewExt};
 use crate::views::{Button, ScrollView, Text, TextField, Toggle, VStack, Window};
 use alloc::string::String;
@@ -8,7 +8,7 @@ use alloc::sync::Arc;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn window(view: impl View + Clone + 'static) -> RenderingPipeline {

@@ -88,7 +88,7 @@ impl PreferenceKey for PageTitle {
     }
 }
 
-let title = State::new(StateId::new(1), String::new());
+let title = State::new(String::new());
 let page = Text::new("Dear reader").preference::<PageTitle>(String::from("Letter"));
 let window = VStack::new((Text::from_state(title.clone()), page))
     .on_preference_change::<PageTitle>(move |new| title.set(new.clone()));

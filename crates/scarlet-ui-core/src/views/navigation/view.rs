@@ -26,7 +26,7 @@ fn navigation_selected_state(key: usize) -> State<usize> {
         return state.clone();
     }
 
-    let state = State::new(crate::state::generate_state_id(), 0);
+    let state = State::new(0);
     registry.insert(key, state.clone());
     state
 }
@@ -166,7 +166,7 @@ impl NavigationPresentation {
 /// };
 ///
 /// // With state preservation
-/// let home_state = State::new(StateId::new(1), 0_u32);
+/// let home_state = State::new(0_u32);
 /// let nav = navigation! {
 ///     NavigationLink::new("Home", move || Text::new(format!("Count: {}", home_state.get()))),
 /// };
@@ -228,11 +228,11 @@ where
     /// ));
     /// ```
     pub fn new(links: T) -> Self {
-        let state_id = crate::state::generate_state_id();
+        let _state_id = crate::state::generate_state_id();
 
         Self {
             links,
-            selected_index: State::new(state_id, 0),
+            selected_index: State::new(0),
             sidebar_width: 200.0,
             sidebar_style: NavigationSidebarStyle::default(),
             floating_bar_bottom_overlap: 0.0,

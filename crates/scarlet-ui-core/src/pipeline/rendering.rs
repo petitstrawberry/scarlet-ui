@@ -4432,7 +4432,7 @@ mod tests {
         Event, KeyCode, KeyEvent, MouseButton, MouseEvent, ScrollSource, TouchChange, TouchFrame,
         TouchPhase, WheelPhase,
     };
-    use crate::state::{State, StateId};
+    use crate::state::State;
     use crate::testing::alloc_counter::{
         allocation_snapshot, measure_allocations, reset_allocation_counts,
     };
@@ -4524,11 +4524,8 @@ mod tests {
             saw_primitives: saw_primitives.clone(),
         }));
         let grid = GridView::new(
-            State::new(
-                crate::state::generate_state_id(),
-                (0usize..1000).collect::<Vec<_>>(),
-            ),
-            State::new(crate::state::generate_state_id(), None),
+            State::new((0usize..1000).collect::<Vec<_>>()),
+            State::new(None),
             4,
             100.0,
             |_, item, _| {
@@ -4633,7 +4630,7 @@ mod tests {
 
     #[test]
     fn slider_claims_horizontal_touch_drag_but_leaves_vertical_scroll_to_parent() {
-        let value = State::new(crate::state::generate_state_id(), 0.2_f32);
+        let value = State::new(0.2_f32);
         let slider = Slider::new(value.clone());
         let dragging = slider.get_dragging().clone();
         let mut pipeline = RenderingPipeline::new();
@@ -4684,7 +4681,7 @@ mod tests {
 
     #[test]
     fn motion_bursts_reuse_collapsed_popup_geometry_and_refresh_after_opening() {
-        let selected = State::new(crate::state::generate_state_id(), 0);
+        let selected = State::new(0);
         let select = Select::new(
             vec![String::from("First"), String::from("Second")],
             selected,
@@ -4714,7 +4711,7 @@ mod tests {
 
     #[test]
     fn touch_toggles_and_selects_only_after_a_tap() {
-        let is_on = State::new(crate::state::generate_state_id(), false);
+        let is_on = State::new(false);
         let mut toggle_pipeline = RenderingPipeline::new();
         toggle_pipeline.set_root(Toggle::new(is_on.clone()).create_element());
         toggle_pipeline.layout_initial();
@@ -4731,7 +4728,7 @@ mod tests {
         toggle_pipeline.handle_event(&touch_frame(5, 2, TouchPhase::Up, 10.0, 10.0));
         assert!(is_on.get());
 
-        let selected = State::new(crate::state::generate_state_id(), 0);
+        let selected = State::new(0);
         let row_height = 32.0;
         let select = Select::new(
             alloc::vec![String::from("First"), String::from("Second")],
@@ -4813,7 +4810,7 @@ mod tests {
         // CPU pictures, legacy buffers, direct commands, and retained command lists.
         for mode in 0..4 {
             let legacy = mode == 1;
-            let selected = State::new(crate::state::generate_state_id(), 1);
+            let selected = State::new(1);
             let select = Select::new(
                 alloc::vec![
                     String::from("Compact"),
@@ -5285,7 +5282,7 @@ mod tests {
     #[test]
     fn dense_mixed_self_damage_matches_individual_paths_with_clipping() {
         let colors = (0..MAX_PARTIAL_PAINT_IDS + 8)
-            .map(|_| State::new(crate::state::generate_state_id(), crate::color::Color::RED))
+            .map(|_| State::new(crate::color::Color::RED))
             .collect();
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_root(
@@ -5363,7 +5360,7 @@ mod tests {
     fn dense_paint_changes_rebuild_cached_boundaries_and_match_a_fresh_frame() {
         use crate::color::Color;
         let colors: Vec<_> = (0..MAX_PARTIAL_PAINT_IDS + 8)
-            .map(|_| State::new(crate::state::generate_state_id(), Color::RED))
+            .map(|_| State::new(Color::RED))
             .collect();
         let make_pipeline = || {
             let mut pipeline = RenderingPipeline::new();
@@ -5543,10 +5540,7 @@ mod tests {
 
     #[test]
     fn paint_only_reconciliation_does_not_damage_full_ancestor() {
-        let color = State::new(
-            crate::state::generate_state_id(),
-            crate::color::Color::rgb(220, 40, 40),
-        );
+        let color = State::new(crate::color::Color::rgb(220, 40, 40));
         let root = PaintOnlyComponentHarness {
             color: color.clone(),
         }
@@ -5578,7 +5572,7 @@ mod tests {
     fn backdrop_material_reads_preceding_scene_and_bypasses_picture_cache() {
         use crate::color::Color;
         use crate::views::{GlassMaterial, Spacer, Surface, ZStack};
-        let color = State::new(crate::state::generate_state_id(), Color::rgb(220, 40, 40));
+        let color = State::new(Color::rgb(220, 40, 40));
         let glass = Surface::section(Spacer::new().frame(40.0, 80.0))
             .material(GlassMaterial::new(9.0, Color::WHITE.with_opacity(0.5)))
             .corner_radius(10.0);
@@ -5852,7 +5846,7 @@ mod tests {
 
     #[test]
     fn button_release_outside_capture_cancels_click() {
-        let clicked = State::new(crate::state::generate_state_id(), false);
+        let clicked = State::new(false);
         let clicked_callback = clicked.clone();
         let button = Button::new("Task")
             .on_click(move || clicked_callback.set(true))
@@ -5976,7 +5970,7 @@ mod tests {
 
     #[test]
     fn cancelled_pointer_does_not_open_or_change_select() {
-        let selected_index = State::new(crate::state::generate_state_id(), 0);
+        let selected_index = State::new(0);
         let change_count = Rc::new(Cell::new(0));
         let change_count_for_select = change_count.clone();
         let select = Select::new(
@@ -6252,10 +6246,7 @@ mod tests {
 
     #[test]
     fn shadowed_window_reuses_backdrop_for_descendant_paint() {
-        let color = State::new(
-            crate::state::generate_state_id(),
-            crate::color::Color::rgb(220, 40, 40),
-        );
+        let color = State::new(crate::color::Color::rgb(220, 40, 40));
         let content = PaintOnlyComponentHarness {
             color: color.clone(),
         }
@@ -6704,7 +6695,7 @@ mod tests {
 
     #[test]
     fn window_component_replacement_relayouts_new_grid_content() {
-        let show_grid = State::new(StateId::new(24_001), false);
+        let show_grid = State::new(false);
         let page_state = show_grid.clone();
         let colors = [
             crate::color::Color::rgb(220, 40, 40),
@@ -6722,8 +6713,8 @@ mod tests {
             "Files",
             NavigationView::new((NavigationLink::new("Files", move || {
                 if page_state.get() {
-                    let items = State::new(StateId::new(24_002), (0usize..10).collect());
-                    let selected = State::new(StateId::new(24_003), None);
+                    let items = State::new((0usize..10).collect());
+                    let selected = State::new(None);
                     Either::B(
                         GridView::new(items, selected, 5, 120.0, move |index, _, _| {
                             Rectangle::new()
@@ -7284,7 +7275,7 @@ mod tests {
 
     #[test]
     fn stateful_leaf_inside_scroll_repaints_without_unrelated_input() {
-        let is_on = State::new(crate::state::generate_state_id(), false);
+        let is_on = State::new(false);
         let mut pipeline = RenderingPipeline::new();
         let root = ScrollView::new(Toggle::new(is_on.clone()))
             .content_size(100.0, 100.0)
@@ -7310,12 +7301,9 @@ mod tests {
 
     #[test]
     fn launcher_style_keyboard_routing_focuses_and_edits_text_field() {
-        let query = State::new(
-            crate::state::generate_state_id(),
-            alloc::string::String::new(),
-        );
-        let focus_requested = State::new(crate::state::generate_state_id(), false);
-        let selection_moves = State::new(crate::state::generate_state_id(), 0usize);
+        let query = State::new(alloc::string::String::new());
+        let focus_requested = State::new(false);
+        let selection_moves = State::new(0usize);
         let harness = LauncherInputHarness {
             query: query.clone(),
             focus_requested: focus_requested.clone(),
@@ -7386,7 +7374,7 @@ mod tests {
 
     #[test]
     fn stateful_leaf_on_lazily_selected_navigation_page_schedules_a_frame() {
-        let is_on = State::new(crate::state::generate_state_id(), false);
+        let is_on = State::new(false);
         let controls_state = is_on.clone();
         let root = NavigationView::new((
             NavigationLink::new("Overview", || Text::new("overview")),

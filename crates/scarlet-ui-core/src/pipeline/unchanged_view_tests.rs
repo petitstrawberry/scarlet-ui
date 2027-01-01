@@ -3,7 +3,7 @@ use super::*;
 use crate::element::ComponentElement;
 use crate::environment::EnvironmentKey;
 use crate::geometry::Size;
-use crate::state::{Binding, Listenable, State, generate_state_id};
+use crate::state::{Binding, Listenable, State};
 use crate::view::{View, ViewExt};
 use crate::views::{ScrollView, Text, TextRenderObject, VStack};
 use alloc::rc::Rc;
@@ -107,7 +107,7 @@ impl View for Around {
 }
 
 fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn mount(view: impl View + Clone + 'static) -> RenderingPipeline {

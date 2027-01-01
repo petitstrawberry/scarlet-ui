@@ -1345,7 +1345,7 @@ mod dense_update_tests {
     #[test]
     fn queued_descendant_policy_is_used_on_first_update_in_sparse_and_dense_builds() {
         use crate::animation::{Animation, Transaction, with_animation, with_transaction};
-        use crate::state::generate_state_id;
+        
         use core::time::Duration;
 
         let parent_animation = Animation::linear(Duration::from_millis(400));
@@ -1372,15 +1372,15 @@ mod dense_update_tests {
                     for local in [None, Some(local_animation)] {
                         for policy in policies {
                             let child = AnimatedChild {
-                                expanded: State::new(generate_state_id(), false),
+                                expanded: State::new(false),
                                 key: 1usize.into(),
                                 local_animation: local,
                             };
                             let parent = AnimatedParent {
-                                changed: State::new(generate_state_id(), false),
+                                changed: State::new(false),
                                 child: child.clone(),
                                 sibling: AnimatedChild {
-                                    expanded: State::new(generate_state_id(), false),
+                                    expanded: State::new(false),
                                     key: 2usize.into(),
                                     local_animation: None,
                                 },

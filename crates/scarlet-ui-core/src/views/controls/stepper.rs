@@ -114,7 +114,7 @@ fractions!(f32, libm::floorf, libm::ceilf; f64, libm::floor, libm::ceil);
 /// ```rust
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let copies = State::new(StateId::new(1), 1);
+/// let copies = State::new(1);
 /// let view = Stepper::new(copies)
 ///     .range(1..=99)
 ///     .label(|copies| format!("Copies: {copies}"));

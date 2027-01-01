@@ -1,5 +1,5 @@
 use super::*;
-use crate::{renderer::PaintCommand, state::generate_state_id};
+use crate::renderer::PaintCommand;
 
 #[test]
 fn adjacent_backgrounds_preserve_fractional_scale_glyph_edges() {
@@ -43,7 +43,7 @@ fn retained_grid_paint_preserves_explicit_fonts_for_plain_and_bold_cells() {
     let mut bold = grid.cell(1, 0).unwrap();
     bold.bold = true;
     grid.set_cell(1, 0, bold);
-    let view = TextGrid::new(State::new(generate_state_id(), grid.clone()))
+    let view = TextGrid::new(State::new(grid.clone()))
         .cell_size(10.0, 20.0)
         .font_size(14.0)
         .cursor_color(Color::WHITE)

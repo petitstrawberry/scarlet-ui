@@ -56,7 +56,7 @@ fn tab_view(selected: usize, bottom: bool) -> TabView {
         TabItem::new("Editor", || scarlet_ui_core::vstack! {
             Text::new("Region Inspector").font_size(13.0), ProgressView::new(0.52).frame(220.0,18.0),
         }.spacing(10.0).padding(12.0)),
-    ], State::new(scarlet_ui_core::generate_state_id(), selected))
+    ], State::new(selected))
         .tab_bar_placement(if bottom {TabBarPlacement::Bottom} else {TabBarPlacement::Top})
 }
 fn tab(selected: usize, bottom: bool) -> Box<dyn Element> {

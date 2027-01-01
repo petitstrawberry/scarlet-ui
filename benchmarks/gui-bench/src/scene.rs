@@ -112,10 +112,10 @@ impl Document {
         Self {
             ticks: Rc::new(
                 (0..spec.nodes)
-                    .map(|_| State::new(scarlet_ui::generate_state_id(), 0))
+                    .map(|_| State::new(0))
                     .collect(),
             ),
-            reduced: State::new(scarlet_ui::generate_state_id(), false),
+            reduced: State::new(false),
             spec: Rc::new(spec),
         }
     }

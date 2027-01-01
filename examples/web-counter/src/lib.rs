@@ -97,7 +97,7 @@ async fn start_on(canvas_id: &str, compact: bool) -> std::result::Result<(), JsV
     let app = scarlet_ui::run_web_with_options(
         canvas,
         Counter {
-            count: State::new(StateId::new(1), 0),
+            count: State::new(0),
             compact,
         },
         scarlet_ui::WebOptions {

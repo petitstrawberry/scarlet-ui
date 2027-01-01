@@ -4340,7 +4340,7 @@ mod control_state_tests {
         Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase,
         TouchGesture,
     };
-    use crate::state::{State, generate_state_id};
+    use crate::state::State;
     use crate::views::{Button, ButtonRenderObject, Select, SelectRenderObject, TextField};
     use alloc::{rc::Rc, string::String, vec};
     use core::cell::Cell;
@@ -4489,7 +4489,7 @@ mod control_state_tests {
 
     #[test]
     fn select_focus_is_separate_from_expansion_and_keyboard_repeat_does_not_commit() {
-        let selected = State::new(generate_state_id(), 0);
+        let selected = State::new(0);
         let select = Select::new(
             vec![String::from("One"), String::from("Two")],
             selected.clone(),
@@ -4527,7 +4527,7 @@ mod control_state_tests {
 
     #[test]
     fn select_menu_pointer_hover_and_selection_use_overlay_bounds() {
-        let selected = State::new(generate_state_id(), 0);
+        let selected = State::new(0);
         let changes = Rc::new(Cell::new(0));
         let captured = changes.clone();
         let select = Select::new(
@@ -4614,7 +4614,7 @@ mod control_state_tests {
     fn select_pointer_cancel_and_disabled_capture_cannot_open_menu() {
         let select = Select::new(
             vec![String::from("One")],
-            State::new(generate_state_id(), 0),
+            State::new(0),
         );
         let mut element = select.create_element();
         send(element.as_mut(), mouse(true));
@@ -4649,7 +4649,7 @@ mod control_state_tests {
 
     #[test]
     fn disabled_select_and_text_field_reject_focus_and_input() {
-        let selected = State::new(generate_state_id(), 0);
+        let selected = State::new(0);
         let select = Select::new(
             vec![String::from("One"), String::from("Two")],
             selected.clone(),
@@ -4661,7 +4661,7 @@ mod control_state_tests {
         assert!(!send(element.as_mut(), mouse(false)));
         assert!(!send(element.as_mut(), key(KeyCode::Down, true)));
         assert!(!select.expanded().get());
-        let text = State::new(generate_state_id(), String::from("Original"));
+        let text = State::new(String::from("Original"));
         let field = TextField::new(text.clone());
         let mut element = field.create_element();
         send(element.as_mut(), Event::Focus(FocusEvent::Gained));
@@ -4804,7 +4804,7 @@ mod viewport_tests {
     fn bound_vertical_reveal_moves_retained_content_without_relayout() {
         let visible = Arc::new(Mutex::new(Vec::new()));
         let layouts = Arc::new(AtomicUsize::new(0));
-        let range = crate::state::State::new(crate::state::generate_state_id(), None);
+        let range = crate::state::State::new(None);
         let body = Body {
             visible: visible.clone(),
             layouts: layouts.clone(),

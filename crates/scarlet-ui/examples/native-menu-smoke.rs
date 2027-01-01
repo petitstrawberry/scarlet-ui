@@ -178,20 +178,20 @@ impl Application for Probe {
 
 fn main() {
     let mut probe = Probe {
-        close_requests: State::new(StateId::new(8107), 0),
-        allow_close: State::new(StateId::new(8108), false),
+        close_requests: State::new(0),
+        allow_close: State::new(false),
         counts: [
-            State::new(StateId::new(8100), 0),
-            State::new(StateId::new(8101), 0),
+            State::new(0),
+            State::new(0),
         ],
         keyboard_actions: [
-            State::new(StateId::new(8102), 0),
-            State::new(StateId::new(8103), 0),
+            State::new(0),
+            State::new(0),
         ],
-        enabled: State::new(StateId::new(8104), true),
+        enabled: State::new(true),
         text: [
-            State::new(StateId::new(8105), String::new()),
-            State::new(StateId::new(8106), String::new()),
+            State::new(String::new()),
+            State::new(String::new()),
         ],
     };
     probe.run().unwrap();

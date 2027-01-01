@@ -25,8 +25,8 @@ use core::time::Duration;
 /// ```rust
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let from = State::new(StateId::new(1), 20.0);
-/// let to = State::new(StateId::new(2), 80.0);
+/// let from = State::new(20.0);
+/// let to = State::new(80.0);
 /// let view = RangeSlider::new(from, to)
 ///     .range(0.0..=200.0)
 ///     .step(5.0)

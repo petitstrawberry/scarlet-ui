@@ -49,7 +49,7 @@ use core::time::Duration;
 ///     }
 /// }
 ///
-/// let lamp = State::new(StateId::new(1), true);
+/// let lamp = State::new(true);
 /// let view = Toggle::new(lamp).toggle_style(Block);
 /// # view.create_element();
 /// ```

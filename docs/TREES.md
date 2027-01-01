@@ -14,9 +14,9 @@ struct Place {
     is_folder: bool,
 }
 
-let places: State<Vec<Place>> = State::new(StateId::new(1), read_folder("/"));
-let expanded = State::new(StateId::new(2), BTreeSet::new());
-let selected = State::new(StateId::new(3), None);
+let places: State<Vec<Place>> = State::new(read_folder("/"));
+let expanded = State::new(BTreeSet::new());
+let selected = State::new(None);
 
 let tree = TreeView::new(
     places,

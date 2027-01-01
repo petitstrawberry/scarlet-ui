@@ -22,7 +22,7 @@ use core::any::{Any, TypeId};
 /// use scarlet_ui_core::generate_state_id;
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let level = State::new(generate_state_id(), 0.4_f32);
+/// let level = State::new(0.4_f32);
 /// let gauge = {
 ///     let shown = level.clone();
 ///     Drawing::new(move |ctx, size| {

@@ -2238,7 +2238,7 @@ fn default_scrollbar_opacity() -> f32 {
 mod tests {
     use super::*;
     use crate::event::{ScrollSource, WheelPhase};
-    use crate::state::generate_state_id;
+    
     use crate::view::View;
     use crate::views::Text;
 
@@ -2898,7 +2898,7 @@ mod tests {
 
     #[test]
     fn selection_scroll_state_preserves_offset_when_new_item_is_visible() {
-        let selected = State::new(generate_state_id(), Some(4));
+        let selected = State::new(Some(4));
         let view = ScrollView::new(Text::new("content"))
             .vertical()
             .content_size(100.0, 300.0)

@@ -3,7 +3,6 @@ use crate::accessibility::{AccessibilityNode, AccessibilityRole};
 use crate::event::Event;
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
-use crate::state::generate_state_id;
 use crate::view::ViewExt;
 use crate::views::rebuilt::Rebuilt;
 use crate::views::{NumberField, SearchField, StepValue, TextView, VStack, Window};
@@ -11,7 +10,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 struct Host(RenderingPipeline);

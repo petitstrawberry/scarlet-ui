@@ -86,12 +86,9 @@ fn main() {
         return;
     }
     TypographyProbe {
-        field: State::new(StateId::new(100), MIXED.to_owned()),
-        document: State::new(
-            StateId::new(101),
-            TextDocument::from_str(&format!("{LATIN}\n{JAPANESE}\n{MIXED}\n{FALLBACK}")),
-        ),
-        selection: State::new(StateId::new(102), TextSelection::collapsed(0)),
+        field: State::new(MIXED.to_owned()),
+        document: State::new(TextDocument::from_str(&format!("{LATIN}\n{JAPANESE}\n{MIXED}\n{FALLBACK}"))),
+        selection: State::new(TextSelection::collapsed(0)),
     }
     .run()
     .unwrap();

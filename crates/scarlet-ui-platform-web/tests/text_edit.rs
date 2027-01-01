@@ -4,13 +4,13 @@ use scarlet_ui_core::{
     View,
     event::Event,
     pipeline::RenderingPipeline,
-    state::{State, generate_state_id},
+    state::State,
     views::TextField,
 };
 use text_edit::*;
 
 fn field(initial: &str) -> (RenderingPipeline, State<String>) {
-    let text = State::new(generate_state_id(), initial.to_owned());
+    let text = State::new(initial.to_owned());
     let mut pipeline = RenderingPipeline::new();
     pipeline.set_root(
         TextField::new(text.clone())
@@ -82,8 +82,8 @@ fn composition_is_preedit_until_commit_and_final_duplicate_is_harmless() {
 }
 #[test]
 fn full_autocorrection_is_atomic_and_does_not_trigger_empty_callback() {
-    let text = State::new(generate_state_id(), "teh".to_owned());
-    let empties = State::new(generate_state_id(), 0);
+    let text = State::new("teh".to_owned());
+    let empties = State::new(0);
     let count = empties.clone();
     let mut pipeline = RenderingPipeline::new();
     pipeline.set_root(

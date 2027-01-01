@@ -314,7 +314,7 @@ pub(crate) struct Playground {
 impl Default for Playground {
     fn default() -> Self {
         Self {
-            state: State::new(scarlet_ui::state::generate_state_id(), Model::default()),
+            state: State::new(Model::default()),
         }
     }
 }

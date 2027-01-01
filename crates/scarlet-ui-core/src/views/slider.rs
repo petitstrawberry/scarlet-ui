@@ -670,7 +670,7 @@ mod tests {
     #[test]
     fn keyboard_adjustment_retains_focus_and_clamps_values() {
         use crate::event::{Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, Phase};
-        let state = State::new(crate::state::generate_state_id(), 50.0);
+        let state = State::new(50.0);
         let mut element = Slider::new(state.clone())
             .min(0.0)
             .max(100.0)

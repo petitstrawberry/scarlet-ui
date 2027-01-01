@@ -19,7 +19,7 @@ use crate::event::{
 };
 use crate::geometry::{Alignment, Point, Rect, Size};
 use crate::renderer::PaintContext;
-use crate::state::{Binding, InvalidationKind, Listenable, State, generate_state_id};
+use crate::state::{Binding, InvalidationKind, Listenable, State};
 use crate::view::{View, ViewExt};
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
@@ -212,7 +212,7 @@ struct Shared<T, K> {
 }
 
 fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 impl<T, K: Ord + Clone + Send + 'static> Shared<T, K> {
@@ -345,8 +345,8 @@ impl<T, K: Ord + Clone + Send + 'static> Shared<T, K> {
 ///     size: u64,
 /// }
 ///
-/// # let files: State<Vec<File>> = State::new(StateId::new(1), Vec::new());
-/// let selected = State::new(StateId::new(2), None);
+/// # let files: State<Vec<File>> = State::new(Vec::new());
+/// let selected = State::new(None);
 /// let table = Table::new(
 ///     files,
 ///     |file: &File| file.name.clone(),

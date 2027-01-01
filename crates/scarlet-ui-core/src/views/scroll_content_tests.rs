@@ -1,7 +1,6 @@
 //! The size of scrolled content that was given no size.
 use super::*;
 use crate::pipeline::RenderingPipeline;
-use crate::state::StateId;
 use crate::view::ViewExt;
 use crate::views::{HStack, LazyVStack, Rectangle, Spacer, Text, VStack, ZStack};
 use crate::{hstack, vstack};
@@ -197,7 +196,7 @@ fn rows_added_later_can_be_scrolled_to() {
             self
         }
     }
-    let count = State::new(StateId::new(98_001), 2);
+    let count = State::new(2);
     let mut pipeline = shown(ScrollView::new(Rows(count.clone())));
     assert_eq!(content::<Rows>(&pipeline).0.height, 100.0);
     count.set(10);

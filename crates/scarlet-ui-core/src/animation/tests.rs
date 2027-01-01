@@ -1,5 +1,4 @@
 use super::*;
-use crate::generate_state_id;
 use crate::{
     element::{ComponentElement, Element},
     pipeline::RenderingPipeline,
@@ -49,7 +48,7 @@ impl View for Demo {
 }
 fn demo(implicit: bool) -> (Demo, RenderingPipeline) {
     let view = Demo {
-        expanded: State::new(generate_state_id(), false),
+        expanded: State::new(false),
         implicit,
         builds: Rc::new(Cell::new(0)),
     };

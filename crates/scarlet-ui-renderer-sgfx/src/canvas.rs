@@ -784,12 +784,9 @@ mod tests {
     #[test]
     fn frame_updates_repaint_existing_canvas_without_resetting_layout() {
         use scarlet_ui_core::renderer::PaintCommand;
-        use scarlet_ui_core::state::generate_state_id;
+        
 
-        let frames = State::new(
-            generate_state_id(),
-            Arc::new(SgfxCanvasFrame::new(1, Color::BLACK)),
-        );
+        let frames = State::new(Arc::new(SgfxCanvasFrame::new(1, Color::BLACK)));
         let view = SgfxCanvas::from_state(SgfxCanvasHandle::new(), 800.0, 600.0, frames.clone());
         assert_eq!(
             view.listenables()[0].invalidation_kind(),
@@ -818,12 +815,9 @@ mod tests {
 
     #[test]
     fn canvas_and_direct_image_revisions_have_local_damage() {
-        use scarlet_ui_core::state::generate_state_id;
+        
         let rect = Rect::from_xywh(7.25, 11.75, 80.5, 40.25);
-        let frames = State::new(
-            generate_state_id(),
-            Arc::new(SgfxCanvasFrame::new(1, Color::BLACK)),
-        );
+        let frames = State::new(Arc::new(SgfxCanvasFrame::new(1, Color::BLACK)));
         let mut element = SgfxCanvas::from_state(
             SgfxCanvasHandle::new(),
             rect.size.width,

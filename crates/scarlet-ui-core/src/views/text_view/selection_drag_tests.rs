@@ -8,7 +8,7 @@ use crate::{
 use core::time::Duration;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(crate::generate_state_id(), value)
+    State::new(value)
 }
 
 fn editor(element: &dyn Element, parent: Point) -> Option<(ElementId, Rect)> {

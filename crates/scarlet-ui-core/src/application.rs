@@ -2083,7 +2083,7 @@ mod tests {
     fn scene_window_component_routes_capture_once_before_focused_control() {
         use crate::event::{KeyCode, KeyEvent, KeyModifiers};
         let app = CaptureSceneApp {
-            text: crate::state::State::new(crate::state::generate_state_id(), "address".into()),
+            text: crate::state::State::new("address".into()),
             captures: Rc::new(Cell::new(0)),
             bubbles: Rc::new(Cell::new(0)),
         };
@@ -2163,8 +2163,8 @@ mod tests {
     #[test]
     fn scoped_scene_ignores_unrelated_updates_and_unsubscribes_on_teardown() {
         let app = ScopedSceneApp {
-            clock: crate::state::State::new(StateId::new(8101), 0),
-            content: crate::state::State::new(StateId::new(8102), 0),
+            clock: crate::state::State::new(0),
+            content: crate::state::State::new(0),
             built: Rc::new(RefCell::new(Vec::new())),
         };
         let create = |key: SceneWindowKey| {
@@ -2204,8 +2204,8 @@ mod tests {
     #[test]
     fn scoped_scene_reads_updates_between_construction_and_subscription() {
         let app = ScopedSceneApp {
-            clock: crate::state::State::new(StateId::new(8111), 0),
-            content: crate::state::State::new(StateId::new(8112), 0),
+            clock: crate::state::State::new(0),
+            content: crate::state::State::new(0),
             built: Rc::new(RefCell::new(Vec::new())),
         };
         let mut pipeline = RenderingPipeline::new();
@@ -2533,7 +2533,7 @@ mod tests {
                 self
             }
         }
-        let on = crate::state::State::new(crate::state::generate_state_id(), false);
+        let on = crate::state::State::new(false);
         let mut app = App(on.clone());
         let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe {
             quit_emitted: [true; 2],
@@ -3208,8 +3208,8 @@ mod tests {
         (
             MenuRuntimeApp {
                 documents: [
-                    crate::state::State::new(StateId::new(8201), MenuSnapshot::default()),
-                    crate::state::State::new(StateId::new(8202), MenuSnapshot::default()),
+                    crate::state::State::new(MenuSnapshot::default()),
+                    crate::state::State::new(MenuSnapshot::default()),
                 ],
                 activated,
             },
@@ -3282,7 +3282,7 @@ mod tests {
     impl IdleFixture {
         fn new() -> Self {
             let mut app = IdleApp {
-                label: crate::state::State::new(StateId::new(8301), "one".into()),
+                label: crate::state::State::new("one".into()),
                 presses: Rc::new(Cell::new(0)),
                 platform_waker: Rc::default(),
             };
@@ -3351,7 +3351,7 @@ mod tests {
         // The loop of the test gives up after some ticks.
         let rest = || {
             let mut app = IdleApp {
-                label: crate::state::State::new(StateId::new(8303), "one".into()),
+                label: crate::state::State::new("one".into()),
                 presses: Rc::new(Cell::new(0)),
                 platform_waker: Rc::default(),
             };
@@ -3454,7 +3454,7 @@ mod tests {
     fn an_owned_tick_tells_how_long_the_page_can_rest() {
         let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
         let app = IdleApp {
-            label: crate::state::State::new(StateId::new(8302), "one".into()),
+            label: crate::state::State::new("one".into()),
             presses: Rc::new(Cell::new(0)),
             platform_waker: Rc::default(),
         };

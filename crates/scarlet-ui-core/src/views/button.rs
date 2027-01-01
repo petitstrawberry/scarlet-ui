@@ -1426,14 +1426,11 @@ mod tests {
         let mut render_object = Button::new("Mode").build_render_object();
         let tablet_size = render_object.layout(LayoutConstraints::unconstrained());
         let mut other_controls = [
-            crate::TextField::new(crate::State::new(
-                crate::state::generate_state_id(),
-                String::new(),
-            ))
+            crate::TextField::new(crate::State::new(String::new()))
             .create_element(),
             crate::Select::new(
                 alloc::vec![String::from("Mode")],
-                crate::State::new(crate::state::generate_state_id(), 0usize),
+                crate::State::new(0usize),
             )
             .create_element(),
         ];

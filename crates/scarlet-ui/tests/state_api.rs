@@ -8,8 +8,16 @@ use std::sync::{
 use scarlet_ui::{Listenable, State, StateId};
 
 #[test]
-fn test_state_new_with_id_and_value() {
-    let state = State::new(StateId::new(1), 42);
+fn test_state_new_generates_ids() {
+    let first = State::new(42);
+    let second = State::new(42);
+    assert_eq!(first.get(), 42);
+    assert_ne!(first.id(), second.id());
+}
+
+#[test]
+fn test_state_with_id_and_value() {
+    let state = State::with_id(StateId::new(1), 42);
     assert_eq!(state.id(), StateId::new(1));
     assert_eq!(state.get(), 42);
 }
@@ -30,7 +38,7 @@ fn test_state_initial_with_string() {
 
 #[test]
 fn test_state_set_and_update() {
-    let state = State::new(StateId::new(4), 10);
+    let state = State::new(10);
     assert_eq!(state.get(), 10);
 
     state.set(20);
@@ -42,7 +50,7 @@ fn test_state_set_and_update() {
 
 #[test]
 fn test_state_subscriptions() {
-    let state = State::new(StateId::new(5), 0);
+    let state = State::new(0);
     let call_count = Arc::new(AtomicU32::new(0));
     let call_count_for_callback = Arc::clone(&call_count);
     let _subscription = state.subscribe_any(Arc::new(move || {

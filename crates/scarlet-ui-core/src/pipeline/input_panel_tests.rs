@@ -3,7 +3,7 @@ use crate::event::{KeyEvent, MouseEvent, ScrollSource, WheelPhase};
 use crate::geometry::Size;
 use crate::pipeline::RenderingPipeline;
 use crate::platform::WindowDecoration;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::{View, ViewExt};
 use crate::views::{
     Rectangle, ScrollView, TextField, TextSelection, TextView, TextViewScroll, VStack, Window,
@@ -45,7 +45,7 @@ fn explicit_keyboard_close_blurs_only_the_editor_and_touch_can_refocus_it() {
 }
 
 fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn mounted(content: impl View + Clone + 'static) -> RenderingPipeline {

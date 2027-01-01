@@ -4,7 +4,7 @@
 use super::*;
 use crate::event::{Event, MouseEvent, ScrollSource, WheelPhase};
 use crate::pipeline::RenderingPipeline;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::testing::alloc_counter::measure_allocations;
 use crate::view::ViewExt;
 use crate::views::rebuilt::Rebuilt;
@@ -90,7 +90,7 @@ fn rows(row: impl View + Clone) -> impl View + Clone {
 
 #[test]
 fn a_window_without_readers_is_not_looked_at() {
-    let state = State::new(generate_state_id(), 10.0_f32);
+    let state = State::new(10.0_f32);
     let content = Rebuilt::new(state.clone(), |width| {
         VStack::new((Rectangle::new().frame(width, 10.0), rows(placed())))
     });
@@ -132,7 +132,7 @@ fn only_the_way_to_readers_and_values_is_walked() {
 
 #[test]
 fn a_reader_that_is_gone_costs_nothing() {
-    let state = State::new(generate_state_id(), true);
+    let state = State::new(true);
     let content = Rebuilt::new(state.clone(), |reads| {
         let list = rows(placed());
         if reads {

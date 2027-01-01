@@ -8,7 +8,7 @@ use crate::event::{Event, MouseEvent, ScrollSource, WheelPhase};
 use crate::geometry::Rect;
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::{BackendFrame, CpuPaintRenderer, PaintBackend, PaintCommand};
-use crate::state::{Binding, State, generate_state_id};
+use crate::state::{Binding, State};
 use crate::testing::layout_probe::LayoutProbe;
 use crate::view::ViewExt;
 use crate::views::{HStack, Rectangle, ScrollView, VStack, Window};
@@ -24,7 +24,7 @@ const BLUE: Color = Color::BLUE;
 type Count = Rc<Cell<usize>>;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 /// Keeps its pixels between frames and replaces only what is damaged.

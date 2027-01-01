@@ -24,7 +24,7 @@ struct Specimen {
 }
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(scarlet_ui_core::generate_state_id(), value)
+    State::new(value)
 }
 
 fn deliver(element: &mut dyn Element, event: Event) {

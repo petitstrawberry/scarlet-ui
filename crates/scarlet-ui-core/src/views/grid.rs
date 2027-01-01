@@ -1035,7 +1035,7 @@ mod tests {
     use crate::color::Color;
     use crate::event::{Event, MouseButton, MouseEvent};
     use crate::pipeline::RenderingPipeline;
-    use crate::state::{State, StateId};
+    use crate::state::State;
     use crate::view::{View, ViewExt};
 
     #[test]
@@ -1052,8 +1052,8 @@ mod tests {
         let clones = Arc::new(AtomicUsize::new(0));
         let items = (0..20_000).map(|_| Item(clones.clone())).collect();
         let grid = GridView::new(
-            State::new(crate::state::generate_state_id(), items),
-            State::new(crate::state::generate_state_id(), Some(19_999)),
+            State::new(items),
+            State::new(Some(19_999)),
             5,
             40.,
             |_, _: Item, _| crate::views::Rectangle::new(),
@@ -1085,9 +1085,9 @@ mod tests {
                         .find_map(|child| offset(child.as_ref()))
                 })
         }
-        let selected = State::new(crate::state::generate_state_id(), Some(19));
+        let selected = State::new(Some(19));
         let grid = GridView::new(
-            State::new(crate::state::generate_state_id(), (0..100).collect()),
+            State::new((0..100).collect()),
             selected.clone(),
             5,
             40.,
@@ -1149,10 +1149,10 @@ mod tests {
                     .find_map(|child| content(child.as_ref()))
             })
         }
-        let items = State::new(crate::state::generate_state_id(), Vec::<usize>::new());
+        let items = State::new(Vec::<usize>::new());
         let grid = GridView::new(
             items.clone(),
-            State::new(crate::state::generate_state_id(), None),
+            State::new(None),
             4,
             100.,
             |_, item, _| {
@@ -1227,13 +1227,10 @@ mod tests {
                         .find_map(|child| offset(child.as_ref()))
                 })
         }
-        let items = State::new(
-            crate::state::generate_state_id(),
-            (0usize..100).collect::<Vec<_>>(),
-        );
+        let items = State::new((0usize..100).collect::<Vec<_>>());
         let grid = GridView::new(
             items.clone(),
-            State::new(crate::state::generate_state_id(), None),
+            State::new(None),
             3,
             40.,
             |_, item, _| {
@@ -1275,8 +1272,8 @@ mod tests {
 
     #[test]
     fn paints_all_columns_on_initial_layout() {
-        let items = State::new(StateId::new(20_001), vec![0usize, 1, 2, 3, 4]);
-        let selected = State::new(StateId::new(20_002), None);
+        let items = State::new(vec![0usize, 1, 2, 3, 4]);
+        let selected = State::new(None);
         let colors = [
             Color::rgb(220, 40, 40),
             Color::rgb(40, 180, 80),
@@ -1304,8 +1301,8 @@ mod tests {
 
     #[test]
     fn selected_state_rebuilds_visible_cells_inside_scroll_view() {
-        let items = State::new(crate::state::generate_state_id(), vec![0usize]);
-        let selected = State::new(crate::state::generate_state_id(), None);
+        let items = State::new(vec![0usize]);
+        let selected = State::new(None);
         let off = Color::rgb(180, 40, 40);
         let on = Color::rgb(40, 180, 80);
         let grid = GridView::new(items, selected.clone(), 1, 80.0, move |_, _, selected| {
@@ -1331,8 +1328,8 @@ mod tests {
 
     #[test]
     fn wraps_items_into_multiple_rows() {
-        let items = State::new(StateId::new(20_015), (0usize..10).collect::<Vec<_>>());
-        let selected = State::new(StateId::new(20_016), None);
+        let items = State::new((0usize..10).collect::<Vec<_>>());
+        let selected = State::new(None);
         let colors = [
             Color::rgb(220, 40, 40),
             Color::rgb(40, 180, 80),
@@ -1379,8 +1376,8 @@ mod tests {
 
     #[test]
     fn row_spacing_separates_neighboring_rows() {
-        let items = State::new(StateId::new(20_021), vec![0usize, 1]);
-        let selected = State::new(StateId::new(20_022), None);
+        let items = State::new(vec![0usize, 1]);
+        let selected = State::new(None);
         let colors = [Color::rgb(220, 40, 40), Color::rgb(40, 80, 220)];
         let grid = GridView::new(items, selected, 1, 40.0, move |index, _, _| {
             crate::views::Rectangle::new()
@@ -1405,8 +1402,8 @@ mod tests {
 
     #[test]
     fn wraps_items_into_multiple_rows_after_state_update() {
-        let items = State::new(StateId::new(20_017), Vec::<usize>::new());
-        let selected = State::new(StateId::new(20_018), None);
+        let items = State::new(Vec::<usize>::new());
+        let selected = State::new(None);
         let colors = [
             Color::rgb(220, 40, 40),
             Color::rgb(40, 180, 80),
@@ -1456,8 +1453,8 @@ mod tests {
 
     #[test]
     fn preserves_minimum_cell_width_and_wraps_on_resize() {
-        let items = State::new(StateId::new(20_019), (0usize..6).collect::<Vec<_>>());
-        let selected = State::new(StateId::new(20_020), None);
+        let items = State::new((0usize..6).collect::<Vec<_>>());
+        let selected = State::new(None);
         let colors = [
             Color::rgb(220, 40, 40),
             Color::rgb(40, 180, 80),
@@ -1503,12 +1500,9 @@ mod tests {
 
     #[test]
     fn wrapped_grid_click_targets_visual_cell_after_resize() {
-        let items = State::new(
-            crate::state::generate_state_id(),
-            (0usize..8).collect::<Vec<_>>(),
-        );
-        let selected = State::new(crate::state::generate_state_id(), None);
-        let activated = State::new(crate::state::generate_state_id(), None);
+        let items = State::new((0usize..8).collect::<Vec<_>>());
+        let selected = State::new(None);
+        let activated = State::new(None);
         let activated_for_grid = activated.clone();
         let grid = GridView::new(items, selected, 5, 120.0, move |index, _, _| {
             let activated = activated_for_grid.clone();
@@ -1562,13 +1556,10 @@ mod performance_tests {
     fn scrolling_lays_out_only_entering_grid_cells_and_resize_reflows_all_cells() {
         let calls = Rc::new(Cell::new(0));
         let layouts = calls.clone();
-        let items = State::new(
-            crate::state::generate_state_id(),
-            (0..50_000).collect::<Vec<usize>>(),
-        );
+        let items = State::new((0..50_000).collect::<Vec<usize>>());
         let grid = GridView::new(
             items,
-            State::new(crate::state::generate_state_id(), None),
+            State::new(None),
             4,
             100.,
             move |_, _, _| LayoutProbe(layouts.clone()),

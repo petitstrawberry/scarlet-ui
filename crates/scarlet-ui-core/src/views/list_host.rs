@@ -9,14 +9,14 @@ use crate::event::{
 };
 use crate::geometry::Size;
 use crate::pipeline::RenderingPipeline;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::View;
 use crate::views::Window;
 use alloc::vec;
 use alloc::vec::Vec;
 
 pub fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 pub const PLAIN: KeyModifiers = KeyModifiers {

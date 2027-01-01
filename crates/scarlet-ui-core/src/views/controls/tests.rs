@@ -5,7 +5,7 @@ use crate::environment::EnvironmentView;
 use crate::event::TouchGesture;
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::ViewExt;
 use crate::views::rebuilt::Rebuilt;
 use crate::views::{HStack, Text, VStack, Window};
@@ -16,7 +16,7 @@ const WIDTH: usize = 360;
 const HEIGHT: usize = 260;
 
 pub(in crate::views) fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 pub(in crate::views) struct Host {
@@ -266,7 +266,7 @@ fn a_stepper_keeps_to_its_range_and_steps_while_held() {
     let down = Point::new(bounds.right() - 40.0, bounds.center().y);
     host.press_at(up);
     assert_eq!(count.get(), 4, "at once");
-    let mut hold = |host: &mut Host, ms: u64| {
+    let hold = |host: &mut Host, ms: u64| {
         for _ in 0..ms / 10 {
             host.pipeline
                 .advance_interaction_animations(Duration::from_millis(10));

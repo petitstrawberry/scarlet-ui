@@ -15,8 +15,8 @@ fn list(count: usize) -> List {
 }
 
 fn list_of(count: usize, with: impl FnOnce(ListView<usize>) -> ListView<usize>) -> List {
-    let items = State::new(generate_state_id(), (0..count).collect::<Vec<_>>());
-    let selected = State::new(generate_state_id(), None);
+    let items = State::new((0..count).collect::<Vec<_>>());
+    let selected = State::new(None);
     let moves = Rc::new(RefCell::new(Vec::new()));
     let log = moves.clone();
     let view = ListView::new(items.clone(), selected.clone(), 40.0, |_, item, _| {

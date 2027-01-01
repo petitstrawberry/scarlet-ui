@@ -2,7 +2,7 @@ use crate::element::{Element, LayoutConstraints};
 use crate::event::{
     Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase,
 };
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::View;
 use crate::views::{Select, Slider, Toggle};
 use alloc::{rc::Rc, string::String, vec};
@@ -36,7 +36,7 @@ fn focus(element: &mut dyn Element) {
 
 #[test]
 fn toggle_keyboard_callback_sees_bound_state_and_can_reject_change() {
-    let value = State::new(generate_state_id(), false);
+    let value = State::new(false);
     let state = value.clone();
     let count = Rc::new(Cell::new(0));
     let calls = count.clone();
@@ -59,7 +59,7 @@ fn toggle_keyboard_callback_sees_bound_state_and_can_reject_change() {
 
 #[test]
 fn select_opens_from_keyboard_cancels_and_commits_only_changed_values() {
-    let value = State::new(generate_state_id(), 1);
+    let value = State::new(1);
     let calls = Rc::new(Cell::new(0));
     let count = calls.clone();
     let view = Select::new(
@@ -94,7 +94,7 @@ fn select_opens_from_keyboard_cancels_and_commits_only_changed_values() {
 
 #[test]
 fn slider_keys_clamp_to_range_and_keep_callback_rollback() {
-    let value = State::new(generate_state_id(), 50.0);
+    let value = State::new(50.0);
     let calls = Rc::new(Cell::new(0));
     let count = calls.clone();
     let view = Slider::new(value.clone())
@@ -127,9 +127,9 @@ fn slider_keys_clamp_to_range_and_keep_callback_rollback() {
 
 #[test]
 fn disabled_controls_reject_focus_pointer_and_keyboard_mutation() {
-    let toggle = State::new(generate_state_id(), false);
-    let select = State::new(generate_state_id(), 0);
-    let slider = State::new(generate_state_id(), 50.0);
+    let toggle = State::new(false);
+    let select = State::new(0);
+    let slider = State::new(50.0);
     let mut controls = vec![
         Toggle::new(toggle.clone()).enabled(false).create_element(),
         Select::new(
@@ -175,7 +175,7 @@ fn disabled_controls_reject_focus_pointer_and_keyboard_mutation() {
 
 #[test]
 fn select_invalid_selection_shows_placeholder_and_can_be_recovered_by_keyboard() {
-    let value = State::new(generate_state_id(), usize::MAX);
+    let value = State::new(usize::MAX);
     let mut element = Select::new(
         vec![String::from("one"), String::from("two")],
         value.clone(),
@@ -195,7 +195,7 @@ fn select_invalid_selection_shows_placeholder_and_can_be_recovered_by_keyboard()
 
 #[test]
 fn toggle_pointer_activation_requires_press_and_touch_uses_same_callback() {
-    let value = State::new(generate_state_id(), false);
+    let value = State::new(false);
     let count = Rc::new(Cell::new(0));
     let calls = count.clone();
     let mut element = Toggle::new(value.clone())
@@ -380,13 +380,13 @@ fn focused_button_paints_a_focus_ring_and_disabling_cancels_held_key() {
 
 #[test]
 fn held_activation_does_not_toggle_twice_or_commit_a_new_select_popup() {
-    let state = State::new(generate_state_id(), false);
+    let state = State::new(false);
     let mut toggle = Toggle::new(state.clone()).create_element();
     focus(toggle.as_mut());
     press(toggle.as_mut(), KeyCode::Space);
     press(toggle.as_mut(), KeyCode::Space);
     assert!(state.get());
-    let index = State::new(generate_state_id(), 0);
+    let index = State::new(0);
     let select = Select::new(
         vec![String::from("One"), String::from("Two")],
         index.clone(),
@@ -413,7 +413,7 @@ fn held_activation_does_not_toggle_twice_or_commit_a_new_select_popup() {
 
 #[test]
 fn slider_pointer_callback_rollback_updates_the_rendered_value() {
-    let value = State::new(generate_state_id(), 0.5);
+    let value = State::new(0.5);
     let state = value.clone();
     let mut element = Slider::new(value.clone())
         .on_change(move |_| state.set(0.0))
@@ -479,7 +479,7 @@ fn is_open(element: &dyn Element) -> bool {
 fn a_drag_belongs_to_one_slider_and_lasts_through_new_descriptions() {
     // The same id by mistake, and the same value on purpose.
     let id = crate::state::StateId::new(1);
-    let (value, other) = (State::new(id, 0.5), State::new(id, 0.5));
+    let (value, other) = (State::with_id(id, 0.5), State::with_id(id, 0.5));
     let mut first = Slider::new(value.clone()).create_element();
     let mut second = Slider::new(other.clone()).create_element();
     let mut third = Slider::new(value.clone()).create_element();
@@ -502,8 +502,8 @@ fn a_drag_belongs_to_one_slider_and_lasts_through_new_descriptions() {
 
 #[test]
 fn a_dragging_state_that_was_passed_in_is_followed_and_told() {
-    let value = State::new(generate_state_id(), 0.5);
-    let dragging = State::new(generate_state_id(), false);
+    let value = State::new(0.5);
+    let dragging = State::new(false);
     let describe = || Slider::new(value.clone()).dragging_state(dragging.clone());
     let mut element = describe().create_element();
     element.layout(LayoutConstraints::tight(200.0, 20.0));
@@ -521,7 +521,7 @@ fn a_dragging_state_that_was_passed_in_is_followed_and_told() {
 fn an_open_select_stays_open_only_for_its_own_selection() {
     let options = || vec![String::from("One"), String::from("Two")];
     let id = crate::state::StateId::new(1);
-    let (index, other) = (State::new(id, 0), State::new(id, 0));
+    let (index, other) = (State::with_id(id, 0), State::with_id(id, 0));
     let describe = |index: &State<usize>| Select::new(options(), index.clone());
     let mut first = describe(&index).create_element();
     let mut second = describe(&index).create_element();
@@ -558,8 +558,8 @@ fn an_open_select_stays_open_only_for_its_own_selection() {
 #[test]
 fn nothing_is_kept_of_a_slider_or_select_that_is_gone() {
     let (value, index) = (
-        State::new(generate_state_id(), 0.5),
-        State::new(generate_state_id(), 0),
+        State::new(0.5),
+        State::new(0),
     );
     let slider = Slider::new(value.clone());
     let select = Select::new(vec![String::from("One")], index.clone());
@@ -576,7 +576,7 @@ fn nothing_is_kept_of_a_slider_or_select_that_is_gone() {
 
 #[test]
 fn a_description_that_was_replaced_does_not_open_its_select_again() {
-    let index = State::new(generate_state_id(), 0);
+    let index = State::new(0);
     let describe = || Select::new(vec![String::from("One")], index.clone());
     let (wide, narrow) = (describe(), describe().width(100.0));
     let mut element = wide.create_element();
@@ -591,8 +591,8 @@ fn a_description_that_was_replaced_does_not_open_its_select_again() {
 
 #[test]
 fn a_slider_disabled_during_a_drag_tells_the_dragging_state() {
-    let value = State::new(generate_state_id(), 0.5);
-    let dragging = State::new(generate_state_id(), false);
+    let value = State::new(0.5);
+    let dragging = State::new(false);
     let describe = || Slider::new(value.clone()).dragging_state(dragging.clone());
     let mut element = describe().create_element();
     element.layout(LayoutConstraints::tight(200.0, 20.0));

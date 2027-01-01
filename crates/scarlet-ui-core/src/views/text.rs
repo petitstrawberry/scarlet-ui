@@ -793,7 +793,7 @@ impl SelectableText for TextRenderObject {
 mod tests {
     use super::*;
     use crate::renderer::{CpuPaintRenderer, PaintCommand};
-    use crate::state::{State, generate_state_id};
+    use crate::state::State;
 
     #[test]
     fn dense_label_relayout_reuses_intrinsics_and_invalidates_content_size_and_font_revision() {
@@ -1020,7 +1020,7 @@ mod tests {
 
     #[test]
     fn styled_reactive_text_keeps_content_updates_and_paint_path() {
-        let content = State::new(generate_state_id(), String::from("First"));
+        let content = State::new(String::from("First"));
         let text = Text::from_state(content.clone())
             .text_style(TextStyle::Headline)
             .tone(TextTone::Secondary);

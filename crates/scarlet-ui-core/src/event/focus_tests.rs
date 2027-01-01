@@ -3,7 +3,7 @@ use super::*;
 use crate::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::geometry::Size;
 use crate::pipeline::RenderingPipeline;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::{View, ViewExt};
 use crate::views::{
     Button, HStack, ScrollView, Select, Slider, Spacer, TabItem, TabView, TextField, TextSelection,
@@ -13,7 +13,7 @@ use alloc::{boxed::Box, rc::Rc, string::String, vec};
 use core::cell::Cell;
 
 fn state<T: Clone + Send + Sync + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn pipeline(view: impl View + Clone + 'static) -> RenderingPipeline {

@@ -25,6 +25,12 @@ use syn::{
 ///     count: State<i32>,
 /// }
 ///
+/// impl Default for CounterApp {
+///     fn default() -> Self {
+///         Self { count: State::new(0) }
+///     }
+/// }
+///
 /// impl CounterApp {
 ///     fn content(&self) -> Text {
 ///         Text::new("Counter")
@@ -37,16 +43,15 @@ use syn::{
 /// let element = app.create_element();
 /// ```
 ///
-/// This macro generates:
-/// - `impl View for CounterApp` - collects listenables and creates ComponentElement when a body is specified
-/// - `impl Default for CounterApp` - gives every State the default value and an id of its own,
-///   if every field is a State
+/// This macro generates `impl View for CounterApp`: it collects listenables and
+/// creates `ComponentElement` when a body is specified. It does not implement
+/// `Default`; write the constructor or `Default` the component needs.
 ///
 /// A component can also take values from its parent, including a `Binding` to a
 /// state that the parent owns. It rebuilds when a bound value changes:
 ///
 /// ```rust
-/// use scarlet_ui::{Binding, HStack, State, StateId, Text, Toggle, View as _};
+/// use scarlet_ui::{Binding, HStack, State, Text, Toggle, View as _};
 /// use scarlet_ui_macros::View;
 ///
 /// #[derive(View, Clone)]
@@ -62,7 +67,7 @@ use syn::{
 ///     }
 /// }
 ///
-/// let settings = State::new(StateId::new(1), (true, false));
+/// let settings = State::new((true, false));
 /// let row = SettingRow {
 ///     title: "Sound",
 ///     value: settings.bind(|settings| &mut settings.0),
@@ -75,7 +80,7 @@ use syn::{
 /// but not the component:
 ///
 /// ```rust
-/// use scarlet_ui::{HStack, State, StateId, Toggle, View as _};
+/// use scarlet_ui::{HStack, State, Toggle, View as _};
 /// use scarlet_ui_macros::View;
 ///
 /// #[derive(View, Clone)]
@@ -94,7 +99,8 @@ use syn::{
 ///     }
 /// }
 ///
-/// assert!(Switches::default().listenables().is_empty());
+/// let switches = Switches { values: State::new((false, false)) };
+/// assert!(switches.listenables().is_empty());
 /// ```
 ///
 /// The type must implement `Clone`. Reusable components select an inherent
@@ -121,6 +127,12 @@ use syn::{
 ///     count: State<i32>,
 /// }
 ///
+/// impl Default for MyApp {
+///     fn default() -> Self {
+///         Self { count: State::new(0) }
+///     }
+/// }
+///
 /// impl MyApp {
 ///     fn new() -> Self {
 ///         Self::default()
@@ -145,7 +157,7 @@ use syn::{
 /// ```rust
 /// #![no_std]
 /// # extern crate std; // Host rustdoc executable; not part of the library example.
-/// use scarlet_ui::{State, StateId, Text};
+/// use scarlet_ui::{State, Text};
 /// use scarlet_ui_macros::View;
 ///
 /// #[derive(View, Clone)]
@@ -157,7 +169,7 @@ use syn::{
 /// impl CounterApp {
 ///     pub fn new(custom_value: i32) -> Self {
 ///         Self {
-///             count: State::new(StateId::new(0), custom_value),
+///             count: State::new(custom_value),
 ///         }
 ///     }
 ///
@@ -213,8 +225,6 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
             Err(error) => return error.into_compile_error().into(),
         }
     }
-    let state_fields = extract_state_fields(fields);
-
     // Generate code to collect State and Binding fields
     let collect_state_fields: std::vec::Vec<proc_macro2::TokenStream> = listenable_fields
         .iter()
@@ -226,36 +236,7 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
         })
         .collect();
 
-    // Every value gets states of its own, with new ids
-    let default_init: std::vec::Vec<proc_macro2::TokenStream> = state_fields
-        .iter()
-        .map(|field_name| {
-            quote! {
-                #field_name: ::core::default::Default::default(),
-            }
-        })
-        .collect();
-
-    // There is no value to give to any other field.
-    let only_state_fields = !state_fields.is_empty() && state_fields.len() == fields.len();
-
-    let default_impl = if only_state_fields {
-        quote! {
-            impl core::default::Default for #name {
-                fn default() -> Self {
-                    Self {
-                        #(#default_init)*
-                    }
-                }
-            }
-        }
-    } else {
-        quote! {}
-    };
-
     let expanded = quote! {
-        #default_impl
-
         impl ::scarlet_ui::view::View for #name {
             fn create_element(&self) -> ::scarlet_ui::__private::Box<dyn ::scarlet_ui::element::Element> {
                 #create_element
@@ -466,23 +447,6 @@ fn humanize_preview_name(name: &str) -> String {
     } else {
         output
     }
-}
-
-/// Extract field names that are of type State<T> (without types)
-fn extract_state_fields(fields: &Fields) -> Punctuated<syn::Ident, syn::token::Comma> {
-    let mut state_fields = Punctuated::new();
-
-    if let Fields::Named(named_fields) = fields {
-        for field in &named_fields.named {
-            let field_name = field.ident.as_ref().unwrap();
-
-            if is_type(&field.ty, &["State"]) {
-                state_fields.push(field_name.clone());
-            }
-        }
-    }
-
-    state_fields
 }
 
 /// Check if a type has one of the names, whether or not it is written with its

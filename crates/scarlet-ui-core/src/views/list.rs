@@ -151,8 +151,8 @@ impl<T: Clone + 'static> ListView<T> {
     /// use scarlet_ui_core::prelude::*;
     ///
     /// # let id = scarlet_ui_core::generate_state_id;
-    /// let names = State::new(id(), vec!["Ada", "Alan", "Barbara", "Grace"]);
-    /// let list = ListView::new(names, State::new(id(), None), 44.0, |_, name, _| Text::new(name))
+    /// let names = State::new(vec!["Ada", "Alan", "Barbara", "Grace"]);
+    /// let list = ListView::new(names, State::new(None), 44.0, |_, name, _| Text::new(name))
     ///     .section_headers(
     ///         28.0,
     ///         |name| name.chars().next(),
@@ -577,7 +577,7 @@ mod tests {
     use crate::event::{Event, MouseEvent, Phase, ScrollSource, WheelPhase};
     use crate::geometry::Size;
     use crate::pipeline::RenderingPipeline;
-    use crate::state::{State, StateId};
+    use crate::state::State;
     use crate::view::ViewExt;
     use crate::views::list_end::WithFooter;
     use crate::views::{TabItem, TabView, Text, Window};
@@ -604,13 +604,10 @@ mod tests {
 
     #[test]
     fn shrinking_items_clamps_scroll_extent_and_offset_to_the_new_content() {
-        let items = State::new(
-            crate::state::generate_state_id(),
-            (0usize..100).collect::<Vec<_>>(),
-        );
+        let items = State::new((0usize..100).collect::<Vec<_>>());
         let list = ListView::new(
             items.clone(),
-            State::new(crate::state::generate_state_id(), None),
+            State::new(None),
             20.,
             |_, item, _| {
                 crate::views::Rectangle::new()
@@ -672,11 +669,8 @@ mod tests {
 
     #[test]
     fn floating_overlay_clearance_reveals_final_row_and_clamps_after_shrink() {
-        let items = State::new(
-            crate::state::generate_state_id(),
-            (0usize..100).collect::<Vec<_>>(),
-        );
-        let selected = State::new(crate::state::generate_state_id(), None);
+        let items = State::new((0usize..100).collect::<Vec<_>>());
+        let selected = State::new(None);
         let list = ListView::new(items.clone(), selected.clone(), 20., |_, item, _| {
             crate::views::Rectangle::new()
                 .fill(Color::rgb(item as u8, 20, 50))
@@ -740,18 +734,15 @@ mod tests {
             }
         }
         let clones = Arc::new(AtomicUsize::new(0));
-        let items = State::new(
-            crate::state::generate_state_id(),
-            (0..1000)
+        let items = State::new((0..1000)
                 .map(|index| Item {
                     index,
                     clones: clones.clone(),
                 })
-                .collect::<Vec<_>>(),
-        );
+                .collect::<Vec<_>>());
         let list = ListView::new(
             items,
-            State::new(crate::state::generate_state_id(), None),
+            State::new(None),
             20.,
             |_, item, _| Text::new(format!("Row {}", item.index)),
         );
@@ -797,8 +788,8 @@ mod tests {
 
     #[test]
     fn selected_state_repaints_visible_row_inside_scroll_view() {
-        let items = State::new(crate::state::generate_state_id(), vec![0usize]);
-        let selected = State::new(crate::state::generate_state_id(), None);
+        let items = State::new(vec![0usize]);
+        let selected = State::new(None);
         let off = Color::rgb(180, 40, 40);
         let on = Color::rgb(40, 180, 80);
         let list = ListView::new(items, selected.clone(), 80.0, move |_, _, selected| {
@@ -824,8 +815,8 @@ mod tests {
 
     #[test]
     fn stack_relayout_and_selection_preserve_visible_file_position() {
-        let items = State::new(crate::generate_state_id(), (0usize..40).collect::<Vec<_>>());
-        let selected = State::new(crate::generate_state_id(), None);
+        let items = State::new((0usize..40).collect::<Vec<_>>());
+        let selected = State::new(None);
         let window = || {
             Window::new(
                 "Files",
@@ -932,9 +923,9 @@ mod tests {
 
     #[test]
     fn state_rebuild_preserves_nested_scroll_element_and_offset() {
-        let items = State::new(StateId::new(31_001), (0usize..100).collect::<Vec<_>>());
-        let selected = State::new(StateId::new(31_002), None);
-        let selected_tab = State::new(StateId::new(31_003), 0usize);
+        let items = State::new((0usize..100).collect::<Vec<_>>());
+        let selected = State::new(None);
+        let selected_tab = State::new(0usize);
         let tab_items = items.clone();
         let tab_selected = selected.clone();
         let tabs = TabView::with_selected_index(
@@ -1015,13 +1006,10 @@ mod anchor_tests {
     };
     #[test]
     fn stable_keys_preserve_visible_item_through_prepend_and_removal() {
-        let items = State::new(
-            crate::generate_state_id(),
-            (0..100usize).collect::<Vec<_>>(),
-        );
+        let items = State::new((0..100usize).collect::<Vec<_>>());
         let list = ListView::new(
             items.clone(),
-            State::new(crate::generate_state_id(), None),
+            State::new(None),
             20.,
             |_, id, _| {
                 Rectangle::new()

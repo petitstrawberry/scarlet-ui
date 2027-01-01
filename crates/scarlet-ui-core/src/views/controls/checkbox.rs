@@ -26,7 +26,7 @@ const CLEAR: Animation = Animation::ease_out(Duration::from_millis(140));
 /// ```rust
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let agreed = State::new(StateId::new(1), false);
+/// let agreed = State::new(false);
 /// let view = Checkbox::new("I agree", agreed);
 /// ```
 ///

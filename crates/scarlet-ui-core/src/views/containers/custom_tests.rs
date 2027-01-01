@@ -6,7 +6,7 @@ use crate::element::{ComponentElement, ElementId};
 use crate::event::EventDispatcher;
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::{BackendFrame, CpuPaintRenderer, PaintBackend, PaintContext};
-use crate::state::{Listenable, State, generate_state_id};
+use crate::state::{Listenable, State};
 use crate::view::ViewExt;
 use crate::views::{Drawing, Rectangle, VStack, Window, ZStack};
 use alloc::rc::Rc;
@@ -21,7 +21,7 @@ const SIZE: Size = Size {
 type Count = Rc<Cell<usize>>;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 /// A layout made of closures, which counts how often it runs.

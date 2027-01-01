@@ -145,12 +145,12 @@ mod tests {
 
     #[test]
     fn a_filling_text_view_in_a_loose_stack_takes_the_offered_width() {
-        use crate::state::{State, generate_state_id};
+        use crate::state::State;
         use crate::views::{TextSelection, TextView};
         // A text view measured without a width limit asks for 400 px; the
         // stack must still stay within what its parent offers.
-        let text = State::new(generate_state_id(), alloc::string::String::new());
-        let selection = State::new(generate_state_id(), TextSelection::default());
+        let text = State::new(alloc::string::String::new());
+        let selection = State::new(TextSelection::default());
         let mut column = VStack::new((
             Text::new("main"),
             TextView::new(text, selection).frame(f32::INFINITY, 76.0),

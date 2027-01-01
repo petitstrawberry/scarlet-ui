@@ -280,7 +280,7 @@ impl TabView {
     ///
     /// New tab view.
     pub fn new(tabs: Vec<TabItem>) -> Self {
-        Self::with_selected_index(tabs, State::initial(crate::state::generate_state_id()))
+        Self::with_selected_index(tabs, State::default())
     }
 
     /// Create a tab view with caller-owned selected-index state.
@@ -1647,7 +1647,7 @@ mod tests {
 
     #[test]
     fn click_changes_selected_index() {
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let mut render_object = TabViewRenderObject::new(
             vec![String::from("Mixer"), String::from("Editor")],
             selected.clone(),
@@ -1677,7 +1677,7 @@ mod tests {
 
     #[test]
     fn touch_tab_selection_commits_on_tap_and_cancels_pressed_feedback() {
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let palette = ColorPalette::default();
         let mut tabs = TabViewRenderObject::new(
             vec![String::from("Mixer"), String::from("Editor")],
@@ -1774,7 +1774,7 @@ mod tests {
         let _environment = crate::input_environment::install_test_input_environment(
             crate::InputEnvironment::new(1, Some(true), None, true, false, false, false),
         );
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let mut render_object = TabViewRenderObject::new(
             vec![String::from("Mixer")],
             selected,
@@ -1797,7 +1797,7 @@ mod tests {
 
     #[test]
     fn compact_window_places_automatic_tabs_at_the_bottom_for_layout_and_hits() {
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let mut render_object = TabViewRenderObject::with_placement(
             vec![String::from("Mixer"), String::from("Editor")],
             selected.clone(),
@@ -1834,7 +1834,7 @@ mod tests {
 
     #[test]
     fn pressing_selected_first_tab_sets_pressed_index() {
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let mut render_object = TabViewRenderObject::new(
             vec![String::from("Mixer"), String::from("Editor")],
             selected.clone(),
@@ -1877,7 +1877,7 @@ mod tests {
 
     #[test]
     fn cancelled_press_clears_tab_feedback_without_selecting() {
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let mut render_object = TabViewRenderObject::new(
             vec![String::from("Mixer"), String::from("Editor")],
             selected.clone(),
@@ -2160,7 +2160,7 @@ mod tests {
 
     #[test]
     fn bubble_glass_is_default_for_both_tab_constructors_and_switches_live() {
-        let selected = State::new(crate::state::generate_state_id(), 1);
+        let selected = State::new(1);
         for tabs in [
             TabView::new(vec![TabItem::new("One", Spacer::new)]),
             TabView::with_selected_index(
@@ -2497,10 +2497,10 @@ mod tests {
 
     #[test]
     fn tab_strip_and_content_remain_visible_after_ancestor_state_update() {
-        let sample = State::new(crate::state::generate_state_id(), 0u32);
+        let sample = State::new(0u32);
         let harness = UpdatingTabHarness {
             sample: sample.clone(),
-            selected_tab: State::new(crate::state::generate_state_id(), 0usize),
+            selected_tab: State::new(0usize),
         };
         let mut pipeline = RenderingPipeline::new();
         pipeline.resize(Size::new(780.0, 600.0));

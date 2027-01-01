@@ -3,7 +3,6 @@
 //! one paints only what changed and the other one everything.
 
 use scarlet_ui_core::element::{ComponentElement, Element, UpdateResult};
-use scarlet_ui_core::generate_state_id;
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::prelude::*;
 use scarlet_ui_core::renderer::PaintBackend;
@@ -189,7 +188,7 @@ impl Script {
 }
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn color(id: u32) -> Color {

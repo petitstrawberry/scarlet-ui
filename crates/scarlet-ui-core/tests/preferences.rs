@@ -6,7 +6,6 @@
 use scarlet_ui_core::compositor::DamageRect;
 use scarlet_ui_core::element::{ComponentElement, Element, UpdateResult};
 use scarlet_ui_core::event::{Event, MouseEvent, ScrollSource, WheelPhase};
-use scarlet_ui_core::generate_state_id;
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::prelude::*;
 use scarlet_ui_core::renderer::{BackendFrame, CpuPaintRenderer, PaintBackend};
@@ -25,7 +24,7 @@ const SIZE: Size = Size {
 type Count = Rc<Cell<usize>>;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 /// Where the spots are.

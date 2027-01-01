@@ -271,7 +271,7 @@ fn a_rotated_slider_tracks_mouse_and_touch_along_its_own_axis() {
         )
     };
     let run = |touch: bool| {
-        let value = State::new(crate::generate_state_id(), 0.5f32);
+        let value = State::new(0.5f32);
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_root(
             Window::new("Slider", VStack::new(alloc::vec![slider(value.clone())]))
@@ -358,7 +358,7 @@ fn an_animated_transform_reuses_the_recorded_content() {
             })
         }
     }
-    let state = State::new(crate::generate_state_id(), (1.0, 20.0, false));
+    let state = State::new((1.0, 20.0, false));
     let mut pipeline = RenderingPipeline::new();
     let backend = Lists::default();
     let lists = Rc::clone(&backend.0);
@@ -500,10 +500,7 @@ fn affine_maps_compose_invert_and_reject_degenerate_ones() {
 
 #[test]
 fn select_popups_and_text_carets_report_window_positions() {
-    let text = State::new(
-        crate::generate_state_id(),
-        alloc::string::String::from("ab"),
-    );
+    let text = State::new(alloc::string::String::from("ab"));
     let mut pipeline = RenderingPipeline::new();
     pipeline.set_root(
         Window::new(

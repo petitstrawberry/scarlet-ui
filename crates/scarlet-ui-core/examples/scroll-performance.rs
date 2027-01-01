@@ -61,14 +61,11 @@ fn measure(view: impl View + Clone, name: &str) {
 }
 fn main() {
     for count in [500, 50_000] {
-        let items = State::new(
-            scarlet_ui_core::state::generate_state_id(),
-            (0..count).collect(),
-        );
+        let items = State::new((0..count).collect());
         measure(
             ListView::new(
                 items.clone(),
-                State::new(scarlet_ui_core::state::generate_state_id(), None),
+                State::new(None),
                 38.,
                 |i, _, _| {
                     scarlet_ui_core::hstack! {
@@ -84,7 +81,7 @@ fn main() {
         measure(
             GridView::new(
                 items,
-                State::new(scarlet_ui_core::state::generate_state_id(), None),
+                State::new(None),
                 6,
                 230.,
                 |i, _, _| {

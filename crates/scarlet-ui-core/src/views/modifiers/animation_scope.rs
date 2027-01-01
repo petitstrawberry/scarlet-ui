@@ -154,7 +154,7 @@ impl<K: Clone + PartialEq + 'static> RenderObject for AnimationScopeRenderObject
 mod tests {
     use super::*;
     use crate::animation::{with_animation, with_transaction};
-    use crate::state::{State, StateId};
+    use crate::state::State;
     use crate::view::{ViewExt, ViewKey};
     use crate::views::{Frame, FrameRenderObject, Spacer};
     use core::time::Duration;
@@ -312,7 +312,7 @@ mod tests {
         }
 
         let scope = AnimationScope::new(
-            ListeningView(State::new(StateId::new(8910), false)),
+            ListeningView(State::new(false)),
             Some(Animation::default()),
             0,
         );

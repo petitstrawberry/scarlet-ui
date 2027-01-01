@@ -27,11 +27,36 @@ or `riscv64gc-unknown-scarlet`.
 Applications that already use `std` change nothing. The feature `std` is still
 accepted, but turns on nothing: leaving it out has no effect.
 
-## Ids of states, sliders and selects
+## States and their ids
 
-The `Default` that `#[derive(View)]` writes gives each state a new id. It used
-to number the fields from 0 in every type, so `StateId::new(0)` no longer names
-the first one. Compare with the `id()` of the state instead.
+`State::new(value)` creates a state with an id of its own. It used to take the
+id first; code that needs a chosen id, such as tests and tools, calls
+`State::with_id(id, value)` instead. `State::initial(id)` keeps its explicit
+id; `State::default()` and `State::new(T::default())` create a state with a new
+id.
+
+`#[derive(View)]` no longer implements `Default`. Write the `Default` or the
+constructor that the component needs, for example:
+
+```rust
+use scarlet_ui::State;
+use scarlet_ui_macros::View;
+
+#[derive(View, Clone)]
+struct CounterApp {
+    count: State<i32>,
+}
+
+impl Default for CounterApp {
+    fn default() -> Self {
+        Self { count: State::new(0) }
+    }
+}
+```
+
+A `Default` derived by the application on its own gives each state its own id.
+It used to number the fields from 0 in every type, so `StateId::new(0)` no
+longer names the first one. Compare with the `id()` of the state instead.
 
 A `Slider` or a `Select` keeps for itself whether it is dragged or open. Two of
 them for one state do not share that, and one that is removed and later
@@ -54,7 +79,7 @@ less than a pixel at a time. This changes the fields of `MouseEvent`,
 Before:
 
 ```rust
-let place = State::new(StateId::new(1), (0, 0));
+let place = State::new((0, 0));
 canvas.on_mouse_move(move |x: i32, y: i32| place.set((x, y)));
 
 if let Event::Mouse(MouseEvent::Wheel { delta_y, .. }) = event {
@@ -67,7 +92,7 @@ if let Event::Mouse(MouseEvent::Wheel { delta_y, .. }) = event {
 Now:
 
 ```rust
-let place = State::new(StateId::new(1), (0.0, 0.0));
+let place = State::new((0.0, 0.0));
 canvas.on_mouse_move(move |x: f32, y: f32| place.set((x, y)));
 
 if let Event::Mouse(MouseEvent::Wheel { delta_y, .. }) = event {

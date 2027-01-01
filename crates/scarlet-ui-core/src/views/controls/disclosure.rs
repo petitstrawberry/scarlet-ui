@@ -26,8 +26,8 @@ pub(crate) const TURN: Animation = Animation::ease_out(Duration::from_millis(160
 /// ```rust
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let shown = State::new(StateId::new(1), false);
-/// let quality = State::new(StateId::new(2), 0.8_f32);
+/// let shown = State::new(false);
+/// let quality = State::new(0.8_f32);
 /// let view = DisclosureGroup::new("Advanced", shown, Slider::new(quality));
 /// ```
 ///

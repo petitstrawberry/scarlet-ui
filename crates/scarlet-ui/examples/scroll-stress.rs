@@ -91,8 +91,8 @@ fn main() {
         })
         .collect();
     let mut app = Stress {
-        items: State::new(scarlet_ui::generate_state_id(), (0..50_000).collect()),
-        selected: State::new(scarlet_ui::generate_state_id(), None),
+        items: State::new((0..50_000).collect()),
+        selected: State::new(None),
         covers: Rc::new(covers),
         metrics: Rc::new(RefCell::new(Metrics {
             startup: Instant::now(),

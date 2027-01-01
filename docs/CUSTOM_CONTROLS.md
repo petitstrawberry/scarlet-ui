@@ -81,7 +81,7 @@ from the start of the range, for every kind of input.
 ```rust
 use scarlet_ui_core::prelude::*;
 
-let tempo = State::new(StateId::new(1), 120.0_f64);
+let tempo = State::new(120.0_f64);
 let control = ValueControl::new(tempo, 20.0..=300.0)
     .reset_to(120.0)
     .map_key(|key, modifiers, tempo| match key {
@@ -140,7 +140,7 @@ undoes it. A frequency, where every octave takes the same way:
 ```rust
 use scarlet_ui_core::prelude::*;
 
-let frequency = State::new(StateId::new(1), 440.0_f64);
+let frequency = State::new(440.0_f64);
 let octaves = 10.0;
 let control = ValueControl::new(frequency, 20.0..=20_480.0).scale(
     move |frequency| (frequency / 20.0).log2() / octaves,
@@ -297,7 +297,7 @@ impl ToggleStyle for Lamp {
     }
 }
 
-let power = State::new(StateId::new(1), true);
+let power = State::new(true);
 let view = Toggle::new(power)
     .accessibility_label("Power")
     .toggle_style(Lamp);

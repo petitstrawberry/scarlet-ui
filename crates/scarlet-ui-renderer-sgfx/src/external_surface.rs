@@ -331,20 +331,14 @@ mod tests {
     use super::*;
     use core::sync::atomic::{AtomicUsize, Ordering};
     use scarlet_ui_core::renderer::PaintCommand;
-    use scarlet_ui_core::state::generate_state_id;
+    
 
     #[test]
     fn producer_damage_clips_to_the_surface_and_full_damage_is_explicit() {
         #[derive(Debug)]
         struct Image;
-        let texture = State::new(
-            generate_state_id(),
-            SgfxTexture::external_bgra8(320, 240, Arc::new(Image)),
-        );
-        let damage = State::new(
-            generate_state_id(),
-            Some(Rect::from_xywh(20.0, 30.0, 40.0, 50.0)),
-        );
+        let texture = State::new(SgfxTexture::external_bgra8(320, 240, Arc::new(Image)));
+        let damage = State::new(Some(Rect::from_xywh(20.0, 30.0, 40.0, 50.0)));
         let view = ExternalGpuSurface::from_state(320.0, 240.0, texture).damage(damage.clone());
         let mut element = view.create_element();
         element.layout(LayoutConstraints::tight(320.0, 240.0));
@@ -449,12 +443,9 @@ mod tests {
         #[derive(Debug)]
         struct Image;
         let texture = SgfxTexture::external_bgra8(16, 16, Arc::new(Image));
-        let state = State::new(generate_state_id(), Arc::clone(&texture));
+        let state = State::new(Arc::clone(&texture));
         let owner = Arc::new(());
-        let lease = State::new(
-            generate_state_id(),
-            Some(SgfxFrameLease::new(owner.clone())),
-        );
+        let lease = State::new(Some(SgfxFrameLease::new(owner.clone())));
         let view = ExternalGpuSurface::from_state(16.0, 16.0, state).lease(lease.clone());
         let mut element = view.create_element();
         element.layout(LayoutConstraints::tight(16.0, 16.0));
@@ -483,7 +474,7 @@ mod tests {
         struct Image;
         let first = SgfxTexture::external_bgra8(16, 16, Arc::new(Image));
         let next = SgfxTexture::external_bgra8(16, 16, Arc::new(Image));
-        let state = State::new(generate_state_id(), first);
+        let state = State::new(first);
         let view = ExternalGpuSurface::from_state(800.0, 600.0, state.clone());
         let listenables = view.listenables();
         assert_eq!(listenables.len(), 1);

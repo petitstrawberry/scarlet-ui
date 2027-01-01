@@ -16,7 +16,6 @@ use crate::views::reaction::{self, Mark, Press, Slide, Span};
 use crate::views::style;
 use crate::views::text_fit::{Truncation, shorten};
 use crate::views::{Badge, badge};
-use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -1838,7 +1837,7 @@ mod tests {
             vec![String::from("One")],
             vec![None],
             vec![None],
-            State::new(crate::state::generate_state_id(), 0),
+            State::new(0),
             false,
             IconStyle::default(),
             None,
@@ -1866,7 +1865,7 @@ mod tests {
         use crate::element::UpdateResult;
         use alloc::rc::Rc;
         use core::cell::Cell;
-        let selected = State::new(crate::state::generate_state_id(), 0);
+        let selected = State::new(0);
         let mut view = NavigationSidebar::new(
             vec![String::from("One"), String::from("Two")],
             vec![None, None],
@@ -1960,7 +1959,7 @@ mod tests {
             ],
             vec![None, None, None],
             vec![None, None, None],
-            State::new(crate::state::generate_state_id(), 0),
+            State::new(0),
             false,
             IconStyle::default(),
             None,
@@ -1986,7 +1985,7 @@ mod tests {
                 vec![String::new()],
                 vec![Some(Icon::Home)],
                 vec![None],
-                State::new(crate::state::generate_state_id(), 99),
+                State::new(99),
                 shows_icons,
                 IconStyle::default(),
                 Some(Color::rgb(1.0, 0.0, 0.0)),
@@ -2016,7 +2015,7 @@ mod tests {
             vec![String::from("One"), String::from("Two")],
             vec![Some(Icon::Home), None],
             vec![None, None],
-            State::new(crate::state::generate_state_id(), 0),
+            State::new(0),
             true,
             IconStyle::default(),
             None,
@@ -2326,7 +2325,7 @@ mod tests {
             vec![String::from("One"), String::from("Two")],
             vec![None, None],
             vec![None, None],
-            State::new(crate::state::generate_state_id(), 0),
+            State::new(0),
             false,
             IconStyle::default(),
             None,

@@ -5,7 +5,7 @@ use crate::pipeline::RenderingPipeline;
 use crate::views::{Button, GridView, ListView, Rectangle, VStack, Window};
 
 fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn press(pipeline: &mut RenderingPipeline, keycode: KeyCode) -> bool {

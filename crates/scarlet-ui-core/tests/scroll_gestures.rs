@@ -199,12 +199,12 @@ fn a_gesture_over_a_list_at_its_end_scrolls_the_page() {
 
 #[test]
 fn a_text_in_a_page_scrolls_before_the_page() {
-    use scarlet_ui_core::state::StateId;
+    
     use scarlet_ui_core::views::{TextSelection, TextViewScroll};
     let lines: String = (0..60).map(|line| format!("line {line}\n")).collect();
-    let text = State::new(StateId::new(9001), lines);
-    let selection = State::new(StateId::new(9002), TextSelection::collapsed(0));
-    let scroll = State::new(StateId::new(9003), TextViewScroll::default());
+    let text = State::new(lines);
+    let selection = State::new(TextSelection::collapsed(0));
+    let scroll = State::new(TextViewScroll::default());
     let page = ScrollView::new(
         vstack![
             TextView::new(text, selection)
@@ -381,11 +381,11 @@ fn precise_devices_and_parts_of_a_notch_are_never_eased() {
 
 #[test]
 fn a_notch_goes_as_far_in_a_page_as_in_a_text_and_so_do_its_parts() {
-    use scarlet_ui_core::state::generate_state_id;
+    
     let (mut in_a_page, page) = long_page();
-    let text = State::new(generate_state_id(), "Line\n".repeat(200));
-    let scroll = State::new(generate_state_id(), TextViewScroll::default());
-    let selection = State::new(generate_state_id(), TextSelection::default());
+    let text = State::new("Line\n".repeat(200));
+    let scroll = State::new(TextViewScroll::default());
+    let selection = State::new(TextSelection::default());
     let mut in_a_text = pipeline(TextView::new(text, selection).scroll_state(scroll.clone()));
     let mut turn = |notches: f32| {
         let delta = (0.0, -WHEEL_LINE * notches);
@@ -469,7 +469,7 @@ fn notches_reach_the_page_after_the_end_of_a_list_in_it() {
 
 #[test]
 fn a_press_holds_the_page_that_glides() {
-    use scarlet_ui_core::state::StateId;
+    
     fn button(element: &dyn Element, y: f32) -> Option<f32> {
         let y = y + element.position().y;
         if element.bounds().size == Size::new(100.0, 40.0) {
@@ -480,7 +480,7 @@ fn a_press_holds_the_page_that_glides() {
     let place = |pipeline: &RenderingPipeline| {
         button(pipeline.element_tree().root().unwrap(), 0.0).unwrap()
     };
-    let clicks = State::new(StateId::new(9010), 0);
+    let clicks = State::new(0);
     let clicked = clicks.clone();
     let press_me = Button::new("Press").on_click(move || clicked.set(clicked.get() + 1));
     let page = ScrollView::new(

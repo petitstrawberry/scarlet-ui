@@ -380,7 +380,7 @@ mod tests {
     use crate::clipboard::ClipboardProvider;
     use crate::element::LayoutConstraints;
     use crate::event::{FocusEvent, KeyModifiers, MouseButton};
-    use crate::state::{State, generate_state_id};
+    use crate::state::State;
     use crate::view::{View, ViewExt};
     use crate::views::{RichText, Text, TextField, TextSelection, TextView};
     use alloc::{borrow::ToOwned, boxed::Box};
@@ -420,7 +420,7 @@ mod tests {
         fail: bool,
         gate: Option<Arc<Barrier>>,
     ) -> (RenderingPipeline, State<String>, Arc<Mutex<Option<String>>>) {
-        let text = State::new(generate_state_id(), initial.into());
+        let text = State::new(initial.into());
         let stored = Arc::new(Mutex::new(clipboard.map(String::from)));
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_root(
@@ -654,8 +654,8 @@ mod tests {
     fn text_view_default_clipboard_preserves_multiline_and_custom_callbacks_win() {
         for custom in [false, true] {
             let (mut pipeline, _, stored) = setup("", Some("platform\ntext"), false, None);
-            let text = State::new(generate_state_id(), String::from("日本"));
-            let selection = State::new(generate_state_id(), TextSelection::collapsed(6));
+            let text = State::new(String::from("日本"));
+            let selection = State::new(TextSelection::collapsed(6));
             let mut view = TextView::new(text.clone(), selection).autofocus(true);
             if custom {
                 view = view.on_paste(|| Some(alloc::borrow::Cow::Borrowed("custom")));
@@ -811,13 +811,10 @@ mod tests {
         let (mut pipeline, text, stored) = setup("日本語", Some("clipboard"), false, None);
         let actions = Arc::new(Mutex::new(Vec::new()));
         let seen = actions.clone();
-        let selection = State::new(
-            generate_state_id(),
-            TextSelection {
+        let selection = State::new(TextSelection {
                 anchor: crate::views::TextPosition::new(0),
                 caret: crate::views::TextPosition::new(9),
-            },
-        );
+            });
         pipeline.set_root(
             TextView::new(text.clone(), selection)
                 .autofocus(true)

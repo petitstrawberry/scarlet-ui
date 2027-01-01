@@ -5,7 +5,7 @@ use crate::event::{
 };
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
-use crate::state::{Listenable, State, generate_state_id};
+use crate::state::{Listenable, State};
 use crate::views::{Button, Rectangle, ScrollView, Slider, VStack, Window};
 use crate::{Alignment, Color};
 use alloc::string::String;
@@ -147,7 +147,7 @@ impl Host {
 }
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn log() -> (Log, impl Fn(String) + Clone + 'static) {

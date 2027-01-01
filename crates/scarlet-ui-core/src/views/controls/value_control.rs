@@ -33,7 +33,7 @@ use core::ops::RangeInclusive;
 /// ```rust
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let balance = State::new(StateId::new(1), 0.5_f32);
+/// let balance = State::new(0.5_f32);
 /// let knob = ValueControl::new(balance, 0.0..=1.0)
 ///     .drag(DragMapping::vertical(120.0))
 ///     .reset_to(0.5)

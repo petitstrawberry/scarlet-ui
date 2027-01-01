@@ -230,7 +230,7 @@ impl Element for GeometryReaderElement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{State, generate_state_id};
+    use crate::state::State;
     use crate::view::ViewExt;
     use crate::views::rebuilt::Rebuilt;
     use crate::views::{HStack, Rectangle, Text, Window};
@@ -318,6 +318,6 @@ mod tests {
     }
 
     fn state<T: Clone + 'static>(value: T) -> State<T> {
-        State::new(generate_state_id(), value)
+        State::new(value)
     }
 }

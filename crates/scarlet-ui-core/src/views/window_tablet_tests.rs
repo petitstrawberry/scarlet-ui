@@ -3,7 +3,7 @@ use crate::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase, TouchChange,
     TouchGesture, TouchPhase,
 };
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::ViewExt;
 use crate::views::{Text, TextField};
 
@@ -87,7 +87,7 @@ fn tablet_presentation_suppresses_and_restores_declared_chrome_and_geometry() {
 
 #[test]
 fn tablet_presentation_survives_rebuild_with_mounted_text_selection_and_focus() {
-    let text = State::new(generate_state_id(), String::from("abcdef"));
+    let text = State::new(String::from("abcdef"));
     let field = TextField::new(text.clone()).autofocus(true);
     let window = Window::new("Before", field.clone()).decoration(WindowDecoration::CUSTOM);
     let mut element = window.create_element();

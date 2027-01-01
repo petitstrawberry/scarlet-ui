@@ -2,7 +2,6 @@ use crate::element::{ComponentElement, Element, ElementTree, LayoutConstraints};
 use crate::geometry::Size;
 use crate::pipeline::RenderingPipeline;
 use crate::prelude::*;
-use crate::state::generate_state_id;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -80,7 +79,7 @@ impl<T: Clone + Send + Sync + 'static> View for Host<T> {
 }
 
 fn state<T: Clone + Send + Sync + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn host<T: Clone + Send + Sync + 'static, V: View>(

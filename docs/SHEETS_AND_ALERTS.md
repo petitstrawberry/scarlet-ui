@@ -7,7 +7,7 @@ attached to any view inside a `Window`, usually the control that opens them:
 ```rust
 use scarlet_ui_core::prelude::*;
 
-let editing = State::new(StateId::new(1), false);
+let editing = State::new(false);
 let open = editing.clone();
 let done = editing.clone();
 
@@ -26,7 +26,7 @@ let edit = Button::new("Edit...")
 ```
 
 ```rust
-let asking = State::new(StateId::new(2), false);
+let asking = State::new(false);
 let ask = asking.clone();
 
 let delete = Button::new("Delete...")
@@ -168,7 +168,7 @@ A toast says something that needs no answer, above the bottom of the window. Giv
 the content of the window a list of them once, and add to it from anywhere:
 
 ```rust
-let toasts = State::new(StateId::new(3), Vec::new());
+let toasts = State::new(Vec::new());
 let messages = toasts.clone();
 
 let content = Button::new("Delete")

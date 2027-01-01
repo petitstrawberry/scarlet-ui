@@ -8,7 +8,7 @@ use scarlet_ui_core::element::ComponentElement;
 use scarlet_ui_core::graphics::set_default_font;
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::prelude::*;
-use scarlet_ui_core::state::{Listenable, generate_state_id};
+use scarlet_ui_core::state::Listenable;
 use scarlet_ui_core::{Element, LayoutConstraints};
 use std::any::Any;
 use std::rc::Rc;
@@ -31,7 +31,7 @@ fn with_fonts(test: impl Fn()) {
 }
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 struct Host(RenderingPipeline);

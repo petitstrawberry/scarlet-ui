@@ -11,9 +11,9 @@ impl TargetedSceneApp {
     fn new() -> Self {
         Self {
             revisions: core::array::from_fn(|_| {
-                crate::state::State::new(crate::state::generate_state_id(), 0)
+                crate::state::State::new(0)
             }),
-            panel_available: crate::state::State::new(crate::state::generate_state_id(), true),
+            panel_available: crate::state::State::new(true),
             declarations: Rc::new(Cell::new(0)),
             bodies: Rc::new(Cell::new([0; 2])),
         }

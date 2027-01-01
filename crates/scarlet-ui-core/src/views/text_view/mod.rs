@@ -1348,11 +1348,8 @@ mod material_tests {
 
     fn view() -> TextView {
         TextView::new(
-            State::new(crate::state::generate_state_id(), String::from("one\ntwo")),
-            State::new(
-                crate::state::generate_state_id(),
-                TextSelection::collapsed(0),
-            ),
+            State::new(String::from("one\ntwo")),
+            State::new(TextSelection::collapsed(0)),
         )
     }
 

@@ -1,5 +1,5 @@
 use crate::element::{ComponentElement, Element};
-use crate::state::{Binding, Listenable, State, generate_state_id};
+use crate::state::{Binding, Listenable, State};
 use crate::view::View;
 use crate::views::{StepValue, TextField};
 use alloc::boxed::Box;
@@ -15,7 +15,7 @@ use core::str::FromStr;
 /// ```rust
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let size = State::new(StateId::new(1), 12.5);
+/// let size = State::new(12.5);
 /// let view = HStack::new((
 ///     NumberField::new(size.clone()).range(1.0..=96.0).step(0.5),
 ///     Stepper::new(size).range(1.0..=96.0).step(0.5),
@@ -51,7 +51,7 @@ impl<T: StepValue + Display + FromStr> NumberField<T> {
                 decimals: None,
                 on_change: None,
             },
-            field: TextField::new(State::new(generate_state_id(), String::new())),
+            field: TextField::new(State::new(String::new())),
         }
     }
 

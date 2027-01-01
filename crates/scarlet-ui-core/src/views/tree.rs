@@ -18,7 +18,7 @@ use crate::event::{
 use crate::geometry::{Point, Rect, Size};
 use crate::input_environment::{InteractionMode, current_input_environment};
 use crate::renderer::PaintContext;
-use crate::state::{Binding, InvalidationKind, Listenable, State, generate_state_id};
+use crate::state::{Binding, InvalidationKind, Listenable, State};
 use crate::view::{View, ViewExt};
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
@@ -197,7 +197,7 @@ struct Shared<T, K> {
 }
 
 fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 impl<K: Clone> Clone for Options<K> {
@@ -459,9 +459,9 @@ fn indent(depth: usize) -> f32 {
 ///     inside: Vec<Place>,
 /// }
 ///
-/// # let places: State<Vec<Place>> = State::new(StateId::new(1), Vec::new());
-/// let expanded = State::new(StateId::new(2), BTreeSet::new());
-/// let selected = State::new(StateId::new(3), None);
+/// # let places: State<Vec<Place>> = State::new(Vec::new());
+/// let expanded = State::new(BTreeSet::new());
+/// let selected = State::new(None);
 /// let tree = TreeView::new(
 ///     places,
 ///     |place: &Place| place.name.clone(),

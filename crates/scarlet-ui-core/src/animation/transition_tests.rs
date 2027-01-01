@@ -1,7 +1,6 @@
 use super::*;
 use crate::{
     element::{ComponentElement, Element, ElementId},
-    generate_state_id,
     pipeline::{PipelineId, RenderingPipeline},
     prelude::*,
     renderer::{CpuPaintRenderer, PresentedFrame},
@@ -38,7 +37,7 @@ pub(super) fn start<T: Clone + PartialEq + Send + Sync + 'static>(
     retained: bool,
     body: fn(T) -> Box<dyn View>,
 ) -> (State<T>, RenderingPipeline) {
-    let state = State::new(generate_state_id(), value);
+    let state = State::new(value);
     let mut pipeline = RenderingPipeline::new();
     if retained {
         pipeline.set_paint_backend(Box::new(super::tests::RetainedPixels(
@@ -330,7 +329,7 @@ fn leaving_views_receive_no_input_or_focus() {
     let (show, mut pipeline) = start(true, false, |show| {
         stack(vec![
             Box::new(show.then(|| {
-                TextField::new(State::new(generate_state_id(), "text".into()))
+                TextField::new(State::new("text".into()))
                     .frame(100.0, 40.0)
                     .transition(Transition::opacity())
             })),
@@ -566,7 +565,7 @@ fn start_scene(body: fn(bool) -> Box<dyn View>) -> (State<bool>, RenderingPipeli
             self
         }
     }
-    let state = State::new(generate_state_id(), false);
+    let state = State::new(false);
     let mut pipeline = RenderingPipeline::new();
     let host = Host {
         state: state.clone(),

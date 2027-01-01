@@ -9,7 +9,7 @@ use scarlet_ui::{
     graphics::{self, FontStack},
     prelude::*,
     renderer::PaintContext,
-    state::{Listenable, generate_state_id},
+    state::Listenable,
 };
 use std::{
     any::Any,
@@ -36,10 +36,10 @@ pub(crate) struct CodeBrowser {
 impl Default for CodeBrowser {
     fn default() -> Self {
         Self {
-            selected: State::new(generate_state_id(), None),
-            file: State::new(generate_state_id(), None),
-            wrap: State::new(generate_state_id(), true),
-            feedback: State::new(generate_state_id(), String::new()),
+            selected: State::new(None),
+            file: State::new(None),
+            wrap: State::new(true),
+            feedback: State::new(String::new()),
             clipboard: Arc::default(),
         }
     }

@@ -269,7 +269,7 @@ fn safe_area_padding_and_nested_scroll_do_not_double_inset() {
 
 #[test]
 fn safe_area_context_is_retained_through_components_and_child_reconciliation() {
-    use scarlet_ui_core::{SafeAreaEdges, State, state::generate_state_id, views::Either};
+    use scarlet_ui_core::{SafeAreaEdges, State, views::Either};
     #[derive(Clone)]
     struct Rebuild {
         changed: State<bool>,
@@ -300,7 +300,7 @@ fn safe_area_context_is_retained_through_components_and_child_reconciliation() {
             self
         }
     }
-    let changed = State::new(generate_state_id(), false);
+    let changed = State::new(false);
     let mut pipeline = edge_to_edge(Rebuild {
         changed: changed.clone(),
     });

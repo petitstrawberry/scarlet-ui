@@ -3,7 +3,7 @@
 use super::*;
 use crate::element::{ComponentElement, ElementId, is_hit, point_for_children};
 use crate::geometry::{EdgeInsets, Point, Size};
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::{View, ViewExt};
 use crate::views::{HStack, Rectangle, ScrollView, Text, VStack, Window};
 
@@ -82,7 +82,7 @@ impl View for Page {
 
 #[test]
 fn what_is_passed_over_could_not_be_hit() {
-    let height = State::new(generate_state_id(), 10.0);
+    let height = State::new(10.0);
     let mut pipeline = RenderingPipeline::new();
     pipeline.set_paint_enabled(false);
     pipeline.set_root(
@@ -105,7 +105,7 @@ fn what_is_passed_over_could_not_be_hit() {
 
 #[test]
 fn many_rows_and_columns_are_hit_where_they_are() {
-    let height = State::new(generate_state_id(), 3.0);
+    let height = State::new(3.0);
     #[derive(Clone)]
     struct Many(State<f32>, bool);
     impl View for Many {
@@ -175,7 +175,7 @@ fn many_rows_and_columns_are_hit_where_they_are() {
 fn looking_for_what_encloses_an_element_keeps_its_place() {
     let mut pipeline = RenderingPipeline::new();
     pipeline.set_paint_enabled(false);
-    let height = State::new(generate_state_id(), 10.0);
+    let height = State::new(10.0);
     pipeline.set_root(Window::new("Test", Page(height)).create_element());
     pipeline.layout_initial();
     let tree = pipeline.element_tree_mut();

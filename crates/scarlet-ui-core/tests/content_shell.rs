@@ -313,8 +313,8 @@ fn live_header_extensions_relayout_in_both_presentations_preserving_scrolled_con
         NavigationPresentation::Sidebar,
         NavigationPresentation::BottomBar,
     ] {
-        let expanded = State::new(scarlet_ui_core::state::generate_state_id(), false);
-        let clicks = State::new(scarlet_ui_core::state::generate_state_id(), 0);
+        let expanded = State::new(false);
+        let clicks = State::new(0);
         let header = LiveNavigationHeader {
             expanded: expanded.clone(),
             clicks: clicks.clone(),

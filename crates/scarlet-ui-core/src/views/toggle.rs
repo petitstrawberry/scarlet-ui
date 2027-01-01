@@ -491,7 +491,7 @@ mod tests {
     #[test]
     fn keyboard_activation_retains_focus_and_repeat_suppression() {
         use crate::event::{Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, Phase};
-        let state = State::new(crate::state::generate_state_id(), false);
+        let state = State::new(false);
         let mut element = Toggle::new(state.clone()).create_element();
         let key = |pressed| {
             Event::Keyboard(if pressed {

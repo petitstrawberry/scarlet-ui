@@ -255,7 +255,7 @@ impl RenderObject for BackgroundRenderObject {
 mod tests {
     use super::*;
     use crate::pipeline::RenderingPipeline;
-    use crate::state::{State, StateId};
+    use crate::state::State;
     use crate::view::ViewExt;
     use crate::views::{GridView, Spacer, Window};
     use alloc::rc::Rc;
@@ -352,8 +352,8 @@ mod tests {
         let builds = Rc::new(Cell::new(0));
         let count = builds.clone();
         let grid = GridView::new(
-            State::new(StateId::new(8901), (0..200).collect::<alloc::vec::Vec<_>>()),
-            State::new(StateId::new(8902), None),
+            State::new((0..200).collect::<alloc::vec::Vec<_>>()),
+            State::new(None),
             4,
             60.0,
             move |_, _: i32, _| {

@@ -48,7 +48,7 @@ suits an area where a click also means something, like the ruler of a timeline:
 ```rust
 use scarlet_ui_core::prelude::*;
 
-let place = State::new(StateId::new(1), 0.0_f32);
+let place = State::new(0.0_f32);
 let ruler = Rectangle::new().on_drag_gesture(
     DragGesture::new().minimum_distance(0.0),
     move |drag| place.set((drag.location.x / drag.size.width).clamp(0.0, 1.0)),
@@ -108,7 +108,7 @@ one.
 ```rust
 use scarlet_ui_core::prelude::*;
 
-let zoom = State::new(StateId::new(1), 2.0_f32);
+let zoom = State::new(2.0_f32);
 let map = Text::new("Map").on_tap_gesture(2, move |_| zoom.set(1.0));
 ```
 
@@ -123,7 +123,7 @@ A row of a [list](LISTS.md) can have one: the click still selects the row.
 ```rust
 use scarlet_ui_core::prelude::*;
 
-let editing = State::new(StateId::new(1), false);
+let editing = State::new(false);
 let title = Text::new("Title")
     .on_long_press_gesture(LongPressGesture::new(), move |_| editing.set(true));
 ```

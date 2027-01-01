@@ -24,7 +24,7 @@ The [arrow keys](KEYBOARD.md#lists-and-grids) move the selection with
 `multiple_selection` keeps the keys of the selected items in a `State<BTreeSet<K>>`:
 
 ```rust
-let chosen = State::new(StateId::new(3), BTreeSet::new());
+let chosen = State::new(BTreeSet::new());
 let list = ListView::new(songs, last_used, 44.0, |index, song: Song, selected| {
     song_row(song, selected == Some(index))
 })
@@ -58,7 +58,7 @@ Arrow keys then add the item they reach, so that nothing that was chosen is lost
 Shift still selects only a range:
 
 ```rust
-let selecting = State::new(StateId::new(4), false);
+let selecting = State::new(false);
 let list = list.selecting(selecting.clone());
 let button = Toggle::new(selecting);
 ```

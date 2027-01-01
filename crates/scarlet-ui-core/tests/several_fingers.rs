@@ -1,6 +1,6 @@
 //! Several fingers on several views, through the whole pipeline.
 use scarlet_ui_core::views::ScrollViewRenderObject;
-use scarlet_ui_core::{event::*, generate_state_id, pipeline::RenderingPipeline, prelude::*};
+use scarlet_ui_core::{event::*, pipeline::RenderingPipeline, prelude::*};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -8,7 +8,7 @@ use std::time::Duration;
 use TouchPhase::{Cancel, Down, Move, Up};
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 /// A window of 400 by 200.

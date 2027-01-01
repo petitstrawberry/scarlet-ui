@@ -6,7 +6,7 @@ use crate::{
     scene::Shot,
     world::{Hud, Layers, World},
 };
-use scarlet_ui::{prelude::*, state::generate_state_id};
+use scarlet_ui::prelude::*;
 use std::{
     sync::{
         Arc, Mutex, MutexGuard,
@@ -16,7 +16,7 @@ use std::{
 };
 
 pub fn state<T: Send + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 pub fn spring(ms: u64, damping: f32) -> Animation {
     Animation::spring(Duration::from_millis(ms), damping)
