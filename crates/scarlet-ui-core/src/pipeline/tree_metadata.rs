@@ -3,6 +3,8 @@
 use super::owner::PrepaintChanges;
 use crate::element::layout_state;
 use crate::element::{Element, ElementId, ElementTree};
+use crate::event::InputObserver;
+use crate::views::modifiers::{FocusMark, FocusedRenderObject};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use hashbrown::{HashMap, HashSet};
@@ -17,6 +19,10 @@ struct Facts {
     popup: bool,
     select: bool,
     window: bool,
+    /// What a view that reports the focus inside it asks for.
+    focus_mark: Option<FocusMark>,
+    watches_hover: bool,
+    watches_modifiers: bool,
     scroll: (bool, bool, bool),
 }
 impl Facts {
@@ -26,6 +32,7 @@ impl Facts {
             r.as_any()
                 .downcast_ref::<crate::views::SelectRenderObject>()
         });
+        let observer = object.and_then(|r| r.input_observer());
         Self {
             backdrop: object.is_some_and(|r| r.reads_backdrop()),
             extension: object.is_some_and(|r| r.emits_paint_extension()),
@@ -40,9 +47,34 @@ impl Facts {
             popup: select.is_some_and(|r| r.shows_popup()),
             select: select.is_some(),
             window: object.is_some_and(|r| r.as_any().is::<crate::views::WindowRenderObject>()),
+            focus_mark: FocusedRenderObject::of(element).map(|object| object.read_mark()),
+            watches_hover: matches!(observer, Some(InputObserver::Hover(_))),
+            watches_modifiers: matches!(observer, Some(InputObserver::Modifiers(_))),
         }
     }
 }
+impl Facts {
+    fn asks_for_focus(&self) -> bool {
+        self.focus_mark
+            .is_some_and(|(request, _)| request.is_some())
+    }
+}
+
+/// How many views report the focus inside them, and how many of these ask for
+/// something. That can be more than there are, but not less.
+#[derive(Clone, Copy)]
+pub(crate) struct FocusMarks {
+    pub total: usize,
+    pub requests: usize,
+}
+
+/// How many views watch the pointer over them, and how many the modifier keys.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct InputObservers {
+    pub hover: usize,
+    pub modifiers: usize,
+}
+
 /// What to look at below an element.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Below {
@@ -87,7 +119,7 @@ struct Node {
 pub(super) struct TreeMetadata {
     root: Option<ElementId>,
     nodes: HashMap<ElementId, Node>,
-    counts: [usize; 6],
+    counts: [usize; 10],
     path_scratch: Vec<ElementId>,
     branch_scratch: Vec<ElementId>,
     refreshed_scratch: Vec<ElementId>,
@@ -123,7 +155,7 @@ impl TreeMetadata {
     pub fn clear(&mut self) {
         self.root = None;
         self.nodes.clear();
-        self.counts = [0; 6];
+        self.counts = [0; 10];
     }
     pub fn dependencies(&self) -> (bool, bool, bool) {
         (
@@ -134,11 +166,37 @@ impl TreeMetadata {
     }
     #[cfg(test)]
     pub fn counts(&self) -> [usize; 6] {
-        self.counts
+        core::array::from_fn(|index| self.counts[index])
     }
     /// How many elements want keyboard focus.
     pub fn focus_claims(&self) -> usize {
         self.counts[3]
+    }
+    pub fn focus_marks(&self) -> FocusMarks {
+        FocusMarks {
+            total: self.counts[6],
+            requests: self.counts[7],
+        }
+    }
+    pub fn input_observers(&self) -> InputObservers {
+        InputObservers {
+            hover: self.counts[8],
+            modifiers: self.counts[9],
+        }
+    }
+    /// Look again at a view that reports the focus, after its request was dealt
+    /// with. Otherwise it would count until it is next described.
+    pub fn refresh_focus_mark(&mut self, element: &dyn Element) {
+        let mark = FocusedRenderObject::of(element).map(|object| object.read_mark());
+        if let Some(node) = self.nodes.get_mut(&element.id()) {
+            let asked = node.facts.asks_for_focus();
+            node.facts.focus_mark = mark;
+            match (asked, node.facts.asks_for_focus()) {
+                (true, false) => self.counts[7] -= 1,
+                (false, true) => self.counts[7] += 1,
+                _ => {}
+            }
+        }
     }
     /// How many selects and windows there are, unless the tree is not known.
     pub fn selects_and_windows(&self, tree: &ElementTree) -> Option<(usize, usize)> {
@@ -153,6 +211,10 @@ impl TreeMetadata {
             facts.focused,
             facts.select,
             facts.window,
+            facts.focus_mark.is_some(),
+            facts.asks_for_focus(),
+            facts.watches_hover,
+            facts.watches_modifiers,
         ]) {
             if present {
                 if add {
@@ -166,7 +228,8 @@ impl TreeMetadata {
     fn remove(&mut self, id: ElementId, changes: &mut Changes) {
         if let Some(node) = self.nodes.remove(&id) {
             self.count(node.facts, false);
-            changes.input |= node.facts.focusable || node.facts.focused;
+            changes.input |=
+                node.facts.focusable || node.facts.focused || node.facts.focus_mark.is_some();
             changes.popup |= node.facts.popup;
             changes.topology = true;
             for child in node.children {
@@ -203,8 +266,9 @@ impl TreeMetadata {
         });
         if let Some(old) = &previous {
             self.count(old.facts, false);
-            changes.input |=
-                old.facts.focusable != facts.focusable || old.facts.focused != facts.focused;
+            changes.input |= old.facts.focusable != facts.focusable
+                || old.facts.focused != facts.focused
+                || old.facts.focus_mark != facts.focus_mark;
             changes.popup |= old.facts.popup != facts.popup;
             changes.scroll |= old.facts.scroll != facts.scroll;
             changes.settled |= (topology || old.facts.scroll != facts.scroll)
@@ -219,7 +283,7 @@ impl TreeMetadata {
                 }
             }
         } else {
-            changes.input |= facts.focusable || facts.focused;
+            changes.input |= facts.focusable || facts.focused || facts.focus_mark.is_some();
             changes.popup |= facts.popup;
         }
         self.count(facts, true);

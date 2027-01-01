@@ -487,6 +487,8 @@ pub(crate) struct NavigationSidebarRenderObject {
     icon_color: Option<Color>,
     hovered_index: Option<usize>,
     last_painted_hovered_index: Cell<Option<usize>>,
+    /// Whether a held row was lit in the last picture.
+    last_painted_light: Cell<bool>,
     item_height: f32,
     size: Size,
     font_size: f32,
@@ -516,6 +518,7 @@ impl NavigationSidebarRenderObject {
             icon_color: view.icon_color,
             hovered_index: None,
             last_painted_hovered_index: Cell::new(None),
+            last_painted_light: Cell::new(false),
             item_height: style::metrics().navigation_item_height,
             size: Size::ZERO,
             font_size: 14.0,
@@ -598,7 +601,7 @@ impl NavigationSidebarRenderObject {
     pub(crate) fn press(&mut self, at: Point, holder: Holder) -> bool {
         if self.held_by.is_some_and(|held_by| held_by != holder)
             // Below the rows there is nothing to pick up.
-            || self.is_floating() && self.index_at_point(at.x, at.y).is_none()
+            || !self.is_glass_bottom_bar() && self.index_at_point(at.x, at.y).is_none()
         {
             return false;
         }
@@ -609,9 +612,15 @@ impl NavigationSidebarRenderObject {
     }
 
     fn grab(&mut self, at: Point, holder: Holder) {
-        let Some(index) = self.item_for(at, holder).filter(|_| self.has_lens()) else {
+        let Some(index) = self.item_for(at, holder) else {
             return;
         };
+        if !self.has_lens() {
+            // Nothing can be moved, so only the light answers.
+            self.pressed_row = index;
+            self.row_press.set_light(true);
+            return;
+        }
         let (home, item) = (self.home(), self.item_span(index));
         if self.is_glass_bottom_bar() {
             self.slide.press(home, item, at.x);
@@ -627,13 +636,17 @@ impl NavigationSidebarRenderObject {
     /// The pointer or finger that holds the bar moved. This returns the same
     /// as [`Self::press`].
     pub(crate) fn drag(&mut self, at: Point, holder: Holder) -> bool {
-        if self.held_by != Some(holder) || !self.has_lens() {
+        if self.held_by != Some(holder) {
             return false;
         }
         let lit = self.lit_row();
         if self.item_for(at, holder).is_none() {
             self.relax();
             return false;
+        }
+        if !self.has_lens() {
+            self.grab(at, holder);
+            return self.lit_row() != lit;
         }
         if !self.slide.is_held() {
             self.grab(at, holder);
@@ -1302,6 +1315,13 @@ impl NavigationSidebarRenderObject {
                     palette.menu_hover(),
                 );
             }
+            if self.lit_row() == Some(index) {
+                let light = palette.primary().with_opacity(0.06 * self.row_press.glow());
+                ctx.fill_rect(
+                    Rect::from_xywh(origin.x + x, origin.y + y, item_width, item_height),
+                    light,
+                );
+            }
             if is_selected {
                 // On its way from the item that was selected before.
                 let (start, length) = match self.slide.mark() {
@@ -1527,6 +1547,9 @@ impl RenderObject for NavigationSidebarRenderObject {
         if self.reads_backdrop() || self.slide.mark().is_some() {
             return None;
         }
+        if self.lit_row().is_some() || self.last_painted_light.get() {
+            return Some(Rect::new(origin, self.size));
+        }
         let previous = self.last_painted_hovered_index.get();
         let current = self.hovered_index;
         let (first, last) = match (previous, current) {
@@ -1613,6 +1636,7 @@ impl RenderObject for NavigationSidebarRenderObject {
     fn paint(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         self.paint_commands(ctx, origin);
         self.last_painted_hovered_index.set(self.hovered_index);
+        self.last_painted_light.set(self.lit_row().is_some());
     }
 
     fn as_any(&self) -> &dyn Any {

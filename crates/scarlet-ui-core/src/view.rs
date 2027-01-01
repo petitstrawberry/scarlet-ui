@@ -772,6 +772,74 @@ pub trait ViewExt: View {
         crate::views::AnchorPreference::new(self, anchor, value)
     }
 
+    /// Make this view a choice of the closest
+    /// [`selection_mark`](Self::selection_mark) around it for values of this
+    /// type. Without one it is a plain view.
+    ///
+    /// The mark covers the bounds of this view, so give it some padding first. It
+    /// takes the clicks: the view needs no action of its own, and must contain
+    /// no control. With `disabled` on the item, or on what is around it, it cannot be
+    /// chosen.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let choice = Text::new("Week").padding(8.0).selection_item(7);
+    /// ```
+    fn selection_item<T>(self, value: T) -> crate::views::SelectionItem<Self, T>
+    where
+        Self: Sized,
+        T: Clone + PartialEq + Send + Sync + 'static,
+    {
+        crate::views::SelectionItem::new(self, value)
+    }
+
+    /// Mark the chosen one of the [`selection_item`](Self::selection_item)s in
+    /// this view with a background that glides to another one.
+    ///
+    /// A click or a tap on an item chooses it. The mark can also be picked up,
+    /// moved over the items like a drop of glass, and let go on one. The arrow
+    /// keys move it as well. The items can be in a row, in a column or in
+    /// several rows, and can have different sizes.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// #[derive(Clone, Copy, PartialEq)]
+    /// enum Page {
+    ///     Inbox,
+    ///     Sent,
+    /// }
+    ///
+    /// let page = State::new(Page::Inbox);
+    /// let row = |title, page| {
+    ///     let title = Text::new(title).padding_insets(EdgeInsets::new(14.0, 9.0, 14.0, 9.0));
+    ///     title.selection_item(page)
+    /// };
+    /// let bar = VStack::new((row("Inbox", Page::Inbox), row("Sent", Page::Sent)))
+    ///     .spacing(4.0)
+    ///     .selection_mark(page)
+    ///     .accessibility_label("Pages");
+    /// ```
+    ///
+    /// `selection` is a `State` or a [`Binding`](crate::state::Binding). It is
+    /// written when the mark is let go. If no item has its value, there is no
+    /// mark.
+    ///
+    /// The held mark is larger than its item and has a shadow. A clip around it
+    /// has to leave 8 points for the mark, and 22 beside, 16 above and 28 below
+    /// for all of its shadow.
+    fn selection_mark<T>(
+        self,
+        selection: impl Into<crate::state::Binding<T>>,
+    ) -> crate::views::SelectionMark<Self, T>
+    where
+        Self: Sized,
+        T: Clone + PartialEq + Send + Sync + 'static,
+    {
+        crate::views::SelectionMark::new(self, selection.into())
+    }
+
     /// Show a view over this one that is made from what the views inside it
     /// give.
     ///
@@ -953,6 +1021,102 @@ pub trait ViewExt: View {
         Self: Sized,
     {
         crate::views::modifiers::OnMouseMove::new(self, callback)
+    }
+
+    /// Follow the pointer over this view together with the modifier keys, also
+    /// while it stands still.
+    ///
+    /// `action` gets [`HoverPhase::Active`] when the pointer comes in, when it
+    /// moves, when a modifier key goes down or up, and when the view moves below
+    /// it. It gets [`HoverPhase::Ended`] once when the pointer is not over the view
+    /// any more: it has left the view or the window, the view is gone, or a sheet
+    /// or a menu has covered it. Nothing is told twice.
+    ///
+    /// A line that shows where a click with Alt, or Option, would cut:
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// fn clip(cut: &State<Option<f32>>) -> impl View + Clone + use<> {
+    ///     let (at, cut) = (cut.get(), cut.clone());
+    ///     let line = at.map(|at| {
+    ///         Rectangle::new()
+    ///             .fill(SystemColor::Error)
+    ///             .frame(1.0, 60.0)
+    ///             .offset(at, 0.0)
+    ///     });
+    ///     ZStack::new((Rectangle::new().frame(300.0, 60.0), line))
+    ///         .alignment(Alignment::TopLeading)
+    ///         .on_pointer_hover(move |hover| {
+    ///             cut.set(match hover {
+    ///                 HoverPhase::Active(hover) if hover.modifiers.alt => Some(hover.position.x),
+    ///                 _ => None,
+    ///             });
+    ///         })
+    /// }
+    /// ```
+    ///
+    /// - The position is in this view's own coordinates, in logical pixels with
+    ///   fractions.
+    /// - This only watches. It hears of the pointer whatever the views inside do
+    ///   with an event, and takes none from them. The pointer is over the view if
+    ///   it is over anything inside, or between the views inside.
+    /// - A pressed button changes nothing: the hover goes to what is below the
+    ///   pointer. While a [drag gesture](Self::on_drag_gesture) has the pointer,
+    ///   the hover stays with the views where the drag began, as it does for
+    ///   [`on_hover`](Self::on_hover). The position is then outside of the view if
+    ///   the pointer is. While something is dragged and dropped, nothing is
+    ///   hovered.
+    /// - A finger does not hover.
+    /// - A [`disabled`](Self::disabled) view is told as well, as with `on_hover`.
+    /// - The keys are known while the window has the keyboard. When it loses that,
+    ///   none is held.
+    ///
+    /// `action` runs after the event or the layout, so it can set states. It does
+    /// not run when the window is closed.
+    ///
+    /// [`HoverPhase::Active`]: crate::event::HoverPhase::Active
+    /// [`HoverPhase::Ended`]: crate::event::HoverPhase::Ended
+    fn on_pointer_hover(
+        self,
+        action: impl Fn(crate::event::HoverPhase) + 'static,
+    ) -> crate::views::modifiers::OnPointerHover<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::OnPointerHover::new(self, action)
+    }
+
+    /// Run `action` with the modifier keys that are held while the keyboard focus
+    /// is on this view or inside it, whenever they change.
+    ///
+    /// When the focus comes in while a key is held, that is a change as well. When
+    /// it leaves, or the window loses it, `action` gets the empty set. So a view
+    /// never keeps showing a key that was released elsewhere.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let snaps = State::new(true);
+    /// let focused = State::new(false);
+    /// let editor = Text::new("Notes")
+    ///     .focusable(focused)
+    ///     .on_modifiers_changed(move |held| snaps.set(!held.shift));
+    /// ```
+    ///
+    /// This only watches, so a text field inside still gets its keys, and a
+    /// [`disabled`](Self::disabled) view is told as well. `action` runs after the
+    /// event or the layout and can set states. For the keys at a place below the
+    /// pointer, wherever the focus is, use
+    /// [`on_pointer_hover`](Self::on_pointer_hover).
+    fn on_modifiers_changed(
+        self,
+        action: impl Fn(crate::event::KeyModifiers) + 'static,
+    ) -> crate::views::modifiers::OnModifiersChanged<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::OnModifiersChanged::new(self, action)
     }
 
     /// Observe relative pointer motion delivered while OS pointer lock is active.
@@ -1230,6 +1394,58 @@ pub trait ViewExt: View {
         crate::views::modifiers::Focusable::new(self, focused)
     }
 
+    /// Read and move the keyboard focus of the control inside this view.
+    ///
+    /// `focused` becomes `true` when the focus enters this view, however it got
+    /// there, and `false` when it leaves. Setting it to `true` moves the focus to
+    /// the first control in it that Tab can reach, and scrolls that into view.
+    /// Setting it to `false` gives the focus up. With a
+    /// [`FocusState`](crate::FocusState) one value does this for several controls.
+    ///
+    /// A control that cannot take the focus yet, for example a disabled one, gets
+    /// it once it can, unless a person moves the focus or the value is set back
+    /// before.
+    ///
+    /// This view itself does not take the focus. Use
+    /// [`focusable`](Self::focusable) for a view that handles keys on its own.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let (text, editing) = (State::<String>::default(), State::<bool>::default());
+    /// let edit = editing.clone();
+    /// let row = HStack::new((
+    ///     TextField::new(text).focused(editing),
+    ///     Button::new("Edit").on_click(move || edit.set(true)),
+    /// ));
+    /// ```
+    fn focused(
+        self,
+        focused: impl Into<crate::state::Binding<bool>>,
+    ) -> crate::views::modifiers::Focused<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::Focused::new(self, focused.into())
+    }
+
+    /// Give the control inside this view the focus each time this view appears.
+    ///
+    /// Of several that appear together, the last one gets it. Do not use it in a
+    /// row of a long list: rows appear again while the list scrolls.
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let search = TextField::new(State::<String>::default()).initial_focus();
+    /// ```
+    fn initial_focus(self) -> crate::views::modifiers::Focused<Self>
+    where
+        Self: Sized,
+    {
+        crate::views::modifiers::Focused::new(self, crate::state::Binding::constant(true))
+    }
+
     /// Set a value for this view and everything inside it, which can read it
     /// with [`EnvironmentKey::current`](crate::EnvironmentKey::current).
     ///
@@ -1485,7 +1701,9 @@ pub trait ViewExt: View {
     ///
     /// The mouse drags once it moves with its button down, a finger after
     /// resting on the view. Clicks still work, and sliders, text fields and
-    /// other controls inside that are dragged themselves keep doing so.
+    /// other controls inside that are dragged themselves keep doing so. The
+    /// view answers to the press like a button of its size, unless a button in
+    /// it takes the press.
     ///
     /// ```no_run
     /// use scarlet_ui_core::prelude::*;
@@ -1566,6 +1784,9 @@ pub trait ViewExt: View {
 
     /// Clip this view to rounded corners
     ///
+    /// What is cut off cannot be hit either. For other shapes, see
+    /// [`clip_shape`](Self::clip_shape).
+    ///
     /// # Arguments
     /// * `radius` - Corner radius
     fn clip_radius(self, radius: f32) -> crate::views::modifiers::Clip<Self>
@@ -1573,6 +1794,31 @@ pub trait ViewExt: View {
         Self: Sized,
     {
         crate::views::modifiers::Clip::new(self, radius)
+    }
+
+    /// Show and hit only what is inside a shape: a [`Circle`](crate::Circle), a
+    /// [`Capsule`](crate::Capsule), a [`RoundedRectangle`](crate::RoundedRectangle)
+    /// or a [`Shape`](crate::Shape) of your own.
+    ///
+    /// The view keeps its size. What is cut off is not seen, and clicks, touches
+    /// and hover there reach what is behind.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let picture = Rectangle::new().fill(Color::BLUE).frame(48.0, 48.0);
+    /// let round = picture.clip_shape(Circle);
+    /// let tag = Text::new("New")
+    ///     .padding(6.0)
+    ///     .background(SystemColor::SurfaceVariant)
+    ///     .clip_shape(Capsule);
+    /// ```
+    fn clip_shape<S>(self, shape: S) -> crate::views::modifiers::ClipShape<Self, S>
+    where
+        Self: Sized,
+        S: crate::shape::Shape,
+    {
+        crate::views::modifiers::ClipShape::to_shape(self, shape)
     }
 
     /// Put a count or a dot on the top right corner of this view.

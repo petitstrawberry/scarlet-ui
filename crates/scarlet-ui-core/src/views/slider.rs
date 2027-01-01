@@ -181,6 +181,8 @@ pub struct SliderRenderObject {
     dragging: bool,
     mouse_dragging: bool,
     active_touch_id: Option<u64>,
+    /// A finger that is down, and has not moved the thumb yet.
+    touch_press: Option<u64>,
     /// How far the thumb still has to go to the value, in lengths of the track.
     behind: Animated<f32>,
     /// How far the thumb has grown while it is dragged.
@@ -245,9 +247,33 @@ impl SliderRenderObject {
         }
     }
 
+    /// Whether the thumb looks held.
+    fn is_held(&self) -> bool {
+        self.dragging || self.touch_press.is_some()
+    }
+
+    /// A finger is down. The value waits, since this can still become a scroll.
+    pub(crate) fn press_touch(&mut self, id: u64) {
+        if self.enabled {
+            self.touch_press.get_or_insert(id);
+            self.follow_drag();
+        }
+    }
+
+    /// The finger is up, or drags or scrolls from now on. Return whether it was
+    /// this one that held the thumb.
+    pub(crate) fn release_touch(&mut self, id: u64) -> bool {
+        let released = self.touch_press.take_if(|press| *press == id).is_some();
+        if released {
+            self.follow_drag();
+        }
+        released
+    }
+
     fn follow_drag(&mut self) {
-        let held = if self.dragging { 1.0 } else { 0.0 };
-        let press = motion::press_animation(self.dragging);
+        let is_held = self.is_held();
+        let held = if is_held { 1.0 } else { 0.0 };
+        let press = motion::press_animation(is_held);
         motion::move_to(&mut self.held, held, self.animates.then_some(press));
     }
 
@@ -276,6 +302,7 @@ impl SliderRenderObject {
             dragging,
             mouse_dragging: false,
             active_touch_id: None,
+            touch_press: None,
             behind: Animated::new(0.0),
             held: Animated::new(if dragging { 1.0 } else { 0.0 }),
             animates: false,
@@ -429,7 +456,7 @@ impl RenderObject for SliderRenderObject {
             0.0..filled,
             center_y,
             self.enabled,
-            self.dragging,
+            self.is_held(),
         );
         let thumb = Point::new(left + filled, center_y);
         paint_thumb(
@@ -437,7 +464,7 @@ impl RenderObject for SliderRenderObject {
             thumb,
             self.thumb_diameter(),
             self.held.value(),
-            self.dragging,
+            self.is_held(),
         );
     }
 
@@ -465,6 +492,7 @@ impl RenderObject for SliderRenderObject {
                 self.focused = false;
                 self.mouse_dragging = false;
                 self.active_touch_id = None;
+                self.touch_press = None;
                 if self.dragging && slider.dragging.get() {
                     // No release will come to say so.
                     slider.dragging.set(false);

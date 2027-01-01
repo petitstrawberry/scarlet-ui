@@ -9,9 +9,10 @@ use crate::environment::EnvironmentKey;
 use crate::geometry::{Affine, EdgeInsets, Offset, Point, Rect, Size};
 use crate::glass::{GlassLens, GlassQuality, glass_quality};
 use crate::input_environment::{InteractionMode, current_input_environment};
-use crate::renderer::PaintContext;
+use crate::renderer::{PaintCommand, PaintContext};
 use crate::system_preferences::ReduceMotion;
 use alloc::boxed::Box;
+use alloc::rc::Rc;
 use core::time::Duration;
 
 const fn ms(millis: u64) -> Duration {
@@ -50,6 +51,16 @@ impl PressMotion {
 impl Press {
     /// Tell whether the control is held down now.
     pub(crate) fn set(&mut self, pressed: bool) {
+        // Where motion is reduced only the light answers.
+        self.hold(pressed, !ReduceMotion::current());
+    }
+
+    /// The same for something that lights up and never grows.
+    pub(crate) fn set_light(&mut self, pressed: bool) {
+        self.hold(pressed, false);
+    }
+
+    fn hold(&mut self, pressed: bool, grows: bool) {
         if current_transaction().disables_animations {
             self.0 = None;
             return;
@@ -75,8 +86,7 @@ impl Press {
         }
         motion.shown = Duration::ZERO;
         motion.relaxes = false;
-        // Where motion is reduced only the light answers.
-        if !ReduceMotion::current() {
+        if grows {
             motion
                 .width
                 .retarget(1.0, Some(Animation::spring(ms(240), 0.8)));
@@ -210,15 +220,18 @@ pub(crate) fn button_growth(size: Size, is_round: bool) -> f32 {
 
 /// `color` under the light of a press.
 pub(crate) fn lit(color: Color, glow: f32) -> Color {
-    let strength = match ColorPalette::current().scheme() {
-        ColorScheme::Light => 0.42,
-        ColorScheme::Dark => 0.16,
-    };
     Color {
         a: color.a,
         ..Color::WHITE
-            .with_opacity(strength * glow)
+            .with_opacity(light_strength() * glow)
             .blend_over(color.with_opacity(1.0))
+    }
+}
+
+fn light_strength() -> f32 {
+    match ColorPalette::current().scheme() {
+        ColorScheme::Light => 0.42,
+        ColorScheme::Dark => 0.16,
     }
 }
 
@@ -230,23 +243,254 @@ pub(crate) fn paint_moved(
     to: Rect,
     paint: impl FnOnce(&mut PaintContext<'_>),
 ) {
-    let longest = from.size.width.max(from.size.height);
-    if to == from || longest <= 0.0 {
+    let extra = Size::new(
+        to.size.width - from.size.width,
+        to.size.height - from.size.height,
+    );
+    let Some(map) = growing(from, extra).filter(|_| to != from) else {
         paint(ctx);
         return;
-    }
-    let scale_x = 1.0 + (to.size.width - from.size.width) / longest;
-    let scale_y = 1.0 + (to.size.height - from.size.height) / longest;
-    let center = Point::new(
-        from.origin.x + from.size.width * 0.5,
-        from.origin.y + from.size.height * 0.5,
-    );
+    };
     let mut content = PaintContext::new();
     paint(&mut content);
-    ctx.draw_transformed(
-        Affine::scale_rotate(scale_x, scale_y, 0.0, center),
-        content.into_display_list(),
-    );
+    ctx.draw_transformed(map, content.into_display_list());
+}
+
+/// The map that makes the longer side of `rect` larger by `extra` around the
+/// middle, and the other one by the same factor.
+fn growing(rect: Rect, extra: Size) -> Option<Affine> {
+    let longest = rect.size.width.max(rect.size.height);
+    (longest > 0.0).then(|| {
+        Affine::scale_rotate(
+            1.0 + extra.width / longest,
+            1.0 + extra.height / longest,
+            0.0,
+            rect.center(),
+        )
+    })
+}
+
+/// What a whole view fills its bounds with, where the light of a press falls.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Face {
+    pub corner_radius: f32,
+    /// None if that is a picture or anything else of many colors.
+    pub color: Option<Color>,
+}
+
+impl Face {
+    /// Look for it in what was painted for a view of `size` at the origin.
+    pub(crate) fn of(commands: &[PaintCommand], size: Size) -> Option<Self> {
+        let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
+        commands.iter().find_map(|command| {
+            let (rect, corner_radius, color) = match command {
+                PaintCommand::FillRoundedRect {
+                    rect,
+                    corner_radius,
+                    color,
+                } => (*rect, *corner_radius, *color),
+                PaintCommand::FillVerticalGradientRoundedRect {
+                    rect,
+                    corner_radius,
+                    bottom_color,
+                    ..
+                } => (*rect, *corner_radius, *bottom_color),
+                PaintCommand::FillPath { path, color } => {
+                    let (rect, corner_radius) = rounded_rect(path)?;
+                    (rect, corner_radius, *color)
+                }
+                _ => return None,
+            };
+            let fills = near(rect.left(), 0.0)
+                && near(rect.top(), 0.0)
+                && near(rect.right(), size.width)
+                && near(rect.bottom(), size.height);
+            (fills && color.a > 0.0).then_some(Self {
+                corner_radius,
+                color: Some(color),
+            })
+        })
+    }
+
+    /// How much light it takes. White cannot get any lighter: the light would
+    /// only make the letters on it gray.
+    fn opacity(&self) -> f32 {
+        match self.color {
+            None => 1.0,
+            Some(color) if color.r.min(color.g).min(color.b) > 0.9 => 0.0,
+            Some(color) => color.a,
+        }
+    }
+}
+
+/// The rounded rectangle, or the plain one, that a path draws.
+fn rounded_rect(path: &[Point]) -> Option<(Rect, f32)> {
+    let first = *path.first()?;
+    let (mut left, mut top, mut right, mut bottom) = (first.x, first.y, first.x, first.y);
+    let (mut area, mut before) = (0.0, *path.last()?);
+    for point in path {
+        left = left.min(point.x);
+        top = top.min(point.y);
+        right = right.max(point.x);
+        bottom = bottom.max(point.y);
+        area += (before.x * point.y - point.x * before.y) * 0.5;
+        before = *point;
+    }
+    // Where its upper edge begins.
+    let edge = (path.iter()).filter(|point| point.y - top < 0.01);
+    let radius = edge.map(|point| point.x - left).fold(f32::MAX, f32::min);
+    let rect = Rect::from_xywh(left, top, right - left, bottom - top);
+    let expected =
+        rect.size.width * rect.size.height - (4.0 - core::f32::consts::PI) * radius * radius;
+    ((area.abs() - expected).abs() <= expected * 0.02).then_some((rect, radius))
+}
+
+/// How much a row of a list grows once it is lifted.
+const ROW_GROWTH: f32 = 3.0;
+/// The light of a press where nothing may move.
+const STILL_LIGHT: f32 = 0.05;
+const STILL_RADIUS: f32 = 4.0;
+
+/// The press of a whole view, whatever is in it. It goes along with a view that
+/// is carried away.
+pub(crate) struct Held {
+    press: Press,
+    face: Option<Rc<Face>>,
+    is_row: bool,
+    is_still: bool,
+}
+
+impl Held {
+    /// A press that begins now. `face` is None if the view has none.
+    pub(crate) fn new(face: Option<Face>) -> Self {
+        let mut held = Self {
+            press: Press::default(),
+            face: face.map(Rc::new),
+            is_row: false,
+            is_still: ReduceMotion::current(),
+        };
+        held.press.set(true);
+        held
+    }
+
+    /// The same for a row of a list, which grows less and gets no light.
+    pub(crate) fn row() -> Self {
+        Self {
+            is_row: true,
+            ..Self::new(None)
+        }
+    }
+
+    pub(crate) fn set(&mut self, pressed: bool) {
+        self.press.set(pressed);
+    }
+
+    pub(crate) fn is_row(&self) -> bool {
+        self.is_row
+    }
+
+    /// Nothing of it can be seen any more.
+    pub(crate) fn is_over(&self) -> bool {
+        self.press.0.is_none()
+    }
+
+    pub(crate) fn is_moving(&self) -> bool {
+        self.press.is_moving()
+    }
+
+    pub(crate) fn advance(&mut self, elapsed: Duration) -> bool {
+        self.press.advance(elapsed)
+    }
+
+    pub(crate) fn finish(&mut self) -> bool {
+        self.press.finish()
+    }
+
+    pub(crate) fn swell(&self) -> Swell {
+        let (width, height) = (self.press.0.as_ref()).map_or((0.0, 0.0), |motion| {
+            (motion.width.value(), motion.height.value())
+        });
+        Swell {
+            width,
+            height,
+            glow: if self.is_row { 0.0 } else { self.press.glow() },
+            face: self.face.clone(),
+            is_row: self.is_row,
+            is_still: self.is_still,
+        }
+    }
+}
+
+/// How a whole view that is held looks in one frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Swell {
+    /// 0 at rest and 1 while held.
+    width: f32,
+    height: f32,
+    glow: f32,
+    face: Option<Rc<Face>>,
+    is_row: bool,
+    is_still: bool,
+}
+
+impl Swell {
+    pub(crate) fn without_light(self) -> Self {
+        Self { glow: 0.0, ..self }
+    }
+
+    fn extra(&self, size: Size) -> Size {
+        let growth = if self.is_row {
+            ROW_GROWTH
+        } else {
+            button_growth(size, false)
+        };
+        Size::new(self.width * growth, self.height * growth)
+    }
+
+    /// The map for a view of `size`, or None while it has that size.
+    pub(crate) fn transform(&self, size: Size) -> Option<Affine> {
+        growing(Rect::new(Point::ZERO, size), self.extra(size))?.unless_identity()
+    }
+
+    /// How far the light reaches beyond the bounds of the view.
+    pub(crate) fn outsets(&self, size: Size) -> EdgeInsets {
+        let extra = self.extra(size);
+        let side = |amount: f32| {
+            if amount > 0.0 {
+                amount * 0.5 + 1.0
+            } else {
+                0.0
+            }
+        };
+        let (x, y) = (side(extra.width), side(extra.height));
+        EdgeInsets::new(x, y, x, y)
+    }
+
+    /// Paint the light over a view of `size`.
+    pub(crate) fn paint_light(&self, ctx: &mut PaintContext<'_>, origin: Point, size: Size) {
+        let (color, radius) = if self.is_still {
+            let color = ColorPalette::current().text_primary();
+            let radius = (self.face.as_ref()).map_or(STILL_RADIUS, |face| face.corner_radius);
+            (color.with_opacity(STILL_LIGHT * self.glow), radius)
+        } else if let Some(face) = &self.face {
+            // As that of a solid button.
+            let opacity = light_strength() * 0.5 * self.glow * face.opacity();
+            (Color::WHITE.with_opacity(opacity), face.corner_radius)
+        } else {
+            return;
+        };
+        if color.a <= 0.0 {
+            return;
+        }
+        let Some(map) = self.transform(size) else {
+            // In the same whole pixels as the view.
+            ctx.fill_rounded_rect(Rect::new(origin, size), radius, color);
+            return;
+        };
+        let mut light = PaintContext::new();
+        light.fill_rounded_rect(Rect::new(Point::ZERO, size), radius, color);
+        ctx.draw_transformed(map.placed_at(origin), light.into_display_list());
+    }
 }
 
 fn inflated(rect: Rect, width: f32, height: f32) -> Rect {
@@ -333,6 +577,8 @@ struct SlideMotion {
     is_fresh: bool,
     /// Where the press began, until it has moved enough to be a drag.
     pressed_at: Option<f32>,
+    /// The press turned out to be none, and need not be shown any longer.
+    is_dropped: bool,
     dragged: Option<Dragged>,
     /// The middle in the last frame, for the speed.
     last_center: f32,
@@ -367,6 +613,7 @@ impl SlideMotion {
             is_shown: false,
             is_fresh: false,
             pressed_at: None,
+            is_dropped: false,
             dragged: None,
             last_center: span.center,
             shown: Duration::ZERO,
@@ -385,6 +632,7 @@ impl SlideMotion {
     /// Begin to turn into a lens.
     fn lift(&mut self) {
         self.shown = Duration::ZERO;
+        self.is_dropped = false;
         self.lift
             .retarget(1.0, Some(Animation::spring(ms(280), 0.72)));
         self.tone.retarget(1.0, Some(Animation::ease_out(ms(160))));
@@ -534,6 +782,31 @@ impl Slide {
         motion.span = Animated::new([target.center + offset, length]);
     }
 
+    /// Be at an item at once, and squashed as if it had just arrived. One that
+    /// is held goes on from there.
+    pub(crate) fn appear(&mut self, item: Span) {
+        if rests() {
+            self.0 = None;
+            return;
+        }
+        let motion = self.0.get_or_insert_with(|| SlideMotion::at(item));
+        motion.put(item);
+        motion.stretch = ARRIVAL;
+        motion.pressed_at = None;
+        motion.dragged = None;
+        motion.is_shown = true;
+        motion.is_fresh = true;
+    }
+
+    /// Forget a press that has become something else, such as scrolling. Unlike
+    /// one that was meant, it need not be seen.
+    pub(crate) fn drop_press(&mut self) {
+        if let Some(motion) = &mut self.0 {
+            motion.is_dropped = true;
+        }
+        self.release();
+    }
+
     /// Let the mark go to where the selection is.
     pub(crate) fn release(&mut self) {
         if let Some(motion) = &mut self.0 {
@@ -574,7 +847,7 @@ impl Slide {
         if !motion.held {
             motion.go_to(home);
             // It stays a lens until it is nearly there.
-            if motion.shown >= SHORTEST_PRESS
+            if (motion.is_dropped || motion.shown >= SHORTEST_PRESS)
                 && (motion.center() - home.center).abs() < home.length * 0.4
             {
                 motion
@@ -653,19 +926,7 @@ pub(crate) fn paint_lens_body(
     let palette = ColorPalette::current();
     let primary = palette.primary();
     let is_drop = crate::glass::glass_lens() == GlassLens::Drop;
-    if opacity > 0.0 {
-        let mut shadow = |color: Color, alpha: f32, blur: f32, down: f32| {
-            let offset = Offset::new(0.0, down * opacity * height);
-            let color = color.with_opacity(alpha * opacity * height);
-            ctx.draw_rounded_rect_shadow(rect, radius, offset, blur, 0.0, color);
-        };
-        shadow(palette.shadow(), 0.06, 14.0, 6.0);
-        if is_drop {
-            // Light that went through the gel.
-            shadow(palette.shadow(), 0.03, 4.0, 3.0);
-            shadow(primary, 0.30, 10.0, 4.0);
-        }
-    }
+    paint_lens_shadow(ctx, (rect, radius), opacity, height, primary);
     let body = opacity.max(tone);
     if body > 0.0 {
         ctx.push_rounded_clip(bar, bar_radius);
@@ -685,6 +946,53 @@ pub(crate) fn paint_lens_body(
     }
 }
 
+/// How dense the light is that goes through a drop into its shadow.
+const LIGHT: f32 = 0.30;
+
+/// The shadow of a lens that is `opacity` of the way there, with `height` of
+/// that of one that stands high. Light goes through a drop of the color `gel`.
+fn paint_lens_shadow(
+    ctx: &mut PaintContext<'_>,
+    (rect, radius): (Rect, f32),
+    opacity: f32,
+    height: f32,
+    gel: Color,
+) {
+    if opacity <= 0.0 {
+        return;
+    }
+    let palette = ColorPalette::current();
+    let mut shadow = |color: Color, alpha: f32, blur: f32, down: f32| {
+        let offset = Offset::new(0.0, down * opacity * height);
+        let color = color.with_opacity(alpha * opacity * height);
+        ctx.draw_rounded_rect_shadow(rect, radius, offset, blur, 0.0, color);
+    };
+    shadow(palette.shadow(), 0.06, 14.0, 6.0);
+    if crate::glass::glass_lens() == GlassLens::Drop {
+        shadow(palette.shadow(), 0.03, 4.0, 3.0);
+        shadow(gel, LIGHT, 10.0, 4.0);
+    }
+}
+
+/// What is below a lens that knows nothing of what it is over, so that its
+/// labels are painted only once. Its shadow then shows through it, and counts
+/// as part of the color that it has.
+pub(crate) fn paint_clear_lens_body(
+    ctx: &mut PaintContext<'_>,
+    shape: (Rect, f32),
+    (opacity, tone, height): (f32, f32, f32),
+    mark: Color,
+    gel: Color,
+) {
+    paint_lens_shadow(ctx, shape, opacity, height, gel);
+    ctx.fill_rounded_rect(shape.0, shape.1, mark);
+    let is_drop = crate::glass::glass_lens() == GlassLens::Drop;
+    if is_drop && tone > 0.0 {
+        let wash = (0.28 - LIGHT * opacity * height).clamp(0.0, 0.16);
+        ctx.fill_rounded_rect(shape.0, shape.1, gel.with_opacity(wash * tone));
+    }
+}
+
 /// The color of a label in a lens. It stands out from the denser gel too.
 pub(crate) fn lens_label(color: Color, tone: f32) -> Color {
     let palette = ColorPalette::current();
@@ -700,10 +1008,15 @@ pub(crate) fn lens_scale(lift: f32) -> f32 {
     1.0 + 0.06 * lift
 }
 
+/// Whether a lens that is `opacity` of the way there has glass to see.
+pub(crate) fn shows_lens(opacity: f32) -> bool {
+    opacity > 0.04 && glass_quality() == GlassQuality::Refractive
+}
+
 /// The glass of a lens that is `opacity` of the way there, over all that shows
 /// in it. `reads_backdrop` must be true for whoever draws this.
 pub(crate) fn paint_lens(ctx: &mut PaintContext<'_>, (rect, radius): (Rect, f32), opacity: f32) {
-    if opacity > 0.04 && glass_quality() == GlassQuality::Refractive {
+    if shows_lens(opacity) {
         ctx.glass_lens_rounded_rect(rect, radius, crate::glass::glass_lens(), opacity);
     }
 }
@@ -866,3 +1179,7 @@ mod tests {
 #[cfg(test)]
 #[path = "reaction_tests.rs"]
 mod in_a_window;
+
+#[cfg(test)]
+#[path = "mark_commands_tests.rs"]
+mod commands;

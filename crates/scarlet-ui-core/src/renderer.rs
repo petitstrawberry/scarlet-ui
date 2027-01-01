@@ -2200,6 +2200,8 @@ pub(crate) struct RasterScratch {
     coverage: Vec<f32>,
     clip_rects: Vec<Rect>,
     path_points: Vec<Point>,
+    layer_parts: Vec<Rect>,
+    row: Vec<u32>,
 }
 
 impl RasterScratch {
@@ -2210,6 +2212,8 @@ impl RasterScratch {
             coverage: Vec::new(),
             clip_rects: Vec::new(),
             path_points: Vec::new(),
+            layer_parts: Vec::new(),
+            row: Vec::new(),
         }
     }
 
@@ -2219,6 +2223,8 @@ impl RasterScratch {
         self.coverage.clear();
         self.clip_rects.clear();
         self.path_points.clear();
+        self.layer_parts.clear();
+        self.row.clear();
     }
 }
 
@@ -2365,7 +2371,8 @@ impl CpuPaintRenderer {
         }
     }
 
-    fn acquire_layer_buffer(&mut self) -> Buffer {
+    /// Returns whether the buffer still has the pixels of an earlier use.
+    fn take_layer_buffer(&mut self) -> (Buffer, bool) {
         let logical_width = self.buffer.logical_width();
         let logical_height = self.buffer.logical_height();
         let scale_milli = self.scale_milli;
@@ -2374,16 +2381,52 @@ impl CpuPaintRenderer {
                 && buffer.logical_height() == logical_height
                 && buffer.scale_milli() == scale_milli
         }) {
-            let mut buffer = self.layer_pool.swap_remove(index);
-            buffer.clear(Color::TRANSPARENT);
-            return buffer;
+            return (self.layer_pool.swap_remove(index), true);
         }
-
-        Buffer::from_logical_dimensions_with_scale(logical_width, logical_height, scale_milli)
+        let buffer =
+            Buffer::from_logical_dimensions_with_scale(logical_width, logical_height, scale_milli);
+        (buffer, false)
     }
 
-    fn push_clip_layer(&mut self, clip: ClipRegion) {
-        let buffer = self.acquire_layer_buffer();
+    fn acquire_layer_buffer(&mut self) -> Buffer {
+        let (mut buffer, used) = self.take_layer_buffer();
+        if used {
+            buffer.clear(Color::TRANSPARENT);
+        }
+        buffer
+    }
+
+    /// `drawn` is all that will be drawn and read in the layer. Without it that
+    /// can be anywhere.
+    fn push_clip_layer(&mut self, clip: ClipRegion, drawn: Option<Option<&[Rect]>>) {
+        let buffer = if let Some(damage_rects) = drawn {
+            let (mut buffer, used) = self.take_layer_buffer();
+            match self.rebuild_effective_clip_rects(damage_rects) {
+                EffectiveClipRects::Rects if used => {
+                    for rect in &self.scratch.clip_rects {
+                        // One pixel more than an edge that is rounded another
+                        // way can reach.
+                        let (x, y, width, height) = clip_pixels(self.scale_rect(*rect));
+                        let all = (0, 0, buffer.width() as i32, buffer.height() as i32);
+                        let near = (x - 1, y - 1, x + width + 1, y + height + 1);
+                        if let Some((left, top, right, bottom)) = intersect_pixels(near, all) {
+                            buffer.clear_rect(
+                                left as u32,
+                                top as u32,
+                                (right - left) as u32,
+                                (bottom - top) as u32,
+                                Color::TRANSPARENT,
+                            );
+                        }
+                    }
+                }
+                EffectiveClipRects::Unclipped if used => buffer.clear(Color::TRANSPARENT),
+                _ => {}
+            }
+            buffer
+        } else {
+            self.acquire_layer_buffer()
+        };
         let layer = PaintLayer {
             buffer,
             clip,
@@ -2424,12 +2467,12 @@ impl CpuPaintRenderer {
         self.layer_pool.push(layer.buffer);
     }
 
-    fn push_clip(&mut self, clip: ClipRegion) {
+    fn push_clip(&mut self, clip: ClipRegion, drawn: Option<Option<&[Rect]>>) {
         self.clip_stack.push(clip);
         if clip.corner_radius <= 0.0 {
             self.clip_entries.push(ClipEntry::Rect);
         } else {
-            self.push_clip_layer(clip);
+            self.push_clip_layer(clip, drawn);
             self.clip_entries.push(ClipEntry::Layer);
         }
     }
@@ -2442,6 +2485,191 @@ impl CpuPaintRenderer {
         if entry == ClipEntry::Layer {
             self.pop_clip_layer(damage_rects);
         }
+    }
+
+    /// Draw the pictures in the rounded clip that `start` opens straight to
+    /// what is below it, with the pixels that a layer would give. That costs
+    /// several times as much, as it is cleared, filled and then blended.
+    ///
+    /// Returns where the clip ends, with the `parts` that still need a layer
+    /// because something else is drawn there. `None` if all of it does.
+    fn paint_pictures_in_clip(
+        &mut self,
+        ctx: &PaintContext<'_>,
+        start: usize,
+        opacity: f32,
+        damage_rects: Option<&[Rect]>,
+        parts: &mut Vec<Rect>,
+    ) -> Option<usize> {
+        /// A clip around kept pictures has these and scroll bars, not more.
+        const MOST: usize = 12;
+        let commands = &ctx.commands()[start..];
+        let Some(PaintCommand::PushClip {
+            rect,
+            corner_radius,
+        }) = commands.first()
+        else {
+            return None;
+        };
+        let clip = ClipRegion {
+            rect: *rect,
+            corner_radius: *corner_radius,
+        };
+        let around = match self.active_clip_rect() {
+            Some(around) => intersect_rect(around, clip.rect),
+            None if self.clip_stack.is_empty() => Some(clip.rect),
+            None => None,
+        };
+        parts.clear();
+        let mut pictures = [const { None }; MOST];
+        let mut inside = [around; MOST];
+        let mut depth = 0;
+        let mut end = None;
+        for (index, command) in commands.iter().enumerate().take(MOST).skip(1) {
+            match command {
+                PaintCommand::PushClip {
+                    rect,
+                    corner_radius,
+                } if *corner_radius <= 0.0 => {
+                    inside[depth + 1] = inside[depth].and_then(|clip| intersect_rect(clip, *rect));
+                    depth += 1;
+                }
+                PaintCommand::PopClip if depth == 0 => {
+                    end = Some(index);
+                    break;
+                }
+                PaintCommand::PopClip => depth -= 1,
+                PaintCommand::DrawBufferRect { .. } => {
+                    let mut picture = self.unscaled_picture(ctx, command, opacity)?;
+                    picture.clip = inside[depth];
+                    pictures[index] = Some(picture);
+                }
+                PaintCommand::FillRoundedRect { rect, .. } => {
+                    let pixels = self.pixels_of(*rect);
+                    parts.push(rect_of_pixels(pixels));
+                }
+                _ => return None,
+            }
+        }
+        let end = end.filter(|_| pictures.iter().any(Option::is_some))?;
+        let mut index = 0;
+        while index < parts.len() {
+            let overlaps = |other: &Rect| intersect_rect(parts[index], *other).is_some();
+            match parts[index + 1..].iter().position(overlaps) {
+                Some(other) => {
+                    let other = parts.swap_remove(index + 1 + other);
+                    parts[index] = union_rect(Some(parts[index]), other);
+                    index = 0;
+                }
+                None => index += 1,
+            }
+        }
+        let scaled = self.scale_clip_region(clip);
+        let area = |rect: &Rect| rect.size.width * rect.size.height;
+        if parts.iter().map(area).sum::<f32>() * 2.0 > area(&scaled.rect) {
+            return None;
+        }
+
+        let mut row = core::mem::take(&mut self.scratch.row);
+        for index in 0..damage_rects.map_or(1, <[Rect]>::len) {
+            let shown = |clip: Option<Rect>| match damage_rects {
+                Some(rects) => intersect_rect(clip?, rects[index]),
+                None => clip,
+            };
+            let Some(area) = shown(around) else {
+                continue;
+            };
+            let area = self.pixels_of(area);
+            let mut layers = [const { None }; MOST];
+            let mut count = 0;
+            for picture in pictures.iter().flatten() {
+                let pixels = shown(picture.clip)
+                    .and_then(|clip| intersect_pixels(picture.pixels, self.pixels_of(clip)));
+                if let Some(pixels) = pixels {
+                    layers[count] = Some((picture, pixels));
+                    count += 1;
+                }
+            }
+            let target = self.current_buffer_mut();
+            let all = (0, 0, target.width() as i32, target.height() as i32);
+            let Some(area) = intersect_pixels(area, all) else {
+                continue;
+            };
+            pixels_outside(area, parts, &mut |area| {
+                blend_pictures(
+                    target,
+                    layers[..count].iter().flatten(),
+                    scaled,
+                    area,
+                    &mut row,
+                );
+            });
+        }
+        self.scratch.row = row;
+
+        let scale = self.scale_milli.max(1) as f32 / 1000.0;
+        let whole = parts.len();
+        for index in 0..whole {
+            let part = parts[index];
+            let part = Rect::from_xywh(
+                part.left() / scale,
+                part.top() / scale,
+                part.size.width / scale,
+                part.size.height / scale,
+            );
+            match damage_rects {
+                Some(rects) => {
+                    parts.extend(rects.iter().filter_map(|rect| intersect_rect(part, *rect)))
+                }
+                None => parts.push(part),
+            }
+        }
+        parts.drain(..whole);
+        Some(start + end)
+    }
+
+    /// The pixels that a logical rectangle touches.
+    fn pixels_of(&self, rect: Rect) -> Pixels {
+        let (x, y, width, height) = clip_pixels(self.scale_rect(rect));
+        (x, y, x + width, y + height)
+    }
+
+    /// What `command` draws, if that is a buffer whose pixels it keeps as they are.
+    fn unscaled_picture<'b>(
+        &self,
+        ctx: &'b PaintContext<'_>,
+        command: &PaintCommand,
+        opacity: f32,
+    ) -> Option<UnscaledPicture<'b>> {
+        let PaintCommand::DrawBufferRect {
+            dst,
+            src,
+            buffer_idx,
+            opacity: command_opacity,
+        } = command
+        else {
+            return None;
+        };
+        let buffer = ctx.buffer(BufferHandle(*buffer_idx))?;
+        let place = PicturePlace::new(self.scale_rect(*dst), *src, buffer);
+        if *command_opacity * opacity != 1.0 || !place.is_unscaled() {
+            return None;
+        }
+        let offset = (place.source.0 - place.at.0, place.source.1 - place.at.1);
+        let inside = (
+            -offset.0,
+            -offset.1,
+            buffer.width() as i32 - offset.0,
+            buffer.height() as i32 - offset.1,
+        );
+        let (left, top) = place.at;
+        let pixels = (left, top, left + place.size.0, top + place.size.1);
+        Some(UnscaledPicture {
+            buffer,
+            offset,
+            clip: None,
+            pixels: intersect_pixels(pixels, inside).unwrap_or((left, top, left, top)),
+        })
     }
 
     fn active_clip_rect(&self) -> Option<Rect> {
@@ -3258,7 +3486,18 @@ impl CpuPaintRenderer {
         // state here makes translucent focus/selection layers match SGFX.
         let mut opacity = self.base_opacity;
 
-        for cmd in ctx.commands() {
+        // The end of a clip of which only parts are left to draw.
+        let mut parts_end = None;
+        let mut parts = core::mem::take(&mut self.scratch.layer_parts);
+        let mut next = 0;
+        while let Some(cmd) = ctx.commands().get(next) {
+            let index = next;
+            next += 1;
+            let all_damage = damage_rects;
+            let damage_rects = match parts_end {
+                Some(_) => Some(parts.as_slice()),
+                None => all_damage,
+            };
             if uses_backdrop && !self.layer_stack.is_empty() {
                 if let Some(bounds) = command_paint_bounds(cmd, ctx, self.scale_milli) {
                     let bounds = self
@@ -3620,19 +3859,12 @@ impl CpuPaintRenderer {
                 } => {
                     if let Some(buf) = ctx.buffer(BufferHandle(*buffer_idx)) {
                         let dst = self.scale_rect(*dst);
-                        let source_scale = buf.scale_milli() as f32 / 1000.0;
-                        let src = Rect::from_xywh(
-                            src.origin.x * source_scale,
-                            src.origin.y * source_scale,
-                            src.size.width * source_scale,
-                            src.size.height * source_scale,
-                        );
                         match self.rebuild_effective_clip_rects(damage_rects) {
                             EffectiveClipRects::Unclipped => composite_scaled_buffer(
                                 self.current_buffer_mut(),
                                 buf,
                                 dst,
-                                src,
+                                *src,
                                 *command_opacity * opacity,
                                 None,
                             ),
@@ -3644,7 +3876,7 @@ impl CpuPaintRenderer {
                                         self.current_buffer_mut(),
                                         buf,
                                         dst,
-                                        src,
+                                        *src,
                                         *command_opacity * opacity,
                                         Some(clip),
                                     );
@@ -3657,13 +3889,33 @@ impl CpuPaintRenderer {
                     rect,
                     corner_radius,
                 } => {
-                    self.push_clip(ClipRegion {
+                    if *corner_radius > 0.0
+                        && !uses_backdrop
+                        && parts_end.is_none()
+                        && let Some(end) =
+                            self.paint_pictures_in_clip(ctx, index, opacity, all_damage, &mut parts)
+                    {
+                        if parts.is_empty() {
+                            next = end + 1;
+                            continue;
+                        }
+                        parts_end = Some(end);
+                    }
+                    let damage_rects = match parts_end {
+                        Some(_) => Some(parts.as_slice()),
+                        None => all_damage,
+                    };
+                    let clip = ClipRegion {
                         rect: *rect,
                         corner_radius: *corner_radius,
-                    });
+                    };
+                    self.push_clip(clip, (!uses_backdrop).then_some(damage_rects));
                 }
                 PaintCommand::PopClip => {
                     self.pop_clip(damage_rects);
+                    if parts_end == Some(index) {
+                        parts_end = None;
+                    }
                 }
                 PaintCommand::SetOpacity {
                     opacity: next_opacity,
@@ -3685,6 +3937,8 @@ impl CpuPaintRenderer {
             }
         }
 
+        parts.clear();
+        self.scratch.layer_parts = parts;
         while !self.clip_entries.is_empty() {
             self.pop_clip(damage_rects);
         }
@@ -4080,24 +4334,211 @@ fn composite_layer_clipped(
     if right <= left || bottom <= top {
         return;
     }
-
-    let dst_width = dst.width() as usize;
-    let src_width = src.width() as usize;
-    let src_data = src.as_slice();
-    let dst_data = dst.as_mut_slice();
-
+    let (width, stride) = (src.width() as usize, dst.width() as usize);
+    let texels = src.as_slice();
+    let data = dst.as_mut_slice();
     for y in top..bottom {
-        let src_row = y as usize * src_width;
-        let dst_row = y as usize * dst_width;
-        for x in left..right {
-            let coverage = rounded_pixel_coverage(clip.rect, clip.corner_radius, x, y);
-            if coverage <= 0.0 {
-                continue;
-            }
-            let src_pixel = src_data[src_row + x as usize];
-            let dst_idx = dst_row + x as usize;
-            dst_data[dst_idx] = Buffer::blend_pixels(dst_data[dst_idx], src_pixel, coverage);
+        let start = y as usize * width;
+        blend_row_masked(
+            &mut data[y as usize * stride + left as usize..][..(right - left) as usize],
+            &texels[start + left as usize..start + right as usize],
+            clip,
+            (left, y),
+        );
+    }
+}
+
+/// Left, top, right and bottom of some pixels.
+type Pixels = (i32, i32, i32, i32);
+
+fn intersect_pixels(a: Pixels, b: Pixels) -> Option<Pixels> {
+    let both = (a.0.max(b.0), a.1.max(b.1), a.2.min(b.2), a.3.min(b.3));
+    (both.2 > both.0 && both.3 > both.1).then_some(both)
+}
+
+fn rect_of_pixels((left, top, right, bottom): Pixels) -> Rect {
+    let (width, height) = (right - left, bottom - top);
+    Rect::from_xywh(left as f32, top as f32, width as f32, height as f32)
+}
+
+/// Visit all of `pixels` that are not in one of `holes`, which are whole pixels.
+fn pixels_outside(pixels: Pixels, holes: &[Rect], visit: &mut impl FnMut(Pixels)) {
+    if pixels.2 <= pixels.0 || pixels.3 <= pixels.1 {
+        return;
+    }
+    let (left, top, right, bottom) = pixels;
+    for (index, hole) in holes.iter().enumerate() {
+        let hole = (
+            hole.left() as i32,
+            hole.top() as i32,
+            hole.right() as i32,
+            hole.bottom() as i32,
+        );
+        if let Some(hole) = intersect_pixels(pixels, hole) {
+            let holes = &holes[index + 1..];
+            pixels_outside((left, top, right, hole.1), holes, visit);
+            pixels_outside((left, hole.1, hole.0, hole.3), holes, visit);
+            pixels_outside((hole.2, hole.1, right, hole.3), holes, visit);
+            pixels_outside((left, hole.3, right, bottom), holes, visit);
+            return;
         }
+    }
+    visit(pixels);
+}
+
+/// What a rounded clip shows of a row of pixels.
+struct RowMask {
+    /// From where to where at each height that is sampled.
+    spans: [(f32, f32); COVERAGE_SAMPLES],
+    /// The columns that are not hidden.
+    shown: (i32, i32),
+    /// Those of them that are shown completely.
+    whole: (i32, i32),
+}
+
+impl RowMask {
+    fn new(clip: ClipRegion, y: i32) -> Self {
+        let mut spans = [(0.0, 0.0); COVERAGE_SAMPLES];
+        let mut around = (f32::MAX, f32::MIN);
+        let mut inside = (f32::MIN, f32::MAX);
+        for (sample, span) in spans.iter_mut().enumerate() {
+            let y = y as f32 + (sample as f32 + 0.5) * COVERAGE_WEIGHT;
+            match rounded_span(clip.rect, clip.corner_radius, y) {
+                Some((left, right)) => {
+                    *span = (left, right);
+                    around = (around.0.min(left), around.1.max(right));
+                    inside = (inside.0.max(left), inside.1.min(right));
+                }
+                None => inside = (f32::MAX, f32::MIN),
+            }
+        }
+        let shown = (libm::floorf(around.0) as i32, libm::ceilf(around.1) as i32);
+        let whole = (libm::ceilf(inside.0) as i32, libm::floorf(inside.1) as i32);
+        Self {
+            spans,
+            shown,
+            whole,
+        }
+    }
+
+    /// How much is shown of the pixel in a column.
+    fn coverage(&self, x: i32) -> f32 {
+        let (start, end) = (x as f32, x as f32 + 1.0);
+        let mut coverage = 0.0;
+        for (left, right) in self.spans {
+            coverage += (right.min(end) - left.max(start)).clamp(0.0, 1.0) * COVERAGE_WEIGHT;
+        }
+        coverage
+    }
+}
+
+/// Blend a row that begins at `at` with another one below the mask of a clip.
+fn blend_row_masked(target: &mut [u32], source: &[u32], clip: ClipRegion, at: (i32, i32)) {
+    let (left, y) = at;
+    let mask = RowMask::new(clip, y);
+    let right = left + target.len() as i32;
+    let shown = (
+        mask.shown.0.clamp(left, right),
+        mask.shown.1.clamp(left, right),
+    );
+    let start = mask.whole.0.clamp(left, right);
+    let end = mask.whole.1.clamp(start, right);
+    let columns = (start - left) as usize..(end - left) as usize;
+    Buffer::blend_row(&mut target[columns.clone()], &source[columns]);
+    for x in (shown.0..start.min(shown.1)).chain(end.max(shown.0)..shown.1) {
+        let index = (x - left) as usize;
+        target[index] = Buffer::blend_pixels(target[index], source[index], mask.coverage(x));
+    }
+}
+
+/// Draw pictures above each other, each in some pixels, and all of them below
+/// the mask of a clip. Only `area` is drawn, which is in the target.
+fn blend_pictures<'p, 'b: 'p>(
+    target: &mut Buffer,
+    pictures: impl Iterator<Item = &'p (&'p UnscaledPicture<'b>, Pixels)> + Clone,
+    clip: ClipRegion,
+    area: Pixels,
+    row: &mut Vec<u32>,
+) {
+    let mut shown = (pictures.clone())
+        .filter_map(|(picture, pixels)| Some((*picture, intersect_pixels(*pixels, area)?)));
+    let Some(first) = shown.next() else {
+        return;
+    };
+    let is_alone = shown.next().is_none();
+    let (left, top, right, bottom) = if is_alone { first.1 } else { area };
+    let stride = target.width() as usize;
+    let data = target.as_mut_slice();
+    let columns = |from: i32, to: i32| (from - left) as usize..(to - left) as usize;
+    for y in top..bottom {
+        let start = y as usize * stride + left as usize;
+        let target = &mut data[start..start + (right - left) as usize];
+        if is_alone {
+            blend_row_masked(target, first.0.row(y, left, right), clip, (left, y));
+            continue;
+        }
+        row.clear();
+        row.resize(target.len(), 0);
+        for (picture, pixels) in pictures.clone() {
+            if let Some((from, _, to, _)) = intersect_pixels(*pixels, (left, y, right, y + 1)) {
+                Buffer::blend_row(&mut row[columns(from, to)], picture.row(y, from, to));
+            }
+        }
+        blend_row_masked(target, row, clip, (left, y));
+    }
+}
+
+/// A buffer that is drawn pixel by pixel.
+struct UnscaledPicture<'b> {
+    buffer: &'b Buffer,
+    /// From a pixel of the target to one of the buffer.
+    offset: (i32, i32),
+    /// Where it is drawn.
+    pixels: Pixels,
+    /// The clip around it, in logical pixels. Without one it is not visible.
+    clip: Option<Rect>,
+}
+
+impl UnscaledPicture<'_> {
+    /// What it draws from one column of the target to another.
+    fn row(&self, y: i32, from: i32, to: i32) -> &[u32] {
+        let start = (y + self.offset.1) as usize * self.buffer.width() as usize;
+        let start = start as i32 + self.offset.0;
+        &self.buffer.as_slice()[(start + from) as usize..(start + to) as usize]
+    }
+}
+
+/// Where a part of a buffer is drawn, in pixels.
+struct PicturePlace {
+    at: (i32, i32),
+    size: (i32, i32),
+    source: (i32, i32),
+    source_size: (i32, i32),
+}
+
+impl PicturePlace {
+    /// `dst` is in physical pixels and `src` in logical ones.
+    fn new(dst: Rect, src: Rect, buffer: &Buffer) -> Self {
+        let scale = buffer.scale_milli() as f32 / 1000.0;
+        Self {
+            at: (
+                crate::graphics::pixel_below(dst.origin.x) as i32,
+                crate::graphics::pixel_below(dst.origin.y) as i32,
+            ),
+            size: (
+                snap_edge(dst.size.width) as i32,
+                snap_edge(dst.size.height) as i32,
+            ),
+            source: ((src.origin.x * scale) as i32, (src.origin.y * scale) as i32),
+            source_size: (
+                (src.size.width * scale) as i32,
+                (src.size.height * scale) as i32,
+            ),
+        }
+    }
+
+    fn is_unscaled(&self) -> bool {
+        self.size == self.source_size && self.size.0 > 0 && self.size.1 > 0
     }
 }
 
@@ -4167,6 +4608,8 @@ fn intersect_rect(a: Rect, b: Rect) -> Option<Rect> {
     }
     Some(Rect::from_xywh(left, top, right - left, bottom - top))
 }
+/// The plain form of [`RowMask::coverage`].
+#[cfg(test)]
 fn rounded_pixel_coverage(rect: Rect, radius: f32, x: i32, y: i32) -> f32 {
     let radius = radius
         .max(0.0)
@@ -4202,18 +4645,9 @@ fn composite_scaled_buffer(
     opacity: f32,
     clip: Option<Rect>,
 ) {
-    let (dx, dy, dw, dh) = (
-        crate::graphics::pixel_below(dst.origin.x) as i32,
-        crate::graphics::pixel_below(dst.origin.y) as i32,
-        snap_edge(dst.size.width) as i32,
-        snap_edge(dst.size.height) as i32,
-    );
-    let (sx, sy, sw, sh) = (
-        src.origin.x as i32,
-        src.origin.y as i32,
-        src.size.width as i32,
-        src.size.height as i32,
-    );
+    let place = PicturePlace::new(dst, src, source);
+    let ((dx, dy), (dw, dh)) = (place.at, place.size);
+    let ((sx, sy), (sw, sh)) = (place.source, place.source_size);
     if dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 {
         return;
     }
@@ -5313,6 +5747,135 @@ mod tests {
             {
                 assert_eq!(a, b, "pixel {index} at {scale}");
             }
+        }
+    }
+
+    #[test]
+    fn a_row_of_a_mask_has_the_coverage_of_each_pixel() {
+        for (at, size) in [
+            (0.0, 20.0),
+            (2.25, 17.5),
+            (3.996, 9.0),
+            (-4.5, 30.0),
+            (5.0, 0.3),
+        ] {
+            for corner_radius in [0.5, 3.0, 6.75, 40.0] {
+                let rect = Rect::from_xywh(at, at + 0.125, size, size * 0.75);
+                let clip = ClipRegion {
+                    rect,
+                    corner_radius,
+                };
+                for y in -6..30 {
+                    let source = [Color::WHITE.to_bgra(); 40];
+                    let mut row = [Color::BLACK.to_bgra(); 40];
+                    blend_row_masked(&mut row, &source, clip, (-6, y));
+                    for (index, pixel) in row.into_iter().enumerate() {
+                        let x = index as i32 - 6;
+                        let coverage = rounded_pixel_coverage(rect, corner_radius, x, y);
+                        let black = Color::BLACK.to_bgra();
+                        let expected = Buffer::blend_pixels(black, source[index], coverage);
+                        assert_eq!(pixel, expected, "{x},{y} of {clip:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Kept pictures are drawn without a layer, but with the same pixels.
+    #[test]
+    fn pictures_in_a_rounded_clip_have_the_pixels_of_a_layer() {
+        let mut seed = 7_u32;
+        let mut random = |end: u32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) % end
+        };
+        for round in 0..300 {
+            let scale = [1000, 1250, 1500, 2000][round % 4];
+            let mut ctx = PaintContext::new();
+            ctx.fill_rect(
+                Rect::from_xywh(0.0, 0.0, 60.0, 31.0),
+                Color::rgb(90, 20, 200),
+            );
+            let mut place = |least: u32| {
+                let mut next = |end| random(end) as f32 / 4.0;
+                let (x, y) = (next(80) - 4.0, next(80) - 4.0);
+                let least = least as f32;
+                Rect::from_xywh(x, y, least + next(120), least + next(120))
+            };
+            let (outer, inner, damage) = (place(24), place(20), place(4));
+            let bars = [place(1), place(1)];
+            let places = [place(12), place(12), place(12)];
+            let pictures = (1 + random(3)) as usize;
+            let content = |ctx: &mut PaintContext<'_>, random: &mut dyn FnMut(u32) -> u32| {
+                for (index, place) in places.iter().enumerate().take(pictures) {
+                    if index == 1 {
+                        ctx.push_clip(inner);
+                    }
+                    let size = Size::new(place.size.width.floor(), place.size.height.floor());
+                    let mut buffer = Buffer::from_logical_dimensions_with_scale(
+                        size.width as u32,
+                        size.height as u32,
+                        scale,
+                    );
+                    let kind = random(3);
+                    for pixel in buffer.as_mut_slice() {
+                        let alpha = match kind {
+                            0 => 255,
+                            _ => [0, 255, 255, random(256)][random(4) as usize],
+                        };
+                        *pixel = alpha << 24 | random(1 << 12) * 4099;
+                    }
+                    let at = Point::new(place.origin.x.floor(), place.origin.y);
+                    ctx.draw_buffer_rect_shared(
+                        Rect::new(at, size),
+                        Rect::new(Point::ZERO, size),
+                        Arc::new(buffer),
+                        1.0,
+                    );
+                }
+                for bar in &bars[..random(3) as usize] {
+                    let thin = Rect::new(bar.origin, Size::new(3.0, bar.size.height));
+                    ctx.fill_rounded_rect(thin, 1.5, Color::rgba(40, 160, 90, 140));
+                }
+                if pictures > 1 {
+                    ctx.pop_clip();
+                }
+            };
+            ctx.push_rounded_clip(outer, 1.0 + (round % 13) as f32);
+            content(&mut ctx, &mut random);
+            let straight = ctx.commands().len();
+            ctx.pop_clip();
+            let all = |ctx: &PaintContext<'_>| {
+                [None, Some([damage])].map(|damage| {
+                    let damage = damage.as_ref().map(<[Rect; 1]>::as_slice);
+                    let size = Size::new(60.0, 60.0);
+                    let mut renderer = CpuPaintRenderer::new(size, scale, Color::WHITE);
+                    // The second time, layers are used again.
+                    renderer.execute(ctx);
+                    renderer.execute_with_damage(ctx, damage);
+                    renderer.buffer().as_slice().to_vec()
+                })
+            };
+            let direct = all(&ctx);
+            // The same, with something that needs a layer but shows nothing.
+            ctx.commands
+                .insert(straight, PaintCommand::SetOpacity { opacity: 1.0 });
+            assert!(direct == all(&ctx), "round {round}: {:?}", ctx.commands());
+        }
+    }
+
+    #[test]
+    fn a_rounded_clip_outside_of_the_window_shows_nothing() {
+        for (x, y) in [(-50.0, 10.0), (50.0, 10.0), (10.0, -50.0), (10.0, 50.0)] {
+            let mut ctx = PaintContext::new();
+            ctx.push_rounded_clip(Rect::from_xywh(x, y, 20.0, 20.0), 6.0);
+            ctx.fill_rect(Rect::from_xywh(-90.0, -90.0, 200.0, 200.0), Color::WHITE);
+            ctx.pop_clip();
+            let mut renderer = CpuPaintRenderer::new(Size::new(40.0, 40.0), 1000, Color::BLACK);
+            renderer.execute(&ctx);
+            let black = Color::BLACK.to_bgra();
+            let pixels = renderer.buffer().as_slice();
+            assert!(pixels.iter().all(|pixel| *pixel == black), "{x},{y}");
         }
     }
 

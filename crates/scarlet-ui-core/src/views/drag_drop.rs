@@ -13,10 +13,13 @@ use crate::element::{
     Element, ElementId, LayoutConstraints, RenderElement, RenderObject, UpdateResult,
 };
 use crate::environment::{self, EnvironmentKey, IsEnabled, Values};
-use crate::geometry::{Point, Size};
+use crate::geometry::{Affine, EdgeInsets, Point, Size};
+use crate::renderer::PaintContext;
 use crate::view::{View, ViewExt};
+use core::time::Duration;
 
 use super::modal::{Follow, Presentation};
+use super::reaction::{Face, Held, Swell};
 
 /// The preview lets what is below shine through.
 const PREVIEW_OPACITY: f32 = 0.85;
@@ -29,6 +32,7 @@ pub struct DraggableView<V: View, T: Clone + 'static> {
     payload: T,
     preview: Option<Rc<dyn Fn() -> Box<dyn View>>>,
     on_drag: Option<Rc<dyn Fn(bool)>>,
+    is_row: bool,
 }
 
 impl<V: View + Clone, T: Clone + 'static> DraggableView<V, T> {
@@ -38,7 +42,14 @@ impl<V: View + Clone, T: Clone + 'static> DraggableView<V, T> {
             payload,
             preview: None,
             on_drag: None,
+            is_row: false,
         }
+    }
+
+    /// A row of a list. It shows nothing before it is lifted.
+    pub(crate) fn row(mut self) -> Self {
+        self.is_row = true;
+        self
     }
 
     /// Show this centered on the pointer during the drag, instead of a
@@ -61,8 +72,10 @@ impl<V: View + Clone, T: Clone + 'static> View for DraggableView<V, T> {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(RenderElement::with_view_children_and_updater(
             self.clone(),
-            |_| DraggableRenderObject {
+            |view| DraggableRenderObject {
                 enabled: IsEnabled::current(),
+                is_row: view.is_row,
+                held: None,
                 environment: environment::current(),
                 item: |element| {
                     let element = element
@@ -72,9 +85,13 @@ impl<V: View + Clone, T: Clone + 'static> View for DraggableView<V, T> {
                 },
                 size: Size::ZERO,
             },
-            |object, _| {
+            |object, view| {
                 object.enabled = IsEnabled::current();
+                object.is_row = view.is_row;
                 object.environment = environment::current();
+                if !object.enabled && object.held.take().is_some() {
+                    return UpdateResult::Updated;
+                }
                 UpdateResult::NoChange
             },
             |view| vec![Box::new(view.inner.clone())],
@@ -107,12 +124,7 @@ impl<V: View + Clone, T: Clone + 'static> DragItem for DraggableView<V, T> {
     fn preview(&self, size: Size) -> Box<dyn View> {
         match &self.preview {
             Some(preview) => preview(),
-            None => Box::new(
-                self.inner
-                    .clone()
-                    .frame(size.width, size.height)
-                    .opacity(PREVIEW_OPACITY),
-            ),
+            None => Box::new(self.inner.clone().frame(size.width, size.height)),
         }
     }
 
@@ -150,6 +162,9 @@ impl DragItem for ForeignFiles {
 /// matters only once a drag begins.
 pub(crate) struct DraggableRenderObject {
     enabled: bool,
+    is_row: bool,
+    /// How it answers to the press, which is nothing at rest.
+    held: Option<Box<Held>>,
     environment: Values,
     item: fn(&dyn Element) -> Option<Rc<dyn DragItem>>,
     size: Size,
@@ -168,6 +183,121 @@ impl DraggableRenderObject {
     pub(crate) fn environment(&self) -> Values {
         self.environment.clone().for_presentation()
     }
+
+    pub(crate) fn is_row(&self) -> bool {
+        self.is_row
+    }
+
+    /// The view is pressed. `face` is what it looks like, as [`face_of`] tells.
+    pub(crate) fn press(&mut self, face: Option<Face>) {
+        match &mut self.held {
+            Some(held) => held.set(true),
+            None => self.held = Some(Box::new(Held::new(face))),
+        }
+    }
+
+    pub(crate) fn release(&mut self) {
+        if let Some(held) = &mut self.held {
+            held.set(false);
+        }
+        self.held.take_if(|held| held.is_over());
+    }
+
+    /// Hand the press over to the preview, or get it back from there.
+    pub(crate) fn held_mut(&mut self) -> &mut Option<Box<Held>> {
+        &mut self.held
+    }
+
+    fn swell(&self) -> Option<Swell> {
+        self.held.as_ref().map(|held| held.swell())
+    }
+}
+
+/// What fills the bounds of `element`, which can be described by any of the
+/// views that are just as large.
+pub(crate) fn face_of(element: &dyn Element) -> Option<Face> {
+    let size = element.bounds().size;
+    let mut clip = None;
+    let mut current = element;
+    while let [child] = current.children() {
+        current = child.as_ref();
+        let bounds = current.bounds();
+        if bounds.origin != Point::ZERO || bounds.size != size {
+            break;
+        }
+        let Some(object) = current.render_object() else {
+            continue;
+        };
+        let _scope = current.environment().map(|environment| environment.enter());
+        let mut ctx = PaintContext::new();
+        object.paint(&mut ctx, Point::ZERO);
+        let face = Face::of(ctx.commands(), size);
+        clip = clip.or(object.clip_bounds(Point::ZERO).map(|(_, radius)| radius));
+        if let Some(face) = face {
+            return Some(Face {
+                corner_radius: clip.unwrap_or(0.0).max(face.corner_radius),
+                ..face
+            });
+        }
+        if !ctx.is_empty() {
+            break;
+        }
+    }
+    clip.map(|corner_radius| Face {
+        corner_radius,
+        color: None,
+    })
+}
+
+/// A preview, which looks held. It is told how by the drag.
+#[derive(Clone)]
+struct Swollen {
+    inner: Box<dyn View>,
+    swell: Swell,
+}
+
+impl View for Swollen {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(RenderElement::with_view_children_and_updater(
+            self.clone(),
+            |view| SwollenRenderObject {
+                swell: view.swell.clone(),
+                size: Size::ZERO,
+            },
+            |object, view| {
+                if object.show(&view.swell) {
+                    UpdateResult::Updated
+                } else {
+                    UpdateResult::NoChange
+                }
+            },
+            |view| vec![view.inner.clone()],
+        ))
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+pub(crate) struct SwollenRenderObject {
+    swell: Swell,
+    size: Size,
+}
+
+impl SwollenRenderObject {
+    /// Returns whether that is news.
+    pub(crate) fn show(&mut self, swell: &Swell) -> bool {
+        let is_news = self.swell != *swell;
+        if is_news {
+            self.swell = swell.clone();
+        }
+        is_news
+    }
+
+    fn swell(&self) -> Option<Swell> {
+        Some(self.swell.clone())
+    }
 }
 
 /// The preview of a drag, for the window to show.
@@ -180,16 +310,33 @@ pub(crate) struct DragPreview {
     pub environment: Values,
     pub size: Size,
     pub follow: Follow,
+    pub swell: Swell,
 }
 
 impl DragPreview {
+    /// How it looks while the view is held. Only a copy of the view has the
+    /// face that the light falls on.
+    pub(crate) fn swell(item: &dyn DragItem, held: &Held) -> Swell {
+        let swell = held.swell();
+        if item.looks_like_source() {
+            swell
+        } else {
+            swell.without_light()
+        }
+    }
+
     pub(crate) fn presentation(&self) -> Presentation {
         let _scope = self.environment.enter();
-        Presentation::dragged(
-            self.item.preview(self.size),
-            self.environment.clone(),
-            self.follow,
-        )
+        let preview = Swollen {
+            inner: self.item.preview(self.size),
+            swell: self.swell.clone(),
+        };
+        let content: Box<dyn View> = if self.item.looks_like_source() {
+            Box::new(preview.opacity(PREVIEW_OPACITY))
+        } else {
+            Box::new(preview)
+        };
+        Presentation::dragged(content, self.environment.clone(), self.follow)
     }
 }
 
@@ -337,8 +484,10 @@ impl DropDestinationRenderObject {
 }
 
 macro_rules! transparent_render_object {
-    ($object:ty) => {
+    ($object:ty $(, $more:item)*) => {
         impl RenderObject for $object {
+            $($more)*
+
             fn forwards_transitions(&self) -> bool {
                 true
             }
@@ -382,7 +531,57 @@ macro_rules! transparent_render_object {
     };
 }
 
-transparent_render_object!(DraggableRenderObject);
+/// The parts of a view that can swell. They only do something while it does.
+macro_rules! swelling_render_object {
+    ($object:ty $(, $more:item)*) => {
+        transparent_render_object!(
+            $object,
+            fn update_needs_layout(&self) -> bool {
+                false
+            },
+            fn update_needs_composite(&self) -> bool {
+                true
+            },
+            fn presentation_affects_subtree_bounds(&self) -> bool {
+                self.swell().is_some()
+            },
+            // Without a press this is an ordinary wrapper.
+            fn has_opacity_scope(&self) -> bool {
+                self.swell().is_some()
+            },
+            fn subtree_transform(&self) -> Option<Affine> {
+                self.swell()?.transform(self.size)
+            },
+            fn paint_outsets(&self) -> EdgeInsets {
+                (self.swell()).map_or(EdgeInsets::ZERO, |swell| swell.outsets(self.size))
+            },
+            fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
+                if let Some(swell) = self.swell() {
+                    swell.paint_light(ctx, origin, self.size);
+                }
+            }
+            $(, $more)*
+        );
+    };
+}
+
+swelling_render_object!(
+    DraggableRenderObject,
+    fn has_visual_animation(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| held.is_moving())
+    },
+    fn advance_visual_animation(&mut self, elapsed: Duration) -> bool {
+        let changed = (self.held.as_mut()).is_some_and(|held| held.advance(elapsed));
+        self.held.take_if(|held| held.is_over());
+        changed
+    },
+    fn finish_visual_animation(&mut self) -> bool {
+        let changed = self.held.as_mut().is_some_and(|held| held.finish());
+        self.held.take_if(|held| held.is_over());
+        changed
+    }
+);
+swelling_render_object!(SwollenRenderObject);
 transparent_render_object!(DropDestinationRenderObject);
 
 #[cfg(test)]

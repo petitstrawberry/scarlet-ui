@@ -1,0 +1,66 @@
+/** The applications of the showcase page, in order. The homepage shows the featured ones. */
+const github = 'https://github.com/petitstrawberry/';
+
+export const showcase = [
+  {
+    id: 'orbit',
+    name: 'ORBIT',
+    kind: '3D solar system',
+    picture: { light: 'readme/orbit.webp' },
+    width: 2000, height: 1290,
+    alt: 'Saturn and its rings fill the window behind a glass panel with facts about the planet',
+    text: 'Fly from planet to planet through a live 3D scene, with every control on dark glass above it. It is one of the samples and runs in the browser.',
+    look: 'glass over moving content, springs, a 3D canvas',
+    links: [
+      { label: 'Open in your browser', href: '/orbit/' },
+      { label: 'Source', href: `${github}scarlet-ui/tree/main/examples/orbit` },
+    ],
+  },
+  {
+    id: 'enogu',
+    name: 'Enogu',
+    kind: 'Paint application',
+    picture: { light: 'showcase/enogu.webp' },
+    width: 2000, height: 1250,
+    alt: 'Enogu with a drawing of strawberries on its canvas, colors and brushes on the left and layers on the right',
+    text: 'Five brushes, layers with an opacity of their own, and a canvas that two fingers move and zoom. The panels float above the picture, and snap to the window and to each other.',
+    look: 'floating panels, trackpad gestures, drawing of your own on the GPU',
+    links: [{ label: 'Source', href: `${github}enogu` }],
+  },
+  {
+    id: 'resonara',
+    name: 'Resonara',
+    kind: 'Digital audio workstation',
+    picture: { light: 'readme/resonara-light.webp', dark: 'readme/resonara-dark.webp' },
+    width: 2000, height: 1250,
+    alt: 'Resonara with five tracks, their wave forms and a mixer',
+    text: 'Tracks, a mixer and plug-ins. The faders, the knobs and the timeline are controls that Resonara draws itself.',
+    look: 'dense layouts for work, controls of your own',
+    links: [{ label: 'Source', href: `${github}resonara` }],
+  },
+  {
+    id: 'kureha-code',
+    name: 'Kureha Code',
+    kind: 'Code editor',
+    picture: { light: 'readme/kureha-code-light.webp', dark: 'readme/kureha-code-dark.webp' },
+    width: 2000, height: 1250,
+    alt: 'Kureha Code with its file tree, a Rust file and a Markdown preview side by side',
+    text: 'Split editors with language servers, Git, a terminal and extensions. Each of its themes is a palette that all controls of ScarletUI follow.',
+    look: 'text editing, split views, themes',
+    links: [
+      { label: 'Download', href: `${github}kureha-code/releases` },
+      { label: 'Source', href: `${github}kureha-code` },
+    ],
+  },
+  {
+    id: 'cadence',
+    name: 'Cadence',
+    kind: 'Music player',
+    picture: { light: 'showcase/cadence-light.webp', dark: 'showcase/cadence-dark.webp' },
+    width: 2000, height: 1250,
+    alt: 'Cadence with a grid of album covers, the play queue and a floating playback bar',
+    text: 'Plays local folders and music from servers on the network, with a queue, a library by album and artist, and CLAP effects.',
+    look: 'glass over scrolling content, lists that can be reordered',
+    links: [{ label: 'Source', href: `${github}cadence` }],
+  },
+];

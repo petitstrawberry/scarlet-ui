@@ -845,6 +845,12 @@ pub trait PlatformWindow: Any {
         None
     }
 
+    /// The application moved the focus to an editor. Show the software keyboard
+    /// if the person uses touch. Comes right before the
+    /// [`sync_text_input`](Self::sync_text_input) that tells about the editor.
+    /// Without this method, the keyboard opens for a tap on an editor only.
+    fn request_software_keyboard(&mut self) {}
+
     /// Synchronize focused text-input state with the backend.
     fn sync_text_input(&mut self, _state: Option<&TextInputElementState>) {}
 

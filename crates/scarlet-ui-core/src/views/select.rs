@@ -17,6 +17,7 @@ use crate::renderer::PaintContext;
 use crate::state::{Binding, State};
 use crate::view::View;
 use crate::views::motion::Reveal;
+use crate::views::press::PressSources;
 use crate::views::style;
 
 /// Select change callback type.
@@ -268,7 +269,7 @@ pub struct SelectRenderObject {
     enabled: bool,
     focused: bool,
     hovered: bool,
-    pressed: bool,
+    pressed: PressSources,
     size: Size,
 }
 
@@ -316,7 +317,7 @@ impl SelectRenderObject {
             enabled: true,
             focused: false,
             hovered: false,
-            pressed: false,
+            pressed: PressSources::default(),
             size: Size::ZERO,
         };
         render_object.selected_index = render_object.clamped_selected_index();
@@ -349,7 +350,7 @@ impl SelectRenderObject {
     pub(crate) fn set_focused(&mut self, focused: bool) {
         self.focused = focused && self.enabled;
         if !self.focused {
-            self.pressed = false;
+            self.pressed = PressSources::default();
             self.set_open(false);
         }
     }
@@ -357,10 +358,26 @@ impl SelectRenderObject {
         self.hovered = hovered && self.enabled;
     }
     pub(crate) fn set_pressed(&mut self, pressed: bool) {
-        self.pressed = pressed && self.enabled;
+        self.pressed.set_mouse(pressed && self.enabled);
     }
     pub(crate) fn is_pressed(&self) -> bool {
-        self.pressed
+        self.pressed.is_mouse_pressed()
+    }
+
+    /// A finger lights the option that it is on, like the mouse.
+    pub(crate) fn press_touch(&mut self, id: u64, at: Point) {
+        self.pressed.set_touch(id, self.enabled);
+        if self.expanded && self.pressed.is_touched_by(id) {
+            self.set_hovered_index(self.option_index_at_point(at));
+        }
+    }
+
+    /// The finger is up. If that is a tap, the option stays lit until it acts.
+    pub(crate) fn release_touch(&mut self, id: u64, is_tap: bool) {
+        if self.pressed.is_touched_by(id) && !is_tap {
+            self.hovered_index = None;
+        }
+        self.pressed.set_touch(id, false);
     }
 
     /// Set whether the list is expanded.
@@ -925,7 +942,7 @@ impl RenderObject for SelectRenderObject {
                 let mut material = style::GlassMaterial::editing();
                 if !self.enabled {
                     material.tint = palette.background_secondary().with_opacity(0.72);
-                } else if self.pressed {
+                } else if self.pressed.is_pressed() {
                     material.tint = material.tint.darken(0.035);
                 } else if self.hovered {
                     material.tint = material.tint.darken(0.012);
@@ -980,13 +997,15 @@ impl RenderObject for SelectRenderObject {
                         20.0,
                     );
                     let fill = if self.enabled {
-                        palette.text_secondary().with_opacity(if self.pressed {
-                            0.18
-                        } else if self.hovered {
-                            0.12
-                        } else {
-                            0.08
-                        })
+                        palette
+                            .text_secondary()
+                            .with_opacity(if self.pressed.is_pressed() {
+                                0.18
+                            } else if self.hovered {
+                                0.12
+                            } else {
+                                0.08
+                            })
                     } else {
                         palette.text_tertiary().with_opacity(0.06)
                     };
@@ -1096,7 +1115,7 @@ impl RenderObject for SelectRenderObject {
                 if !self.enabled {
                     self.focused = false;
                     self.hovered = false;
-                    self.pressed = false;
+                    self.pressed = PressSources::default();
                     self.hovered_index = None;
                     select.expanded.set(false);
                 }

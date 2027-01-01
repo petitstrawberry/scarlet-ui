@@ -30,6 +30,8 @@ use alloc::vec::Vec;
 
 #[doc(inline)]
 pub use crate::renderer::PaintContext;
+#[doc(inline)]
+pub use crate::shape::Outline;
 
 /// An outline to [fill](PaintContext::fill_path) or to
 /// [stroke](PaintContext::stroke_path).

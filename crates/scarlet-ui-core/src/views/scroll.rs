@@ -1418,8 +1418,9 @@ impl<V: View> ScrollViewRenderObject<V> {
                 .max(metrics.scrollbar_min_thumb_length.min(track_w))
                 .min(track_w);
         let travel = (track_w - thumb_w).max(0.0);
+        // Like the content, on whole pixels: nothing is painted for less.
         let progress = if max_offset > 0.0 {
-            self.gliding_offset()[0] / max_offset
+            self.shown_offset().0 / max_offset
         } else {
             0.0
         };
@@ -1469,8 +1470,9 @@ impl<V: View> ScrollViewRenderObject<V> {
             .max(metrics.scrollbar_min_thumb_length.min(track_h))
             .min(track_h);
         let travel = (track_h - thumb_h).max(0.0);
+        // Like the content, on whole pixels: nothing is painted for less.
         let progress = if max_offset > 0.0 {
-            self.gliding_offset()[1] / max_offset
+            self.shown_offset().1 / max_offset
         } else {
             0.0
         };
@@ -1917,6 +1919,10 @@ impl<V: View + Clone + 'static> RenderObject for ScrollViewRenderObject<V> {
         self.axes.allows_x() && self.max_offset_x() > 0.0
     }
 
+    fn scrolls_up_and_down(&self) -> bool {
+        self.axes.allows_y() && self.max_offset_y() > 0.0
+    }
+
     fn accepts_touch_scroll(&self) -> bool {
         (self.axes.allows_x() && self.max_offset_x() > 0.0)
             || (self.axes.allows_y() && self.max_offset_y() > 0.0)
@@ -2054,9 +2060,11 @@ impl<V: View + Clone + 'static> RenderObject for ScrollViewRenderObject<V> {
             self.selection_scroll_pending = false;
         }
         // A wheel gesture that this view leaves to another one does not end here.
+        // Showing the bar for one that moves nothing would go unnoticed: only a
+        // change that is returned below is painted.
         self.scrollbar_active = gesture_active
             && scrollable
-            && (direct_touch || offset_changed || old_scrollbar_active);
+            && (momentum_start || offset_changed || old_scrollbar_active);
         if let Event::Mouse(MouseEvent::Wheel {
             phase,
             source: ScrollSource::Trackpad | ScrollSource::Unknown | ScrollSource::Notches,

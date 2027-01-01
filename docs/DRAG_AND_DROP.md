@@ -30,11 +30,12 @@ To move a view about, or to change a value by dragging, use a
 - With a finger, the view lifts after a short rest, so that moving at once still
   scrolls. Another finger that comes down in the meantime keeps it from lifting.
   Afterwards other fingers can use the controls, but not lift a second view.
-- Controls that use the drag themselves, such as sliders, text fields, scroll
-  bars and selectable text, keep it.
+- Controls that use the drag themselves, such as sliders, text fields and
+  selectable text, keep it.
 - Letting go over a destination drops the value there. Anywhere else, or with
-  Escape, a right click, or when the window loses the focus, nothing is dropped
-  and the preview returns to where it came from.
+  Escape, a right click, a menu that opens, or when the window loses the focus,
+  nothing is dropped and the preview returns to its view, also if `on_drag` puts
+  that somewhere else.
 - Near the edge of a scroll view, the view scrolls. The wheel works as well.
 
 The drag belongs to the window. It goes on when the view it came from is
@@ -42,9 +43,30 @@ rebuilt, scrolled away or removed.
 
 ## What the user sees
 
-A translucent copy of the view follows the pointer above everything else. It
-stays at the point where the view was grabbed. `drag_preview` shows something
-else, centered on the pointer:
+The view answers to the press like a button of its size. It swells by a few
+points and gets a little lighter, stays that way while it is held, and swings
+back when it is let go or when the finger scrolls instead. There is nothing to
+turn on. A few details:
+
+- A button or another control inside the view that takes the press answers
+  alone, and the view stays still. An `on_click` inside shows nothing itself, so
+  the view answers.
+- The light falls on what fills the view, such as a `Surface` or a `background`.
+  Something white does not get lighter, and a view without a filled background,
+  such as a plain text, only swells.
+- The rows of a list with `reorderable` show nothing on the press. They swell by
+  3 points once they are lifted.
+- Where motion is reduced nothing swells. A faint light shows the press.
+
+Then a translucent copy of the view follows the pointer above everything else.
+It begins exactly on the view, as large as the press has made it, and stays at
+the point where it was grabbed. After the drop the view swings back in its new
+place. If it is another element there, as in another column, it needs the same
+`key` for that. Without keys, the view that is at the old place now can be the
+one that swings back.
+
+`drag_preview` shows something else, centered on the pointer. It is as swollen as
+the view was, but gets no light:
 
 ```rust
 let row = file_row(&file)
@@ -168,6 +190,9 @@ A test can call `RenderingPipeline::handle_file_drag` with files made by
 `DroppedFile::from_path` or `DroppedFile::new`.
 
 ## Cost
+
+At rest a draggable view draws nothing of its own and needs no frames. Neither
+does one that is held and has grown. The press itself lays out nothing.
 
 Moving the preview neither builds nor lays out any view. Only the places where
 it was and where it is are painted again. Files from outside cost nothing until

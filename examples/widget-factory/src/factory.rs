@@ -919,6 +919,46 @@ impl MovableSquare {
     }
 }
 
+/// A strip that shows below the pointer where a click with Alt would cut it.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct CutStrip {
+    cut: State<Option<f32>>,
+    #[view(untracked)]
+    width: f32,
+}
+
+impl CutStrip {
+    const HEIGHT: f32 = 58.0;
+
+    fn content(&self) -> impl View + Clone + use<> {
+        let cut = self.cut.clone();
+        let hint = Text::new("Hold Alt or Option here")
+            .text_style(TextStyle::Callout)
+            .tone(TextTone::Secondary)
+            .frame(self.width, Self::HEIGHT);
+        let line = self.cut.get().map(|at| {
+            Rectangle::new()
+                .fill(SystemColor::Error)
+                .frame(1.0, Self::HEIGHT)
+                .offset(at, 0.0)
+        });
+        ZStack::new((hint, line))
+            .alignment(Alignment::TopLeading)
+            .background(SystemColor::SurfaceVariant)
+            .clip_radius(10.0)
+            .on_pointer_hover(move |hover| {
+                let at = match hover {
+                    HoverPhase::Active(hover) if hover.modifiers.alt => Some(hover.position.x),
+                    _ => None,
+                };
+                if cut.get() != at {
+                    cut.set(at);
+                }
+            })
+    }
+}
+
 /// The colors of the controls with a style of their own: one to put white on,
 /// and one for text and lines. A disabled one fades its colors: the page stays
 /// one kept picture, which `.opacity` would split.
@@ -1139,22 +1179,7 @@ impl KnobFace {
     }
 }
 
-/// Where the chosen one of several views is.
-struct Chosen;
-
-impl PreferenceKey for Chosen {
-    type Value = Option<Rect>;
-
-    fn default_value() -> Option<Rect> {
-        None
-    }
-
-    fn reduce(chosen: &mut Option<Rect>, next: Option<Rect>) {
-        *chosen = next.or(*chosen);
-    }
-}
-
-/// Words of several sizes with one marker, which glides to the chosen word.
+/// Words of several sizes with one mark, which can be moved to another word.
 #[derive(View, Clone)]
 #[view(body = content)]
 struct SizePicker {
@@ -1170,31 +1195,19 @@ impl SizePicker {
     ];
 
     fn content(&self) -> impl View + Clone + use<> {
-        let chosen = self.chosen.get();
         let words = Self::SIZES.into_iter().enumerate().map(|(index, size)| {
-            let state = self.chosen.clone();
             Text::new(size.0)
                 .font_size(size.1)
                 .padding_insets(EdgeInsets::new(10.0, 5.0, 10.0, 5.0))
-                .on_click(move || state.set(index))
-                .accessibility_role(AccessibilityRole::Button)
-                .accessibility_selected(index == chosen)
-                .anchor_preference::<Chosen>(Anchor::bounds(), move |rect| {
-                    (index == chosen).then_some(rect)
-                })
+                .selection_item(index)
         });
         FlowStack::new(words.collect::<Vec<_>>())
             .spacing(6.0)
             .alignment(Alignment::Center)
-            .background_preference::<Chosen, _>(move |place, _| {
-                let place = place.unwrap_or_default();
-                Rectangle::new()
-                    .fill(SystemColor::Primary.with_opacity(0.22))
-                    .corner_radius(9.0)
-                    .frame(place.size.width, place.size.height)
-                    .offset(place.left(), place.top())
-                    .animation(Animation::spring(Duration::from_millis(450), 0.75), chosen)
-            })
+            .selection_mark(self.chosen.clone())
+            .fill(SystemColor::Primary.with_opacity(0.22))
+            .corner_radius(9.0)
+            .accessibility_label("Text size")
     }
 }
 
@@ -1510,6 +1523,59 @@ impl OrderForm {
     }
 }
 
+/// The fields of a sign-in form, in the order in which Return visits them.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SignInField {
+    Name,
+    Password,
+}
+
+/// Return goes on to the next field, and the button to the first empty one.
+#[derive(Clone, Default)]
+struct SignIn {
+    name: State<String>,
+    password: State<String>,
+    focus: FocusState<SignInField>,
+    toasts: State<Vec<Toast>>,
+}
+
+impl SignIn {
+    fn form(&self, width: f32) -> impl View + Clone + use<> {
+        let next = self.focus.clone();
+        let (by_key, by_button) = (self.clone(), self.clone());
+        vstack![
+            TextField::new(self.name.clone())
+                .placeholder("Name")
+                .on_submit(move || next.set(SignInField::Password))
+                .focused(self.focus.on(SignInField::Name))
+                .frame_width(width),
+            TextField::new(self.password.clone())
+                .placeholder("Password")
+                .secure(true)
+                .on_submit(move || by_key.submit())
+                .focused(self.focus.on(SignInField::Password))
+                .frame_width(width),
+            Button::new("Sign In").on_click(move || by_button.submit()),
+        ]
+        .spacing(8.0)
+        .alignment(Alignment::Leading)
+        .toasts(self.toasts.clone())
+    }
+
+    fn submit(&self) {
+        if self.name.get().is_empty() {
+            self.focus.set(SignInField::Name);
+        } else if self.password.get().is_empty() {
+            self.focus.set(SignInField::Password);
+        } else {
+            self.focus.set(None);
+            let name = self.name.get();
+            self.toasts
+                .update(|toasts| toasts.push(Toast::success(format!("Signed in as {name}"))));
+        }
+    }
+}
+
 /// An entry of a calendar.
 #[derive(Clone)]
 struct Appointment {
@@ -1590,8 +1656,10 @@ pub(crate) struct WidgetFactory {
     square_at: State<Offset>,
     square_before: State<Offset>,
     square_marked: State<bool>,
+    cut: State<Option<f32>>,
     notified: State<String>,
     order: State<Order>,
+    sign_in: SignIn,
     appointment: State<Appointment>,
     toasts: State<Vec<Toast>>,
     query: State<String>,
@@ -1653,7 +1721,9 @@ impl WidgetFactory {
             square_at: State::new(Offset::new(0.0, 0.0)),
             square_before: State::new(Offset::new(0.0, 0.0)),
             square_marked: State::new(false),
+            cut: State::new(None),
             notified: State::new(String::new()),
+            sign_in: SignIn::default(),
             order: State::new(Order {
                     size: 1,
                     copies: 2,
@@ -2529,6 +2599,7 @@ impl WidgetFactory {
                     width: self.demo_width(320.0),
                 },
             ),
+            self.row_top("Focus", self.sign_in.form(self.demo_width(240.0))),
             self.row_top(
                 "Times, colors, ranges",
                 AppointmentForm {
@@ -2553,6 +2624,13 @@ impl WidgetFactory {
                     at: self.square_at.clone(),
                     before: self.square_before.clone(),
                     marked: self.square_marked.clone(),
+                    width: self.demo_width(320.0),
+                },
+            ),
+            self.row(
+                "Pointer and keys",
+                CutStrip {
+                    cut: self.cut.clone(),
                     width: self.demo_width(320.0),
                 },
             ),
@@ -4931,5 +5009,58 @@ mod tests {
             .map(|node| (&*node.properties.value, node.properties.disabled))
             .collect();
         assert_eq!(texts, [("0 dB", false), ("0 dB", true)]);
+    }
+
+    #[test]
+    fn return_goes_on_and_sign_in_goes_to_the_empty_field() {
+        use scarlet_ui::event::MouseButton;
+        let form = WidgetFactory::new().sign_in;
+        let mut pipeline = scarlet_ui::pipeline::RenderingPipeline::new();
+        let row = vstack![hstack![form.form(240.0), Spacer::new()], Spacer::new()];
+        let window = Window::new("Sign in", row).decorated(false).shadow(false);
+        pipeline.set_root(window.size(Size::new(300.0, 300.0)).create_element());
+        pipeline.layout_initial();
+        let sign_in = |pipeline: &mut scarlet_ui::pipeline::RenderingPipeline| {
+            let tree = pipeline.accessibility_tree();
+            let button = tree.nodes.iter();
+            let button = button.filter(|node| node.properties.label == "Sign In");
+            let bounds = button.last().unwrap().bounds;
+            let (x, y) = (bounds.left() + 5.0, bounds.top() + 5.0);
+            for event in [
+                MouseEvent::ButtonPressed {
+                    button: MouseButton::Left,
+                    x,
+                    y,
+                    click_count: 1,
+                },
+                MouseEvent::ButtonReleased {
+                    button: MouseButton::Left,
+                    x,
+                    y,
+                    click_count: 1,
+                },
+            ] {
+                pipeline.handle_event(&Event::Mouse(event));
+            }
+            pipeline.render_with_damage();
+            form.focus.get()
+        };
+        assert_eq!(sign_in(&mut pipeline), Some(SignInField::Name));
+        for key in [
+            KeyEvent::Char { c: 'a' },
+            KeyEvent::Pressed {
+                keycode: KeyCode::Enter,
+                modifiers: Default::default(),
+            },
+        ] {
+            pipeline.handle_event(&Event::Keyboard(key));
+        }
+        pipeline.render_with_damage();
+        assert_eq!(form.focus.get(), Some(SignInField::Password));
+        assert_eq!(sign_in(&mut pipeline), Some(SignInField::Password));
+        pipeline.handle_event(&Event::Keyboard(KeyEvent::Char { c: 'b' }));
+        assert_eq!((&*form.name.get(), &*form.password.get()), ("a", "b"));
+        assert_eq!(sign_in(&mut pipeline), None);
+        assert_eq!(form.toasts.get().len(), 1);
     }
 }

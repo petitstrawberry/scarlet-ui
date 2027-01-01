@@ -11,10 +11,11 @@ use crate::element::{
     Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
-use crate::event::{Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Phase};
+use crate::event::{Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Phase, TouchPhase};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
+use crate::views::press::PressSources;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -40,7 +41,7 @@ impl View for LinkArea {
                 lines: Vec::new(),
                 size: Size::ZERO,
                 hovered: false,
-                pressed: false,
+                pressed: PressSources::default(),
                 focused: false,
             },
             |object, view| {
@@ -51,7 +52,7 @@ impl View for LinkArea {
                     return UpdateResult::NoChange;
                 }
                 object.enabled = enabled;
-                object.pressed = false;
+                object.pressed = PressSources::default();
                 UpdateResult::Updated
             },
             |_| Vec::new(),
@@ -70,7 +71,7 @@ pub(crate) struct LinkRenderObject {
     lines: Vec<Rect>,
     size: Size,
     hovered: bool,
-    pressed: bool,
+    pressed: PressSources,
     focused: bool,
 }
 
@@ -104,6 +105,11 @@ impl LinkRenderObject {
                 crate::command::open_url(&self.link.address);
             }
         }
+    }
+
+    /// The press of a finger has become something else than a tap.
+    pub(crate) fn drop_touch(&mut self, id: u64) {
+        self.pressed.set_touch(id, false);
     }
 
     /// Whether the key belongs to the link. Enter follows it.
@@ -141,7 +147,8 @@ impl RenderObject for LinkRenderObject {
     }
 
     fn paint(&self, ctx: &mut PaintContext, origin: Point) {
-        if !self.enabled || !(self.hovered || self.pressed || self.focused) {
+        let pressed = self.pressed.is_pressed();
+        if !self.enabled || !(self.hovered || pressed || self.focused) {
             return;
         }
         let palette = ColorPalette::current();
@@ -152,8 +159,8 @@ impl RenderObject for LinkRenderObject {
                 line.size.width + 2.0 * OUTSET,
                 line.size.height,
             );
-            if self.hovered || self.pressed {
-                let strength = if self.pressed { 0.22 } else { 0.10 };
+            if self.hovered || pressed {
+                let strength = if pressed { 0.22 } else { 0.10 };
                 let tint = super::link_color(&palette).with_opacity(strength);
                 ctx.fill_rounded_rect(rect, 3.0, tint);
             }
@@ -169,33 +176,42 @@ impl RenderObject for LinkRenderObject {
     }
 
     fn handle_event(&mut self, event: &Event, phase: Phase) -> bool {
-        let Event::Mouse(event) = event else {
-            return false;
-        };
         if phase != Phase::Target || !self.enabled {
             return false;
         }
+        let event = match event {
+            Event::Mouse(event) => event,
+            Event::Touch(change) => {
+                let is_down = change.phase == TouchPhase::Down;
+                if change.phase != TouchPhase::Move {
+                    self.pressed.set_touch(change.id, is_down);
+                }
+                return change.phase != TouchPhase::Move;
+            }
+            _ => return false,
+        };
         match event {
             MouseEvent::Entered { .. } => self.hovered = true,
             MouseEvent::Exited { .. } => {
                 self.hovered = false;
-                self.pressed = false;
+                self.pressed.set_mouse(false);
             }
             MouseEvent::ButtonPressed {
                 button: MouseButton::Left,
                 ..
-            } => self.pressed = true,
+            } => self.pressed.set_mouse(true),
             MouseEvent::ButtonCancelled {
                 button: MouseButton::Left,
                 ..
-            } => self.pressed = false,
+            } => self.pressed.set_mouse(false),
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
                 x,
                 y,
                 ..
             } => {
-                let pressed = core::mem::take(&mut self.pressed);
+                let pressed = self.pressed.is_mouse_pressed();
+                self.pressed.set_mouse(false);
                 if pressed && self.hit_test(Point::new(*x, *y)) {
                     self.activate();
                 }

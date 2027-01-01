@@ -67,6 +67,8 @@ pub(crate) struct TextInput {
     composition_expected_selection: Cell<(u32, u32)>,
     updating: Cell<bool>,
     transferring_focus: Cell<bool>,
+    /// The application focused an editor since the last tap began.
+    keyboard_requested: Cell<bool>,
     events: Rc<RefCell<VecDeque<Event>>>,
     runner: Weak<RefCell<FrameLoop>>,
     listeners: RefCell<Vec<Listener>>,
@@ -110,6 +112,7 @@ impl TextInput {
             composition_expected_selection: Cell::new((0, 0)),
             updating: Cell::new(false),
             transferring_focus: Cell::new(false),
+            keyboard_requested: Cell::new(false),
             events,
             runner,
             listeners: RefCell::new(Vec::new()),
@@ -708,7 +711,24 @@ impl TextInput {
         self.request_reveal(true);
         self.flush();
     }
-    pub fn focus_at(&self, x: f32, y: f32) {
+    /// Browsers open their keyboard only while they handle a tap, so requests
+    /// from before it do not count.
+    pub fn begin_tap(&self) {
+        self.keyboard_requested.set(false);
+    }
+    pub fn request_keyboard(&self) {
+        self.keyboard_requested.set(true);
+    }
+    /// The application has handled the tap: edit what it focused, or what was
+    /// tapped.
+    pub fn finish_tap(&self, x: f32, y: f32) {
+        if self.keyboard_requested.take() && self.state.borrow().is_some() {
+            self.focus_editor();
+        } else {
+            self.focus_at(x, y);
+        }
+    }
+    fn focus_at(&self, x: f32, y: f32) {
         let hit = self
             .state
             .borrow()
@@ -739,7 +759,7 @@ mod tests {
         View,
         geometry::{Rect, Size},
         pipeline::RenderingPipeline,
-        state::{State, generate_state_id},
+        state::State,
         views::{TextField, TextView},
     };
     use wasm_bindgen_test::*;
@@ -1014,6 +1034,10 @@ mod tests {
             let Some(presentation_time_ns) = granted else {
                 return Ok(Some(std::time::Duration::ZERO));
             };
+            // It is the time that the browser gives to this very frame.
+            let frame_ms = js_sys::eval("document.timeline.currentTime").unwrap();
+            let frame_ns = (frame_ms.as_f64().unwrap() * 1_000_000.0) as u64;
+            assert_eq!(presentation_time_ns, frame_ns);
             observed.borrow_mut().push(presentation_time_ns);
             if observed.borrow().len() == 3 {
                 if let Some(waker) = wake_tick.borrow_mut().take() {
@@ -1048,7 +1072,10 @@ mod tests {
             }
         })
         .await;
-        assert!(timestamps.borrow().windows(2).all(|pair| pair[1] > pair[0]));
+        // Two frames in a row can have the same time in a browser, also in a loop
+        // of the page alone. It never goes back.
+        let times = timestamps.borrow().clone();
+        assert!(times.is_sorted(), "{times:?}");
         assert!(field._runner.borrow().tick.is_none());
         assert!(field._runner.borrow().frame.is_none());
         assert!(!app.is_running());
@@ -1160,6 +1187,29 @@ mod tests {
         assert!(field.bridge.focused());
         assert_eq!(field.bridge.element.selection_start().unwrap(), Some(0));
         assert_eq!(field.bridge.element.selection_end().unwrap(), Some(2));
+        use scarlet_ui_core::PlatformWindow as _;
+        // A tap elsewhere for which the application asked for the editor.
+        let mut window = field.platform_window();
+        for (requested_before, requested) in [(true, false), (false, true)] {
+            let _ = field.bridge.element.blur();
+            if requested_before {
+                window.request_software_keyboard();
+            }
+            field.bridge.begin_tap();
+            if requested {
+                window.request_software_keyboard();
+            }
+            field.bridge.finish_tap(250.0, 150.0);
+            assert_eq!(field.bridge.focused(), requested);
+        }
+        // Without an editor there is nothing to open a keyboard for.
+        field.bridge.sync(None, 25.0);
+        let _ = field.bridge.element.blur();
+        window.request_software_keyboard();
+        field.bridge.finish_tap(250.0, 150.0);
+        assert!(!field.bridge.focused());
+        field.bridge.sync(Some(&state), 25.0);
+        field.bridge.finish_tap(20.0, 50.0);
         let before = field
             .bridge
             .element

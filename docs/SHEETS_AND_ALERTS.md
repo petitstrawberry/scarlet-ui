@@ -127,8 +127,9 @@ not act again until it was released.
 
 A modal takes the pointer, keyboard and gamepad input of its window. Tab stays
 inside it.
-Nothing in a new modal is focused; the first Tab goes to its first control. When
-it is dismissed, focus returns to where it was. Keys that no control inside uses
+Nothing in a new modal is focused, unless a control in it has
+[`initial_focus`](FOCUS.md); the first Tab goes to its first control. When it is
+dismissed, focus returns to where it was. Keys that no control inside uses
 are offered to `on_key` handlers in the modal, never to those behind it. The same
 holds for [shortcuts](KEYBOARD.md#shortcuts), which also give a sheet a button for
 Enter.

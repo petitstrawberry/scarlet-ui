@@ -44,17 +44,50 @@ bounds are documented in `assets/sharing/PROVENANCE.md`. No AI-generated artwork
 
 ## README and application links
 
-The root README uses `public/assets/project-card.png`, a repository-visible
-snapshot of the site's homepage sharing image. Regenerate it with
-`npm run update-readme-card` after refreshing the real control crops. The site
-build uses the same artwork inputs and renderer; the regression test checks
-that the snapshot matches. The surrounding README link opens the official site.
+The root README shows the pictures in `public/assets/readme`, light and dark where
+there are two. No image service or picture generator was involved:
+
+- `glass-*`, `glass-film-*`, `parts-*` and `tea-timer-*` are drawn by ScarletUI itself
+  from `crates/scarlet-ui-core/examples/readme-pictures`, whose first lines say how to
+  make them again. They were set in Inter and JetBrains Mono, which are not part of
+  this repository.
+- `orbit.webp` is the real sample, taken by its own `film` test at 1070 by 690 points
+  and 2x, with step `4600 visit 6` and a shot at 9500. See `examples/orbit/README.md`.
+  The black outside of the window's round corners is made transparent.
+- `resonara-*` are captures of the running application on macOS with a demo song, from
+  `docs/images/arrangement-*.png` of the Resonara repository at commit `a3acb767`,
+  made smaller.
+- `kureha-code-*` are captures of the running application on Linux, built from the
+  Kureha Code repository at commit `a2be5869` and showing its own sources, at 1440 by
+  900 points and 2x, made smaller.
+
+The pictures in `public/assets/showcase/` are on the showcase page, with some of those
+above. They are captures of the running applications on Linux, at 1440 by 900 points
+and 2x, made smaller:
+
+- `enogu.webp` is Enogu at commit `9c046132`. The strawberries were drawn in it with its
+  own pencil, marker, airbrush and G-pen on four layers, by a script that moves the pointer.
+- `cadence-*` are Cadence at commit `7dc438e9`, with a library made for the picture.
+
+Most album covers in Cadence are public-domain pictures, cropped and some with a title
+set on them. The photographs are by Carol M. Highsmith, from [her archive at the Library
+of Congress](https://www.loc.gov/collections/carol-m-highsmith/), which she gave to the
+public: items 2010630119, 2010630449, 2011630228, 2011630273, 2011631187, 2013630402,
+2013632509, 2013633377, 2017881795, 2018700196, 2024642578.
+
+The paintings and prints are from the [Open Access
+collection](https://www.metmuseum.org/about-the-met/policies-and-documents/open-access)
+of The Metropolitan Museum of Art: objects 39664, 45434, 55433, 56915, 437980. The
+covers with plain shapes were made for the picture.
+
+`public/assets/project-card.png` is a snapshot of the site's homepage sharing image.
+Regenerate it with `npm run update-readme-card` after refreshing the real control
+crops; the regression test checks that the snapshot matches.
 
 The homepage's “Built with ScarletUI” links were checked against the public
 [Kureha Code README](https://github.com/petitstrawberry/kureha-code#readme) and
 [Resonara README](https://github.com/petitstrawberry/resonara#readme) on 2026-11-05.
 Both explicitly identify ScarletUI as their UI toolkit. Descriptions reflect
 those READMEs; they do not imply production readiness or verified platform coverage.
-No application screenshots are included: their public source trees did not
-contain suitable screen captures. Add a visual showcase only with actual,
-verified captures and their provenance, not illustrations or app icons.
+The homepage and the showcase page show only real captures of the applications. Add one
+with its provenance, and not an illustration or an app icon.

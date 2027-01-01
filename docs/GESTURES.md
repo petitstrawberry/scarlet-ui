@@ -135,6 +135,50 @@ follows from that press: no click, no tap and no drag. `minimum_duration` and
 On a `draggable` view a finger lifts the item after 0.4 seconds, so a long press
 there needs a shorter time.
 
+## Following the pointer without a press
+
+`on_pointer_hover` tells a view where the pointer is over it and which modifier keys
+are held, also when a key goes down or up while the pointer stands still:
+
+```rust
+use scarlet_ui_core::prelude::*;
+
+/// Where a click with Alt, or Option, would cut the clip.
+fn clip(cut: &State<Option<f32>>) -> impl View + Clone + use<> {
+    let (at, cut) = (cut.get(), cut.clone());
+    let line = at.map(|at| {
+        Rectangle::new()
+            .fill(SystemColor::Error)
+            .frame(1.0, 60.0)
+            .offset(at, 0.0)
+    });
+    ZStack::new((Rectangle::new().frame(300.0, 60.0), line))
+        .alignment(Alignment::TopLeading)
+        .on_pointer_hover(move |hover| {
+            cut.set(match hover {
+                HoverPhase::Active(hover) if hover.modifiers.alt => Some(hover.position.x),
+                _ => None,
+            });
+        })
+}
+```
+
+- `HoverPhase::Active` comes when the pointer enters, when it moves, when the keys
+  change, and when the view moves below the pointer, by scrolling for example.
+- `HoverPhase::Ended` comes once, when the pointer leaves the view or the window, when
+  the view goes away, and when a sheet or a menu covers it.
+- It only watches. The views inside and around it get all their events, and it hears of
+  the pointer whatever they do with one. A disabled view is told as well.
+- A pressed button changes nothing: the hover goes to what is below the pointer. During
+  a drag gesture it stays with the views where the drag began, and during drag and drop
+  nothing is hovered.
+- A finger does not hover.
+- The keys are known only while the window has the keyboard. When it loses that, none
+  is held.
+
+For the keys while a view has the focus, wherever the pointer is, use
+[`on_modifiers_changed`](KEYBOARD.md#modifier-keys).
+
 ## Which view gets the pointer
 
 - Of two gestures of one kind, the view closest to the pointer has it. Taps of
@@ -144,8 +188,8 @@ there needs a shorter time.
   drag with a distance of 0 is always first.
 - A button, a toggle, a link or an `on_click` inside the view keeps its click.
   Dragging or holding it is for the gesture around it, and then it is not clicked.
-- A slider and a scroll bar use the press for themselves, and with a mouse so do a
-  text field and selectable text. Gestures around them do not hear of it. A finger
+- A slider uses the press for itself, and with a mouse so do a text field and
+  selectable text. Gestures around them do not hear of it. A finger
   that moves on a text drags the view around it.
 - A drag gesture uses the press of the mouse. What is around it and acts on the
   press, such as a list that selects several rows, does not hear of it. In a row,

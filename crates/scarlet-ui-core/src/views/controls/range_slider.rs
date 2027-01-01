@@ -177,6 +177,7 @@ impl ControlView for RangeSlider {
             view: self.clone(),
             size: Size::ZERO,
             active: 0,
+            pressed: false,
             held: [None; MAX_HANDS],
         }
     }
@@ -194,6 +195,8 @@ pub(crate) struct RangeSliderControl {
     size: Size,
     /// The thumb that takes the keys, and was dragged last.
     active: usize,
+    /// Whether a finger is on it that has not moved it yet.
+    pressed: bool,
     /// The thumb that each pointer drags.
     held: [Option<usize>; MAX_HANDS],
 }
@@ -292,13 +295,13 @@ impl Control for RangeSliderControl {
         let y = bounds.center().y;
         let [from, to] = [0, 1].map(|end| self.shown[end].value() * width);
         let track = (bounds.left() + start, width);
-        let dragging = self.held != [None; MAX_HANDS];
+        let dragging = self.pressed || self.held != [None; MAX_HANDS];
         paint_track(ctx, track, from..to, y, state.enabled, dragging);
         // The one in use is on top.
         for end in [1 - self.active, self.active] {
             let center = Point::new(bounds.left() + self.thumb_x(end), y);
             let is_active = end == self.active;
-            let is_held = self.is_held(end);
+            let is_held = self.is_held(end) || is_active && self.pressed;
             let held = if is_active || is_held {
                 state.give
             } else {
@@ -332,6 +335,19 @@ impl Control for RangeSliderControl {
 
     fn hands(&self) -> usize {
         MAX_HANDS
+    }
+
+    fn press(&mut self, at: Point) {
+        self.active = self.thumb_for(at.x);
+        self.pressed = true;
+    }
+
+    fn release(&mut self, _: bool) {
+        self.pressed = false;
+        // The other one may still be in use.
+        if self.is_held(1 - self.active) && !self.is_held(self.active) {
+            self.active = 1 - self.active;
+        }
     }
 
     fn drag_by(&mut self, hand: usize, at: Point, phase: GesturePhase) {

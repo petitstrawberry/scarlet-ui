@@ -21,6 +21,7 @@ use crate::state::Listenable;
 use crate::view::View;
 use crate::views::{AnyView, text_places};
 use crate::views::modifiers::{Observer, Observes};
+use crate::views::selection_mark::MarkRenderObject;
 
 #[cfg(test)]
 #[path = "preference_tests.rs"]
@@ -421,6 +422,8 @@ enum Then {
     ShowAbove(Describe),
     ShowBelow(Describe),
     Tell(Rc<dyn Fn(&dyn Any)>),
+    /// Give it to the selection mark that the content is.
+    Place,
 }
 
 impl Reading {
@@ -466,6 +469,14 @@ impl<V: View> PreferenceReader<V> {
         Self {
             inner,
             reading: Reading::new::<K>(then),
+        }
+    }
+
+    /// For a selection mark, which draws itself where the items in it are.
+    pub(crate) fn placing<K: PreferenceKey>(inner: V) -> Self {
+        Self {
+            inner,
+            reading: Reading::new::<K>(Then::Place),
         }
     }
 
@@ -570,6 +581,23 @@ impl PreferenceReaderElement {
         children.find_map(|(index, child)| (index != content).then_some(child))
     }
 
+    /// Tell the selection mark where its items are, for this frame.
+    fn place_mark(&mut self) {
+        let Some(value) = self.value.as_deref() else {
+            return;
+        };
+        let content = self.children[self.content].as_mut();
+        let id = content.id();
+        let object = content.render_object_mut();
+        let object = object.map(|object| object.as_any_mut());
+        if let Some(mark) = object.and_then(|object| object.downcast_mut::<MarkRenderObject>()) {
+            mark.place(value);
+            if let Some(context) = self.mount_context {
+                crate::pipeline::mark_element_needs_self_paint(context.pipeline_id(), id);
+            }
+        }
+    }
+
     fn lay_out_shown(&mut self, reuse: bool) {
         let (insets, size) = (self.safe_area_insets, self.size);
         if let Some(shown) = self.shown_mut() {
@@ -671,6 +699,12 @@ impl Element for PreferenceReaderElement {
         if let Then::Tell(tell) = &self.reading.then {
             if let Some(value) = self.value.as_deref().filter(|_| is_new) {
                 tell(value);
+            }
+        } else if matches!(self.reading.then, Then::Place) {
+            // A new description can have put another mark in its place.
+            if is_new || self.shown_in != Some(geometry) {
+                self.shown_in = Some(geometry);
+                self.place_mark();
             }
         } else if is_new || self.shown_in != Some(geometry) {
             changed |= self.show(geometry, result);

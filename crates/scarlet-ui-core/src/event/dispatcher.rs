@@ -5,13 +5,18 @@
 
 #[path = "drag.rs"]
 mod drag;
+#[path = "focus_marks.rs"]
+mod focus_marks;
 #[path = "gestures.rs"]
 mod gestures;
+#[path = "observers.rs"]
+mod observers;
 
 pub use gestures::{
     DragEvent, DragGesture, GestureInput, GestureSpec, LongPressEvent, LongPressGesture,
     PointerKind, TapEvent,
 };
+pub use observers::{HoverPhase, InputObserver, ObserverAction, PointerHover};
 
 use crate::clock::Instant;
 use crate::element::{
@@ -22,6 +27,7 @@ use crate::event::{
     TouchPhase, touch::TouchClaim,
 };
 use crate::geometry::{Point, Rect};
+use crate::pipeline::FocusMarks;
 use alloc::vec::Vec;
 use core::time::Duration;
 use scarlet_scroll_motion::{ScrollMomentum, ScrollVelocityTracker};
@@ -154,16 +160,19 @@ pub struct EventDispatcher {
     modals: Vec<(ElementId, Option<ElementId>)>,
     // Enter or Escape while held down, and the one whose repeats are ignored.
     held_choice: Option<crate::event::KeyCode>,
-    /// Where Tab has moved focus, until that is brought into view.
+    /// Where Tab or the application has moved focus, until that is brought into
+    /// view.
     tab_stop: Option<ElementId>,
     /// Whether Tab was used since the last press of a pointer.
     keyboard_navigation: bool,
     /// The element that is marked as focused.
     focus_ring: Option<ElementId>,
     ignored_choice: Option<crate::event::KeyCode>,
+    marks: focus_marks::Marks,
     tooltip: Option<Tooltip>,
     drags: drag::Drags,
     gestures: gestures::Gestures,
+    observers: observers::Observers,
 }
 
 struct TouchRoute {
@@ -178,6 +187,18 @@ struct TouchRoute {
     velocity: ScrollVelocityTracker,
     press_repeat: Option<PressRepeatRoute>,
     press_activated: bool,
+}
+
+/// Whether a finger that moves along `axis` scrolls one of the views in `path`.
+fn scrolls_along(element_tree: &ElementTree, path: &[ElementId], axis: TouchDragAxis) -> bool {
+    path.iter().any(|id| {
+        let element = element_tree.find_element(*id);
+        let object = element.and_then(|element| element.render_object());
+        object.is_some_and(|object| {
+            (axis != TouchDragAxis::Vertical && object.scrolls_sideways())
+                || (axis != TouchDragAxis::Horizontal && object.scrolls_up_and_down())
+        })
+    })
 }
 
 fn accepts_touch_scroll(element: &dyn Element) -> bool {
@@ -238,9 +259,11 @@ impl EventDispatcher {
             keyboard_navigation: false,
             focus_ring: None,
             ignored_choice: None,
+            marks: focus_marks::Marks::default(),
             tooltip: None,
             drags: drag::Drags::default(),
             gestures: gestures::Gestures::default(),
+            observers: observers::Observers::default(),
         }
     }
 
@@ -280,6 +303,7 @@ impl EventDispatcher {
         let mut advanced = self.advance_scroll_momentum(element_tree, elapsed);
         advanced |= self.advance_drag(element_tree, elapsed);
         advanced |= self.advance_long_press(element_tree, elapsed);
+        self.show_drag_press(element_tree);
         if let Some(id) = self.pointer_drag_animation.take()
             && self.left_button_down
             && self.captured_id == Some(id)
@@ -410,6 +434,11 @@ impl EventDispatcher {
             self.keyboard_navigation = false;
         }
         let handled = self.dispatch_event(element_tree, event);
+        self.show_drag_press(element_tree);
+        if matches!(event, Event::TouchFrame(frame) if frame.changes.iter().any(|change| change.phase == TouchPhase::Up))
+        {
+            self.grant_within_touch(element_tree);
+        }
         self.sync_focus_ring(element_tree);
         handled
     }
@@ -569,6 +598,7 @@ impl EventDispatcher {
                 let had_editor = element_tree.focused_text_input_state().is_some();
                 self.reset_text_input_reveal(element_tree);
                 self.clear_focused_element(element_tree);
+                self.report_focus(element_tree, true);
                 had_editor
             }
             Event::Custom { .. } => {
@@ -624,7 +654,8 @@ impl EventDispatcher {
                 let spaces = Self::path_spaces(element_tree, &path);
                 let (mut scrolls_sideways, mut is_swipe) = (false, false);
                 let (mut scrolls, mut dragged, mut dragger) = (false, None, None);
-                let drag_axis = path.iter().zip(&spaces).rev().find_map(|(id, space)| {
+                let mut around = path.iter().zip(&spaces).enumerate().rev();
+                let drag_axis = around.find_map(|(depth, (id, space))| {
                     let object = element_tree.find_event_target(*id)?.render_object()?;
                     if object.can_be_swiped() && scrolls_sideways {
                         return None;
@@ -635,9 +666,16 @@ impl EventDispatcher {
                     let scrolls_inside = scrolls;
                     scrolls |= object.accepts_touch_scroll();
                     let axis = object.touch_drag_axis(local)?;
-                    is_swipe = object.can_be_swiped();
+                    let can_be_swiped = object.can_be_swiped();
+                    let takes_drags = gestures::takes_drags(object);
+                    if object.yields_drag_to_scroll()
+                        && scrolls_along(element_tree, &path[..depth], axis)
+                    {
+                        return None;
+                    }
+                    is_swipe = can_be_swiped;
                     dragger = Some(*id);
-                    if gestures::takes_drags(object) {
+                    if takes_drags {
                         dragger = None;
                         // A list in a view that can be dragged still scrolls.
                         if scrolls_inside && axis == TouchDragAxis::Both {
@@ -653,6 +691,7 @@ impl EventDispatcher {
                     && let Some(focus_path) = element_tree.find_path_ids(focus_id)
                 {
                     self.set_focused_element(element_tree, focus_id, &focus_path);
+                    self.report_focus(element_tree, true);
                 }
                 let press_repeat = path.iter().rev().find_map(|id| {
                     element_tree.find_event_target(*id).and_then(|element| {
@@ -827,6 +866,8 @@ impl EventDispatcher {
             self.touch_routes[route_index].path = path;
             handled |= used;
             if used && change.phase == TouchPhase::Down {
+                let path = self.touch_routes[route_index].path.clone();
+                self.share_touch(element_tree, &path, change.id, user);
                 match user {
                     None => self.disarm_gestures(Some(change.id)),
                     Some(id) => {
@@ -926,6 +967,7 @@ impl EventDispatcher {
                     && element_tree.nearest_focusable_in_path(route_path).is_none()
                 {
                     self.clear_focused_element(element_tree);
+                    self.report_focus(element_tree, true);
                 }
                 if matches!(
                     gesture,
@@ -1582,6 +1624,8 @@ impl EventDispatcher {
                 } else {
                     self.clear_focused_element(element_tree);
                 }
+                // The handlers of this press can ask for another control.
+                self.report_focus(element_tree, true);
                 if let crate::event::MouseEvent::ButtonPressed {
                     button: crate::event::MouseButton::Left,
                     ..
@@ -1665,7 +1709,7 @@ impl EventDispatcher {
                 }
             }
 
-            // A divider or scrollbar can claim a press during bubbling even
+            // A divider can claim a press during bubbling even
             // though a child was hit first. Deliver the whole drag to that
             // handler; otherwise the child can consume release and leave the
             // ancestor dragging after the physical button is up.
@@ -2130,12 +2174,13 @@ impl EventDispatcher {
         if let Some(element) = element_tree.find_event_target(target_id) {
             (0..100).any(|_| !element.move_focus_within(!reverse));
         }
+        self.report_focus(element_tree, true);
         self.tab_stop = Some(target_id);
         self.keyboard_navigation = true;
         true
     }
 
-    /// Where the last event moved focus with Tab.
+    /// Where Tab or the application has moved focus since the last call.
     pub(crate) fn take_tab_stop(&mut self) -> Option<ElementId> {
         self.tab_stop.take()
     }
@@ -2635,6 +2680,7 @@ impl EventDispatcher {
         };
         let end = path.iter().position(|id| *id == target).unwrap_or(0);
         self.set_focused_element(element_tree, target, &path[..=end]);
+        self.report_focus(element_tree, true);
         true
     }
 
@@ -2654,16 +2700,39 @@ impl EventDispatcher {
     /// several are mounted together, the last declared request wins; this also
     /// lets an autofocus child take precedence over its focusable wrapper.
     pub(crate) fn reconcile_keyboard_focus(&mut self, element_tree: &mut ElementTree) {
-        self.reconcile_known_focus(element_tree, usize::MAX);
-    }
-
-    /// The same where it is known that at most `claims` elements want focus.
-    pub(crate) fn reconcile_known_focus(&mut self, element_tree: &mut ElementTree, claims: usize) {
-        self.reconcile_focus_target(element_tree, claims);
+        self.reconcile_focus_target(element_tree, usize::MAX, self.marks.total != 0);
         self.sync_focus_ring(element_tree);
     }
 
-    fn reconcile_focus_target(&mut self, element_tree: &mut ElementTree, claims: usize) {
+    /// The same where it is known that at most `claims` elements want focus, and
+    /// how many views report it.
+    pub(crate) fn reconcile_known_focus(
+        &mut self,
+        element_tree: &mut ElementTree,
+        claims: usize,
+        marks: FocusMarks,
+    ) {
+        self.marks.total = marks.total;
+        self.reconcile_focus_target(element_tree, claims, marks.requests != 0);
+        self.sync_focus_ring(element_tree);
+    }
+
+    fn reconcile_focus_target(
+        &mut self,
+        element_tree: &mut ElementTree,
+        claims: usize,
+        may_be_asked: bool,
+    ) {
+        self.find_focus_target(element_tree, claims, may_be_asked);
+        self.report_focus(element_tree, false);
+    }
+
+    fn find_focus_target(
+        &mut self,
+        element_tree: &mut ElementTree,
+        claims: usize,
+        may_be_asked: bool,
+    ) {
         let restored = self.reconcile_modals(element_tree);
         let mut claims = element_tree.first_keyboard_focus_claims(claims);
         if let Some((modal, _)) = self.modals.last().copied() {
@@ -2682,6 +2751,9 @@ impl EventDispatcher {
                 self.focused_id = None;
                 self.focused_path.clear();
             }
+        }
+        if may_be_asked && self.answer_requests(element_tree, &mut claims) {
+            return;
         }
         if let Some(restored) = restored
             && claims.is_empty()
@@ -2769,6 +2841,7 @@ impl EventDispatcher {
         x: f32,
         y: f32,
     ) {
+        self.observers.found = true;
         let new_path = new_path.unwrap_or(&[]);
         if self.hovered_path.as_slice() == new_path {
             self.hovered_id = new_path.last().copied();

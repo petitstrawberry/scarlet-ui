@@ -343,6 +343,9 @@ impl SgfxPaintEncoder {
         let Some(geometry) = geometry? else {
             return Ok(());
         };
+        if !analytic {
+            tessellator.spread_alpha(geometry)?;
+        }
         if refraction > 0.0 && !analytic {
             self.optical_vertices += geometry.vertex_count as usize;
         }

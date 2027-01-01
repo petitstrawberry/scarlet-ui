@@ -959,9 +959,14 @@ fn the_simple_sidebar_has_no_lens() {
     host.settle();
     let rest = host.screen.clone();
     host.down(one.0, one.1);
-    assert!(!host.is_moving());
-    host.frame();
-    assert_eq!(host.changed_since(&rest), None, "a press shows nothing");
+    assert!(!host.is_moving(), "a press is a light");
+    host.screen = host.snapshot().expect("it shows at once");
+    let (_, top, _, bottom) = host.changed_since(&rest).expect("the row is lit");
+    let height = (bottom - top) as f32;
+    assert!(
+        (one.1 - top as f32) < height && height <= 44.0,
+        "only the row"
+    );
     host.move_to(390.0, third.1);
     host.up(390.0, third.1);
     assert_eq!(selected.get(), 0);

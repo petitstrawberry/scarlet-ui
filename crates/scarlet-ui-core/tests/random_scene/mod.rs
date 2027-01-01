@@ -11,6 +11,8 @@ use std::any::Any;
 use std::rc::Rc;
 use std::time::Duration;
 
+pub mod clips;
+
 /// Where [`Part::Clip`] is, if it is not turned, and the radius of its corners.
 #[allow(dead_code)]
 pub const CLIP: (Rect, f32) = (Rect::from_xywh(6.0, 6.0, 130.0, 90.0), 24.0);
@@ -529,10 +531,20 @@ impl Host {
             .unwrap();
         });
         let model = Model::new();
+        let view = model.view(parts);
+        Self::of(model, view, scale, backend)
+    }
+
+    /// A window with something else in it.
+    pub fn with(view: AnyView, scale: u32, backend: Box<dyn PaintBackend>) -> Self {
+        Self::of(Model::new(), view, scale, backend)
+    }
+
+    fn of(model: Model, view: AnyView, scale: u32, backend: Box<dyn PaintBackend>) -> Self {
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_scale_milli(scale);
         pipeline.set_paint_backend(backend);
-        let window = Window::new("Random", model.view(parts)).decorated(false);
+        let window = Window::new("Random", view).decorated(false);
         let window = window.size(SIZE).background_color(Color::WHITE);
         let window = window.shadow(false).corner_radius(0.0);
         let window = window.content_safe_area(SafeAreaEdges::NONE);

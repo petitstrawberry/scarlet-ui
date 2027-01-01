@@ -12,12 +12,13 @@ pub use gamepad::{GamepadButton, GamepadEvent};
 
 pub(crate) use dispatcher::WHEEL_DIRECTION_DISTANCE;
 pub use dispatcher::{
-    DragEvent, DragGesture, LongPressEvent, LongPressGesture, PointerKind, TapEvent,
+    DragEvent, DragGesture, HoverPhase, LongPressEvent, LongPressGesture, PointerHover,
+    PointerKind, TapEvent,
 };
 pub(crate) use dispatcher::EventDispatcher;
 pub use dispatcher::{HitResult, Phase, wheel_gesture_begins};
 #[doc(hidden)]
-pub use dispatcher::{GestureInput, GestureSpec};
+pub use dispatcher::{GestureInput, GestureSpec, InputObserver, ObserverAction};
 pub(crate) use shortcut::Registration;
 pub use shortcut::{Shortcut, shortcut_is_registered};
 pub use touch::{
@@ -64,7 +65,9 @@ pub enum Event {
 
     /// One compositor-paced frame opportunity is ready for this window.
     FrameReady {
-        /// Compositor monotonic timestamp in nanoseconds.
+        /// Compositor monotonic timestamp in nanoseconds. It never goes back, but
+        /// two frames in a row can have the same one, as in a browser. Animations
+        /// take their steps from a clock of their own.
         presentation_time_ns: u64,
     },
 

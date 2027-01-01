@@ -2902,11 +2902,13 @@ impl RenderingPipeline {
             let at = Point::new(origin.x + rect.origin.x, origin.y + rect.origin.y);
             ctx.push_rounded_clip(Rect::new(at, rect.size), radius);
         };
-        if let Some((rect, radius)) = clip.around {
+        let mut count = 1;
+        for (rect, radius) in clip.around.into_iter().rev().flatten() {
             push(rect, radius);
+            count += 1;
         }
         push(clip.rect, clip.corner_radius);
-        1 + usize::from(clip.around.is_some())
+        count
     }
 
     fn paint_select_overlays<'a>(
@@ -3799,14 +3801,29 @@ impl RenderingPipeline {
                     {
                         self.paint_test_counters.focus_reconciliations += 1;
                     }
-                    self.event_dispatcher
-                        .reconcile_known_focus(tree, self.scene_metadata.focus_claims());
+                    self.event_dispatcher.reconcile_known_focus(
+                        tree,
+                        self.scene_metadata.focus_claims(),
+                        self.scene_metadata.focus_marks(),
+                    );
+                    for id in self.event_dispatcher.take_settled_marks() {
+                        if let Some(element) = tree.find_element(id) {
+                            self.scene_metadata.refresh_focus_mark(element);
+                        }
+                    }
                 }
                 self.event_dispatcher.forget_missing_gestures(tree);
+                self.event_dispatcher.land_drag(tree);
                 focus_us = input_started.map_or(0, |start| start.elapsed().as_micros());
                 self.overlays.apply(tree);
                 overlays_us =
                     input_started.map_or(0, |start| start.elapsed().as_micros()) - focus_us;
+                self.event_dispatcher.observe_layout(
+                    tree,
+                    self.scene_metadata.input_observers(),
+                    scope.may_move(),
+                    self.context_menu.is_some(),
+                );
             },
         );
         self.refresh_painted_metadata();
@@ -3853,7 +3870,15 @@ impl RenderingPipeline {
     ///
     /// In a full implementation, this would route events through the
     /// EventDispatcher to the target elements.
-    pub fn handle_event(&mut self, _event: &crate::event::Event) -> bool {
+    pub fn handle_event(&mut self, event: &crate::event::Event) -> bool {
+        let handled = self.route_event(event);
+        let covered = self.context_menu.is_some();
+        self.event_dispatcher
+            .observe_event(&self.element_tree, event, covered);
+        handled
+    }
+
+    fn route_event(&mut self, _event: &crate::event::Event) -> bool {
         crate::graphics::set_current_scale_milli(self.scale_milli);
         self.invalidate_text_clipboard_for_event(_event);
         let key_repeats = self.track_held_key(_event);
@@ -3989,6 +4014,7 @@ impl RenderingPipeline {
         let taken = self
             .event_dispatcher
             .drag_files(&mut self.element_tree, drag);
+        self.event_dispatcher.observe_file_drag(&self.element_tree);
         self.sync_drag_preview();
         taken
     }
@@ -4027,6 +4053,7 @@ impl RenderingPipeline {
         }
         self.event_dispatcher.hide_tooltip(&self.element_tree);
         // The menu takes the rest of the input, the release included.
+        self.event_dispatcher.cancel_drag(&mut self.element_tree);
         self.event_dispatcher
             .cancel_gestures(&mut self.element_tree);
         self.context_menu = Some(context_menu::ContextMenuPopup::new(
@@ -4111,6 +4138,11 @@ impl RenderingPipeline {
     #[cfg(test)]
     pub(crate) fn has_drag_preview(&self) -> bool {
         self.event_dispatcher.drag_preview().is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn drag_preview(&self) -> Option<&crate::views::drag_drop::DragPreview> {
+        self.event_dispatcher.drag_preview()
     }
 
     fn sync_drag_preview(&mut self) {

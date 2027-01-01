@@ -6,7 +6,7 @@ The repository files below are the documentation sources; the website imports th
 ## Application and platform guides
 
 - [Application guide](APPLICATION_GUIDE.md): scenes, windows, layout, input, and common views.
-- [Layout](LAYOUT.md): how views get their size, keeping proportions, and layouts of your own.
+- [Layout](LAYOUT.md): how views get their size, keeping proportions, clipping to a shape, and layouts of your own.
 - [Preferences and anchors](PREFERENCES.md): values that go from a view to the views around it, and showing something where another view is.
 - [Colors](COLORS.md): light and dark, own palettes, and colors that adapt.
 - [Bindings and the environment](STATE_AND_ENVIRONMENT.md): editing a part of a state, values for a whole subtree, what to do when a view comes or goes, and disabling a part of a window.
@@ -18,11 +18,12 @@ The repository files below are the documentation sources; the website imports th
 - [Drawing](DRAWING.md): views that you draw yourself, shapes, circles, lines and arcs with soft edges, and what they cost.
 - [Images](IMAGES.md): JPEG, PNG and SVG pictures, reading in the background, sizes, one-color shapes, and what is supported.
 - [Images of other graphics APIs](EXTERNAL_SURFACES.md): showing a video or a 3D scene without a copy, its size, and what is shown where this is not possible.
-- [Gestures](GESTURES.md): dragging a view, several clicks or taps, a long press, and which view gets the pointer.
+- [Gestures](GESTURES.md): dragging a view, several clicks or taps, a long press, following the pointer, and which view gets the pointer.
 - [Controls of your own](CUSTOM_CONTROLS.md): knobs, faders and other controls for a number, of which you only write the look, and buttons and toggles with a look of your own.
 - [Drag and drop](DRAG_AND_DROP.md): dragging values between views, reordering, scrolling while dragging, and files from other applications.
 - [Services of the system](SYSTEM_SERVICES.md): remembering where a window was, notifications, asking for attention, and opening addresses.
-- [Keyboard](KEYBOARD.md): moving with Tab, shortcuts, selecting in lists with the arrow keys, and keys for a render object.
+- [Focus](FOCUS.md): reading and moving the keyboard focus, forms, and software keyboards.
+- [Keyboard](KEYBOARD.md): moving with Tab, shortcuts, the modifier keys, selecting in lists with the arrow keys, and keys for a render object.
 - [Scrolling](SCROLLING.md): content of any height, views that fill space, and a given content size.
 - [Lists and grids](LISTS.md): long collections, items of different heights, sections with headers, selecting several, commands beside a row, refreshing, loading more at the end, footers, and changing the order.
 - [Tables](TABLES.md): columns, sorting, column widths, and row selection.

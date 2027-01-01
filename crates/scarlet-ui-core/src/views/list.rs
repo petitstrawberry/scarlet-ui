@@ -8,7 +8,7 @@ use crate::accessibility::AccessibilityActions;
 use crate::element::{ComponentElement, Element};
 use crate::state::{Binding, Listenable, State};
 use crate::view::View;
-use crate::views::reorder::Reorder;
+use crate::views::reorder::{Known, Reorder};
 use crate::views::section_headers::{FindHeaders, HeadersOfList, headers_by_key};
 use crate::views::selection_keys::{Layout, SelectionKeys};
 use crate::views::several::{At, SelectableItem, SelectionArea, Several};
@@ -267,6 +267,7 @@ impl<T: Clone + 'static> ListView<T> {
             selected: self.selected.clone(),
             on_reorder: self.on_reorder.clone(),
             headers: headers.clone(),
+            known: Known::new(self.items.id()),
         })
     }
 

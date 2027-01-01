@@ -25,8 +25,13 @@ fn clip_position(position: vec2<f32>) -> vec4<f32> {
     // The scissor keeps what is needed, whatever the size of the image.
     return vec4<f32>(corners[index] * 2.0 - 1.0, 0.0, 1.0);
 }
-@vertex fn glass_vertex(@location(0) position: vec4<f32>) -> @builtin(position) vec4<f32> {
-    return clip_position(position.xy);
+struct GlassPoint {
+    @builtin(position) position: vec4<f32>,
+    // Less than one at the edge of a clip around the glass.
+    @location(0) shown: f32,
+}
+@vertex fn glass_vertex(@location(0) position: vec4<f32>, @location(1) color: vec4<f32>) -> GlassPoint {
+    return GlassPoint(clip_position(position.xy), color.a);
 }
 fn blur(position: vec2<f32>, axis: vec2<f32>) -> vec4<f32> {
     // Keep reciprocal work outside the tap loop on native shader backends.
@@ -73,8 +78,8 @@ fn edge(position: vec2<f32>) -> vec3<f32> {
 fn coverage(position: vec2<f32>) -> f32 {
     return clamp(edge(position).x + 0.5, 0.0, 1.0) * p.optics.z;
 }
-@fragment fn erase(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    return vec4(0.0, 0.0, 0.0, coverage(position.xy));
+@fragment fn erase(at: GlassPoint) -> @location(0) vec4<f32> {
+    return vec4(0.0, 0.0, 0.0, coverage(at.position.xy) * at.shown);
 }
 fn specular_lobe(cosine: f32) -> f32 {
     let x = clamp(cosine, 0.0, 1.0);
@@ -132,8 +137,9 @@ fn lens(position: vec2<f32>) -> vec4<f32> {
     }
     return vec4(color, alpha) * coverage(position);
 }
-@fragment fn glass(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    if (p.optics.y >= 2.0) { return lens(position.xy); }
+@fragment fn glass(at: GlassPoint) -> @location(0) vec4<f32> {
+    let position = at.position;
+    if (p.optics.y >= 2.0) { return lens(position.xy) * at.shown; }
     let e = edge(position.xy);
     let scale = p.extent.z;
     let bezel = max(0.0, min(clamp(p.extent.w * 1.5, 16.0 * scale, 24.0 * scale), min(p.rect.z, p.rect.w) * 0.35));
@@ -187,5 +193,5 @@ fn lens(position: vec2<f32>) -> vec4<f32> {
     material += (shadow - material) * near_shadow * p.optics.y;
     material += (vec4(1.0) - material) * (surface + rim_light) * p.optics.y;
     material += (shadow - material) * opacity * line * p.optics.y;
-    return material * coverage(position.xy);
+    return material * coverage(position.xy) * at.shown;
 }

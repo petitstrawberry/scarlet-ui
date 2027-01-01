@@ -580,7 +580,7 @@ impl ApplicationRunner {
 
         pipeline.set_text_clipboard(window.text_clipboard().ok());
         app.on_window_created(&context, window.as_mut());
-        sync_text_input(window.as_mut(), &pipeline);
+        sync_text_input(window.as_mut(), &mut pipeline);
         let frame_pacing_enabled =
             window.frame_callbacks_supported() && window.request_frame().is_ok();
 
@@ -766,7 +766,7 @@ impl ApplicationRunner {
             }
             // Publish input changes before rendering; present_window refreshes
             // any caret/clip changes caused by the subsequent layout.
-            sync_text_input(slot.window.as_mut(), &slot.pipeline);
+            sync_text_input(slot.window.as_mut(), &mut slot.pipeline);
             let elapsed = slot.animation_tick.elapsed();
             slot.animation_tick = Instant::now();
             if !slot.suspended && slot.pipeline.has_active_animation() {
@@ -1193,9 +1193,15 @@ fn find_remembered_frame(element: &dyn Element) -> Option<String> {
     })
 }
 
-fn sync_text_input(window: &mut dyn PlatformWindow, pipeline: &RenderingPipeline) {
+fn sync_text_input(window: &mut dyn PlatformWindow, pipeline: &mut RenderingPipeline) {
     window.sync_context_menu(pipeline.context_menu_is_open());
     let state = pipeline.focused_text_input_state();
+    if pipeline.take_requested_focus()
+        && let Some(state) = &state
+        && state.automatic_software_keyboard
+    {
+        window.request_software_keyboard();
+    }
     window.sync_text_input(state.as_ref());
 }
 
@@ -1236,9 +1242,12 @@ fn present_window<A: Application>(app: &mut A, slot: &mut WindowSlot<A>) -> Resu
     slot.retry_render = false;
     slot.accessibility_stale = true;
     let result = present_pipeline(&mut slot.pipeline, slot.window.as_mut());
+    // Only now: the rows and the damage of this frame are for where it was. The
+    // next one shows it.
+    slot.pipeline.reveal_tab_stop();
     // Layout may reveal the focused caret above an input-panel overlay. Publish
     // its final position before waiting so IME candidates follow the same frame.
-    sync_text_input(slot.window.as_mut(), &slot.pipeline);
+    sync_text_input(slot.window.as_mut(), &mut slot.pipeline);
     // render_for_present flushes scene rebuilds even when there is no pixel
     // damage (or the renderer rejects a frame). Read the resulting WindowInfo,
     // not the creation-time declaration or a separately rebuilt app snapshot.
@@ -1480,7 +1489,7 @@ fn handle_window_event<A: Application>(
                 // still pending; subsequent frames return to normal pacing.
                 slot.frame_ready = true;
                 app.on_window_resize(&slot.context, width, height);
-                sync_text_input(slot.window.as_mut(), &slot.pipeline);
+                sync_text_input(slot.window.as_mut(), &mut slot.pipeline);
             }
         }
         Event::SafeAreaChanged { insets } => {
@@ -1504,7 +1513,7 @@ fn handle_window_event<A: Application>(
         Event::WindowSuspendedChanged { suspended } => {
             slot.pipeline
                 .handle_event(&Event::WindowSuspendedChanged { suspended });
-            sync_text_input(slot.window.as_mut(), &slot.pipeline);
+            sync_text_input(slot.window.as_mut(), &mut slot.pipeline);
             if slot.suspended != suspended {
                 slot.suspended = suspended;
                 if suspended {
@@ -1530,7 +1539,7 @@ fn handle_window_event<A: Application>(
                 if slot.window.resize(new_width, new_height).is_ok() {
                     sync_output_scale(&mut slot.pipeline, slot.window.as_ref());
                     slot.pipeline.resize(new_size);
-                    sync_text_input(slot.window.as_mut(), &slot.pipeline);
+                    sync_text_input(slot.window.as_mut(), &mut slot.pipeline);
                 }
             }
         }
@@ -1699,7 +1708,7 @@ fn handle_window_close_request<A: Application>(
 fn sync_after_event<A: Application>(slot: &mut WindowSlot<A>) -> Result<()> {
     // Focus can move without anything being drawn.
     slot.accessibility_stale = true;
-    sync_text_input(slot.window.as_mut(), &slot.pipeline);
+    sync_text_input(slot.window.as_mut(), &mut slot.pipeline);
     Ok(())
 }
 
@@ -3646,7 +3655,7 @@ mod tests {
             assert_eq!(probe.borrow().text_input_syncs[0], expected);
         }
         // This is the same refresh the runner performs after draining input.
-        sync_text_input(slot.window.as_mut(), &slot.pipeline);
+        sync_text_input(slot.window.as_mut(), &mut slot.pipeline);
         assert_eq!(probe.borrow().text_input_syncs[0], expected + 1);
     }
 

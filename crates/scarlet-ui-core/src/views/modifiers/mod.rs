@@ -11,12 +11,14 @@ mod border;
 mod chain;
 mod clip;
 mod events;
+mod focused;
 mod frame;
 mod geometry;
 mod gesture;
 mod keyboard_shortcut;
 mod layout_value;
 mod lifecycle;
+mod observers;
 mod padding;
 mod presentation;
 mod repaint_boundary;
@@ -34,13 +36,15 @@ pub use border::{Border, BorderRenderObject};
 pub(crate) use chain::ChainRenderObject;
 #[doc(hidden)]
 pub use chain::{LayoutModifier, LayoutStep};
-pub use clip::{Clip, ClipRenderObject};
+pub use clip::{Clip, ClipRenderObject, ClipShape, ClipShapeRenderObject};
 pub use events::{
     Focusable, FocusableRenderObject, OnClick, OnClickRenderObject, OnEvent, OnEventRenderObject,
     OnExit, OnExitRenderObject, OnHover, OnHoverRenderObject, OnKey, OnKeyRenderObject,
     OnMouseButton, OnMouseButtonRenderObject, OnMouseDelta, OnMouseDeltaRenderObject, OnMouseMove,
     OnMouseMoveRenderObject,
 };
+pub use focused::Focused;
+pub(crate) use focused::{FocusMark, FocusedRenderObject};
 pub use frame::{Frame, FrameRenderObject};
 pub use geometry::{OnGeometryChange, OnGeometryChangeRenderObject};
 pub use gesture::GestureView;
@@ -50,6 +54,7 @@ pub use layout_value::LayoutValue;
 pub(crate) use layout_value::LayoutValueRenderObject;
 pub(crate) use lifecycle::{Observer, Observes};
 pub use lifecycle::{OnAppear, OnChangeOf, OnDisappear};
+pub use observers::{OnModifiersChanged, OnPointerHover};
 pub use padding::{Padding, PaddingRenderObject};
 pub use presentation::{
     OffsetRenderObject, OffsetView, Opacity, OpacityRenderObject, TransformRenderObject,

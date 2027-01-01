@@ -50,6 +50,10 @@ name = "scarlet_ui"
 path = "src/lib.rs"
 
 [[example]]
+name = "tea-timer"
+required-features = ["platform-winit"]
+
+[[example]]
 name = "file-dialog-smoke"
 required-features = ["platform-winit"]
 

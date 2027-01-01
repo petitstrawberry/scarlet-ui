@@ -77,7 +77,8 @@ use syn::{
 ///
 /// Mark a field `#[view(untracked)]` when the component only hands it on, such
 /// as a state whose parts it binds. A change of it then rebuilds what uses it,
-/// but not the component:
+/// but not the component. The same holds for a `FocusState` that the body does
+/// not read:
 ///
 /// ```rust
 /// use scarlet_ui::{HStack, State, Toggle, View as _};
@@ -208,7 +209,7 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
         },
     };
 
-    // Parse struct fields to find State<T> and Binding<T> fields
+    // Parse struct fields to find State<T>, Binding<T> and FocusState<T> fields
     let no_fields = Fields::Unit;
     let fields = match &input.data {
         Data::Struct(DataStruct { fields, .. }) => fields,
@@ -218,7 +219,7 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
     for field in fields {
         match is_untracked(field) {
             Ok(true) => {}
-            Ok(false) if is_type(&field.ty, &["State", "Binding"]) => {
+            Ok(false) if is_type(&field.ty, &["State", "Binding", "FocusState"]) => {
                 listenable_fields.extend(field.ident.as_ref())
             }
             Ok(false) => {}

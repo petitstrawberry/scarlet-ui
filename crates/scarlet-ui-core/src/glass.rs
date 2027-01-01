@@ -53,8 +53,9 @@ pub enum GlassLens {
 }
 static LENS: AtomicU8 = AtomicU8::new(GlassLens::Drop as u8);
 
-/// Set the lens of all tab and navigation bars. It is used from the next time
-/// that they are drawn.
+/// Set the lens of all tab and navigation bars, segmented pickers and
+/// [selection marks](crate::ViewExt::selection_mark). It is used from the next
+/// time that they are drawn.
 pub fn set_glass_lens(lens: GlassLens) {
     LENS.store(lens as u8, Ordering::Relaxed);
 }

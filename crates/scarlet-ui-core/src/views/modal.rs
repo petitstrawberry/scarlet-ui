@@ -28,7 +28,9 @@ use crate::renderer::PaintContext;
 use crate::state::{Listenable, State};
 use crate::view::{View, ViewExt, ViewKey};
 
+use super::drag_drop::SwollenRenderObject;
 use super::modifiers::{AccessibilityView, TransitionView};
+use super::reaction::Swell;
 use super::toast::{self, Toast};
 use super::{
     Button, ElevationRole, HStack, Keyed, Surface, SurfaceRole, Text, TextStyle, TextTone, VStack,
@@ -76,6 +78,9 @@ pub(crate) struct Follow {
     pub at: Point,
     /// The point of the preview to keep there, instead of its center.
     pub grab: Option<Point>,
+    /// Where the view is. The preview goes whole pixels away from there, so that
+    /// it begins on it and keeps its text as sharp.
+    pub home: Point,
 }
 
 impl Presentation {
@@ -235,13 +240,35 @@ pub(crate) fn place_anchored(
     replace_panel(layer, |object| object.follow_anchor(anchor, size)).map(|(layer, _)| layer)
 }
 
-/// Put the preview of a drag, a child of a window, where the drag is now.
-/// Returns the preview if it moved.
-pub(crate) fn place_dragged(layer: &mut dyn Element, follow: Follow) -> Option<ElementId> {
+/// Put the preview of a drag, a child of a window, where the drag is now, and
+/// have it look as held as it is. Returns what of it changed.
+pub(crate) fn place_dragged(
+    layer: &mut dyn Element,
+    follow: Follow,
+    swell: &Swell,
+) -> [Option<ElementId>; 2] {
     if LayerKind::of(layer) != Some(LayerKind::Dragged) || layer.is_leaving() {
-        return None;
+        return [None; 2];
     }
-    replace_panel(layer, |object| object.follow = Some(follow)).map(|(_, panel)| panel)
+    let moved = replace_panel(layer, |object| object.follow = Some(follow));
+    // What looks held reaches farther than the panel, so it has to be painted
+    // again in its former place as well.
+    [
+        moved.map(|(_, panel)| panel),
+        show_swell(layer, swell, moved.is_some()),
+    ]
+}
+
+/// Returns the element that shows it if that looks different now or `moved`.
+fn show_swell(element: &mut dyn Element, swell: &Swell, moved: bool) -> Option<ElementId> {
+    let id = element.id();
+    if let Some(object) = element
+        .render_object_mut()
+        .and_then(|object| object.as_any_mut().downcast_mut::<SwollenRenderObject>())
+    {
+        return (object.show(swell) || moved).then_some(id);
+    }
+    show_swell(element.children_mut().first_mut()?.as_mut(), swell, moved)
 }
 
 /// Returns the elements of the layer and of its panel if the panel moved.
@@ -871,10 +898,13 @@ impl ModalLayerRenderObject {
         let within = |at: f32, extent: f32, panel: f32, margin: f32| {
             libm::roundf(at.min(extent - panel - margin).max(margin))
         };
-        if let Some(Follow { at, grab }) = self.follow {
+        if let Some(Follow { at, grab, home }) = self.follow {
             let grab = grab.unwrap_or(Point::new(panel.width / 2.0, panel.height / 2.0));
             // Not kept inside the window: it stays with the pointer.
-            return Point::new(libm::roundf(at.x - grab.x), libm::roundf(at.y - grab.y));
+            return Point::new(
+                home.x + libm::roundf(at.x - grab.x - home.x),
+                home.y + libm::roundf(at.y - grab.y - home.y),
+            );
         }
         if self.at_bottom {
             return Point::new(

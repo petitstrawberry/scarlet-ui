@@ -302,6 +302,8 @@ impl RenderingPipeline {
         let path = self.element_tree.find_path_ids(editor)?;
         self.event_dispatcher
             .set_focused_element(&mut self.element_tree, editor, &path);
+        self.event_dispatcher
+            .report_focus(&mut self.element_tree, true);
         let selected = snapshot.selection.normalized_range().is_some();
         let is_secret = (self.element_tree.find_element(editor)).is_some_and(|element| {
             (element.as_any())

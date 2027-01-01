@@ -487,11 +487,12 @@ impl WebWindow {
                 }
                 let finish_tap = || {
                     if kind == "pointerup" && tap.take().is_some() {
+                        text_input.begin_tap();
                         if let Some(runner) = runner.upgrade() {
                             tick_now(&runner);
                         }
                         if !context_menu_open.get() {
-                            text_input.focus_at(x, y);
+                            text_input.finish_tap(x, y);
                         }
                     }
                 };
@@ -1115,6 +1116,9 @@ impl PlatformWindow for WebWindow {
             self.context_menu_restore_editor = self.text_input.focused();
             self.text_input.focus_canvas();
         }
+    }
+    fn request_software_keyboard(&mut self) {
+        self.text_input.request_keyboard();
     }
     fn sync_text_input(&mut self, state: Option<&scarlet_ui_core::element::TextInputElementState>) {
         self.text_input.sync(state, self.menus.borrow().height());

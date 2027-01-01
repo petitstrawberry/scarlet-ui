@@ -21,6 +21,10 @@ impl PressSources {
         }
     }
 
+    pub(crate) fn is_touched_by(&self, id: u64) -> bool {
+        self.touch == Some(id)
+    }
+
     pub(crate) fn is_pressed(&self) -> bool {
         self.mouse || self.touch.is_some()
     }

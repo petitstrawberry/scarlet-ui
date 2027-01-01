@@ -144,6 +144,12 @@ press, follows the pointer along the column, and chooses the row where it is let
 go. It also shows while the mark is on its way to a near row.
 `NavigationSidebarStyle::Simple` has no lens.
 
+The pill of a segmented `Picker` and a
+[`selection_mark`](CUSTOM_CONTROLS.md#a-choice-with-your-own-views) become the same
+lens, with less glass and shadow on small items. They need no glass around them: the
+lens bends the labels below it, and the light that falls through it is part of its
+color.
+
 A lens bends far more than a panel, most of all at its two ends, and parts the
 colors there. The shader and the CPU renderer draw the same. Renderers without
 shaders draw ordinary refractive glass on the same body, and in `Frosted` and

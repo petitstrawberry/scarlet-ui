@@ -818,7 +818,7 @@ pub struct SWSPlatformWindow {
     text_input_sync: text_input_sync::TextInputSync,
     /// The last synchronization failed and must be repeated.
     text_input_retry: bool,
-    input_panel_show_pending: bool,
+    input_panel: InputPanel,
     pending_wheel: PendingWheelDelta,
     pending_relative: PendingRelativeMotion,
     needs_full_present: bool,
@@ -1530,7 +1530,7 @@ impl SWSPlatformWindow {
             text_input: None,
             text_input_sync: text_input_sync::TextInputSync::default(),
             text_input_retry: false,
-            input_panel_show_pending: false,
+            input_panel: InputPanel::default(),
             pending_wheel: PendingWheelDelta::default(),
             pending_relative: PendingRelativeMotion::default(),
             needs_full_present: false,
@@ -1632,7 +1632,7 @@ impl SWSPlatformWindow {
 
         let Some(state) = state else {
             self.text_input_sync.invalidate();
-            self.input_panel_show_pending = false;
+            self.input_panel.show = false;
             if let Some(context) = self.text_input.as_mut()
                 && context.enabled
             {
@@ -1728,9 +1728,8 @@ impl SWSPlatformWindow {
                 self.text_input_retry = true;
             }
         }
-        if self.input_panel_show_pending {
-            self.input_panel_show_pending = false;
-            // This pending request comes from touch focus, not an explicit
+        if core::mem::take(&mut self.input_panel.show) {
+            // This pending request comes from a focus, not an explicit
             // application request. Keep IME enabled even when auto-show is off.
             if state.automatic_software_keyboard {
                 let _ = self.conn.show_text_input_panel(context_id);
@@ -1981,6 +1980,7 @@ impl SWSPlatformWindow {
     }
 
     fn push_mouse_button_event(&mut self, button: MouseButton, pressed: bool) {
+        self.input_panel.by_touch = false;
         let x = self.pointer_x;
         let y = self.pointer_y;
         let click_count = if pressed {
@@ -2665,6 +2665,10 @@ impl PlatformWindow for SWSPlatformWindow {
             .map_err(|_| scarlet_ui_core::error::Error::IoError)
     }
 
+    fn request_software_keyboard(&mut self) {
+        self.input_panel.focused_by_application();
+    }
+
     fn sync_text_input(&mut self, state: Option<&TextInputElementState>) {
         SWSPlatformWindow::sync_text_input(self, state);
     }
@@ -2916,7 +2920,7 @@ impl SWSPlatformWindow {
                     .iter()
                     .any(|change| change.phase == sws_protocol::touch::Phase::Down)
                 {
-                    self.input_panel_show_pending = true;
+                    self.input_panel.touched();
                 }
                 use scarlet_ui_core::event::{TouchChange, TouchFrame, TouchPhase};
                 let changes = frame
@@ -3204,7 +3208,7 @@ impl SWSPlatformWindow {
                     context.editor_id = None;
                 }
                 self.text_input_sync.invalidate();
-                self.input_panel_show_pending = false;
+                self.input_panel.show = false;
                 self.push_event(Event::TextInputDismissed { context_id, serial });
             }
             SwsEvent::FocusChanged {
@@ -3297,9 +3301,48 @@ impl SWSPlatformWindow {
     }
 }
 
+/// Whether the software keyboard is to open for the next editor.
+#[derive(Default)]
+struct InputPanel {
+    show: bool,
+    /// The last press was a touch, so people may have no other keyboard.
+    by_touch: bool,
+}
+
+impl InputPanel {
+    /// A touch may focus an editor.
+    fn touched(&mut self) {
+        self.show = true;
+        self.by_touch = true;
+    }
+
+    /// The editor that comes next was focused by the application, maybe long
+    /// after the touch.
+    fn focused_by_application(&mut self) {
+        self.show = self.by_touch;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_editor_that_the_application_focuses_opens_the_keyboard_after_a_touch() {
+        let mut panel = InputPanel::default();
+        panel.focused_by_application();
+        assert!(!panel.show, "nobody touched anything yet");
+        panel.touched();
+        assert!(panel.show);
+        // No editor got the focus of the touch itself.
+        panel.show = false;
+        panel.focused_by_application();
+        assert!(panel.show);
+        // The mouse was used since.
+        panel.by_touch = false;
+        panel.focused_by_application();
+        assert!(!panel.show);
+    }
 
     #[test]
     fn editor_keyboard_policy_changes_the_committed_hint_without_disabling_ime() {

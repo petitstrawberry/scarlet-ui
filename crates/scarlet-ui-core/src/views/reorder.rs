@@ -29,6 +29,7 @@ pub(super) struct Reorder<T: Clone + 'static> {
     pub on_reorder: Option<Callback>,
     /// The sections, which the items stay in.
     pub headers: Option<HeadersOfList>,
+    pub known: Rc<Known>,
 }
 
 impl<T: Clone + 'static> Clone for Reorder<T> {
@@ -38,6 +39,7 @@ impl<T: Clone + 'static> Clone for Reorder<T> {
             selected: self.selected.clone(),
             on_reorder: self.on_reorder.clone(),
             headers: self.headers.clone(),
+            known: self.known.clone(),
         }
     }
 }
@@ -48,12 +50,16 @@ struct Lifted {
     from: usize,
     at: Cell<usize>,
     dropped: Cell<bool>,
+    /// A drag can outlive the list.
+    _known: Rc<Known>,
 }
 
 /// What is known of a list beyond its descriptions, which can be made anew at
 /// any time during a drag.
 struct Record {
     list: StateId,
+    /// How many [`Known`] there are.
+    uses: usize,
     /// Where the dragged row is now.
     lifted: Option<usize>,
     /// The selection after it went along with its item. That is no reason to
@@ -65,21 +71,44 @@ struct Record {
 
 static RECORDS: Mutex<Vec<Record>> = Mutex::new(Vec::new());
 
+/// Keeps the record of a list for as long as a description of it is in use.
+/// A new description is made before the one that it replaces goes away.
+pub(super) struct Known(StateId);
+
+impl Known {
+    pub fn new(list: StateId) -> Rc<Self> {
+        let mut records = RECORDS.lock();
+        match records.iter_mut().find(|record| record.list == list) {
+            Some(record) => record.uses += 1,
+            None => records.push(Record {
+                list,
+                uses: 1,
+                lifted: None,
+                followed: None,
+                moves: 0,
+            }),
+        }
+        Rc::new(Self(list))
+    }
+}
+
+impl Drop for Known {
+    fn drop(&mut self) {
+        let mut records = RECORDS.lock();
+        if let Some(index) = records.iter().position(|record| record.list == self.0) {
+            records[index].uses -= 1;
+            if records[index].uses == 0 {
+                records.swap_remove(index);
+            }
+        }
+    }
+}
+
+/// Change the record of a list, if it is still there.
 fn change(list: StateId, change: impl FnOnce(&mut Record)) {
     let mut records = RECORDS.lock();
-    let index = (records.iter().position(|record| record.list == list)).unwrap_or_else(|| {
-        records.push(Record {
-            list,
-            lifted: None,
-            followed: None,
-            moves: 0,
-        });
-        records.len() - 1
-    });
-    change(&mut records[index]);
-    let record = &records[index];
-    if record.lifted.is_none() && record.followed.is_none() && record.moves == 0 {
-        records.swap_remove(index);
+    if let Some(record) = records.iter_mut().find(|record| record.list == list) {
+        change(record);
     }
 }
 
@@ -98,15 +127,12 @@ fn lifted(list: StateId) -> Option<usize> {
 /// Whether the selection is where it is because its item moved there.
 pub(super) fn selection_followed(list: StateId, selected: Option<usize>) -> bool {
     let mut followed = false;
-    let is_known = (RECORDS.lock().iter()).any(|record| record.list == list);
-    if is_known {
-        change(list, |record| {
-            followed = selected.is_some() && record.followed == selected;
-            if !followed {
-                record.followed = None;
-            }
-        });
-    }
+    change(list, |record| {
+        followed = selected.is_some() && record.followed == selected;
+        if !followed {
+            record.followed = None;
+        }
+    });
     followed
 }
 
@@ -202,6 +228,7 @@ impl<T: Clone + 'static> Reorder<T> {
             from: index,
             at: Cell::new(index),
             dropped: Cell::new(false),
+            _known: self.known.clone(),
         });
         let (item, dragged) = (self.clone(), payload.clone());
         let source = WholeRow(row)
@@ -211,6 +238,7 @@ impl<T: Clone + 'static> Reorder<T> {
                 1.0
             })
             .draggable(payload)
+            .row()
             .on_drag(move |active| item.set_active(&dragged, active));
         let (dropped, entered) = (self.clone(), self.clone());
         Box::new(
@@ -310,4 +338,10 @@ impl RenderObject for WholeRowRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
+}
+
+/// Whether anything is known of a list.
+#[cfg(test)]
+pub(super) fn is_known(list: StateId) -> bool {
+    RECORDS.lock().iter().any(|record| record.list == list)
 }

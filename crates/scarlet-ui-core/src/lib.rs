@@ -75,6 +75,7 @@ pub mod preview;
 pub(crate) mod renderer;
 pub mod scene;
 mod schedule;
+mod shape;
 pub mod state;
 pub mod system_preferences;
 #[cfg(test)]
@@ -128,8 +129,8 @@ pub use element::{
 pub use environment::{EnvironmentKey, EnvironmentView, IsEnabled};
 pub use error::{Error, RenderFailure, RenderFailureKind, Result};
 pub use event::{
-    DragEvent, DragGesture, GesturePhase, LongPressEvent, LongPressGesture, PointerKind, TapEvent,
-    TouchDragAxis,
+    DragEvent, DragGesture, GesturePhase, HoverPhase, LongPressEvent, LongPressGesture,
+    PointerHover, PointerKind, TapEvent, TouchDragAxis,
 };
 pub use event::{
     Event, FocusEvent, GamepadButton, GamepadEvent, InputEvent, KeyCode, KeyEvent,
@@ -164,8 +165,10 @@ pub use platform::{
 };
 pub use scene::{Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId};
 pub use schedule::{TimerHandle, after, every, run_on_ui_thread};
+pub use shape::{Capsule, Circle, RoundedRectangle, Shape};
 pub use state::{
-    Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId, generate_state_id,
+    Binding, FocusState, InvalidationKind, Listenable, State, StateId, SubscriptionId,
+    generate_state_id,
 };
 pub use system_preferences::{ReduceMotion, SystemPreferences, update_system_preferences};
 pub use view::{View, ViewExt, ViewKey};
@@ -173,8 +176,9 @@ pub use views::AnyView;
 pub use views::Refreshable;
 pub use views::modifiers::{
     AccessibilityChildren, AccessibilityView, AlignmentFrame, AnimationScope, AspectRatio,
-    Background, Border, Clip, ContentMode, Focusable, Frame, OffsetView, OnKey, OnMouseButton,
-    OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransformView, TransitionView,
+    Background, Border, Clip, ContentMode, Focusable, Focused, Frame, OffsetView, OnKey,
+    OnMouseButton, OnMouseDelta, Opacity, Padding, SafeArea, SetSize, TransformView,
+    TransitionView,
 };
 pub use views::{
     Alert, AlertButton, Badge, BadgeView, BitmapImage, CanvasView, ContentShell, Divider,
@@ -242,8 +246,8 @@ pub mod prelude {
     pub use crate::environment::{EnvironmentKey, IsEnabled};
     pub use crate::error::{Error, Result};
     pub use crate::event::{
-        DragEvent, DragGesture, GesturePhase, KeyCode, KeyModifiers, LongPressEvent,
-        LongPressGesture, PointerKind, TapEvent, TouchDragAxis,
+        DragEvent, DragGesture, GesturePhase, HoverPhase, KeyCode, KeyModifiers, LongPressEvent,
+        LongPressGesture, PointerHover, PointerKind, TapEvent, TouchDragAxis,
     };
     pub use crate::event::{
         Event, FocusEvent, GamepadButton, GamepadEvent, KeyEvent, LifecycleEvent, MouseButton,
@@ -274,7 +278,10 @@ pub mod prelude {
         Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId,
     };
     pub use crate::schedule::{TimerHandle, after, every, run_on_ui_thread};
-    pub use crate::state::{Binding, InvalidationKind, Listenable, State, StateId, SubscriptionId};
+    pub use crate::shape::{Capsule, Circle, RoundedRectangle, Shape};
+    pub use crate::state::{
+        Binding, FocusState, InvalidationKind, Listenable, State, StateId, SubscriptionId,
+    };
     pub use crate::system_preferences::{ReduceMotion, SystemPreferences};
     pub use crate::view::{View, ViewExt, ViewKey};
     pub use crate::views::AnyView;
@@ -337,3 +344,7 @@ pub mod prelude {
 #[cfg(doctest)]
 #[doc = include_str!("../../../docs/CUSTOM_CONTROLS.md")]
 struct CustomControls;
+
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/FOCUS.md")]
+struct Focus;

@@ -41,6 +41,9 @@ Most have `on_change`, which runs only for changes that people make.
 and `Radio` puts them one below the other. The values can be of any type that can be
 compared, so that no index has to be kept.
 
+The pill of a segmented picker can be picked up and moved to another option. The value
+changes when it is let go.
+
 ## Numbers
 
 A `Stepper` and a `NumberField` take every integer and floating point type. The field

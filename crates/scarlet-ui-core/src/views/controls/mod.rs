@@ -149,6 +149,26 @@ pub(crate) trait Control: Any {
     /// motion of a finger.
     fn drag(&mut self, _at: Point, _phase: GesturePhase) {}
 
+    /// A finger is down at a point. It can still become a tap or a drag, or
+    /// scroll what is around the control.
+    fn press(&mut self, _at: Point) {}
+
+    /// The finger is not down any more, before a tap acts. Or, if this
+    /// `is_dropped`, it has become something else.
+    fn release(&mut self, _is_dropped: bool) {}
+
+    /// Whether a finger that rests longer than a tap acts like one when it is
+    /// lifted.
+    fn takes_long_press(&self) -> bool {
+        false
+    }
+
+    /// Whether a view around this that scrolls in the direction of
+    /// [`Self::drag_axis`] gets the finger.
+    fn yields_drag_to_scroll(&self) -> bool {
+        false
+    }
+
     /// How many pointers can drag parts of this at the same time, at most
     /// [`MAX_HANDS`]. If that is more than one, it follows them with
     /// [`Self::drag_by`].
@@ -321,6 +341,7 @@ impl ControlRenderObject {
     fn release(&mut self) {
         self.hovered = None;
         self.pressed = PressSources::default();
+        self.control.release(true);
         for hand in 0..MAX_HANDS {
             if self.dragged_by[hand].take().is_some() {
                 self.control
@@ -345,8 +366,34 @@ impl ControlRenderObject {
         if pressed {
             self.held_at = at;
         }
+        let was_pressed = self.pressed.is_pressed();
         self.pressed.set_touch(id, pressed && self.enabled);
+        if !was_pressed && self.pressed.is_pressed() {
+            self.control.press(at);
+        } else if was_pressed && !self.pressed.is_pressed() {
+            self.control.release(false);
+        }
         self.follow_press();
+    }
+
+    /// The press of a finger has become something else than a tap.
+    pub(crate) fn drop_touch(&mut self, id: u64) {
+        let was_pressed = self.pressed.is_pressed();
+        self.pressed.set_touch(id, false);
+        if was_pressed && !self.pressed.is_pressed() {
+            self.control.release(true);
+        }
+        self.follow_press();
+    }
+
+    /// Act on a finger that rested longer than a tap. Return whether that means
+    /// anything here.
+    pub(crate) fn long_press(&mut self, at: Point) -> bool {
+        let acts = self.enabled && self.control.takes_long_press();
+        if acts {
+            self.control.activate(Some(at));
+        }
+        acts
     }
 
     /// Let `holder` drag what is at a point.
@@ -586,6 +633,10 @@ impl RenderObject for ControlRenderObject {
 
     fn touch_drags_at_once(&self) -> usize {
         self.control.hands()
+    }
+
+    fn yields_drag_to_scroll(&self) -> bool {
+        self.control.yields_drag_to_scroll()
     }
 
     fn handle_event(&mut self, event: &Event, phase: Phase) -> bool {

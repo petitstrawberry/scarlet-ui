@@ -12,6 +12,7 @@ use crate::views::modifiers::{
     FocusableRenderObject, OnClickRenderObject,
 };
 use crate::views::section_headers::{HeaderLayerElement, WithHeaderRenderObject};
+use crate::views::{ItemRenderObject, MarkRenderObject};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -126,6 +127,9 @@ pub(crate) struct Collected {
     pub bounds: Rect,
     pub properties: AccessibilityProperties,
     pub performers: Performers,
+    /// Whether this is one of the items of a selection mark that has not been
+    /// counted yet.
+    is_choice: bool,
     pub children: Vec<Collected>,
 }
 
@@ -146,6 +150,7 @@ impl Collected {
                 adjust: None,
                 menu: None,
             },
+            is_choice: false,
             children: Vec::new(),
         }
     }
@@ -175,6 +180,20 @@ impl Collected {
             && self.properties.value.is_empty()
             && self.properties.actions.is_empty()
     }
+}
+
+/// Call `then` for each item of a selection mark in these nodes that has not
+/// been counted. Return how many there are.
+fn choices(nodes: &mut [Collected], then: &mut dyn FnMut(&mut Collected)) -> usize {
+    let mut count = 0;
+    for node in nodes {
+        if node.is_choice {
+            count += 1;
+            then(node);
+        }
+        count += choices(&mut node.children, then);
+    }
+    count
 }
 
 /// Whether the node is a control. Content can scroll and have a menu as well.
@@ -413,6 +432,23 @@ impl Collector {
                     out.truncate(start);
                 }
                 Self::wrap(button, start, out);
+            } else if let Some(button) = any
+                .downcast_ref::<ItemRenderObject>()
+                .and_then(ItemRenderObject::button)
+            {
+                let mut item = Collected::new(id, 0, bounds, button);
+                item.properties.label = description(&out[start..]);
+                item.is_choice = true;
+                out.truncate(start);
+                out.push(item);
+            } else if any.is::<MarkRenderObject>() {
+                let count = choices(&mut out[start..], &mut |_| {});
+                let mut index = 0;
+                choices(&mut out[start..], &mut |choice| {
+                    choice.is_choice = false;
+                    choice.properties.position = Some((index, count));
+                    index += 1;
+                });
             } else if any.is::<ContextMenuRenderObject>()
                 || (object.can_be_swiped() && object.context_menu().is_some())
             {
@@ -605,6 +641,10 @@ impl Collector {
         }
         if let Some(role) = attributes.role {
             properties.role = role;
+            if role == AccessibilityRole::Tab {
+                // A tab is selected, and not switched on.
+                properties.toggled = None;
+            }
         }
         if let Some(level) = attributes.heading_level {
             properties.role = AccessibilityRole::Heading;

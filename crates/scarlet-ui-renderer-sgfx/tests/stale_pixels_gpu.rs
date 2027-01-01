@@ -5,10 +5,10 @@
 #[path = "../../scarlet-ui-core/tests/random_scene/mod.rs"]
 mod random_scene;
 
-use random_scene::{CLIP, Change, Host, Part, SIZE, Script};
+use random_scene::{CLIP, Change, Host, Part, SIZE, Script, clips};
 use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::prelude::*;
-use scarlet_ui_core::backend::{BackendFrame, PaintBackend};
+use scarlet_ui_core::backend::{BackendFrame, CpuPaintBackend, PaintBackend};
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
 use sgfx_core::ir::{TextureFormat, TextureId};
 use sgfx_backend_wgpu::{Context, Device, Resources};
@@ -225,4 +225,106 @@ fn edges_in_a_kept_turned_view_are_as_wide() {
         frames: vec![vec![Change::Turn(84.0, 1.375)], vec![Change::Type('l')]],
     };
     assert_eq!(wrong(&context, &script, 1000), None);
+}
+
+/// Whether each value lies between those of the pixels around it. Edges are
+/// softened a little differently by each way to draw them, but nothing may be left
+/// next to one.
+fn is_like(
+    shown: &[u8],
+    expected: &[u8],
+    width: usize,
+    tolerance: u8,
+) -> core::result::Result<(), String> {
+    let height = expected.len() / 4 / width;
+    for at in 0..expected.len() {
+        if shown[at].abs_diff(expected[at]) <= tolerance {
+            continue;
+        }
+        let (x, y) = (at / 4 % width, at / 4 / width);
+        let near = (y.saturating_sub(1)..(y + 2).min(height)).flat_map(|y| {
+            let columns = x.saturating_sub(1)..(x + 2).min(width);
+            columns.map(move |x| expected[(y * width + x) * 4 + at % 4])
+        });
+        let (least, most) = near.fold((255, 0), |(a, b), it| (it.min(a), it.max(b)));
+        let is_between = shown[at] >= least.saturating_sub(tolerance)
+            && shown[at] <= most.saturating_add(tolerance);
+        if !is_between {
+            return Err(format!(
+                "({x}, {y}): {} not in {least} to {most}",
+                shown[at]
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Clips to shapes look like those of the CPU, also where only what changed is
+/// painted.
+#[test]
+fn clip_shapes_leave_no_pixels_and_look_as_on_the_cpu() {
+    let Some(context) = context() else {
+        return;
+    };
+    let mut wrongs = Vec::new();
+    for (scale, analytic) in [1000, 1250, 1500, 2000]
+        .into_iter()
+        .flat_map(|scale| [(scale, false), (scale, true)])
+    {
+        let width = (SIZE.width as usize * scale as usize).div_ceil(1000);
+        let new = |backend: Box<dyn PaintBackend>| {
+            let clips = clips::Clips::new(false);
+            let view = clips.view();
+            (clips, Host::with(view, scale, backend))
+        };
+        let gpu = |keeps| {
+            let mut target = Target::new(&context, scale);
+            target.encoder.set_analytic_glass(analytic);
+            let target = Rc::new(RefCell::new(target));
+            let backend = Backend {
+                target: target.clone(),
+                keeps,
+            };
+            (new(Box::new(backend)), target)
+        };
+        let (mut partial, shown) = gpu(true);
+        let (mut whole, expected) = gpu(false);
+        let mut cpu = new(Box::new(CpuPaintBackend::new(SIZE, scale, Color::WHITE)));
+        for frame in 0..clips::FRAMES {
+            for (clips, host) in [&mut partial, &mut whole, &mut cpu] {
+                clips::change(host, clips, frame);
+            }
+            partial.1.pipeline.render_for_present().unwrap();
+            whole.1.pipeline.request_redraw();
+            whole.1.pipeline.render_for_present().unwrap();
+            cpu.1.pipeline.request_redraw();
+            let on_cpu = cpu.1.pipeline.render().unwrap();
+            let on_cpu: Vec<u8> = (on_cpu.as_slice().iter())
+                .flat_map(|pixel| pixel.to_ne_bytes())
+                .collect();
+            let (shown, expected) = (shown.borrow_mut().pixels(), expected.borrow_mut().pixels());
+            let what = [
+                ("kept", is_like(&shown, &expected, width, 60)),
+                ("CPU", is_like(&on_cpu, &expected, width, 60)),
+            ];
+            // The edge of glass is soft as well. Glass that is bent by its corners
+            // differs in a few pixels, and half pixels are rounded differently.
+            let glass = 98 * scale as usize / 1000 * width * 4;
+            let far = |(a, b): (&u8, &u8)| a.abs_diff(*b) > 48;
+            let count = (expected[glass..].iter().zip(&on_cpu[glass..])).filter(|it| far(*it));
+            let count = count.count();
+            let most = if analytic { 0 } else { 40 };
+            if scale != 1250 && count > most {
+                wrongs.push(format!(
+                    "glass {scale} {analytic} frame {frame}: {count} values"
+                ));
+            }
+            for (what, result) in what {
+                if let Err(wrong) = result {
+                    wrongs.push(format!("{what} {scale} {analytic} frame {frame}: {wrong}"));
+                }
+            }
+        }
+    }
+    assert!(wrongs.is_empty(), "{wrongs:#?}");
 }

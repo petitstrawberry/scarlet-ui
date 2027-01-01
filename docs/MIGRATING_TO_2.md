@@ -294,6 +294,20 @@ The constructors `new` and `create_window_with_type` are no part of the trait, a
 `FontStack::new`, `set_default_font` and the other functions that take the data
 of a font return `FontError`. It was the error type of the font library before.
 
+## Corners that a clip cuts off
+
+A view with `clip_radius` no longer takes clicks, touches and hover for its content
+in the corners that it cuts off. They go to what is behind. Before, only the view
+itself left its corners out, but a button inside it could still be pressed there. To
+keep the whole rectangle, put the action around the clip:
+
+```rust
+picture.clip_radius(24.0).on_click(open)
+```
+
+The prelude has the new names `Shape`, `Circle`, `Capsule` and `RoundedRectangle`.
+If another `*` import brings the same name, import the one that you want by name.
+
 ## `focusable` in a disabled view
 
 A view with `focusable` inside a view with `.disabled(true)` no longer takes the
@@ -305,6 +319,19 @@ focus on a view, disable only what is inside it:
 ```rust
 content.disabled(true).focusable(focused)
 ```
+
+## `focused` and `initial_focus` on views
+
+Every view has the methods `focused` and `initial_focus`, see [Focus](FOCUS.md). If
+a trait of your own has a method with one of these names, the compiler asks which
+one is meant: call it as `YourTrait::focused(view)`.
+
+## Leaving a segmented picker
+
+A press on a `Picker` with `PickerStyle::Segmented` picks its pill up. While the
+button or the finger is down, the pill follows, also beside the picker, and letting go
+chooses the closest option. Before, leaving the picker gave the press up. A finger that
+rests on an option for a while now chooses it when it is lifted.
 
 ## Fonts of text grids
 
@@ -349,3 +376,12 @@ scroll position of the page before it, and a control could get the focus because
 one at the same place of the other page had it. An application that gave its pages
 a `key` for this no longer needs it. What a page has to remember belongs into the
 state of the application, as before.
+
+## The press of a draggable view
+
+A view with `draggable` now answers to the press like a button: it swells by up
+to 4 points, or 8 for a finger, and gets a little lighter until it is let go. A
+view that already showed the press in its own way no longer has to. A clip close
+around the view cuts off what reaches beyond its bounds, so leave a few points of
+padding there. The rows of a `ListView` with `reorderable` only swell once they
+are lifted. See [Drag and drop](DRAG_AND_DROP.md#what-the-user-sees).
