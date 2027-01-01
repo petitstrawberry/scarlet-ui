@@ -2,10 +2,9 @@
 use crate::{basics::Basics, code::CodeBrowser, layout::LayoutLab, play::Playground};
 use core::{any::Any, time::Duration};
 use scarlet_ui::{
-    NavigationLink, NavigationView, PlatformWindow, WindowContext, element::Element,
+    PlatformWindow, WindowContext, element::Element,
     platform::WindowPlacement, prelude::*, views::containers::ViewTuple,
 };
-use scarlet_ui_macros::View;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},

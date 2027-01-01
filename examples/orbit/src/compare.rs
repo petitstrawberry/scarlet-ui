@@ -6,8 +6,7 @@ use crate::{
     ui::{glass, pill, portrait},
     widgets::{INK, Meter, Tracked, dim, text_width},
 };
-use scarlet_ui::{prelude::*, vstack};
-use scarlet_ui_macros::View;
+use scarlet_ui::prelude::*;
 
 pub struct Metric {
     pub name: &'static str,

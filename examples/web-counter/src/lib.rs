@@ -1,6 +1,5 @@
 #![cfg(target_arch = "wasm32")]
-use scarlet_ui::{hstack, prelude::*, vstack};
-use scarlet_ui_macros::{ApplicationState, View};
+use scarlet_ui::prelude::*;
 use wasm_bindgen::{JsCast, prelude::*};
 
 #[derive(View, Clone)]

@@ -9,7 +9,6 @@ use scarlet_ui::{
     state::Listenable,
     views::containers::ViewTuple,
 };
-use scarlet_ui_macros::View;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Layout {

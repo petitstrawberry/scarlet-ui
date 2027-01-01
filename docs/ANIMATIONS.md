@@ -60,7 +60,6 @@ This complete app keeps the same view structure while changing its properties:
 ```rust
 use core::time::Duration;
 use scarlet_ui::{platform::WindowPlacement, prelude::*};
-use scarlet_ui_macros::{ApplicationState, View};
 
 #[derive(View, Clone, Default)]
 struct Motion {

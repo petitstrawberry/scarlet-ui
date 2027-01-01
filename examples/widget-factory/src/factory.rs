@@ -4,11 +4,7 @@
 //! Displays all available widgets across multiple navigation pages
 //! (Overview, Controls, Inputs, Display).
 
-use scarlet_ui::hstack;
 use scarlet_ui::prelude::*;
-use scarlet_ui::vstack;
-use scarlet_ui::{NavigationLink, NavigationView};
-use scarlet_ui_macros::View;
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;

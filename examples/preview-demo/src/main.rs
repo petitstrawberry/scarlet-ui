@@ -1,9 +1,4 @@
-#[cfg(feature = "preview")]
-use scarlet_ui::{NavigationLink, NavigationPresentation};
-use scarlet_ui::hstack;
 use scarlet_ui::prelude::*;
-use scarlet_ui::vstack;
-use scarlet_ui_macros::{ApplicationState, View};
 
 #[derive(View, Clone)]
 struct Counter {

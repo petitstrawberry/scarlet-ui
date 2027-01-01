@@ -31,8 +31,8 @@ EXPECTED_JSON_FORMAT = 57
 
 # Package, features and resulting rustdoc JSON crate name. The feature set is
 # the native application and extension surface with preview and svg enabled.
-# The derive macros stay in their own crate and are imported by name from
-# applications, so that crate is listed as well.
+# Applications can also import the derive macros from their own crate, so that
+# crate is listed as well.
 CRATES = (
     ('scarlet-ui-core', ('--no-default-features', '--features', 'preview,svg'), 'scarlet_ui_core'),
     ('scarlet-ui', ('--no-default-features', '--features', 'std,platform-winit,preview,svg'), 'scarlet_ui'),
@@ -78,6 +78,12 @@ class Store:
         for item_id, path in self.paths.items():
             if path['crate_id'] == 0:
                 self._by_path[(tuple(path['path']), path['kind'])] = item_id
+        # A derive has one id in `paths` and another in `index`.
+        for item_id, item in self.index.items():
+            kind = item['inner'].get('proc_macro', {}).get('kind')
+            if kind in ('derive', 'attr'):
+                label = {'derive': 'proc_derive', 'attr': 'proc_attribute'}[kind]
+                self._by_path[((crate, item['name']), label)] = item_id
         self._inherent = self._collect_inherent_impls()
 
     def item(self, item_id: str) -> dict:

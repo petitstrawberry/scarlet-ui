@@ -89,6 +89,24 @@ class ApiLists(unittest.TestCase):
         self.assertNotIn('method scarlet_ui::Color::hidden', lines)
         self.assertFalse(any('backend' in line for line in lines))
 
+    def test_follows_a_reexported_derive_with_another_id_in_the_index(self):
+        macros = store('scarlet_ui_macros', {
+            1: item(1, 'View', 'proc_macro', {'kind': 'derive', 'helpers': []}),
+            2: item(2, 'scarlet_ui_macros', 'module', {'items': [1]}),
+        }, {
+            2: {'crate_id': 0, 'path': ['scarlet_ui_macros'], 'kind': 'module'},
+            5: {'crate_id': 0, 'path': ['scarlet_ui_macros', 'View'], 'kind': 'proc_derive'},
+        }, 2)
+        facade = store('scarlet_ui', {
+            1: item(1, 'scarlet_ui', 'module', {'items': [2]}),
+            2: item(2, None, 'use', {'source': 'scarlet_ui_macros::View', 'name': 'View', 'id': 3, 'is_glob': False}),
+        }, {
+            3: {'crate_id': 1, 'path': ['scarlet_ui_macros', 'View'], 'kind': 'proc_derive'},
+        }, 1)
+        lines = api.render({'scarlet_ui': facade, 'scarlet_ui_macros': macros}).splitlines()
+        self.assertIn('proc-macro scarlet_ui::View', lines)
+        self.assertIn('reexport scarlet_ui_macros::View = scarlet_ui::View', lines)
+
     def test_compare_reports_disappeared_and_new_items(self):
         expected = '# header\nfn scarlet_ui::kept\nstruct scarlet_ui::gone\n'
         actual = '# header\nfn scarlet_ui::kept\nfn scarlet_ui::added\n'

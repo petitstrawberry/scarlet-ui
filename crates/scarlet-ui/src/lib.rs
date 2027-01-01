@@ -135,6 +135,8 @@ pub mod prelude {
     pub use scarlet_ui_core::prelude::*;
 
     pub use crate::ApplicationRunExt;
+    // The derives name this crate, so the prelude of the core lacks them.
+    pub use scarlet_ui_macros::{ApplicationState, View};
     #[cfg(all(feature = "platform-winit", not(target_os = "scarlet")))]
     pub use crate::{
         ExternalGpuSurface, SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle,
