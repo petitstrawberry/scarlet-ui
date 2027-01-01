@@ -1,6 +1,9 @@
+#[cfg(feature = "preview")]
+use scarlet_ui::{NavigationLink, NavigationPresentation};
 use scarlet_ui::hstack;
 use scarlet_ui::prelude::*;
 use scarlet_ui::vstack;
+use scarlet_ui_macros::View;
 
 #[derive(Clone)]
 struct PreviewApp {
@@ -249,66 +252,102 @@ impl WidgetFactory {
         .tab_bar_placement(TabBarPlacement::Automatic)
         .frame(320.0, 150.0)
     }
+}
 
-    fn overview_page(&self) -> impl View + Clone {
+#[derive(View, Clone)]
+#[view(body = content)]
+struct OverviewPage {
+    factory: WidgetFactory,
+}
+
+impl OverviewPage {
+    fn content(&self) -> impl View + Clone {
+        let factory = &self.factory;
         let content = vstack! {
             Text::new("Widget Factory").font_size(28.0),
             Text::new("PaintCommand default rendering").font_size(15.0),
-            self.row("ProgressView", self.progress()),
-            self.row("Rectangle", self.rectangle()),
-            self.row("Divider", self.divider()),
-            self.row("ScrollView both", self.scroll_view()),
-            self.row("SplitView", self.split_view()),
-            self.row("TabView", self.tab_view()),
+            factory.row("ProgressView", factory.progress()),
+            factory.row("Rectangle", factory.rectangle()),
+            factory.row("Divider", factory.divider()),
+            factory.row("ScrollView both", factory.scroll_view()),
+            factory.row("SplitView", factory.split_view()),
+            factory.row("TabView", factory.tab_view()),
         }
         .spacing(16.0)
         .padding(24.0);
-        self.scroll_page(content, 760.0)
+        factory.scroll_page(content, 760.0)
     }
+}
 
-    fn controls_page(&self) -> impl View + Clone {
+#[derive(View, Clone)]
+#[view(body = content)]
+struct ControlsPage {
+    factory: WidgetFactory,
+}
+
+impl ControlsPage {
+    fn content(&self) -> impl View + Clone {
+        let factory = &self.factory;
         let content = vstack! {
             Text::new("Controls").font_size(24.0),
-            self.row("Button", self.button()),
-            self.row("Toggle", self.toggle()),
-            self.row("Slider", self.slider()),
-            self.row("ProgressView", self.progress()),
+            factory.row("Button", factory.button()),
+            factory.row("Toggle", factory.toggle()),
+            factory.row("Slider", factory.slider()),
+            factory.row("ProgressView", factory.progress()),
         }
         .spacing(16.0)
         .padding(24.0);
-        self.scroll_page(content, 360.0)
+        factory.scroll_page(content, 360.0)
     }
+}
 
-    fn inputs_page(&self) -> impl View + Clone {
+#[derive(View, Clone)]
+#[view(body = content)]
+struct InputsPage {
+    factory: WidgetFactory,
+}
+
+impl InputsPage {
+    fn content(&self) -> impl View + Clone {
+        let factory = &self.factory;
         let content = vstack! {
             Text::new("Inputs").font_size(24.0),
-            self.row("TextField", self.text_field()),
-            self.row("Select", self.select()),
-            self.row("Slider", self.slider()),
+            factory.row("TextField", factory.text_field()),
+            factory.row("Select", factory.select()),
+            factory.row("Slider", factory.slider()),
             Text::new("TextView (multi-line editor)").font_size(14.0),
-            self.text_view(),
+            factory.text_view(),
         }
         .spacing(16.0)
         .padding(24.0);
-        self.scroll_page(content, 560.0)
+        factory.scroll_page(content, 560.0)
     }
+}
 
-    fn display_page(&self) -> impl View + Clone {
+#[derive(View, Clone)]
+#[view(body = content)]
+struct DisplayPage {
+    factory: WidgetFactory,
+}
+
+impl DisplayPage {
+    fn content(&self) -> impl View + Clone {
+        let factory = &self.factory;
         let content = vstack! {
             Text::new("Display").font_size(24.0),
-            self.row("Text", Text::new("Factory text sample").font_size(16.0)),
-            self.row("Rectangle", self.rectangle()),
-            self.row("Divider", self.divider()),
-            self.row("ProgressView", self.progress()),
-            self.row("ScrollView both", self.scroll_view()),
-            self.row("ScrollView x", self.horizontal_scroll_view()),
-            self.row("ScrollView y", self.vertical_scroll_view()),
-            self.row("SplitView", self.split_view()),
-            self.row("TabView", self.tab_view()),
+            factory.row("Text", Text::new("Factory text sample").font_size(16.0)),
+            factory.row("Rectangle", factory.rectangle()),
+            factory.row("Divider", factory.divider()),
+            factory.row("ProgressView", factory.progress()),
+            factory.row("ScrollView both", factory.scroll_view()),
+            factory.row("ScrollView x", factory.horizontal_scroll_view()),
+            factory.row("ScrollView y", factory.vertical_scroll_view()),
+            factory.row("SplitView", factory.split_view()),
+            factory.row("TabView", factory.tab_view()),
         }
         .spacing(16.0)
         .padding(24.0);
-        self.scroll_page(content, 940.0)
+        factory.scroll_page(content, 940.0)
     }
 }
 
@@ -354,10 +393,10 @@ fn widget_factory_preview() -> impl View + Clone {
     let display = factory.clone();
 
     scarlet_ui::navigation! {
-        NavigationLink::new("Overview", move || overview.overview_page()).icon(Icon::Home),
-        NavigationLink::new("Controls", move || controls.controls_page()).icon(Icon::Adjustments),
-        NavigationLink::new("Inputs", move || inputs.inputs_page()).icon(Icon::FileText),
-        NavigationLink::new("Display", move || display.display_page()).icon(Icon::Photo),
+        NavigationLink::new("Overview", move || OverviewPage { factory: overview.clone() }).icon(Icon::Home),
+        NavigationLink::new("Controls", move || ControlsPage { factory: controls.clone() }).icon(Icon::Adjustments),
+        NavigationLink::new("Inputs", move || InputsPage { factory: inputs.clone() }).icon(Icon::FileText),
+        NavigationLink::new("Display", move || DisplayPage { factory: display.clone() }).icon(Icon::Photo),
     }
     .presentation(NavigationPresentation::Automatic)
     .shows_icons(true)
@@ -373,10 +412,10 @@ fn adaptive_portrait_preview() -> impl View + Clone {
     let display = factory.clone();
 
     scarlet_ui::navigation! {
-        NavigationLink::new("Overview", move || overview.overview_page()).icon(Icon::Home),
-        NavigationLink::new("Controls", move || controls.controls_page()).icon(Icon::Adjustments),
-        NavigationLink::new("Inputs", move || inputs.inputs_page()).icon(Icon::FileText),
-        NavigationLink::new("Display", move || display.display_page()).icon(Icon::Photo),
+        NavigationLink::new("Overview", move || OverviewPage { factory: overview.clone() }).icon(Icon::Home),
+        NavigationLink::new("Controls", move || ControlsPage { factory: controls.clone() }).icon(Icon::Adjustments),
+        NavigationLink::new("Inputs", move || InputsPage { factory: inputs.clone() }).icon(Icon::FileText),
+        NavigationLink::new("Display", move || DisplayPage { factory: display.clone() }).icon(Icon::Photo),
     }
     .presentation(NavigationPresentation::Automatic)
     .shows_icons(true)
