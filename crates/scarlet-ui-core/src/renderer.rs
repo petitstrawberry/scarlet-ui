@@ -7,6 +7,7 @@ use core::fmt::Debug;
 use crate::buffer::Buffer;
 use crate::color::Color;
 use crate::compositor::{Compositor, DamageRect};
+use crate::drawing::Path;
 use crate::element::{Element, ElementId};
 use crate::error::Result;
 use crate::geometry::{Affine, Offset, Point, Rect, Size};
@@ -18,8 +19,6 @@ pub struct FrameSize {
     pub height: f32,
     pub scale_milli: u32,
 }
-
-pub type Path = Vec<Point>;
 
 #[path = "paint_dependencies.rs"]
 mod dependencies;
@@ -35,37 +34,8 @@ pub struct ClipRegion {
     pub corner_radius: f32,
 }
 
-pub fn path_rect(rect: Rect) -> Path {
-    alloc::vec![
-        Point::new(rect.origin.x, rect.origin.y),
-        Point::new(rect.origin.x + rect.size.width, rect.origin.y),
-        Point::new(
-            rect.origin.x + rect.size.width,
-            rect.origin.y + rect.size.height
-        ),
-        Point::new(rect.origin.x, rect.origin.y + rect.size.height),
-    ]
-}
-
-pub fn path_triangle(a: Point, b: Point, c: Point) -> Path {
-    alloc::vec![a, b, c]
-}
-
-pub fn path_circle(center: Point, radius: f32) -> Path {
-    const SEGMENTS: usize = 48;
-    (0..SEGMENTS)
-        .map(|i| {
-            let angle = 2.0 * core::f32::consts::PI * (i as f32) / (SEGMENTS as f32);
-            Point::new(
-                center.x + radius * libm::cosf(angle),
-                center.y + radius * libm::sinf(angle),
-            )
-        })
-        .collect()
-}
-
 /// The outline of an arc with round ends that is `half * 2` wide.
-fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Option<Path> {
+fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Option<Vec<Point>> {
     use core::f32::consts::{PI, TAU};
     let finite = [center.x, center.y, radius, start, sweep, half]
         .iter()
@@ -90,8 +60,8 @@ fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Op
         libm::ceilf(angle.abs() * (libm::sqrtf(radius) * 2.0).max(4.0) / 2.0).clamp(1.0, 4096.0)
             as usize
     };
-    let mut path = Path::new();
-    let arc = |path: &mut Path, origin: Point, distance: f32, from: f32, turn: f32| {
+    let mut path = Vec::new();
+    let arc = |path: &mut Vec<Point>, origin: Point, distance: f32, from: f32, turn: f32| {
         let count = steps(distance, turn);
         path.extend(
             (0..=count)
@@ -153,33 +123,6 @@ pub fn open_line_points<P: PartialEq>(path: &[P]) -> Option<usize> {
     open.then_some(count / 2 + 1)
 }
 
-pub fn path_rounded_rect(rect: Rect, corner_radius: f32) -> Path {
-    let r = corner_radius
-        .max(0.0)
-        .min(rect.size.width / 2.0)
-        .min(rect.size.height / 2.0);
-    let corner_segments = (libm::ceilf(r * 0.75) as usize).clamp(8, 32);
-    let x0 = rect.origin.x;
-    let y0 = rect.origin.y;
-    let x1 = rect.origin.x + rect.size.width;
-    let y1 = rect.origin.y + rect.size.height;
-    let mut pts = Vec::new();
-    let corners = [
-        (x1 - r, y1 - r, 0.0),
-        (x0 + r, y1 - r, core::f32::consts::FRAC_PI_2),
-        (x0 + r, y0 + r, core::f32::consts::PI),
-        (x1 - r, y0 + r, 3.0 * core::f32::consts::FRAC_PI_2),
-    ];
-    for (cx, cy, start_angle) in corners {
-        for i in 0..=corner_segments {
-            let t =
-                start_angle + core::f32::consts::FRAC_PI_2 * (i as f32) / (corner_segments as f32);
-            pts.push(Point::new(cx + r * libm::cosf(t), cy + r * libm::sinf(t)));
-        }
-    }
-    pts
-}
-
 fn interpolate_color(start: Color, end: Color, amount: f32) -> Color {
     let amount = amount.clamp(0.0, 1.0);
     Color {
@@ -230,7 +173,7 @@ pub enum PaintCommand {
         list: Arc<DisplayList>,
     },
     FillPath {
-        path: Path,
+        path: Vec<Point>,
         color: Color,
     },
     FillRoundedRect {
@@ -273,7 +216,7 @@ pub enum PaintCommand {
         color: Color,
     },
     StrokePath {
-        path: Path,
+        path: Vec<Point>,
         stroke_width: f32,
         color: Color,
     },
@@ -1119,13 +1062,13 @@ impl<'a> PaintContext<'a> {
 
     pub fn fill_path(&mut self, path: impl Into<Path>, color: Color) {
         self.commands.push(PaintCommand::FillPath {
-            path: path.into(),
+            path: path.into().into_points(),
             color,
         });
     }
 
     pub fn fill_rect(&mut self, rect: Rect, color: Color) {
-        self.fill_path(path_rect(rect), color);
+        self.fill_path(Path::rect(rect), color);
     }
 
     pub fn fill_circle(&mut self, center: Point, radius: f32, color: Color) {
@@ -1140,7 +1083,7 @@ impl<'a> PaintContext<'a> {
     }
 
     pub fn fill_triangle(&mut self, a: Point, b: Point, c: Point, color: Color) {
-        self.fill_path(path_triangle(a, b, c), color);
+        self.fill_path(Path::triangle(a, b, c), color);
     }
 
     pub fn fill_rounded_rect(&mut self, rect: Rect, corner_radius: f32, color: Color) {
@@ -1268,7 +1211,7 @@ impl<'a> PaintContext<'a> {
     /// one. A translucent stroke is equally dark where it meets itself.
     pub fn stroke_path(&mut self, path: impl Into<Path>, stroke_width: f32, color: Color) {
         self.commands.push(PaintCommand::StrokePath {
-            path: path.into(),
+            path: path.into().into_points(),
             stroke_width,
             color,
         });
@@ -1277,7 +1220,7 @@ impl<'a> PaintContext<'a> {
     /// Stroke a line through `points` that ends at the last one, such as a
     /// chart or a check mark.
     pub fn stroke_line(&mut self, points: impl Into<Path>, stroke_width: f32, color: Color) {
-        let mut path = points.into();
+        let mut path = points.into().into_points();
         for index in (1..path.len().saturating_sub(1)).rev() {
             path.push(path[index]);
         }
@@ -4638,9 +4581,9 @@ mod tests {
             Some(bounds)
         );
         for (path, color) in [
-            (path_rect(bounds), Color::WHITE.with_opacity(0.9)),
+            (Path::rect(bounds), Color::WHITE.with_opacity(0.9)),
             (
-                path_triangle(
+                Path::triangle(
                     Point::new(0., 0.),
                     Point::new(120., 0.),
                     Point::new(0., 80.),
@@ -4648,12 +4591,12 @@ mod tests {
                 Color::WHITE,
             ),
             (
-                alloc::vec![
+                Path::from([
                     Point::new(0., 0.),
                     Point::new(120., 80.),
                     Point::new(120., 0.),
-                    Point::new(0., 80.)
-                ],
+                    Point::new(0., 80.),
+                ]),
                 Color::WHITE,
             ),
         ] {
@@ -5580,16 +5523,16 @@ mod tests {
     }
     #[test]
     fn path_helpers() {
-        let r = path_rect(Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 20.0)));
+        let r = Path::rect(Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 20.0))).into_points();
         assert_eq!(r.len(), 4);
 
-        let c = path_circle(Point::new(50.0, 50.0), 10.0);
+        let c = Path::circle(Point::new(50.0, 50.0), 10.0).into_points();
         assert_eq!(c.len(), 48);
 
-        let t = path_triangle(Point::ZERO, Point::new(10.0, 0.0), Point::new(0.0, 10.0));
+        let t = Path::triangle(Point::ZERO, Point::new(10.0, 0.0), Point::new(0.0, 10.0)).into_points();
         assert_eq!(t.len(), 3);
 
-        let rr = path_rounded_rect(Rect::new(Point::new(0.0, 0.0), Size::new(40.0, 40.0)), 8.0);
+        let rr = Path::rounded_rect(Rect::new(Point::new(0.0, 0.0), Size::new(40.0, 40.0)), 8.0).into_points();
         assert_eq!(rr.len(), 36);
     }
 
@@ -5773,7 +5716,7 @@ mod tests {
     fn cpu_paint_renderer_reuses_scaled_point_scratch() {
         let mut ctx = PaintContext::new();
         ctx.fill_path(
-            path_circle(Point::new(50.0, 50.0), 20.0),
+            Path::circle(Point::new(50.0, 50.0), 20.0),
             Color::rgb(0, 255, 0),
         );
         let mut renderer =
@@ -5792,7 +5735,7 @@ mod tests {
     fn cpu_paint_renderer_reuses_scanline_crossings_scratch() {
         let mut ctx = PaintContext::new();
         ctx.fill_path(
-            path_rounded_rect(Rect::from_xywh(10.0, 10.0, 80.0, 80.0), 10.0),
+            Path::rounded_rect(Rect::from_xywh(10.0, 10.0, 80.0, 80.0), 10.0),
             Color::rgb(255, 255, 0),
         );
         let mut renderer =

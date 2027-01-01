@@ -257,11 +257,15 @@ impl PaintBackend for RecordingPaint {
                 }
                 PaintCommand::FillPath { path, color } => {
                     // A bounding box alone would accept triangles or other partial fills.
-                    let expected = scarlet_ui::renderer::path_rect(Rect::new(
-                        Point::new(-offset.x, -offset.y),
-                        viewport.size,
-                    ));
-                    (path == &expected).then_some(*color)
+                    let (left, top) = (-offset.x, -offset.y);
+                    let (right, bottom) = (left + viewport.width(), top + viewport.height());
+                    let expected = [
+                        Point::new(left, top),
+                        Point::new(right, top),
+                        Point::new(right, bottom),
+                        Point::new(left, bottom),
+                    ];
+                    (path[..] == expected).then_some(*color)
                 }
                 PaintCommand::FillRoundedRect {
                     rect,

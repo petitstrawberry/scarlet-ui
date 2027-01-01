@@ -189,6 +189,22 @@ is created through its constructor, `Default` or a builder instead of a struct
 literal. The exhaustive enums without the attribute are complete on purpose,
 such as axis choices, gesture phases and light and dark.
 
+## Paths are a type of their own
+
+`Path` is a struct and no longer another name for `Vec<Point>`. `fill_path`,
+`stroke_path` and `stroke_line` still take points as a `Vec`, an array or a
+slice. The functions that made paths are now constructors:
+
+| Before | Now |
+| --- | --- |
+| `path_rect(rect)` | `Path::rect(rect)` |
+| `path_rounded_rect(rect, radius)` | `Path::rounded_rect(rect, radius)` |
+| `path_circle(center, radius)` | `Path::circle(center, radius)` |
+| `path_triangle(a, b, c)` | `Path::triangle(a, b, c)` |
+
+To change the points, do it before they become a `Path`. `PaintCommand` of the
+module `backend` has them as a `Vec<Point>`.
+
 ## New paths for drawing and renderers
 
 The modules `drawing` and `backend` are new. For now these are second paths to the
@@ -196,7 +212,7 @@ same items, so nothing has to change yet. The older paths go away before 2.0.
 
 | Items | Older path | New path |
 | --- | --- | --- |
-| `PaintContext`, `Path`, `path_rect`, `path_circle`, `path_triangle`, `path_rounded_rect` | `renderer` | `drawing` |
+| `PaintContext`, `Path` | `renderer` | `drawing` |
 | `PaintBackend`, `BackendFrame`, `CpuPaintBackend`, `CpuPaintRenderer`, `DisplayList`, `PaintCommand`, `PaintBuffer`, `BufferHandle`, `PaintExtension`, `PaintDependencies`, `PaintRegion` | `renderer` | `backend` |
 | `GlyphRasterKey`, `RasterizedGlyph`, `rasterize_text` and its variants | `graphics` | `backend` |
 | `IconMaskKey`, `RasterizedIcon`, `rasterize_icon` | `icon` | `backend` |

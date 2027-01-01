@@ -38,7 +38,6 @@ fn old_and_new_paths_name_the_same_items() {
 
     same! {
         drawing::PaintContext<'static> = renderer::PaintContext<'static>,
-        drawing::Path = renderer::Path,
 
         backend::BackendFrame<'static> = renderer::BackendFrame<'static>,
         backend::BufferHandle = renderer::BufferHandle,
@@ -65,8 +64,6 @@ fn old_and_new_paths_name_the_same_items() {
         platform::CompositorBackendKind = renderer::CompositorBackendKind,
         pipeline::PresentedFrame<'static> = renderer::PresentedFrame<'static>,
     }
-    same_function!(drawing, renderer:
-        path_circle, path_rect, path_rounded_rect, path_triangle);
     same_function!(backend, graphics:
         rasterize_text, rasterize_text_cached, rasterize_text_cached_with_font_stack,
         rasterize_text_with_font_stack);
@@ -305,7 +302,7 @@ impl RenderObject for MarkObject {
     }
 
     fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
-        ctx.fill_path(drawing::path_rect(Rect::new(origin, self.size)), self.color);
+        ctx.fill_path(drawing::Path::rect(Rect::new(origin, self.size)), self.color);
         true
     }
 

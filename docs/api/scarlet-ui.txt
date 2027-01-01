@@ -831,10 +831,6 @@ fn scarlet_ui::debug::set_repaint_boundary_log_enabled
 fn scarlet_ui::debug::set_wheel_log_enabled
 fn scarlet_ui::debug::wheel_log_enabled
 fn scarlet_ui::default_font_stack
-fn scarlet_ui::drawing::path_circle
-fn scarlet_ui::drawing::path_rect
-fn scarlet_ui::drawing::path_rounded_rect
-fn scarlet_ui::drawing::path_triangle
 fn scarlet_ui::element::generate_element_id
 fn scarlet_ui::every
 fn scarlet_ui::generate_state_id
@@ -2728,6 +2724,10 @@ method scarlet_ui::drawing::PaintContext::stroke_path
 method scarlet_ui::drawing::PaintContext::stroke_rect
 method scarlet_ui::drawing::PaintContext::stroke_rounded_rect
 method scarlet_ui::drawing::PaintContext::visit_commands
+method scarlet_ui::drawing::Path::circle
+method scarlet_ui::drawing::Path::rect
+method scarlet_ui::drawing::Path::rounded_rect
+method scarlet_ui::drawing::Path::triangle
 method scarlet_ui::element::HStackElement::alignment
 method scarlet_ui::element::HStackElement::new
 method scarlet_ui::element::HStackElement::spacing
@@ -3530,13 +3530,8 @@ reexport scarlet_ui::renderer::CompositorBackendKind = scarlet_ui::CompositorBac
 reexport scarlet_ui::renderer::CpuPaintBackend = scarlet_ui::CpuPaintBackend
 reexport scarlet_ui::renderer::PaintBackend = scarlet_ui::PaintBackend
 reexport scarlet_ui::renderer::PaintContext = scarlet_ui::drawing::PaintContext
-reexport scarlet_ui::renderer::Path = scarlet_ui::drawing::Path
 reexport scarlet_ui::renderer::PresentedFrame = scarlet_ui::PresentedFrame
 reexport scarlet_ui::renderer::RendererBackendKind = scarlet_ui::RendererBackendKind
-reexport scarlet_ui::renderer::path_circle = scarlet_ui::drawing::path_circle
-reexport scarlet_ui::renderer::path_rect = scarlet_ui::drawing::path_rect
-reexport scarlet_ui::renderer::path_rounded_rect = scarlet_ui::drawing::path_rounded_rect
-reexport scarlet_ui::renderer::path_triangle = scarlet_ui::drawing::path_triangle
 reexport scarlet_ui::request_attention = scarlet_ui::command::request_attention
 reexport scarlet_ui::run_on_ui_thread = scarlet_ui::prelude::run_on_ui_thread
 reexport scarlet_ui::scene::Scene = scarlet_ui::Scene
@@ -4144,6 +4139,7 @@ struct scarlet_ui::clipboard::ClipboardHandle
 struct scarlet_ui::clipboard::TextClipboard
 struct scarlet_ui::clipboard::TextEditState
 struct scarlet_ui::drawing::PaintContext
+struct scarlet_ui::drawing::Path
 struct scarlet_ui::element::HStackElement
 struct scarlet_ui::element::ScrollAnchor
 struct scarlet_ui::element::TextInputElementState
@@ -4286,7 +4282,6 @@ trait scarlet_ui::views::containers::ViewTuple
 type scarlet_ui::NotificationResult
 type scarlet_ui::Result
 type scarlet_ui::compositor::DamageRect
-type scarlet_ui::drawing::Path
 type scarlet_ui::file_dialog::FileDialogResult
 type scarlet_ui::file_drop::FileReadCallback
 type scarlet_ui::menu_model::MenuCallback

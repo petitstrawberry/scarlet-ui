@@ -7,7 +7,7 @@ use crate::color::{AdaptiveColor, Color};
 use crate::element::{Element, RenderObject, RenderElement};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::graphics;
-use crate::renderer::{PaintContext, path_rounded_rect};
+use crate::drawing::{PaintContext, Path};
 use crate::view::View;
 use alloc::boxed::Box;
 use core::any::Any;
@@ -381,7 +381,7 @@ impl RenderObject for RectangleRenderObject {
                     .max(0.0),
                 _ => 0.0,
             };
-            let path = path_rounded_rect(
+            let path = Path::rounded_rect(
                 rect.inset(EdgeInsets::all(covered)),
                 (self.corner_radius - covered).max(0.0),
             );
