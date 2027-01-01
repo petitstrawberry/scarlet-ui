@@ -21,6 +21,15 @@ Run core tests and doctests:
 cargo test -p scarlet-ui-core
 ```
 
+Check the public API item list (needs a nightly toolchain for rustdoc JSON):
+
+```bash
+python3 tools/api-lists.py --check
+```
+
+After an intentional API change, rewrite it with `--write` and commit
+`docs/api/scarlet-ui.txt` with the change. See [docs/api](api/README.md).
+
 Check native desktop support and preview tooling:
 
 ```bash
