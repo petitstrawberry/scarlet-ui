@@ -30,8 +30,8 @@ use scarlet_ui_core::icon::{IconMaskKey, rasterize_icon};
 use scarlet_ui_core::renderer::{
     BufferHandle, PaintBuffer, PaintCommand, PaintContext, PaintExtension,
 };
-use sgfx::backend::CommandExecutor;
-use sgfx::ir::{
+use sgfx_core::backend::CommandExecutor;
+use sgfx_core::ir::{
     AddressMode, BlendState, BufferDesc, BufferId, BufferUsage, Color, CommandEncoder,
     CompareFunction, DepthLoadOp, DepthState, DrawUniforms, Extent2D, FilterMode, FragmentProgram,
     FrontFace, LoadOp, MAX_COMMANDS, PixelRect, PrimitiveTopology, RasterState, RenderPassDesc,
@@ -3822,7 +3822,7 @@ fn intersect_bounds(left: PixelBounds, right: PixelBounds) -> Option<PixelBounds
 fn define_colored_pipeline(
     table: &ResourceTable,
     fragment: FragmentProgram,
-) -> Result<sgfx::ir::RenderPipelineRef<'_>> {
+) -> Result<sgfx_core::ir::RenderPipelineRef<'_>> {
     let attributes = match fragment {
         FragmentProgram::VertexColor => alloc::vec![
             VertexAttribute::new(0, VertexFormat::Float32x4, 0),
@@ -3845,7 +3845,7 @@ fn define_colored_pipeline(
         layout,
         fragment,
         BlendState::SOURCE_OVER_STRAIGHT_ALPHA,
-        RasterState::new(sgfx::ir::CullMode::None, FrontFace::CounterClockwise),
+        RasterState::new(sgfx_core::ir::CullMode::None, FrontFace::CounterClockwise),
     )
     .map_err(|_| Error::sgfx(Stage::DefineResources))?;
     table
@@ -3856,7 +3856,7 @@ fn define_colored_pipeline(
 fn define_canvas_pipeline(
     table: &ResourceTable,
     depth_test: bool,
-) -> Result<sgfx::ir::RenderPipelineRef<'_>> {
+) -> Result<sgfx_core::ir::RenderPipelineRef<'_>> {
     let layout = VertexBufferLayout::new(
         CANVAS_VERTEX_STRIDE,
         alloc::vec![
@@ -3873,7 +3873,7 @@ fn define_canvas_pipeline(
         BlendState::SOURCE_OVER_STRAIGHT_ALPHA,
         // Canvas meshes are also used for 2D tessellation, where contour
         // winding can legitimately differ between shapes and fonts.
-        RasterState::new(sgfx::ir::CullMode::None, FrontFace::CounterClockwise),
+        RasterState::new(sgfx_core::ir::CullMode::None, FrontFace::CounterClockwise),
     )
     .map_err(|_| Error::sgfx(Stage::DefineResources))?;
     let descriptor = if depth_test {
@@ -3895,7 +3895,7 @@ fn define_canvas_pipeline(
 fn define_canvas_texture_pipeline(
     table: &ResourceTable,
     depth_test: bool,
-) -> Result<sgfx::ir::RenderPipelineRef<'_>> {
+) -> Result<sgfx_core::ir::RenderPipelineRef<'_>> {
     let layout = VertexBufferLayout::new(
         CANVAS_VERTEX_STRIDE,
         alloc::vec![
@@ -3911,7 +3911,7 @@ fn define_canvas_texture_pipeline(
         layout,
         FragmentProgram::TextureVertexColor(TextureSampleMode::Rgba),
         BlendState::SOURCE_OVER_STRAIGHT_ALPHA,
-        RasterState::new(sgfx::ir::CullMode::None, FrontFace::CounterClockwise),
+        RasterState::new(sgfx_core::ir::CullMode::None, FrontFace::CounterClockwise),
     )
     .map_err(|_| Error::sgfx(Stage::DefineResources))?;
     let descriptor = if depth_test {
@@ -4254,7 +4254,7 @@ mod tests {
     use crate::canvas::{SgfxCanvasDraw, SgfxCanvasVertex, SgfxMeshHandle, SgfxTextureHandle};
     use scarlet_ui_core::geometry::{Offset, Point, Rect, Size};
     use scarlet_ui_core::icon::{ALL_ICONS, IconStyle};
-    use sgfx::ir::{Command, CommandBuffer};
+    use sgfx_core::ir::{Command, CommandBuffer};
 
     #[derive(Default)]
     pub(super) struct RecordingExecutor {

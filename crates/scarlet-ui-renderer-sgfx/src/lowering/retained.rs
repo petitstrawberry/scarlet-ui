@@ -891,7 +891,7 @@ fn replay_scissor(
 mod tests {
     use super::*;
     use scarlet_ui_core::geometry::{Rect, Size};
-    use sgfx::ir::{Command, CommandBuffer};
+    use sgfx_core::ir::{Command, CommandBuffer};
     #[derive(Default)]
     struct Executor {
         write_batches: Vec<usize>,

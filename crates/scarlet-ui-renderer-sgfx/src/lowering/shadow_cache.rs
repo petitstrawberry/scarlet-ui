@@ -19,7 +19,7 @@ pub(super) struct ShadowCache {
 mod tests {
     use super::*;
     use scarlet_ui_core::geometry::Rect;
-    use sgfx::ir::{Command, CommandBuffer};
+    use sgfx_core::ir::{Command, CommandBuffer};
 
     #[derive(Default)]
     struct Trace {

@@ -8,7 +8,7 @@ use scarlet_ui_core::{
     graphics::{on_pixel, pixel_grid_origin},
     renderer::DisplayList,
 };
-use sgfx::ir::{BlendComponent, BlendFactor, BlendOp};
+use sgfx_core::ir::{BlendComponent, BlendFactor, BlendOp};
 
 const SIDE: u32 = 512;
 /// The slots of a tile that is as wide as what it shows. Everything beside each
@@ -304,7 +304,7 @@ pub(super) fn pipeline(table: &ResourceTable) -> Result<RenderPipelineId> {
                 layout,
                 FragmentProgram::TextureVertexColor(TextureSampleMode::Rgba),
                 BlendState::new(over, over),
-                RasterState::new(sgfx::ir::CullMode::None, FrontFace::CounterClockwise),
+                RasterState::new(sgfx_core::ir::CullMode::None, FrontFace::CounterClockwise),
             )
             .map_err(stage)?,
         )
@@ -1413,7 +1413,7 @@ impl SgfxPaintEncoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sgfx::ir::{Command, CommandBuffer};
+    use sgfx_core::ir::{Command, CommandBuffer};
     #[derive(Default)]
     struct Trace {
         targets: Vec<TextureId>,

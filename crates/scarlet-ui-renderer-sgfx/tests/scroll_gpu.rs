@@ -8,7 +8,7 @@ use scarlet_ui_core::{
     renderer::{DisplayList, PaintContext},
 };
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
-use sgfx::ir::{TextureFormat, TextureId};
+use sgfx_core::ir::{TextureFormat, TextureId};
 use sgfx_backend_wgpu::{Context, Device, Resources};
 use std::{ops::Range, sync::Arc};
 

@@ -432,7 +432,7 @@ mod tests {
         color::Color,
         geometry::{Affine, Rect},
     };
-    use sgfx::ir::{Command, CommandBuffer};
+    use sgfx_core::ir::{Command, CommandBuffer};
 
     const CLEAR_BYTES: usize = 3 * PAINT_VERTEX_STRIDE as usize;
 

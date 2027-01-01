@@ -7,7 +7,7 @@ use scarlet_ui_core::{
     renderer::{CpuPaintRenderer, PaintContext},
 };
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
-use sgfx::ir::TextureFormat;
+use sgfx_core::ir::TextureFormat;
 use sgfx_backend_wgpu::{Context, Device};
 use std::{
     fs,

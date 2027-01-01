@@ -11,7 +11,7 @@
 //! opaque-tint fallback, never a fake or silently over-broad blur.
 use super::*;
 use scarlet_ui_core::geometry::Rect;
-use sgfx::ir::{BlendComponent, BlendFactor, BlendOp};
+use sgfx_core::ir::{BlendComponent, BlendFactor, BlendOp};
 mod analytic;
 
 const MAX_SNAPSHOT_PIXELS: u64 = 16_777_216;
@@ -862,7 +862,7 @@ fn pipeline(table: &ResourceTable, textured: bool, blend: BlendState) -> Result<
             FragmentProgram::VertexColor
         },
         blend,
-        RasterState::new(sgfx::ir::CullMode::None, FrontFace::CounterClockwise),
+        RasterState::new(sgfx_core::ir::CullMode::None, FrontFace::CounterClockwise),
     )
     .map_err(|_| Error::sgfx(Stage::DefineResources))?;
     table
