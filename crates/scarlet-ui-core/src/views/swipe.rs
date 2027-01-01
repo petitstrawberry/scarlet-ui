@@ -5,8 +5,7 @@ use super::{Menu, MenuItemContent, motion, style};
 use crate::animation::{AnimatedValue, Animation};
 use crate::color::{Color, ColorPalette};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
-    UpdateResult,
+    Element, LayoutConstraints, RenderElement, RenderObject, ScrollOffsetUpdate, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
@@ -178,6 +177,10 @@ impl<V: View + Clone> View for SwipeActionsView<V> {
             },
             |view| &view.inner,
         ))
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -413,7 +416,7 @@ impl SwipeRenderObject {
     }
 }
 
-impl ElementRenderObject for SwipeRenderObject {
+impl RenderObject for SwipeRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::ZERO);
         self.size
@@ -595,10 +598,10 @@ impl ElementRenderObject for SwipeRenderObject {
         motion::advance(&mut self.offset, None)
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let offset = self.offset.value();
         if offset == 0.0 {
-            return false;
+            return;
         }
         let palette = ColorPalette::current();
         let actions = self.side(offset);
@@ -633,7 +636,6 @@ impl ElementRenderObject for SwipeRenderObject {
             );
             ctx.pop_clip();
         }
-        true
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -643,8 +645,6 @@ impl ElementRenderObject for SwipeRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 /// Black or white, whichever can be read on a color.

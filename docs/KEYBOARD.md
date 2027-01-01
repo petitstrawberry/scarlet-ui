@@ -126,7 +126,7 @@ take the focus, and one that had it sets its state to `false`.
 ## Keys for a render object
 
 A view gets keys with `focusable` and `on_key` around it. An
-`ElementRenderObject` that is a control by itself can do without them:
+`RenderObject` that is a control by itself can do without them:
 
 | Method | |
 | --- | --- |

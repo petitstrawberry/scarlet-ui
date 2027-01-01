@@ -9,9 +9,7 @@ use crate::accessibility::{
     AccessibilityProperties, AccessibilityRole, ListItems,
 };
 use crate::color::ColorPalette;
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
     Event, GesturePhase, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase,
@@ -19,7 +17,7 @@ use crate::event::{
 };
 use crate::geometry::{Alignment, Point, Rect, Size};
 use crate::renderer::PaintContext;
-use crate::state::{Binding, InvalidationKind, Listenable, State, generate_state_id};
+use crate::state::{Binding, InvalidationKind, Listenable, State};
 use crate::view::{View, ViewExt};
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
@@ -212,7 +210,7 @@ struct Shared<T, K> {
 }
 
 fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 impl<T, K: Ord + Clone + Send + 'static> Shared<T, K> {
@@ -345,8 +343,8 @@ impl<T, K: Ord + Clone + Send + 'static> Shared<T, K> {
 ///     size: u64,
 /// }
 ///
-/// # let files: State<Vec<File>> = State::new(StateId::new(1), Vec::new());
-/// let selected = State::new(StateId::new(2), None);
+/// # let files: State<Vec<File>> = State::new(Vec::new());
+/// let selected = State::new(None);
 /// let table = Table::new(
 ///     files,
 ///     |file: &File| file.name.clone(),
@@ -886,7 +884,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> TableRenderObject<T, K> {
     }
 }
 
-impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TableRenderObject<T, K> {
+impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for TableRenderObject<T, K> {
     fn fill_width(&self) -> bool {
         true
     }
@@ -1003,7 +1001,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TableR
         Some(Rect::new(origin, header))
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let palette = ColorPalette::current();
         let header = Rect::from_xywh(origin.x, origin.y, self.size.width, HEADER_HEIGHT);
         let style = TextStyle::Caption;
@@ -1083,15 +1081,12 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TableR
             palette.divider(),
         );
         ctx.pop_clip();
-        true
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
-        let focused = self.shared.focused.0.get();
-        if focused {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
+        if self.shared.focused.0.get() {
             style::control_focus(ctx, Rect::new(origin, self.size), &ColorPalette::current());
         }
-        focused
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1101,8 +1096,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for TableR
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 /// The rows, at least as large as the visible region.
@@ -1191,9 +1184,7 @@ struct ContentRenderObject<T, K> {
     size: Size,
 }
 
-impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject
-    for ContentRenderObject<T, K>
-{
+impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for ContentRenderObject<T, K> {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(
             self.shared.total_width().max(constraints.min_width),
@@ -1289,8 +1280,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 struct Row<T: 'static, K> {
@@ -1364,7 +1353,7 @@ struct RowRenderObject<T: 'static, K> {
     size: Size,
 }
 
-impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for RowRenderObject<T, K> {
+impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for RowRenderObject<T, K> {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(constraints.max_width, constraints.max_height);
         self.size
@@ -1438,7 +1427,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for RowRen
         activate
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let selected = self.selected.load(Ordering::Relaxed);
         self.painted.set(selected);
         if selected {
@@ -1452,7 +1441,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for RowRen
             let color = style::selected_item_tint(palette.primary());
             style::item_highlight(ctx, rect, color);
         }
-        true
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1462,8 +1450,6 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> ElementRenderObject for RowRen
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 #[cfg(test)]

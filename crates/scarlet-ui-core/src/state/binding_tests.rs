@@ -14,7 +14,7 @@ struct Task {
 }
 
 fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn task(id: u32) -> Task {

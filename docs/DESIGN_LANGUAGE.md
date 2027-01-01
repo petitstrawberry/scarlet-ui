@@ -106,9 +106,7 @@ from a different edge or axis:
   a vertical stack for Touch or below its configured width breakpoint. Fixed
   split axes remain the backward-compatible default.
 - Menus use live interaction density. Pointer menus stay compact; Touch and
-  Hybrid menus reserve at least 44 logical pixels per actionable row. Retained
-  and legacy-buffer rendering share the same floating-surface, hover, divider,
-  and disabled-state structure.
+  Hybrid menus reserve at least 44 logical pixels per actionable row.
 
 These are one information architecture expressed at different constraints, not
 separate desktop and tablet themes. All destinations and actions stay

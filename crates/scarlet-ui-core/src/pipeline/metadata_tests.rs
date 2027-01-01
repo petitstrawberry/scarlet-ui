@@ -1,11 +1,11 @@
 //! Invalidation regressions on the production frame path, without a GPU.
 use super::*;
 use crate::element::{
-    ComponentElement, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    ComponentElement, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::event::{Event, MouseButton, MouseEvent};
 use crate::prelude::*;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use core::any::Any;
 
 struct Commands;
@@ -19,7 +19,7 @@ impl PaintBackend for Commands {
         _: &PaintContext<'_>,
         _: Color,
         _: Option<&[Rect]>,
-        _: Option<&[crate::compositor::DamageRect]>,
+        _: Option<&[crate::platform::DamageRect]>,
     ) -> crate::error::Result<BackendFrame<'a>> {
         Ok(BackendFrame::External)
     }
@@ -49,7 +49,7 @@ fn find_id(element: &dyn Element, matches: &dyn Fn(&dyn Element) -> bool) -> Opt
 }
 #[test]
 fn slider_motion_and_noop_rebuild_do_not_rescan_focus_popups_or_sibling_metadata() {
-    let value = State::new(generate_state_id(), 0.5);
+    let value = State::new(0.5);
     // The broad component subscription deliberately rebuilds the declaration
     // too, like WidgetFactory. Only the slider's actual paint work is dirty.
     let mut p = RenderingPipeline::new();
@@ -163,11 +163,11 @@ fn slider_motion_and_noop_rebuild_do_not_rescan_focus_popups_or_sibling_metadata
 #[test]
 fn only_a_request_for_the_focus_looks_for_its_control() {
     let focus = FocusState::new();
-    let text = State::new(generate_state_id(), String::new());
+    let text = State::new(String::new());
     let field = || TextField::new(text.clone()).frame(200., 30.);
     let other = Rectangle::new()
         .frame(200., 30.)
-        .focusable(State::new(generate_state_id(), false));
+        .focusable(State::new(false));
     let press = |p: &mut RenderingPipeline, y| {
         for event in [
             MouseEvent::ButtonPressed {
@@ -256,14 +256,13 @@ impl View for Material {
     }
 }
 struct MaterialObject(State<[bool; 3]>);
-impl ElementRenderObject for MaterialObject {
+impl RenderObject for MaterialObject {
     fn layout(&mut self, _: LayoutConstraints) -> Size {
         Size::new(40., 40.)
     }
     fn size(&self) -> Size {
         Size::new(40., 40.)
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -288,7 +287,7 @@ impl ElementRenderObject for MaterialObject {
     fn update(&mut self, _: &dyn View) -> UpdateResult {
         UpdateResult::NoChange
     }
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let rect = Rect::new(origin, self.size());
         ctx.fill_rect(rect, Color::RED);
         if self.reads_backdrop() {
@@ -297,13 +296,12 @@ impl ElementRenderObject for MaterialObject {
         if self.emits_paint_extension() {
             ctx.draw_extension(rect, alloc::sync::Arc::new(1u32));
         }
-        true
     }
 }
 #[test]
 fn paint_only_dependency_changes_keep_other_readers_and_remove_the_last_reader() {
-    let a = State::new(generate_state_id(), [false; 3]);
-    let b = State::new(generate_state_id(), [false; 3]);
+    let a = State::new([false; 3]);
+    let b = State::new([false; 3]);
     let mut p = pipeline(HStack::new((Material(a.clone()), Material(b.clone()))));
     let a_id = find_id(p.element_tree.root().unwrap(), &|e| {
         e.render_object()
@@ -389,11 +387,11 @@ impl View for Page {
 }
 #[test]
 fn structural_rebuild_adopts_autofocus_and_removes_retired_dependency_flags() {
-    let show = State::new(generate_state_id(), false);
+    let show = State::new(false);
     let mut p = pipeline(Page {
         show: show.clone(),
-        flags: State::new(generate_state_id(), [true; 3]),
-        text: State::new(generate_state_id(), String::from("focus")),
+        flags: State::new([true; 3]),
+        text: State::new(String::from("focus")),
     });
     assert!(p.focused_text_input_state().is_none());
     show.set(true);
@@ -426,14 +424,13 @@ impl View for Prepared {
     }
 }
 struct PreparedObject(alloc::rc::Rc<core::cell::Cell<u32>>);
-impl ElementRenderObject for PreparedObject {
+impl RenderObject for PreparedObject {
     fn layout(&mut self, _: LayoutConstraints) -> Size {
         Size::new(10., 10.)
     }
     fn size(&self) -> Size {
         Size::new(10., 10.)
     }
-    fn render(&mut self) {}
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -474,7 +471,7 @@ impl View for Lines {
 
 #[test]
 fn a_layout_prepares_only_what_it_reached_and_what_asked_for_paint() {
-    let shown = State::new(generate_state_id(), vec![1, 2, 3]);
+    let shown = State::new(vec![1, 2, 3]);
     let prepared: Vec<_> = (0..4).map(|_| Prepared(Default::default())).collect();
     let mut p = pipeline(ScrollView::new(Lines {
         shown: shown.clone(),
@@ -535,10 +532,10 @@ impl View for Choice {
 
 #[test]
 fn a_select_that_appears_later_learns_where_its_popup_fits() {
-    let show = State::new(generate_state_id(), false);
+    let show = State::new(false);
     let mut p = pipeline(Choice {
         show: show.clone(),
-        index: State::new(generate_state_id(), 0),
+        index: State::new(0),
     });
     p.render_for_present().unwrap();
     show.set(true);
@@ -581,9 +578,9 @@ impl View for Materials {
 
 #[test]
 fn a_child_that_repaints_is_looked_at_while_its_siblings_change() {
-    let shown = State::new(generate_state_id(), vec![1, 2]);
+    let shown = State::new(vec![1, 2]);
     let materials: Vec<_> = (0..3)
-        .map(|_| State::new(generate_state_id(), [false; 3]))
+        .map(|_| State::new([false; 3]))
         .collect();
     let mut p = pipeline(Materials {
         shown: shown.clone(),

@@ -7,6 +7,7 @@ use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::any::{Any, TypeId};
+use core::ops::Range;
 
 use crate::after_update::after_update;
 use crate::element::{
@@ -18,7 +19,7 @@ use crate::geometry::{EdgeInsets, GeometryProxy, Point, Rect, Size};
 use crate::pipeline::MountContext;
 use crate::state::Listenable;
 use crate::view::View;
-use crate::views::AnyView;
+use crate::views::{AnyView, text_places};
 use crate::views::modifiers::{Observer, Observes};
 use crate::views::selection_mark::MarkRenderObject;
 
@@ -62,6 +63,9 @@ pub trait PreferenceKey: 'static {
 
 /// A rectangle that belongs to a view, for
 /// [`ViewExt::anchor_preference`](crate::ViewExt::anchor_preference).
+///
+/// Nothing is given where there is none, such as the caret of a field without
+/// the focus.
 #[derive(Clone)]
 pub struct Anchor(Source);
 
@@ -69,6 +73,8 @@ pub struct Anchor(Source);
 enum Source {
     Bounds,
     Rect(Rc<dyn Fn(Size) -> Rect>),
+    Caret,
+    Text(Range<usize>),
 }
 
 impl Anchor {
@@ -91,11 +97,68 @@ impl Anchor {
         Self(Source::Rect(Rc::new(rect)))
     }
 
-    fn of(&self, size: Size) -> Rect {
-        match &self.0 {
+    /// The caret of the text input that has the focus: the view itself, or one
+    /// inside it.
+    ///
+    /// It can be outside of the view if the text is scrolled.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// /// Where the caret is, for a list of suggestions below it.
+    /// struct Caret;
+    ///
+    /// impl PreferenceKey for Caret {
+    ///     type Value = Option<Rect>;
+    ///
+    ///     fn default_value() -> Option<Rect> {
+    ///         None
+    ///     }
+    ///
+    ///     fn reduce(caret: &mut Option<Rect>, next: Option<Rect>) {
+    ///         *caret = caret.or(next);
+    ///     }
+    /// }
+    ///
+    /// let editor = TextField::new(State::new(String::new()))
+    ///     .anchor_preference::<Caret>(Anchor::caret(), Some)
+    ///     .overlay_preference::<Caret, _>(|caret, _| {
+    ///         caret.map(|caret| Text::new("ScarletUI").offset(caret.left(), caret.bottom()))
+    ///     });
+    /// ```
+    pub const fn caret() -> Self {
+        Self(Source::Caret)
+    }
+
+    /// Some bytes of a text: of the view itself, or of the first `Text`,
+    /// `RichText`, `TextField` or `TextView` inside it.
+    ///
+    /// If they are on several lines, this is the rectangle around all of them.
+    /// An empty range gives a place without width. What is behind the end of
+    /// the text counts as the end. The rectangle can be outside of the view if
+    /// the text is scrolled.
+    ///
+    /// ```
+    /// use scarlet_ui_core::prelude::*;
+    ///
+    /// let text = "Read the manual first";
+    /// let start = text.find("manual").unwrap();
+    /// let word = Anchor::text(start..start + "manual".len());
+    /// ```
+    pub const fn text(bytes: Range<usize>) -> Self {
+        Self(Source::Text(bytes))
+    }
+
+    /// Where this is for the reader, if there is such a place in `element`.
+    fn of(&self, element: &dyn Element, space: Space) -> Option<Rect> {
+        let size = element.bounds().size;
+        let rect = match &self.0 {
             Source::Bounds => Rect::new(Point::ZERO, size),
             Source::Rect(rect) => rect(size),
-        }
+            Source::Caret => return text_places::caret(element, space),
+            Source::Text(bytes) => return text_places::text(element, space, bytes),
+        };
+        Some(space.rect_to_window(rect))
     }
 }
 
@@ -156,6 +219,10 @@ impl<V: View + Clone, K: PreferenceKey> View for Preference<V, K> {
             })
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -200,11 +267,10 @@ impl<V: View + Clone, K: PreferenceKey> View for AnchorPreference<V, K> {
             Given {
                 key: TypeId::of::<K>(),
                 replaces: false,
-                add: Rc::new(move |all, size, space| {
-                    let mut rect = anchor.of(size);
-                    rect.origin.x += space.origin.x;
-                    rect.origin.y += space.origin.y;
-                    add::<K>(all, value(space.to_window(rect)));
+                add: Rc::new(move |all, element, space| {
+                    if let Some(rect) = anchor.of(element, space) {
+                        add::<K>(all, value(rect));
+                    }
                 }),
             }
         }
@@ -223,6 +289,10 @@ impl<V: View + Clone, K: PreferenceKey> View for AnchorPreference<V, K> {
         self.inner.listenables()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -234,10 +304,10 @@ pub(crate) struct Given {
     key: TypeId,
     /// Whether values from inside the view do not count.
     replaces: bool,
-    /// Adds to an `Option<K::Value>`, for a view of this size. The space is that
-    /// of the view, with the reader as the window.
+    /// Adds to an `Option<K::Value>`, for the element of this view. The
+    /// space is its own, with the reader as the window.
     #[allow(clippy::type_complexity)]
-    add: Rc<dyn Fn(&mut dyn Any, Size, Space)>,
+    add: Rc<dyn Fn(&mut dyn Any, &dyn Element, Space)>,
 }
 
 impl Observes for Given {}
@@ -269,7 +339,7 @@ fn collect(element: &dyn Element, around: Space, key: TypeId, all: &mut dyn Any)
     let space = around.enter(element);
     if let Some(given) = given_by(element).filter(|given| given.key == key) {
         let _environment = element.environment().map(|environment| environment.enter());
-        (given.add)(all, element.bounds().size, space);
+        (given.add)(all, element, space);
         if given.replaces {
             return;
         }
@@ -455,6 +525,10 @@ impl<V: View + Clone> View for PreferenceReader<V> {
         self.inner.listenables()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -582,6 +656,8 @@ impl PreferenceReaderElement {
         changed
     }
 }
+
+impl crate::element::Sealed for PreferenceReaderElement {}
 
 impl Element for PreferenceReaderElement {
     fn id(&self) -> ElementId {

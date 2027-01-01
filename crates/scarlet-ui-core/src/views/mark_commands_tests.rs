@@ -11,7 +11,7 @@ use crate::element::Element;
 use crate::event::{Event, MouseButton, MouseEvent, TouchChange, TouchFrame, TouchPhase};
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PaintCommand;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::{View, ViewExt};
 use crate::views::navigation::{
     NavigationLink, NavigationPresentation, NavigationSidebarStyle, NavigationView,
@@ -21,7 +21,6 @@ use crate::views::{
     Window,
 };
 use alloc::string::String;
-use alloc::vec::Vec;
 use core::fmt::Write;
 
 fn name(count: usize) -> String {
@@ -343,7 +342,7 @@ fn tab_bars_draw_what_they_always_did() {
                 tab
             }
         };
-        let selected = State::new(generate_state_id(), 0);
+        let selected = State::new(0);
         let view = TabView::with_selected_index((0..3).map(tab).collect(), selected.clone())
             .tab_padding(40.0);
         (change(view), selected)
@@ -403,7 +402,7 @@ fn a_segmented_picker_that_is_not_touched_draws_what_it_always_did() {
             (3, 9, true),
             (2, 1, false),
         ] {
-            let state = State::new(generate_state_id(), chosen);
+            let state = State::new(chosen);
             let picker = Picker::new(state)
                 .options((0..count).map(|index| (index, name(index))))
                 .style(PickerStyle::Segmented)

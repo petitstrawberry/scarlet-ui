@@ -1,6 +1,6 @@
 [package]
 name = "scarlet-ui-window-c"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 edition = "2024"
 description = "C ABI for ScarletUI window chrome around externally rendered content"
 license.workspace = true

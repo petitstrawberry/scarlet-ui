@@ -1,7 +1,7 @@
 //! Native declarative components. Each logical node owns its State subscription.
 use bench_core::{Scenario, StyleComplexity, Topology, Workload};
 use scarlet_ui::{
-    element::{ComponentElement, Element, ElementRenderObject, LayoutConstraints, RenderElement},
+    element::{ComponentElement, Element, LayoutConstraints, RenderElement, RenderObject},
     geometry::{Alignment, EdgeInsets, Point, Size},
     prelude::*,
     state::Listenable,
@@ -112,10 +112,10 @@ impl Document {
         Self {
             ticks: Rc::new(
                 (0..spec.nodes)
-                    .map(|_| State::new(scarlet_ui::generate_state_id(), 0))
+                    .map(|_| State::new(0))
                     .collect(),
             ),
-            reduced: State::new(scarlet_ui::generate_state_id(), false),
+            reduced: State::new(false),
             spec: Rc::new(spec),
         }
     }
@@ -214,16 +214,14 @@ impl View for Flow {
 
 struct FlowLayout(Size);
 
-impl ElementRenderObject for FlowLayout {
+impl RenderObject for FlowLayout {
     fn as_any(&self) -> &dyn Any {
         self
     }
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-    fn render(&mut self) {}
-    fn paint<'a>(&'a self, _: &mut scarlet_ui::renderer::PaintContext<'a>, _: Point) -> bool {
-        true
+    fn paint<'a>(&'a self, _: &mut scarlet_ui::drawing::PaintContext<'a>, _: Point) {
     }
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.0 = constraints.constrain(Size::ZERO);
@@ -297,7 +295,7 @@ mod tests {
 
     fn pixels(pipeline: &mut RenderingPipeline) -> Vec<u8> {
         match pipeline.render_for_present().unwrap() {
-            scarlet_ui::renderer::PresentedFrame::Cpu { buffer, .. } => buffer.data().to_vec(),
+            scarlet_ui::pipeline::PresentedFrame::Cpu { buffer, .. } => buffer.data().to_vec(),
             _ => panic!("expected a rendered CPU frame"),
         }
     }

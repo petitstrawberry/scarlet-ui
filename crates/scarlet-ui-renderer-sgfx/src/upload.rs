@@ -1,7 +1,7 @@
 //! Logical texture uploads; native packet scheduling belongs to the backend.
 
-use sgfx::backend::CommandExecutor;
-use sgfx::ir::{CommandEncoder, ResourceTable, TextureId, TextureWrite};
+use sgfx_core::backend::CommandExecutor;
+use sgfx_core::ir::{CommandEncoder, ResourceTable, TextureId, TextureWrite};
 
 use crate::{Error, FrameError, Stage};
 
@@ -38,7 +38,7 @@ pub fn upload_texture<E: CommandExecutor>(
 mod tests {
     use super::*;
     use alloc::vec::Vec;
-    use sgfx::ir::{
+    use sgfx_core::ir::{
         Command, CommandBuffer, Extent2D, PixelRect, TextureDesc, TextureFormat, TextureUsage,
     };
 

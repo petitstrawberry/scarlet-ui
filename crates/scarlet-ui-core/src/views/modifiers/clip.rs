@@ -3,7 +3,7 @@
 //! Clips child content to a shape.
 
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderElement, RenderObject};
 use crate::geometry::{Point, Rect, Size};
 use crate::shape::{Outline, RoundedRectangle, Shape};
 use crate::view::View;
@@ -69,6 +69,10 @@ impl<V: View + Clone, S: Shape> View for ClipShape<V, S> {
             })
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -116,7 +120,7 @@ impl<S: Shape> ClipShapeRenderObject<S> {
     }
 }
 
-impl<S: Shape> ElementRenderObject for ClipShapeRenderObject<S> {
+impl<S: Shape> RenderObject for ClipShapeRenderObject<S> {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -169,9 +173,5 @@ impl<S: Shape> ElementRenderObject for ClipShapeRenderObject<S> {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // Modifier doesn't directly render - child handles its own rendering
     }
 }

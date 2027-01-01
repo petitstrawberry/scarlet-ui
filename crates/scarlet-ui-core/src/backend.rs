@@ -11,16 +11,16 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 #[doc(inline)]
-pub use crate::element::ElementTree;
+pub use crate::element::tree::ElementTree;
 #[doc(inline)]
-pub use crate::event::EventDispatcher;
+pub use crate::event::dispatcher::EventDispatcher;
 #[doc(inline)]
-pub use crate::graphics::{
+pub use crate::graphics::glyphs::{
     GlyphRasterKey, RasterizedGlyph, rasterize_text, rasterize_text_cached,
     rasterize_text_cached_with_font_stack, rasterize_text_with_font_stack,
 };
 #[doc(inline)]
-pub use crate::icon::{IconMaskKey, RasterizedIcon, rasterize_icon};
+pub use crate::icon::raster::{IconMaskKey, RasterizedIcon, rasterize_icon};
 #[doc(inline)]
 pub use crate::renderer::{
     BackendFrame, BufferHandle, CpuPaintBackend, CpuPaintRenderer, DisplayList, PaintBackend,
@@ -31,14 +31,14 @@ pub use crate::renderer::{
 #[doc(hidden)]
 pub use crate::graphics::{text_origin_physical, text_origin_y_physical};
 #[doc(hidden)]
-pub use crate::renderer::{CpuRenderer, Frame, FrameSize, Renderer, open_line_points};
+pub use crate::renderer::open_line_points;
 
 use crate::drawing::PaintContext;
 
 /// How a text view laid out its document.
 pub mod text {
     #[doc(inline)]
-    pub use crate::views::text_view::{TextViewLayout, VisualLine};
+    pub use crate::views::text_view::layout::{TextViewLayout, VisualLine};
 }
 
 /// The optics of glass that the renderers of this project share.
@@ -58,9 +58,7 @@ mod sealed {
 
 /// What a [`PaintContext`] recorded, for renderers and tests.
 ///
-/// Only `PaintContext` implements this. It has methods of the same names itself,
-/// which will leave it before 2.0. Code that imports the trait then goes on
-/// compiling; until then the compiler can call the import unused.
+/// Only `PaintContext` implements this.
 ///
 /// ```
 /// use scarlet_ui_core::backend::{PaintCommand, RecordedPaint};
@@ -197,7 +195,8 @@ pub trait RecordedPaint<'a>: sealed::Sealed {
     fn reconstruction_regions(&self, damage: &[Rect], viewport: Rect, scale: u32) -> Vec<Rect>;
 }
 
-// `PaintContext::name` is the method of the type, so nothing here calls itself.
+// `PaintContext::name` is the private method of the type, so nothing here calls
+// itself.
 impl<'a> RecordedPaint<'a> for PaintContext<'a> {
     fn commands(&self) -> &[PaintCommand] {
         PaintContext::commands(self)

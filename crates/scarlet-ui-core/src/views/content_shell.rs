@@ -1,6 +1,6 @@
 //! Content and optional window chrome on separate layout planes.
 use crate::{
-    element::{Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult},
+    element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult},
     geometry::{EdgeInsets, Point, Rect, Size},
     view::View,
 };
@@ -111,6 +111,9 @@ impl<C: View + Clone + 'static> View for ContentShell<C> {
         // Each child retains its own subscriptions.
         Vec::new()
     }
+    fn content_consumes_safe_area(&self) -> bool {
+        true
+    }
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -146,7 +149,7 @@ impl ContentShellRenderObject {
         }
     }
 }
-impl ElementRenderObject for ContentShellRenderObject {
+impl RenderObject for ContentShellRenderObject {
     fn set_safe_area_insets(&mut self, insets: EdgeInsets) {
         self.insets = insets;
     }
@@ -236,7 +239,6 @@ impl ElementRenderObject for ContentShellRenderObject {
     fn size(&self) -> Size {
         self.size
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }

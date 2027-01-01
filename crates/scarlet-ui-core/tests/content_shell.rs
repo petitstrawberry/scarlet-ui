@@ -1,6 +1,6 @@
 use scarlet_ui_core::{
     Event, MouseEvent, NavigationLink, NavigationView, ScrollSource, WheelPhase,
-    pipeline::RenderingPipeline, platform::WindowDecoration, prelude::*, renderer::PresentedFrame,
+    pipeline::RenderingPipeline, platform::WindowDecoration, prelude::*, pipeline::PresentedFrame,
 };
 
 fn pipeline(content: impl View + Clone) -> RenderingPipeline {
@@ -180,6 +180,213 @@ fn floating_navigation_reserves_underlap_and_disabled_headers_remove_the_slot() 
     }
 }
 
+/// Absolute bounds of the first element matching `predicate`.
+fn find_bounds(
+    element: &dyn Element,
+    parent: Point,
+    predicate: &dyn Fn(&dyn Element) -> bool,
+) -> Option<Rect> {
+    let origin = Point::new(
+        parent.x + element.position().x,
+        parent.y + element.position().y,
+    );
+    if predicate(element) {
+        return Some(Rect::new(origin, element.bounds().size));
+    }
+    element
+        .children()
+        .iter()
+        .find_map(|child| find_bounds(child.as_ref(), origin, predicate))
+}
+
+fn bounds_of(p: &RenderingPipeline, name: &str) -> Option<Rect> {
+    find_bounds(p.element_tree().root()?, Point::ZERO, &|element| {
+        element.type_name_debug().contains(name)
+    })
+}
+
+fn scroll_bounds(p: &RenderingPipeline) -> Rect {
+    bounds_of(p, "ScrollViewRenderObject<").expect("a scroll view")
+}
+
+const SAFE_PAGE: Rect = Rect {
+    origin: Point { x: 106., y: 28. },
+    size: Size {
+        width: 274.,
+        height: 250.,
+    },
+};
+
+fn navigation_pipeline(page: impl View + Clone + 'static) -> RenderingPipeline {
+    let mut p = pipeline(
+        NavigationView::new((NavigationLink::new("Page", move || page.clone()),))
+            .presentation(NavigationPresentation::Sidebar)
+            .sidebar_style(NavigationSidebarStyle::Floating)
+            .sidebar_width(80.),
+    );
+    p.set_safe_area_insets(EdgeInsets::new(10., 20., 12., 14.));
+    p.render_for_present().unwrap();
+    p
+}
+
+#[test]
+fn fixed_navigation_pages_stay_inside_the_safe_area_by_default() {
+    let page = || Rectangle::new().fill(Color::rgb(1., 0., 0.));
+    for (edges, expected) in [
+        (SafeAreaEdges::ALL, SAFE_PAGE),
+        (SafeAreaEdges::NONE, Rect::from_xywh(0., 0., 400., 300.)),
+    ] {
+        let mut p = pipeline(
+            NavigationView::new((NavigationLink::new("Page", page).content_safe_area(edges),))
+                .presentation(NavigationPresentation::Sidebar)
+                .sidebar_style(NavigationSidebarStyle::Floating)
+                .sidebar_width(80.),
+        );
+        p.set_safe_area_insets(EdgeInsets::new(10., 20., 12., 14.));
+        p.render_for_present().unwrap();
+        let page = bounds_of(&p, "RectangleRenderObject").expect("the page rectangle");
+        assert_eq!(page, expected, "edges: {edges:?}");
+    }
+}
+
+#[test]
+fn mixed_navigation_pages_are_safe_by_default_and_can_opt_out() {
+    let page = || {
+        VStack::new((
+            Text::new("Fixed heading").frame_height(40.),
+            ScrollView::new(Rectangle::new())
+                .vertical()
+                .content_size(0., 1000.),
+        ))
+    };
+    for (edges, expected) in [
+        (SafeAreaEdges::ALL, SAFE_PAGE),
+        (SafeAreaEdges::NONE, Rect::from_xywh(0., 0., 400., 300.)),
+    ] {
+        let mut p = pipeline(
+            NavigationView::new((NavigationLink::new("Page", page).content_safe_area(edges),))
+                .presentation(NavigationPresentation::Sidebar)
+                .sidebar_style(NavigationSidebarStyle::Floating)
+                .sidebar_width(80.),
+        );
+        p.set_safe_area_insets(EdgeInsets::new(10., 20., 12., 14.));
+        p.render_for_present().unwrap();
+        let page_root = bounds_of(&p, "VStackRenderObject").expect("the page stack");
+        assert_eq!(page_root, expected, "edges: {edges:?}");
+    }
+}
+
+#[test]
+fn see_through_wrappers_keep_scrolling_pages_full_bleed() {
+    let scroll = || {
+        ScrollView::new(Rectangle::new())
+            .vertical()
+            .content_size(0., 1000.)
+    };
+    let refreshing = State::new(false);
+    let cases: Vec<(&str, AnyView)> = vec![
+        ("ScrollView", AnyView::new(scroll())),
+        ("Keyed", AnyView::new(scroll().key("page"))),
+        (
+            "OnGeometryChange",
+            AnyView::new(scroll().on_geometry_change(|geometry| geometry.size().width, |_| {})),
+        ),
+        ("tint", AnyView::new(scroll().tint(Color::rgb(1., 0., 0.)))),
+        ("disabled", AnyView::new(scroll().disabled(false))),
+        (
+            "Either A",
+            AnyView::new(Either::<ScrollView<Rectangle>, Rectangle>::A(scroll())),
+        ),
+        (
+            "Either B",
+            AnyView::new(Either::<Rectangle, ScrollView<Rectangle>>::B(scroll())),
+        ),
+        ("Option", AnyView::new(Some(scroll()))),
+        ("draggable", AnyView::new(scroll().draggable(1u32))),
+        (
+            "drop destination",
+            AnyView::new(scroll().drop_destination::<u32>(|_, _| {})),
+        ),
+        (
+            "refreshable",
+            AnyView::new(scroll().refreshable(refreshing.clone(), || {})),
+        ),
+        (
+            "ContentShell",
+            AnyView::new(ContentShell::scrolling(scroll())),
+        ),
+        (
+            "nested NavigationView",
+            AnyView::new(
+                NavigationView::new((NavigationLink::new("Inner", scroll),))
+                    .presentation(NavigationPresentation::Sidebar)
+                    .sidebar_style(NavigationSidebarStyle::Floating)
+                    .sidebar_width(80.),
+            ),
+        ),
+    ];
+    for (name, page) in cases {
+        let p = navigation_pipeline(page);
+        assert_eq!(
+            scroll_bounds(&p),
+            Rect::from_xywh(0., 0., 400., 300.),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn geometry_changing_wrappers_treat_scrolling_pages_as_fixed_content() {
+    let scroll = || {
+        ScrollView::new(Rectangle::new())
+            .vertical()
+            .content_size(0., 1000.)
+    };
+    let cases: Vec<(&str, AnyView, Rect)> = vec![
+        (
+            "fixed height",
+            AnyView::new(scroll().frame_height(100.)),
+            Rect::from_xywh(106., 28., 274., 100.),
+        ),
+        (
+            "aspect ratio",
+            AnyView::new(scroll().aspect_ratio(2.0, ContentMode::Fit)),
+            Rect::from_xywh(106., 84.5, 274., 137.),
+        ),
+        (
+            "size constraints",
+            AnyView::new(scroll().size_constraints(0., 0., 200., 100.)),
+            SAFE_PAGE,
+        ),
+        (
+            "offset",
+            AnyView::new(scroll().offset(5., 7.)),
+            Rect::from_xywh(111., 35., 274., 250.),
+        ),
+        (
+            "transform",
+            AnyView::new(scroll().scale_effect(0.5)),
+            SAFE_PAGE,
+        ),
+    ];
+    for (name, page, expected) in cases {
+        let p = navigation_pipeline(page);
+        assert_eq!(scroll_bounds(&p), expected, "{name}");
+    }
+}
+
+#[test]
+fn table_pages_are_fixed_content_inside_the_safe_area() {
+    let table = Table::new(
+        State::new(vec![String::from("Row")]),
+        |row: &String| row.clone(),
+        vec![TableColumn::text("Name", |row: &String| row.clone())],
+    );
+    let p = navigation_pipeline(AnyView::new(table));
+    let table = bounds_of(&p, "TableRenderObject<").expect("the table");
+    assert_eq!(table, SAFE_PAGE);
+}
+
 #[test]
 fn header_controls_receive_hits_before_scrolled_content_beneath_them() {
     use scarlet_ui_core::MouseButton;
@@ -313,8 +520,8 @@ fn live_header_extensions_relayout_in_both_presentations_preserving_scrolled_con
         NavigationPresentation::Sidebar,
         NavigationPresentation::BottomBar,
     ] {
-        let expanded = State::new(scarlet_ui_core::state::generate_state_id(), false);
-        let clicks = State::new(scarlet_ui_core::state::generate_state_id(), 0);
+        let expanded = State::new(false);
+        let clicks = State::new(0);
         let header = LiveNavigationHeader {
             expanded: expanded.clone(),
             clicks: clicks.clone(),

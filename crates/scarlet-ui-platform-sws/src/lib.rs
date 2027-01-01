@@ -32,7 +32,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use scarlet_ui_core::ApplicationWaker;
 use scarlet_ui_core::buffer::Buffer;
 use scarlet_ui_core::color::Color;
-use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::element::{TextInputElementState, WindowSizeLimits};
 use scarlet_ui_core::error::{Error, Result};
 use scarlet_ui_core::event::{
@@ -44,9 +44,9 @@ use scarlet_ui_core::platform::{
     PlatformBackend, PlatformWindow, PlatformWindowDefaults, WindowCreateRequest, WindowDecoration,
     WindowPlacement,
 };
-use scarlet_ui_core::renderer::{
-    BackendFrame, CompositorBackendKind, PaintBackend, PaintContext, RendererBackendKind,
-};
+use scarlet_ui_core::backend::{BackendFrame, PaintBackend};
+use scarlet_ui_core::platform::{CompositorBackendKind, RendererBackendKind};
+use scarlet_ui_core::drawing::PaintContext;
 pub use scarlet_ui_renderer_sgfx::{
     ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SgfxCanvas, SgfxCanvasDraw,
     SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxFrameLease,
@@ -966,6 +966,142 @@ fn validate_window_decoration(decoration: WindowDecoration) -> Result<()> {
 }
 
 impl SWSPlatformWindow {
+    /// Open a normal window with a connection of its own.
+    pub fn new(app_id: &str, title: &str, size: Size) -> Result<Self> {
+        Self::create_with_type_and_menu_and_policies(
+            app_id,
+            title,
+            size,
+            sws_protocol::window_types::NORMAL,
+            "",
+            true,
+            true,
+            true,
+            WindowPlacement::Default,
+        )
+    }
+
+    /// Open a popup at a position relative to this window, and return its surface.
+    /// It moves and rises with the window.
+    pub fn create_popup(&mut self, position: Point, size: Size) -> Result<u32> {
+        if let Some(output) = self.output_id {
+            self.conn
+                .output_context(output)
+                .map_err(|_| Error::IoError)?;
+        }
+        let x =
+            self.logical_to_physical_pos((position.x as i32).saturating_add(self.output_origin.0));
+        let y =
+            self.logical_to_physical_pos((position.y as i32).saturating_add(self.output_origin.1));
+
+        // Create and place the popup in one request.  This avoids exposing the
+        // compositor's fallback position for one frame before move_window is
+        // processed.
+        let popup_surface_id = self
+            .conn
+            .create_surface_with_type_and_policies_with_placement(
+                "org.scarlet-os.popup",
+                "Popup",
+                "",
+                self.logical_to_physical_len(size.width.max(1.0) as u32),
+                self.logical_to_physical_len(size.height.max(1.0) as u32),
+                sws_protocol::window_types::ALWAYS_ON_TOP,
+                true,
+                true,
+                false,
+                sws_protocol::WindowPlacement::Absolute { x, y },
+            )
+            .map_err(|_| scarlet_ui_core::error::Error::SurfaceCreationFailed)?;
+
+        self.conn
+            .set_window_parent(popup_surface_id, Some(self.surface_id))
+            .map_err(|_| scarlet_ui_core::error::Error::IoError)?;
+        self.conn
+            .set_window_transient_flags(
+                popup_surface_id,
+                sws::TransientFlags::FOLLOW_PARENT_MOVE | sws::TransientFlags::RAISE_WITH_PARENT,
+            )
+            .map_err(|_| scarlet_ui_core::error::Error::IoError)?;
+
+        Ok(popup_surface_id)
+    }
+
+    /// Close a popup that [`Self::create_popup`] returned.
+    pub fn destroy_popup(&mut self, surface_id: u32) -> Result<()> {
+        self.conn
+            .destroy_surface(surface_id)
+            .map_err(|_| scarlet_ui_core::error::Error::IoError)
+    }
+
+    /// Tell the window manager which part of the screen normal windows can use.
+    pub fn set_workarea(&mut self, x: i32, y: i32, width: u32, height: u32) -> Result<()> {
+        if let Some(output) = self.output_id {
+            return self
+                .conn
+                .set_output_workarea(
+                    output,
+                    self.logical_to_physical_pos(x),
+                    self.logical_to_physical_pos(y),
+                    self.logical_to_physical_len(width),
+                    self.logical_to_physical_len(height),
+                )
+                .map_err(|_| scarlet_ui_core::error::Error::IoError);
+        }
+        self.conn
+            .set_workarea(
+                self.logical_to_physical_pos(x.saturating_add(self.output_origin.0)),
+                self.logical_to_physical_pos(y.saturating_add(self.output_origin.1)),
+                self.logical_to_physical_len(width),
+                self.logical_to_physical_len(height),
+            )
+            .map_err(|_| scarlet_ui_core::error::Error::IoError)
+    }
+
+    /// Open another window of a type such as a taskbar, on the same connection.
+    pub fn create_window_with_type(
+        &mut self,
+        app_id: &str,
+        title: &str,
+        size: Size,
+        window_type: u32,
+    ) -> Result<Self>
+    where
+        Self: Sized,
+    {
+        if let Some(output) = self.output_id {
+            self.conn
+                .output_context(output)
+                .map_err(|_| Error::IoError)?;
+        }
+        let mut window = Self::create_with_connection_and_policies(
+            self.conn.clone(),
+            app_id,
+            title,
+            size,
+            WindowSizeLimits {
+                resizable: true,
+                ..WindowSizeLimits::default()
+            },
+            window_type,
+            "",
+            true,
+            window_type == sws_protocol::window_types::NORMAL,
+            true,
+            WindowPlacement::Default,
+            EdgeInsets::ZERO,
+        )?;
+        window.output_id = self.output_id;
+        window.output_origin = self.output_origin;
+        Ok(window)
+    }
+
+    /// Change the type of a surface of this connection.
+    pub fn set_window_type(&mut self, surface_id: u32, window_type: u32) -> Result<()> {
+        self.conn
+            .set_window_type(surface_id, window_type)
+            .map_err(|_| scarlet_ui_core::error::Error::IoError)
+    }
+
     fn sanitize_scale(scale_milli: u32) -> u32 {
         scale_milli.max(1)
     }
@@ -1940,19 +2076,6 @@ impl PlatformWindow for SWSPlatformWindow {
         file_dialog::begin(options)
     }
 
-    fn new(app_id: &str, title: &str, size: Size) -> Result<Self> {
-        Self::create_with_type_and_menu_and_policies(
-            app_id,
-            title,
-            size,
-            sws_protocol::window_types::NORMAL,
-            "",
-            true,
-            true,
-            true,
-            WindowPlacement::Default,
-        )
-    }
 
     fn poll_event(&mut self) -> Option<Event> {
         if !self.quit_queued
@@ -2403,114 +2526,9 @@ impl PlatformWindow for SWSPlatformWindow {
             .map_err(|_| scarlet_ui_core::error::Error::IoError)
     }
 
-    fn create_popup(&mut self, position: Point, size: Size) -> Result<u32> {
-        if let Some(output) = self.output_id {
-            self.conn
-                .output_context(output)
-                .map_err(|_| Error::IoError)?;
-        }
-        let x =
-            self.logical_to_physical_pos((position.x as i32).saturating_add(self.output_origin.0));
-        let y =
-            self.logical_to_physical_pos((position.y as i32).saturating_add(self.output_origin.1));
 
-        // Create and place the popup in one request.  This avoids exposing the
-        // compositor's fallback position for one frame before move_window is
-        // processed.
-        let popup_surface_id = self
-            .conn
-            .create_surface_with_type_and_policies_with_placement(
-                "org.scarlet-os.popup",
-                "Popup",
-                "",
-                self.logical_to_physical_len(size.width.max(1.0) as u32),
-                self.logical_to_physical_len(size.height.max(1.0) as u32),
-                sws_protocol::window_types::ALWAYS_ON_TOP,
-                true,
-                true,
-                false,
-                sws_protocol::WindowPlacement::Absolute { x, y },
-            )
-            .map_err(|_| scarlet_ui_core::error::Error::SurfaceCreationFailed)?;
 
-        self.conn
-            .set_window_parent(popup_surface_id, Some(self.surface_id))
-            .map_err(|_| scarlet_ui_core::error::Error::IoError)?;
-        self.conn
-            .set_window_transient_flags(
-                popup_surface_id,
-                sws::TransientFlags::FOLLOW_PARENT_MOVE | sws::TransientFlags::RAISE_WITH_PARENT,
-            )
-            .map_err(|_| scarlet_ui_core::error::Error::IoError)?;
 
-        Ok(popup_surface_id)
-    }
-
-    fn destroy_popup(&mut self, surface_id: u32) -> Result<()> {
-        self.conn
-            .destroy_surface(surface_id)
-            .map_err(|_| scarlet_ui_core::error::Error::IoError)
-    }
-
-    fn set_workarea(&mut self, x: i32, y: i32, width: u32, height: u32) -> Result<()> {
-        if let Some(output) = self.output_id {
-            return self
-                .conn
-                .set_output_workarea(
-                    output,
-                    self.logical_to_physical_pos(x),
-                    self.logical_to_physical_pos(y),
-                    self.logical_to_physical_len(width),
-                    self.logical_to_physical_len(height),
-                )
-                .map_err(|_| scarlet_ui_core::error::Error::IoError);
-        }
-        self.conn
-            .set_workarea(
-                self.logical_to_physical_pos(x.saturating_add(self.output_origin.0)),
-                self.logical_to_physical_pos(y.saturating_add(self.output_origin.1)),
-                self.logical_to_physical_len(width),
-                self.logical_to_physical_len(height),
-            )
-            .map_err(|_| scarlet_ui_core::error::Error::IoError)
-    }
-
-    fn create_window_with_type(
-        &mut self,
-        app_id: &str,
-        title: &str,
-        size: Size,
-        window_type: u32,
-    ) -> Result<Self>
-    where
-        Self: Sized,
-    {
-        if let Some(output) = self.output_id {
-            self.conn
-                .output_context(output)
-                .map_err(|_| Error::IoError)?;
-        }
-        let mut window = Self::create_with_connection_and_policies(
-            self.conn.clone(),
-            app_id,
-            title,
-            size,
-            WindowSizeLimits {
-                resizable: true,
-                ..WindowSizeLimits::default()
-            },
-            window_type,
-            "",
-            true,
-            window_type == sws_protocol::window_types::NORMAL,
-            true,
-            WindowPlacement::Default,
-            EdgeInsets::ZERO,
-        )?;
-        window.output_id = self.output_id;
-        window.output_origin = self.output_origin;
-        Ok(window)
-    }
 
     fn move_window(&mut self, x: i32, y: i32) -> Result<()> {
         self.conn
@@ -2522,11 +2540,6 @@ impl PlatformWindow for SWSPlatformWindow {
             .map_err(|_| scarlet_ui_core::error::Error::IoError)
     }
 
-    fn set_window_type(&mut self, surface_id: u32, window_type: u32) -> Result<()> {
-        self.conn
-            .set_window_type(surface_id, window_type)
-            .map_err(|_| scarlet_ui_core::error::Error::IoError)
-    }
 
     fn get_screen_size(&mut self) -> Result<(u32, u32)> {
         if let Some(output) = self.output_id {
@@ -2886,20 +2899,20 @@ impl SWSPlatformWindow {
                 }
             }
             SwsEvent::GamepadInput { surface_id, state } if surface_id == self.surface_id => {
-                self.push_event(Event::Gamepad(scarlet_ui_core::event::GamepadEvent {
-                    device_id: state.device_id,
-                    time_ns: state.time_ns,
-                    buttons: state.buttons,
-                    left_x: state.left_x,
-                    left_y: state.left_y,
-                    right_x: state.right_x,
-                    right_y: state.right_y,
-                    left_trigger: state.left_trigger,
-                    right_trigger: state.right_trigger,
-                    hat_x: state.hat_x,
-                    hat_y: state.hat_y,
-                    reset: state.flags & sws_protocol::gamepad::RESET != 0,
-                }));
+                self.push_event(Event::Gamepad(scarlet_ui_core::event::GamepadEvent::new(
+                    state.device_id,
+                    state.time_ns,
+                    state.buttons,
+                    state.left_x,
+                    state.left_y,
+                    state.right_x,
+                    state.right_y,
+                    state.left_trigger,
+                    state.right_trigger,
+                    state.hat_x,
+                    state.hat_y,
+                    state.flags & sws_protocol::gamepad::RESET != 0,
+                )));
             }
             SwsEvent::TouchFrame { surface_id, frame } if surface_id == self.surface_id => {
                 if frame
@@ -2913,29 +2926,29 @@ impl SWSPlatformWindow {
                 let changes = frame
                     .changes
                     .into_iter()
-                    .map(|change| TouchChange {
-                        seat_id: frame.seat_id,
-                        serial: frame.serial,
-                        time_ns: frame.time_ns,
-                        id: change.id,
-                        phase: match change.phase {
+                    .map(|change| TouchChange::new(
+                        frame.seat_id,
+                        frame.serial,
+                        frame.time_ns,
+                        change.id,
+                        match change.phase {
                             sws_protocol::touch::Phase::Down => TouchPhase::Down,
                             sws_protocol::touch::Phase::Move => TouchPhase::Move,
                             sws_protocol::touch::Phase::Up => TouchPhase::Up,
                             sws_protocol::touch::Phase::Cancel => TouchPhase::Cancel,
                         },
-                        x: self.physical_to_logical_pos(change.x),
-                        y: self.physical_to_logical_pos(change.y),
-                        pressure: change.pressure,
-                        touch_major: change.touch_major,
-                    })
+                        self.physical_to_logical_pos(change.x),
+                        self.physical_to_logical_pos(change.y),
+                        change.pressure,
+                        change.touch_major,
+                    ))
                     .collect();
-                self.push_event(Event::TouchFrame(TouchFrame {
-                    seat_id: frame.seat_id,
-                    serial: frame.serial,
-                    time_ns: frame.time_ns,
+                self.push_event(Event::TouchFrame(TouchFrame::new(
+                    frame.seat_id,
+                    frame.serial,
+                    frame.time_ns,
                     changes,
-                }));
+                )));
             }
             // Output-aware servers follow with the authoritative logical
             // configure; decoding this legacy extent would round it twice.

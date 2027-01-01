@@ -14,14 +14,14 @@ use crate::ui::Orbit;
 use scarlet_ui::{
     application::ApplicationRunner,
     buffer::Buffer,
-    compositor::DamageRect,
+    platform::DamageRect,
     event::{KeyCode, KeyModifiers, ScrollSource, WheelPhase},
     platform::{PlatformBackend, PlatformWindow, WindowCreateRequest},
     prelude::*,
-    renderer::{BackendFrame, PaintBackend, PaintContext},
+    backend::{BackendFrame, PaintBackend}, drawing::PaintContext,
 };
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
-use sgfx::ir::TextureFormat;
+use sgfx_core::ir::TextureFormat;
 use sgfx_backend_wgpu::{Context, Device, Resources};
 use std::{
     any::Any,
@@ -161,9 +161,6 @@ struct Screen {
 type Done = scarlet_ui::Result<()>;
 
 impl PlatformWindow for Screen {
-    fn new(_: &str, _: &str, _: Size) -> scarlet_ui::Result<Self> {
-        unreachable!()
-    }
     fn poll_event(&mut self) -> Option<Event> {
         let event = self.studio.events.borrow_mut().pop_front();
         if let Some(Event::Resize { width, height }) = &event {
@@ -189,56 +186,11 @@ impl PlatformWindow for Screen {
     fn close(&mut self) -> Done {
         Ok(())
     }
-    fn minimize(&mut self) -> Done {
-        Ok(())
-    }
-    fn maximize(&mut self) -> Done {
-        Ok(())
-    }
-    fn set_fullscreen(&mut self, _: bool) -> Done {
-        Ok(())
-    }
-    fn restore(&mut self) -> Done {
-        Ok(())
-    }
-    fn request_move(&mut self) -> Done {
-        Ok(())
-    }
-    fn create_popup(&mut self, _: Point, _: Size) -> scarlet_ui::Result<u32> {
-        Ok(1)
-    }
-    fn destroy_popup(&mut self, _: u32) -> Done {
-        Ok(())
-    }
-    fn set_workarea(&mut self, _: i32, _: i32, _: u32, _: u32) -> Done {
-        Ok(())
-    }
-    fn create_window_with_type(&mut self, _: &str, _: &str, _: Size, _: u32) -> scarlet_ui::Result<Self> {
-        unreachable!()
-    }
-    fn move_window(&mut self, _: i32, _: i32) -> Done {
-        Ok(())
-    }
-    fn set_window_type(&mut self, _: u32, _: u32) -> Done {
-        Ok(())
-    }
-    fn get_screen_size(&mut self) -> scarlet_ui::Result<(u32, u32)> {
-        Ok((1920, 1200))
-    }
     fn surface_id(&self) -> u32 {
         1
     }
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-    fn set_resizable(&mut self, _: bool) -> Done {
-        Ok(())
-    }
-    fn set_opaque(&mut self, _: bool) -> Done {
-        Ok(())
-    }
-    fn set_menu_titles(&mut self, _: &str) -> Done {
-        Ok(())
     }
 }
 

@@ -3,7 +3,6 @@
 //! RenderElement represents leaf nodes in the element tree that directly
 //! render content (text, rectangles, images, etc.).
 
-#![allow(deprecated)]
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
@@ -195,7 +194,7 @@ pub enum ScrollOffsetUpdate {
 ///
 /// RenderObjects are responsible for:
 /// - Computing layout within constraints
-/// - Rendering to a buffer
+/// - Painting
 /// - Hit testing
 pub trait RenderObject: Any {
     fn has_visual_animation(&self) -> bool {
@@ -222,8 +221,8 @@ pub trait RenderObject: Any {
     /// Whether a layout gives this object a size, the children their positions,
     /// and changes nothing else: neither what the children are nor how paint or
     /// input treat this object. It then also has nothing to do after a layout
-    /// or before paint, such as [`Self::flush_layout_notifications`],
-    /// [`Self::prepare_paint`] or [`Self::render`].
+    /// or before paint, such as [`Self::flush_layout_notifications`] or
+    /// [`Self::prepare_paint`].
     #[doc(hidden)]
     fn has_plain_layout(&self) -> bool {
         false
@@ -384,25 +383,18 @@ pub trait RenderObject: Any {
     /// resources when their data and final layout size are unchanged.
     fn prepare_paint(&mut self) {}
 
-    /// Render to buffer.
+    /// Draw this object, without its children.
     ///
-    /// For leaf nodes, this renders content to the buffer.
+    /// `origin` is where it begins in the coordinates of `ctx`. Draw relative to
+    /// it. It is not the place in the window: what an object draws is recorded
+    /// on its own and moved into place later. To learn where a view is, use
+    /// [`anchor_preference`](crate::ViewExt::anchor_preference). It tells the
+    /// place in the view that reads it, so read it around the whole content for
+    /// the place in the window.
     ///
-    /// Legacy buffer rendering is kept during the PaintCommand migration. New
-    /// render objects should implement [`RenderObject::paint`] instead.
-    #[deprecated(
-        since = "0.1.0",
-        note = "legacy buffer rendering path; implement RenderObject::paint() and emit PaintCommand instead"
-    )]
-    fn render(&mut self);
-
-    /// Emit paint commands instead of rendering to a local buffer.
-    ///
-    /// `origin` is this element's absolute position in the window.
-    /// Return `true` if commands were emitted (skips the legacy render/buffer path).
-    /// Default `false` keeps the old path.
-    fn paint<'a>(&'a self, _ctx: &mut PaintContext<'a>, _origin: Point) -> bool {
-        false
+    /// The default draws nothing. What is recorded is kept, so this runs only
+    /// when the object was marked as changed.
+    fn paint<'a>(&'a self, _ctx: &mut PaintContext<'a>, _origin: Point) {
     }
 
     /// Return whether this render object emits renderer-specific paint extensions.
@@ -427,28 +419,12 @@ pub trait RenderObject: Any {
         false
     }
 
-    /// Return true when this render object must refresh its legacy buffer
-    /// before its PaintCommand implementation can draw correctly.
-    fn requires_buffer_render_for_paint(&self) -> bool {
-        false
-    }
-
     /// Emit overlay paint commands after this render object's children.
     ///
     /// Container render objects use this for chrome that must appear above
     /// child content, such as scroll indicators. The overlay is emitted while
-    /// the element's clip is still active.
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx` - Paint command context receiving overlay commands.
-    /// * `origin` - Absolute position of this element in the window.
-    ///
-    /// # Returns
-    ///
-    /// `true` if commands were emitted.
-    fn paint_overlay(&self, _ctx: &mut PaintContext<'_>, _origin: Point) -> bool {
-        false
+    /// the element's clip is still active. `origin` is as for [`Self::paint`].
+    fn paint_overlay(&self, _ctx: &mut PaintContext<'_>, _origin: Point) {
     }
 
     /// Emit retained overlay primitives after this render object's children.
@@ -488,38 +464,6 @@ pub trait RenderObject: Any {
     fn repaint_boundary_cache_nested_boundaries(&self) -> bool {
         true
     }
-
-    /// Get the buffer (for compositing).
-    ///
-    /// Returns the buffer if this RenderObject has rendered content.
-    /// Returns None for container nodes.
-    ///
-    /// Legacy buffer compositing is kept during the PaintCommand migration.
-    /// Pixel-producing views such as Canvas should emit `PaintCommand::DrawBuffer`
-    /// from [`RenderObject::paint`] with `PaintContext::draw_buffer_ref` instead.
-    #[deprecated(
-        since = "0.1.0",
-        note = "legacy buffer compositing path; emit PaintCommand from RenderObject::paint() instead"
-    )]
-    fn get_buffer(&self) -> Option<&crate::buffer::Buffer> {
-        None
-    }
-
-    /// Local position of the legacy buffer's top-left pixel.
-    ///
-    /// Renderers with paint outside layout bounds can allocate a larger buffer,
-    /// paint at the inverse of this offset, and preserve negative coordinates
-    /// during composition. This offset never changes layout or event coordinates.
-    fn buffer_origin(&self) -> Point {
-        Point::ZERO
-    }
-
-    /// Clear any cached buffers owned by this RenderObject.
-    #[deprecated(
-        since = "0.1.0",
-        note = "legacy buffer cache hook; prefer stateless PaintCommand emission from RenderObject::paint()"
-    )]
-    fn clear_buffer(&mut self) {}
 
     /// Hit test - check if a point is within this RenderObject
     fn hit_test(&self, point: Point) -> bool {
@@ -721,7 +665,7 @@ pub trait RenderObject: Any {
     ///     size: Size,
     /// }
     ///
-    /// impl ElementRenderObject for StepsObject {
+    /// impl RenderObject for StepsObject {
     ///     fn accepts_focus(&self) -> bool {
     ///         true
     ///     }
@@ -750,7 +694,6 @@ pub trait RenderObject: Any {
     /// #   fn size(&self) -> Size {
     /// #       self.size
     /// #   }
-    /// #   fn render(&mut self) {}
     /// #   fn as_any(&self) -> &dyn std::any::Any {
     /// #       self
     /// #   }
@@ -914,7 +857,7 @@ pub trait RenderObject: Any {
     /// [`ScrollOffsetUpdate::NeedsComposite`] when retained layers only need
     /// recomposition. The default implementation does nothing and returns
     /// [`ScrollOffsetUpdate::None`], leaving the layout/paint decision to
-    /// [`crate::element::ElementRenderObject::update_needs_layout`].
+    /// [`crate::element::RenderObject::update_needs_layout`].
     fn apply_scroll_offset(&mut self, _children: &mut [Box<dyn Element>]) -> ScrollOffsetUpdate {
         ScrollOffsetUpdate::None
     }
@@ -1825,6 +1768,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
     }
 }
 
+impl<V: View + Clone, R: RenderObject> crate::element::Sealed for RenderElement<V, R> {}
+
 impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     fn environment(&self) -> Option<&crate::environment::Values> {
         Some(&self.environment)
@@ -2621,32 +2566,6 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             y: point.y - self.position.y,
         };
         self.render_object.hit_test(local_point)
-    }
-
-    fn render(&mut self) {
-        // Render this element first
-        let scope = self.environment.enter();
-        self.render_object.render();
-        drop(scope);
-
-        // Render children
-        for child in &mut self.children {
-            child.render();
-        }
-
-        // TODO: Composite child buffers into parent buffer if parent has a buffer
-        // This is currently handled by specialized Elements like WindowRenderElement
-    }
-
-    fn get_buffer(&self) -> Option<&crate::buffer::Buffer> {
-        self.render_object.get_buffer()
-    }
-
-    fn clear_buffers(&mut self) {
-        self.render_object.clear_buffer();
-        for child in self.children.iter_mut() {
-            child.clear_buffers();
-        }
     }
 
     fn render_object(&self) -> Option<&dyn RenderObject> {
@@ -4435,7 +4354,7 @@ mod control_state_tests {
         Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase,
         TouchGesture,
     };
-    use crate::state::{State, generate_state_id};
+    use crate::state::State;
     use crate::views::{Button, ButtonRenderObject, Select, SelectRenderObject, TextField};
     use alloc::{rc::Rc, string::String, vec};
     use core::cell::Cell;
@@ -4584,7 +4503,7 @@ mod control_state_tests {
 
     #[test]
     fn select_focus_is_separate_from_expansion_and_keyboard_repeat_does_not_commit() {
-        let selected = State::new(generate_state_id(), 0);
+        let selected = State::new(0);
         let select = Select::new(
             vec![String::from("One"), String::from("Two")],
             selected.clone(),
@@ -4622,7 +4541,7 @@ mod control_state_tests {
 
     #[test]
     fn select_menu_pointer_hover_and_selection_use_overlay_bounds() {
-        let selected = State::new(generate_state_id(), 0);
+        let selected = State::new(0);
         let changes = Rc::new(Cell::new(0));
         let captured = changes.clone();
         let select = Select::new(
@@ -4709,7 +4628,7 @@ mod control_state_tests {
     fn select_pointer_cancel_and_disabled_capture_cannot_open_menu() {
         let select = Select::new(
             vec![String::from("One")],
-            State::new(generate_state_id(), 0),
+            State::new(0),
         );
         let mut element = select.create_element();
         send(element.as_mut(), mouse(true));
@@ -4744,7 +4663,7 @@ mod control_state_tests {
 
     #[test]
     fn disabled_select_and_text_field_reject_focus_and_input() {
-        let selected = State::new(generate_state_id(), 0);
+        let selected = State::new(0);
         let select = Select::new(
             vec![String::from("One"), String::from("Two")],
             selected.clone(),
@@ -4756,7 +4675,7 @@ mod control_state_tests {
         assert!(!send(element.as_mut(), mouse(false)));
         assert!(!send(element.as_mut(), key(KeyCode::Down, true)));
         assert!(!select.expanded().get());
-        let text = State::new(generate_state_id(), String::from("Original"));
+        let text = State::new(String::from("Original"));
         let field = TextField::new(text.clone());
         let mut element = field.create_element();
         send(element.as_mut(), Event::Focus(FocusEvent::Gained));
@@ -4810,7 +4729,7 @@ mod viewport_tests {
             self
         }
     }
-    impl ElementRenderObject for BodyRender {
+    impl RenderObject for BodyRender {
         fn layout(&mut self, _: LayoutConstraints) -> Size {
             self.view.layouts.fetch_add(1, Ordering::Relaxed);
             Size::new(300.0, 3000.0)
@@ -4818,7 +4737,6 @@ mod viewport_tests {
         fn size(&self) -> Size {
             Size::new(300.0, 3000.0)
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn Any {
             self
         }
@@ -4836,7 +4754,7 @@ mod viewport_tests {
             self.view.visible.lock().unwrap().push(viewport);
             true
         }
-        fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+        fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
             let viewport = self.viewport.unwrap();
             let color = if viewport.origin.y < 100.0 {
                 Color::rgb(20, 200, 40)
@@ -4852,7 +4770,6 @@ mod viewport_tests {
                 ),
                 color,
             );
-            true
         }
     }
     #[test]
@@ -4899,7 +4816,7 @@ mod viewport_tests {
     fn bound_vertical_reveal_moves_retained_content_without_relayout() {
         let visible = Arc::new(Mutex::new(Vec::new()));
         let layouts = Arc::new(AtomicUsize::new(0));
-        let range = crate::state::State::new(crate::state::generate_state_id(), None);
+        let range = crate::state::State::new(None);
         let body = Body {
             visible: visible.clone(),
             layouts: layouts.clone(),

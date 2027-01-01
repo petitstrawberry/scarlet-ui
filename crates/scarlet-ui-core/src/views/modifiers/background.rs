@@ -5,7 +5,7 @@
 use crate::animation::{Animated, Animation, current_transaction};
 use crate::color::{AdaptiveColor, Color};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderElement, RenderObject, UpdateResult};
 use crate::event::{Event, MouseEvent, Phase};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -87,6 +87,10 @@ impl<V: View + Clone> View for Background<V> {
             })
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -140,7 +144,7 @@ impl BackgroundRenderObject {
     }
 }
 
-impl ElementRenderObject for BackgroundRenderObject {
+impl RenderObject for BackgroundRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -241,13 +245,8 @@ impl ElementRenderObject for BackgroundRenderObject {
         self
     }
 
-    fn render(&mut self) {
-        // Modifier doesn't directly render - child handles its own rendering
-    }
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         ctx.fill_rect(Rect::new(origin, self.size), self.current_color());
-        true
     }
 }
 
@@ -255,7 +254,7 @@ impl ElementRenderObject for BackgroundRenderObject {
 mod tests {
     use super::*;
     use crate::pipeline::RenderingPipeline;
-    use crate::state::{State, StateId};
+    use crate::state::State;
     use crate::view::ViewExt;
     use crate::views::{GridView, Spacer, Window};
     use alloc::rc::Rc;
@@ -352,8 +351,8 @@ mod tests {
         let builds = Rc::new(Cell::new(0));
         let count = builds.clone();
         let grid = GridView::new(
-            State::new(StateId::new(8901), (0..200).collect::<alloc::vec::Vec<_>>()),
-            State::new(StateId::new(8902), None),
+            State::new((0..200).collect::<alloc::vec::Vec<_>>()),
+            State::new(None),
             4,
             60.0,
             move |_, _: i32, _| {

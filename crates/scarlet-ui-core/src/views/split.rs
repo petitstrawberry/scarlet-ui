@@ -4,7 +4,7 @@
 //! a normal child View subtree.
 
 use crate::color::{AdaptiveColor, Color, SystemColor};
-use crate::element::{ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use crate::element::{ChildViews, Element, RenderObject, LayoutConstraints, RenderElement};
 use crate::event::{
     Event, GesturePhase, MouseButton, MouseEvent, Phase, TouchDragAxis, TouchGesture, TouchPhase,
 };
@@ -577,7 +577,7 @@ impl<A: View, B: View> SplitViewRenderObject<A, B> {
     }
 }
 
-impl<A: View + Clone + 'static, B: View + Clone + 'static> ElementRenderObject
+impl<A: View + Clone + 'static, B: View + Clone + 'static> RenderObject
     for SplitViewRenderObject<A, B>
 {
     fn takes_layout_values(&self) -> bool {
@@ -858,7 +858,7 @@ impl<A: View + Clone + 'static, B: View + Clone + 'static> ElementRenderObject
         }
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let rect = Rect::from_xywh(
             origin.x + self.divider_rect.origin.x,
             origin.y + self.divider_rect.origin.y,
@@ -871,7 +871,6 @@ impl<A: View + Clone + 'static, B: View + Clone + 'static> ElementRenderObject
             self.divider_color
         };
         ctx.fill_rect(rect, color);
-        true
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -880,10 +879,6 @@ impl<A: View + Clone + 'static, B: View + Clone + 'static> ElementRenderObject
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // PaintCommand path handles divider drawing.
     }
 }
 

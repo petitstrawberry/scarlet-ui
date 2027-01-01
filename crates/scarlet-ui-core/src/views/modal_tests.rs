@@ -5,7 +5,6 @@ use crate::color::SystemColor;
 use crate::event::{FocusEvent, KeyModifiers, WindowEvent};
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
-use crate::state::generate_state_id;
 use crate::views::{
     GlassMaterial, Rectangle, ScrollView, Select, SliderRenderObject, Spacer, SurfaceStyle,
     TextField, ToggleRenderObject, Window,
@@ -20,7 +19,7 @@ const WIDTH: usize = 420;
 const HEIGHT: usize = 320;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 struct Host {
@@ -1228,7 +1227,7 @@ fn the_thumbs_of_controls_stand_out_in_the_dark() {
         .with_color_scheme(ColorScheme::Dark)
         .enter();
     let card = ColorPalette::current().surface();
-    let controls: [(&str, Box<dyn crate::element::ElementRenderObject>); 4] = [
+    let controls: [(&str, Box<dyn crate::element::RenderObject>); 4] = [
         ("off", Box::new(ToggleRenderObject::new(false))),
         ("on", Box::new(ToggleRenderObject::new(true))),
         (

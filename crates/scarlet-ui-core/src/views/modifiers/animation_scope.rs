@@ -1,9 +1,7 @@
 //! Value-triggered animation policy for updates to a child subtree.
 
 use crate::animation::{Animation, Transaction};
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -49,6 +47,10 @@ impl<V: View + Clone, K: Clone + PartialEq + 'static> View for AnimationScope<V,
         ))
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -81,7 +83,7 @@ impl<K: Clone + PartialEq + 'static> AnimationScopeRenderObject<K> {
     }
 }
 
-impl<K: Clone + PartialEq + 'static> ElementRenderObject for AnimationScopeRenderObject<K> {
+impl<K: Clone + PartialEq + 'static> RenderObject for AnimationScopeRenderObject<K> {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -139,8 +141,6 @@ impl<K: Clone + PartialEq + 'static> ElementRenderObject for AnimationScopeRende
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -154,7 +154,7 @@ impl<K: Clone + PartialEq + 'static> ElementRenderObject for AnimationScopeRende
 mod tests {
     use super::*;
     use crate::animation::{with_animation, with_transaction};
-    use crate::state::{State, StateId};
+    use crate::state::State;
     use crate::view::{ViewExt, ViewKey};
     use crate::views::{Frame, FrameRenderObject, Spacer};
     use core::time::Duration;
@@ -312,7 +312,7 @@ mod tests {
         }
 
         let scope = AnimationScope::new(
-            ListeningView(State::new(StateId::new(8910), false)),
+            ListeningView(State::new(false)),
             Some(Animation::default()),
             0,
         );

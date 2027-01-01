@@ -1,13 +1,14 @@
 //! CPU/GPU comparison of the same stock TabView and showcase backdrop.
 #![cfg(not(target_arch = "wasm32"))]
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     NavigationLink, NavigationView,
     element::{Element, LayoutConstraints},
     prelude::*,
-    renderer::{CpuPaintRenderer, PaintContext},
+    backend::CpuPaintRenderer, drawing::PaintContext,
 };
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
-use sgfx::ir::TextureFormat;
+use sgfx_core::ir::TextureFormat;
 use sgfx_backend_wgpu::{Context, Device};
 use std::{
     fs,
@@ -56,7 +57,7 @@ fn tab_view(selected: usize, bottom: bool) -> TabView {
         TabItem::new("Editor", || scarlet_ui_core::vstack! {
             Text::new("Region Inspector").font_size(13.0), ProgressView::new(0.52).frame(220.0,18.0),
         }.spacing(10.0).padding(12.0)),
-    ], State::new(scarlet_ui_core::generate_state_id(), selected))
+    ], State::new(selected))
         .tab_bar_placement(if bottom {TabBarPlacement::Bottom} else {TabBarPlacement::Top})
 }
 fn tab(selected: usize, bottom: bool) -> Box<dyn Element> {
@@ -276,7 +277,7 @@ fn stock_tabs_match_cpu_and_gpu_on_the_same_background() {
                     // Follow the compact bar's geometry; the former fixed samples
                     // now intersect selected rounded corners, not material interiors.
                     let bar = paint.commands().iter().find_map(|command| match command {
-                        scarlet_ui_core::renderer::PaintCommand::BackdropFilterRoundedRect { rect, .. } => Some(*rect),
+                        scarlet_ui_core::backend::PaintCommand::BackdropFilterRoundedRect { rect, .. } => Some(*rect),
                         _ => None,
                     }).unwrap();
                     let mut max_delta = 0u8;
@@ -611,7 +612,7 @@ fn frosted_glass_keeps_as_much_color_as_on_the_cpu() {
 #[test]
 fn menu_background_contrast_is_bounded_in_both_render_paths() {
     use scarlet_ui_core::{
-        element::ElementRenderObject,
+        element::RenderObject,
         views::menu::{MenuItemContent, MenuRenderObject},
     };
     let Some(context) = context() else {

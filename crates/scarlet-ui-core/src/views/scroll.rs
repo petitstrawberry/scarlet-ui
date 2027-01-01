@@ -9,9 +9,7 @@ use crate::accessibility::{
     AccessibilityRole, AccessibilityScroll,
 };
 use crate::color::{AdaptiveColor, Color, ColorPalette};
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, ScrollOffsetUpdate};
 use crate::environment::{EnvironmentKey, EnvironmentView};
 use crate::event::{
     Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, TouchChange, TouchPhase,
@@ -809,6 +807,10 @@ impl<V: View + Clone + 'static> View for ScrollView<V> {
         )
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        true
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -1483,7 +1485,7 @@ impl<V: View> ScrollViewRenderObject<V> {
     }
 }
 
-impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V> {
+impl<V: View + Clone + 'static> RenderObject for ScrollViewRenderObject<V> {
     fn accessibility(&self) -> Option<AccessibilityInfo> {
         let max = Point::new(
             if self.axes.allows_x() {
@@ -2083,13 +2085,13 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
             || (momentum_start && !old_scrollbar_active && self.scrollbar_active)
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         let horizontal_scrollable = self.axes.allows_x() && self.max_offset_x() > 0.0;
         let vertical_scrollable = self.axes.allows_y() && self.max_offset_y() > 0.0;
         let show_horizontal = self.should_show_scrollbar(horizontal_scrollable);
         let show_vertical = self.should_show_scrollbar(vertical_scrollable);
         if !show_horizontal && !show_vertical {
-            return false;
+            return;
         }
 
         let color = self.scrollbar_color();
@@ -2101,7 +2103,6 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
         if show_vertical && let Some(rect) = self.vertical_scrollbar_rect(origin, show_horizontal) {
             ctx.fill_rounded_rect(rect, radius, color);
         }
-        true
     }
 
     fn retained_overlay_primitives(
@@ -2197,10 +2198,6 @@ impl<V: View + Clone + 'static> ElementRenderObject for ScrollViewRenderObject<V
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {
-        // Container does not draw; children render inside the clipped viewport.
-    }
 }
 
 fn finite_viewport_axis(min: f32, max: f32) -> f32 {
@@ -2246,7 +2243,7 @@ fn default_scrollbar_opacity() -> f32 {
 mod tests {
     use super::*;
     use crate::event::{ScrollSource, WheelPhase};
-    use crate::state::generate_state_id;
+
     use crate::view::View;
     use crate::views::Text;
 
@@ -2906,7 +2903,7 @@ mod tests {
 
     #[test]
     fn selection_scroll_state_preserves_offset_when_new_item_is_visible() {
-        let selected = State::new(generate_state_id(), Some(4));
+        let selected = State::new(Some(4));
         let view = ScrollView::new(Text::new("content"))
             .vertical()
             .content_size(100.0, 300.0)
@@ -3007,7 +3004,7 @@ mod tests {
         render_object.layout(LayoutConstraints::tight(100.0, 100.0));
 
         let mut ctx = PaintContext::new();
-        assert!(render_object.paint_overlay(&mut ctx, Point::ZERO));
+        render_object.paint_overlay(&mut ctx, Point::ZERO);
         assert_eq!(ctx.commands().len(), 1);
     }
 
@@ -3021,7 +3018,7 @@ mod tests {
         render_object.layout(LayoutConstraints::tight(100.0, 100.0));
 
         let mut ctx = PaintContext::new();
-        assert!(!render_object.paint_overlay(&mut ctx, Point::ZERO));
+        render_object.paint_overlay(&mut ctx, Point::ZERO);
         assert!(ctx.commands().is_empty());
     }
 
@@ -3035,7 +3032,7 @@ mod tests {
         render_object.layout(LayoutConstraints::tight(100.0, 100.0));
 
         let mut ctx = PaintContext::new();
-        assert!(!render_object.paint_overlay(&mut ctx, Point::ZERO));
+        render_object.paint_overlay(&mut ctx, Point::ZERO);
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
@@ -3048,7 +3045,7 @@ mod tests {
             }),
             Phase::Target,
         ));
-        assert!(render_object.paint_overlay(&mut ctx, Point::ZERO));
+        render_object.paint_overlay(&mut ctx, Point::ZERO);
 
         assert!(render_object.handle_event(
             &Event::Mouse(MouseEvent::Wheel {
@@ -3062,7 +3059,7 @@ mod tests {
             Phase::Target,
         ));
         let mut ended_ctx = PaintContext::new();
-        assert!(!render_object.paint_overlay(&mut ended_ctx, Point::ZERO));
+        render_object.paint_overlay(&mut ended_ctx, Point::ZERO);
     }
     #[test]
     fn text_input_reveal_preserves_authored_inset_and_leading_scroll_limit() {

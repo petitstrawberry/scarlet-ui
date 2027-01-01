@@ -4,7 +4,7 @@ use scarlet_ui_core::{
     element::{Element, LayoutConstraints},
     event::{Event, MouseButton, MouseEvent, Phase},
     prelude::*,
-    renderer::{CpuPaintRenderer, PaintContext},
+    backend::CpuPaintRenderer, drawing::PaintContext,
 };
 use std::{
     fs,
@@ -53,7 +53,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .iter()
         .enumerate()
     {
-        let selected = State::new(scarlet_ui_core::generate_state_id(), 0usize);
+        let selected = State::new(0usize);
         let tab = TabView::with_selected_index(
             vec![
                 TabItem::new("Overview", Spacer::new),

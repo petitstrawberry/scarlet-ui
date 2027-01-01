@@ -96,6 +96,32 @@ jobs:
       # The destination crate's preview cfg must be enabled to test registration.
       run: cargo test --locked -p scarlet-ui-macros --features preview --doc
 
+  api-lists:
+    name: Public API lists
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2025-12-31
+      CARGO_TARGET_DIR: target/api-lists
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install upstream Rust for rustdoc JSON
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Show the selected compiler
+        run: rustc -vV
+      - name: Install Linux font discovery dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libfontconfig-dev pkg-config
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target/api-lists"
+          key: api-lists
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test public API list tooling
+        run: python3 tools/test_api_lists.py
+      - name: Check public API items
+        run: python3 tools/api-lists.py --check
+
   native:
     name: Native (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

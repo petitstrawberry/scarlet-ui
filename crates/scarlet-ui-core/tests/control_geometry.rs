@@ -1,11 +1,12 @@
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     element::LayoutConstraints,
     prelude::*,
-    renderer::{PaintCommand, PaintContext},
+    backend::PaintCommand, drawing::PaintContext,
 };
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(scarlet_ui_core::generate_state_id(), value)
+    State::new(value)
 }
 
 #[test]

@@ -1,7 +1,8 @@
 //! One bounded, persistent GPU coverage image for an immutable shadow stack.
 //! Black coverage retains straight-alpha sampling semantics (RGB is zero).
+use scarlet_ui_core::backend::RecordedPaint;
 use super::*;
-use scarlet_ui_core::{geometry::Point, renderer::DisplayList};
+use scarlet_ui_core::{geometry::Point, backend::DisplayList};
 
 const MAX_SHADOW_PIXELS: u64 = 16_000_000;
 
@@ -19,7 +20,7 @@ pub(super) struct ShadowCache {
 mod tests {
     use super::*;
     use scarlet_ui_core::geometry::Rect;
-    use sgfx::ir::{Command, CommandBuffer};
+    use sgfx_core::ir::{Command, CommandBuffer};
 
     #[derive(Default)]
     struct Trace {

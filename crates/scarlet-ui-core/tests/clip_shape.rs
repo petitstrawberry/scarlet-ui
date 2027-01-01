@@ -1,7 +1,7 @@
 //! What a shape cuts off is not seen and cannot be hit.
 use scarlet_ui_core::drawing::Outline;
 use scarlet_ui_core::element::ComponentElement;
-use scarlet_ui_core::{event::*, generate_state_id, pipeline::RenderingPipeline, prelude::*};
+use scarlet_ui_core::{event::*, pipeline::RenderingPipeline, prelude::*};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -269,7 +269,7 @@ fn a_shape_follows_its_view() {
             self
         }
     }
-    let state = State::new(generate_state_id(), (Avatar::Round, 40.0));
+    let state = State::new((Avatar::Round, 40.0));
     let clicks = Rc::new(Cell::new(0));
     let mut host = Host::new(Picture(state.clone(), clicks.clone()));
     let check = |host: &mut Host, expected: [bool; 3]| {

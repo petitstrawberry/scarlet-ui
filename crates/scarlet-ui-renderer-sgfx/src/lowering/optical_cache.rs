@@ -312,7 +312,7 @@ impl SgfxPaintEncoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sgfx::ir::{Command, CommandBuffer};
+    use sgfx_core::ir::{Command, CommandBuffer};
 
     #[derive(Default)]
     struct Trace {

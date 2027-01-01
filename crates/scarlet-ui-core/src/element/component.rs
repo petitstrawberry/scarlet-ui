@@ -214,6 +214,8 @@ fn default_component_child<V: View + Clone>(view: &V) -> Box<dyn View> {
     view.clone_view()
 }
 
+impl<V: View + Clone> crate::element::Sealed for ComponentElement<V> {}
+
 impl<V: View + Clone> Element for ComponentElement<V> {
     fn id(&self) -> ElementId {
         self.id

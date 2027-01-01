@@ -10,9 +10,7 @@ use alloc::vec::Vec;
 use core::any::Any;
 use core::cell::Cell;
 
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::Size;
 use crate::os::Mutex;
 use crate::state::{Listenable, State, StateId};
@@ -294,6 +292,10 @@ impl<V: View + Clone> View for WholeRow<V> {
         self.0.listenables()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.0.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -301,7 +303,7 @@ impl<V: View + Clone> View for WholeRow<V> {
 
 struct WholeRowRenderObject(Size);
 
-impl ElementRenderObject for WholeRowRenderObject {
+impl RenderObject for WholeRowRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -328,8 +330,6 @@ impl ElementRenderObject for WholeRowRenderObject {
     fn size(&self) -> Size {
         self.0
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

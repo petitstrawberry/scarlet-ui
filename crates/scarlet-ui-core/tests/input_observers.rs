@@ -1,7 +1,7 @@
 //! `on_pointer_hover` and `on_modifiers_changed`, through the whole pipeline.
 use scarlet_ui_core::file_drop::FileDrag;
 use scarlet_ui_core::views::{Menu, MenuItemContent};
-use scarlet_ui_core::{event::*, generate_state_id, pipeline::RenderingPipeline, prelude::*};
+use scarlet_ui_core::{event::*, pipeline::RenderingPipeline, prelude::*};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -34,7 +34,7 @@ const WIDTH: f32 = 300.0;
 const HEIGHT: f32 = 400.0;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 /// What was told, in order.

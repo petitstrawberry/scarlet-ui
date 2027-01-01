@@ -14,11 +14,10 @@ mod wall;
 
 use scarlet_ui_core::{
     event::{TouchChange, TouchFrame, TouchPhase},
-    generate_state_id,
     graphics::set_default_font,
     pipeline::RenderingPipeline,
     prelude::*,
-    renderer::PresentedFrame,
+    PresentedFrame,
 };
 use std::{
     io::Write,
@@ -43,7 +42,7 @@ fn number(name: &str, usual: u32) -> u32 {
 pub const FRAMES: u32 = 60;
 
 pub fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 /// A window that is only ever drawn into memory.

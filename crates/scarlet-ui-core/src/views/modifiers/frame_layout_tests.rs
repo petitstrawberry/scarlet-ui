@@ -1,9 +1,9 @@
 //! Exercise composed layout, including the local origins inside modifiers.
 use crate::{
     color::Color,
-    element::{Element, ElementRenderObject, LayoutConstraints},
+    element::{Element, LayoutConstraints, RenderObject},
     geometry::{Alignment, Point, Rect, Size},
-    state::{State, generate_state_id},
+    state::State,
     view::{View, ViewExt},
     views::{
         BackgroundRenderObject, Button, Frame, HStack, Rectangle, RectangleRenderObject, Slider,
@@ -14,12 +14,8 @@ use crate::{
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::any::Any;
 
-fn bounds<R: ElementRenderObject + 'static>(root: &dyn Element) -> Vec<Rect> {
-    fn walk<R: ElementRenderObject + 'static>(
-        node: &dyn Element,
-        origin: Point,
-        out: &mut Vec<Rect>,
-    ) {
+fn bounds<R: RenderObject + 'static>(root: &dyn Element) -> Vec<Rect> {
+    fn walk<R: RenderObject + 'static>(node: &dyn Element, origin: Point, out: &mut Vec<Rect>) {
         let origin = Point::new(origin.x + node.position().x, origin.y + node.position().y);
         if node.render_object().is_some_and(|r| r.as_any().is::<R>()) {
             out.push(Rect {
@@ -37,7 +33,7 @@ fn bounds<R: ElementRenderObject + 'static>(root: &dyn Element) -> Vec<Rect> {
 }
 
 fn slider() -> Slider {
-    Slider::new(State::new(generate_state_id(), 0.8))
+    Slider::new(State::new(0.8))
 }
 
 fn assert_centers(root: &mut dyn Element, expected_height: Option<f32>) {

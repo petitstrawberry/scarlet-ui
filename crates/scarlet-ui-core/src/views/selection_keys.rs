@@ -5,13 +5,11 @@ use super::selection::Notify;
 use super::several::Several;
 use super::style;
 use crate::color::ColorPalette;
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
-use crate::state::{InvalidationKind, Listenable, State, generate_state_id};
+use crate::state::{InvalidationKind, Listenable, State};
 use crate::view::{View, ViewExt};
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -85,7 +83,7 @@ impl<V: View + Clone + 'static> SelectionKeys<V> {
         activate: Option<Rc<dyn Fn(usize)>>,
         layout: impl Fn(Size) -> Layout + 'static,
     ) -> Self {
-        let focused = State::new(generate_state_id(), false);
+        let focused = State::new(false);
         Self {
             scroll,
             selected,
@@ -202,6 +200,10 @@ impl<V: View + Clone + 'static> View for SelectionKeys<V> {
         vec![&self.focused]
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.scroll.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -212,7 +214,7 @@ struct SelectionKeysRenderObject {
     viewport: Rc<Cell<Size>>,
 }
 
-impl ElementRenderObject for SelectionKeysRenderObject {
+impl RenderObject for SelectionKeysRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.viewport.set(constraints.constrain(Size::ZERO));
         self.viewport.get()
@@ -244,16 +246,12 @@ impl ElementRenderObject for SelectionKeysRenderObject {
         true
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
-        let focused = self.focused.get();
-        if focused {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
+        if self.focused.get() {
             let bounds = Rect::new(origin, self.viewport.get());
             style::control_focus(ctx, bounds, &ColorPalette::current());
         }
-        focused
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

@@ -17,6 +17,7 @@ pub enum TouchPhase {
 
 /// One contact in a [`TouchFrame`], at a finite place in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TouchChange {
     pub seat_id: u32,
     pub serial: u64,
@@ -58,6 +59,7 @@ impl TouchChange {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TouchFrame {
     pub seat_id: u32,
     pub serial: u64,
@@ -95,6 +97,7 @@ pub enum TouchDragAxis {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum TouchGesture {
     Tap {
         id: u64,

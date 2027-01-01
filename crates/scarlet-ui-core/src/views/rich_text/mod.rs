@@ -11,7 +11,7 @@ pub(crate) use link::LinkRenderObject;
 use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, AccessibilityRole};
 use crate::color::{AdaptiveColor, Color, ColorPalette, ColorScheme, SystemColor};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
@@ -33,13 +33,15 @@ use link::{LinkAction, LinkArea};
 
 /// Which side the lines of a [`RichText`] line up on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextAlignment {
-    /// The left side.
+    /// The side where a line starts: the left one for text that is written from
+    /// left to right.
     #[default]
     Leading,
     /// Every line is centered.
     Center,
-    /// The right side.
+    /// The side where a line ends.
     Trailing,
 }
 
@@ -464,7 +466,7 @@ impl RichTextRenderObject {
     }
 }
 
-impl ElementRenderObject for RichTextRenderObject {
+impl RenderObject for RichTextRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -517,11 +519,9 @@ impl ElementRenderObject for RichTextRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         if self.size.width <= 0.0 || self.size.height <= 0.0 {
-            return true;
+            return;
         }
         let outsets = self.paint_outsets();
         ctx.push_clip(Rect::from_xywh(
@@ -598,7 +598,6 @@ impl ElementRenderObject for RichTextRenderObject {
             }
         }
         ctx.pop_clip();
-        true
     }
 
     /// Slanted letters lean out of their advance, and backgrounds have a rim.

@@ -206,9 +206,9 @@ impl Picture {
         size: Size,
         fit_mode: ImageFit,
         tint: Option<Color>,
-    ) -> bool {
+    ) {
         if size.width <= 0.0 || size.height <= 0.0 {
-            return false;
+            return;
         }
         let (mut target, part) = placement(self.size(), size, fit_mode);
         // Whole pixels for whole pixels, so that nothing is resampled.
@@ -222,13 +222,12 @@ impl Picture {
             part,
             tint: tint.map(|tint| tint.with_opacity(1.0)),
         }) else {
-            return false;
+            return;
         };
         target.origin = Point::new(origin.x + target.left(), origin.y + target.top());
         let source = Rect::from_xywh(0.0, 0.0, buffer.width() as f32, buffer.height() as f32);
         let opacity = tint.map_or(1.0, |tint| tint.a);
         ctx.draw_buffer_rect_shared(target, source, buffer, opacity);
-        true
     }
 }
 

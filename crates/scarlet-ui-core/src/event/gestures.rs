@@ -9,7 +9,7 @@
 
 use super::EventDispatcher;
 use super::drag::{distance, draggable, only_clicks};
-use crate::element::{ElementId, ElementRenderObject, ElementTree, Space};
+use crate::element::{ElementId, RenderObject, ElementTree, Space};
 use crate::event::{
     Event, FocusEvent, GesturePhase, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
     TouchChange, TouchDragAxis, TouchFrame, TouchPhase,
@@ -281,7 +281,7 @@ fn same_kind(a: &GestureSpec, b: &GestureSpec) -> bool {
 }
 
 /// Whether this object asks for drags, and for nothing less.
-pub(super) fn takes_drags(object: &dyn ElementRenderObject) -> bool {
+pub(super) fn takes_drags(object: &dyn RenderObject) -> bool {
     object
         .gestures()
         .iter()

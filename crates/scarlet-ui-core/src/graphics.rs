@@ -6,12 +6,17 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+pub(crate) mod glyphs;
 mod provided;
 #[path = "graphics/shaping.rs"]
 mod shaping;
 #[path = "graphics/variants.rs"]
 mod variants;
 mod words;
+pub(crate) use glyphs::{
+    GlyphRasterKey, RasterizedGlyph, rasterize_text_cached,
+    rasterize_text_cached_with_font_stack, rasterize_text_with_font_stack,
+};
 pub use provided::{GlyphCoverage, GlyphSource, has_glyph_source, set_glyph_source};
 pub(crate) use variants::font_variant_stack;
 pub use variants::{FontVariant, FontWeight, set_default_font_variant};
@@ -142,41 +147,6 @@ mod scale_context_tests {
     }
 }
 
-/// Stable cache key for a rasterized glyph mask.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct GlyphRasterKey {
-    /// Glyph selected by the font shaper (including substitutions).
-    pub glyph_id: u16,
-    /// Horizontal quarter-pixel raster phase, independent of color.
-    pub subpixel_x: u8,
-    /// Exact physical ab_glyph scale, encoded with `f32::to_bits`.
-    /// Fractional font sizes and output scales must not share a raster mask.
-    pub scale_bits: u32,
-    /// Identity of the primary and fallback font sequence.
-    pub font_stack_id: usize,
-    /// Selected font index, where zero identifies the primary font.
-    pub font_slot: u8,
-}
-
-impl GlyphRasterKey {
-    #[doc(hidden)]
-    pub const fn new(
-        glyph_id: u16,
-        subpixel_x: u8,
-        scale_bits: u32,
-        font_stack_id: usize,
-        font_slot: u8,
-    ) -> Self {
-        Self {
-            glyph_id,
-            subpixel_x,
-            scale_bits,
-            font_stack_id,
-            font_slot,
-        }
-    }
-}
-
 /// Rasterized glyph mask
 #[derive(Clone)]
 struct GlyphMask {
@@ -186,44 +156,6 @@ struct GlyphMask {
     origin_x: i32,
     origin_y: i32,
     mask: Arc<[u8]>,
-}
-
-/// Positioned rasterized glyph owned independently of the global glyph cache.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RasterizedGlyph {
-    /// Stable identity for texture-cache reuse.
-    pub key: GlyphRasterKey,
-    /// Physical x offset from the text origin.
-    pub x: i32,
-    /// Physical y offset from the text origin.
-    pub y: i32,
-    /// Mask width in physical pixels.
-    pub width: u32,
-    /// Mask height in physical pixels.
-    pub height: u32,
-    /// Row-major 8-bit glyph coverage mask.
-    pub mask: Arc<[u8]>,
-}
-
-impl RasterizedGlyph {
-    #[doc(hidden)]
-    pub const fn new(
-        key: GlyphRasterKey,
-        x: i32,
-        y: i32,
-        width: u32,
-        height: u32,
-        mask: Arc<[u8]>,
-    ) -> Self {
-        Self {
-            key,
-            x,
-            y,
-            width,
-            height,
-            mask,
-        }
-    }
 }
 
 // Retain positioned text runs, not just isolated glyph masks. A visible page
@@ -615,21 +547,39 @@ impl FontFace {
             source: None,
         }
     }
-    fn from_slice(bytes: &'static [u8]) -> Result<Self, InvalidFont> {
-        Ok(Self::from_font(FontArc::try_from_slice(bytes)?, 0))
+    fn from_slice(bytes: &'static [u8]) -> Result<Self, FontError> {
+        Ok(Self::from_font(FontArc::try_from_slice(bytes).map_err(FontError::new)?, 0))
     }
-    fn from_vec(bytes: Vec<u8>) -> Result<Self, InvalidFont> {
-        Ok(Self::from_font(FontArc::try_from_vec(bytes)?, 0))
+    fn from_vec(bytes: Vec<u8>) -> Result<Self, FontError> {
+        Ok(Self::from_font(FontArc::try_from_vec(bytes).map_err(FontError::new)?, 0))
     }
     #[cfg(not(target_arch = "wasm32"))]
     fn from_collection(
         data: impl Into<fontique::Blob<u8>>,
         index: u32,
-    ) -> Result<Self, InvalidFont> {
-        let font = font_data::font_from_blob(data.into(), index)?;
+    ) -> Result<Self, FontError> {
+        let font = font_data::font_from_blob(data.into(), index).map_err(FontError::new)?;
         Ok(Self::from_font(font, index))
     }
 }
+
+/// Data that no font could be read from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FontError(());
+
+impl FontError {
+    fn new(_: InvalidFont) -> Self {
+        Self(())
+    }
+}
+
+impl core::fmt::Display for FontError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("the data holds no font that can be used")
+    }
+}
+
+impl core::error::Error for FontError {}
 
 /// Ordered font collection used for text rendering.
 ///
@@ -663,7 +613,7 @@ impl FontStack {
     /// # Returns
     ///
     /// A font stack if the font bytes are valid.
-    pub fn new(font_bytes: &'static [u8]) -> Result<Self, InvalidFont> {
+    pub fn new(font_bytes: &'static [u8]) -> Result<Self, FontError> {
         let primary = FontFace::from_slice(font_bytes)?;
         Ok(Self {
             primary,
@@ -674,7 +624,7 @@ impl FontStack {
     }
 
     /// Create a stack from owned font data without requiring a process-lifetime leak.
-    pub fn from_owned(font_bytes: Vec<u8>) -> Result<Self, InvalidFont> {
+    pub fn from_owned(font_bytes: Vec<u8>) -> Result<Self, FontError> {
         Ok(Self {
             primary: FontFace::from_vec(font_bytes)?,
             fallbacks: Vec::new(),
@@ -697,7 +647,7 @@ impl FontStack {
     /// The font is read from its file as it is used, so the file must not be
     /// written over in place meanwhile. Removing or replacing it does no harm.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn from_system_family(family: &str) -> Result<Option<Self>, InvalidFont> {
+    pub fn from_system_family(family: &str) -> Result<Option<Self>, FontError> {
         FontDiscovery::new()
             .font_for_family(family)
             .map(|font| {
@@ -720,7 +670,7 @@ impl FontStack {
     /// # Returns
     ///
     /// `Ok(())` when the fallback was accepted.
-    pub fn add_fallback(&mut self, font_bytes: &'static [u8]) -> Result<(), InvalidFont> {
+    pub fn add_fallback(&mut self, font_bytes: &'static [u8]) -> Result<(), FontError> {
         let font = FontFace::from_slice(font_bytes)?;
         self.fallbacks.push(font);
         self.cache_id = next_font_stack_id();
@@ -736,7 +686,7 @@ impl FontStack {
     /// # Returns
     ///
     /// The updated font stack if the fallback was accepted.
-    pub fn with_fallback(mut self, font_bytes: &'static [u8]) -> Result<Self, InvalidFont> {
+    pub fn with_fallback(mut self, font_bytes: &'static [u8]) -> Result<Self, FontError> {
         self.add_fallback(font_bytes)?;
         Ok(self)
     }
@@ -789,7 +739,7 @@ fn clear_text_caches() {
 /// # Returns
 ///
 /// `Ok(())` when the font was accepted.
-pub fn set_default_font(font_bytes: &'static [u8]) -> Result<(), InvalidFont> {
+pub fn set_default_font(font_bytes: &'static [u8]) -> Result<(), FontError> {
     let font = FontFace::from_slice(font_bytes)?;
     let mut state = DEFAULT_FONT.lock();
     state.font = Some(font);
@@ -847,7 +797,7 @@ pub fn set_default_font_stack(font_stack: FontStack) {
 /// # Returns
 ///
 /// `Ok(())` when the font was accepted.
-pub fn add_default_font_fallback(font_bytes: &'static [u8]) -> Result<(), InvalidFont> {
+pub fn add_default_font_fallback(font_bytes: &'static [u8]) -> Result<(), FontError> {
     let font = FontFace::from_slice(font_bytes)?;
     let mut state = DEFAULT_FONT.lock();
     state.fallback_fonts.push(font);
@@ -923,7 +873,7 @@ fn load_fonts_from_rootfs() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn discovered_font_ref(font: DiscoveredFont) -> Result<FontFace, InvalidFont> {
+fn discovered_font_ref(font: DiscoveredFont) -> Result<FontFace, FontError> {
     let mut face = FontFace::from_collection(font.data, font.index)?;
     face.source = Some(font.source);
     Ok(face)
@@ -1026,150 +976,6 @@ fn select_font_for_char(ch: char, font_stack: &FontStack) -> (&FontFace, u8, cha
     }
 
     (&font_stack.primary, 0, ch)
-}
-
-/// Rasterize text with the global default font stack.
-///
-/// Glyph positions and mask dimensions are expressed in physical pixels
-/// relative to the top-left text origin. Missing default fonts produce an
-/// empty layout.
-///
-/// # Arguments
-///
-/// * `text` - Text to lay out and rasterize.
-/// * `font_size_px` - Logical pixels per em; each fallback face uses the same em size.
-/// * `scale_milli` - Physical output scale in milli-units.
-///
-/// # Returns
-///
-/// Owned positioned glyph masks in drawing order.
-pub fn rasterize_text(text: &str, font_size_px: f32, scale_milli: u32) -> Vec<RasterizedGlyph> {
-    let Some(font_stack) = default_font_stack_for_text(text) else {
-        return Vec::new();
-    };
-    rasterize_text_with_font_stack(text, font_size_px, scale_milli, &font_stack)
-}
-
-/// Return shared positioned glyphs for the default font stack.
-///
-/// Repeated painting of unchanged text reuses its layout and masks even after
-/// individual glyphs are evicted. The cache is bounded to 512 runs and 4 MiB;
-/// larger runs are returned without retention. Font identity, exact font size,
-/// output scale and text are part of the key. The owned rasterization APIs
-/// remain available for callers that need to modify individual glyphs.
-pub fn rasterize_text_cached(
-    text: &str,
-    font_size_px: f32,
-    scale_milli: u32,
-) -> Arc<[RasterizedGlyph]> {
-    let font_stack_id = DEFAULT_FONT.lock().cache_id;
-    let cached = (TEXT_RUN_CACHE.lock().as_ref())
-        .and_then(|cache| cache.get(text, font_size_px, scale_milli, font_stack_id));
-    if let Some(glyphs) = cached {
-        return glyphs;
-    }
-    let Some(font_stack) = default_font_stack_for_text(text) else {
-        return Arc::from([]);
-    };
-    rasterize_text_cached_with_font_stack(text, font_size_px, scale_milli, &font_stack)
-}
-
-/// Return shared positioned glyphs for an explicit font stack.
-///
-/// Uses the same bounded run cache as [`rasterize_text_cached`], keyed by the
-/// stack identity, text, logical pixels per em, and physical output scale.
-pub fn rasterize_text_cached_with_font_stack(
-    text: &str,
-    font_size_px: f32,
-    scale_milli: u32,
-    font_stack: &FontStack,
-) -> Arc<[RasterizedGlyph]> {
-    let cached = (TEXT_RUN_CACHE.lock().as_ref())
-        .and_then(|cache| cache.get(text, font_size_px, scale_milli, font_stack.cache_id()));
-    if let Some(glyphs) = cached {
-        return glyphs;
-    }
-    let glyphs: Arc<[RasterizedGlyph]> =
-        rasterize_text_with_font_stack(text, font_size_px, scale_milli, font_stack).into();
-    // The captured stack's identity remains valid if another thread changes
-    // the default font while this run is being rasterized.
-    TEXT_RUN_CACHE.lock().get_or_insert_default().insert(
-        text,
-        font_size_px,
-        scale_milli,
-        font_stack.cache_id(),
-        Arc::clone(&glyphs),
-    );
-    glyphs
-}
-
-/// Rasterize text with an explicit font stack.
-///
-/// Glyph positions and mask dimensions are expressed in physical pixels
-/// relative to the top-left text origin.
-///
-/// # Arguments
-///
-/// * `text` - Text to lay out and rasterize.
-/// * `font_size_px` - Logical font size in pixels.
-/// * `scale_milli` - Physical output scale in milli-units.
-/// * `font_stack` - Primary and fallback fonts used for glyph selection.
-///
-/// # Returns
-///
-/// Owned positioned glyph masks in drawing order.
-pub fn rasterize_text_with_font_stack(
-    text: &str,
-    font_size_px: f32,
-    scale_milli: u32,
-    font_stack: &FontStack,
-) -> Vec<RasterizedGlyph> {
-    let ui_scale = scale_milli.max(1) as f32 / 1000.0;
-    let physical_em = font_size_px * ui_scale;
-    let base_scaled = font_stack
-        .primary
-        .as_scaled(em_scale(&font_stack.primary, physical_em));
-    let layout = shaping::shape_text(text, physical_em, font_stack);
-    let mut glyphs = Vec::with_capacity(layout.glyphs.len());
-    for positioned in &layout.glyphs {
-        let is_provided = positioned.font_slot == provided::SLOT;
-        let face = if is_provided || positioned.font_slot == 0 {
-            &font_stack.primary
-        } else {
-            &font_stack.fallbacks[positioned.font_slot as usize - 1]
-        };
-        let scaled = face.as_scaled(em_scale(face, physical_em));
-        // Quantize coverage to quarter-pixel phases, not glyph spacing to whole
-        // pixels. Carry the rounded phase into the integer origin at boundaries.
-        let quarters = libm::floorf(positioned.x * 4.0 + 0.5) as i32;
-        let x = quarters.div_euclid(4);
-        let phase = quarters.rem_euclid(4) as u8;
-        let glyph = if is_provided {
-            provided_glyph(positioned.id, phase, font_stack.cache_id(), physical_em)
-        } else {
-            glyph_cache_get_or_rasterize(
-                &scaled,
-                ab_glyph::GlyphId(positioned.id),
-                phase,
-                font_stack.cache_id(),
-                positioned.font_slot,
-                face.synthesis,
-                physical_em,
-            )
-        };
-        if let Some(glyph) = glyph {
-            glyphs.push(RasterizedGlyph {
-                key: glyph.key,
-                x: x + glyph.origin_x,
-                y: libm::floorf(base_scaled.ascent() + positioned.y + 0.5) as i32 + glyph.origin_y,
-                width: glyph.width,
-                height: glyph.height,
-                mask: glyph.mask,
-            });
-        }
-    }
-
-    glyphs
 }
 
 /// Measure text using the global default vector font
@@ -1945,6 +1751,7 @@ fn contains_rounded_rect(rect: Rect, corner_radius: f32, px: f32, py: f32) -> bo
 
 #[cfg(test)]
 mod text_run_tests {
+    use super::glyphs::rasterize_text;
     use super::*;
 
     std::thread_local! {

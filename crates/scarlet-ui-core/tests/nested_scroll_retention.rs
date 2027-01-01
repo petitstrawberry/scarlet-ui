@@ -2,13 +2,14 @@
 //! preserves its content recording; outer-only motion also preserves the parent.
 //! Renderer-specific tests verify that nested raster caches are actually used.
 
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     buffer::Buffer,
-    compositor::DamageRect,
+    platform::DamageRect,
     event::{Event, MouseEvent, ScrollSource, WheelPhase},
     pipeline::RenderingPipeline,
     prelude::*,
-    renderer::{BackendFrame, CpuPaintRenderer, PaintBackend, PaintCommand, PaintContext},
+    backend::{BackendFrame, CpuPaintRenderer, PaintBackend, PaintCommand}, drawing::PaintContext,
 };
 use std::{any::Any, cell::RefCell, rc::Rc};
 

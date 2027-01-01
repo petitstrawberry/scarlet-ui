@@ -143,6 +143,13 @@ pub trait View: Any + ViewClone {
         None
     }
 
+    /// Whether this view consumes inherited safe-area reservations itself,
+    /// such as a scroll view or a shell that owns its safe layout.
+    #[doc(hidden)]
+    fn content_consumes_safe_area(&self) -> bool {
+        false
+    }
+
     /// Get this View as Any for downcasting
     fn as_any(&self) -> &dyn Any;
 
@@ -302,7 +309,7 @@ pub trait ViewExt: View {
     /// ```no_run
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// # let editing = State::new(StateId::new(1), false);
+    /// # let editing = State::new(false);
     /// let open = editing.clone();
     /// let view = Button::new("Edit").on_click(move || open.set(true)).sheet(
     ///     editing,
@@ -343,7 +350,7 @@ pub trait ViewExt: View {
     /// ```no_run
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// # let shown = State::new(StateId::new(1), false);
+    /// # let shown = State::new(false);
     /// let open = shown.clone();
     /// let view = Button::new("Options").on_click(move || open.set(true)).popover(
     ///     shown,
@@ -383,7 +390,7 @@ pub trait ViewExt: View {
     /// ```no_run
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// # let asking = State::new(StateId::new(1), false);
+    /// # let asking = State::new(false);
     /// let ask = asking.clone();
     /// let view = Button::new("Delete").on_click(move || ask.set(true)).alert(
     ///     asking,
@@ -426,7 +433,7 @@ pub trait ViewExt: View {
     ///
     /// ```rust
     /// # use scarlet_ui_core::prelude::*;
-    /// let toasts = State::new(StateId::new(1), Vec::new());
+    /// let toasts = State::new(Vec::new());
     /// let messages = toasts.clone();
     /// let view = Button::new("Save")
     ///     .on_click(move || messages.update(|list| list.push(Toast::success("Saved"))))
@@ -500,7 +507,7 @@ pub trait ViewExt: View {
     /// ```rust
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// let loaded = State::new(StateId::new(1), false);
+    /// let loaded = State::new(false);
     /// let view = Text::new("Results").on_appear({
     ///     let loaded = loaded.clone();
     ///     move || loaded.set(true)
@@ -522,7 +529,7 @@ pub trait ViewExt: View {
     /// ```rust
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// let playing = State::new(StateId::new(1), true);
+    /// let playing = State::new(true);
     /// let player = Text::new("Player").on_disappear(move || playing.set(false));
     /// ```
     fn on_disappear(self, action: impl Fn() + 'static) -> crate::views::modifiers::OnDisappear<Self>
@@ -543,7 +550,7 @@ pub trait ViewExt: View {
     /// ```rust
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// let query = State::new(StateId::new(1), String::new());
+    /// let query = State::new(String::new());
     /// let field = TextField::new(query.clone())
     ///     .on_change_of(query.get(), |old, new| println!("{old} -> {new}"));
     /// ```
@@ -731,7 +738,7 @@ pub trait ViewExt: View {
     ///     }
     /// }
     ///
-    /// let title = State::new(StateId::new(1), String::new());
+    /// let title = State::new(String::new());
     /// let page = Text::new("Hello").preference::<PageTitle>(String::from("Letter"));
     /// let window = page.on_preference_change::<PageTitle>(move |new| {
     ///     title.set(new.clone());
@@ -804,7 +811,7 @@ pub trait ViewExt: View {
     ///     Sent,
     /// }
     ///
-    /// let page = State::new(StateId::new(1), Page::Inbox);
+    /// let page = State::new(Page::Inbox);
     /// let row = |title, page| {
     ///     let title = Text::new(title).padding_insets(EdgeInsets::new(14.0, 9.0, 14.0, 9.0));
     ///     title.selection_item(page)
@@ -1000,7 +1007,7 @@ pub trait ViewExt: View {
     /// ```
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// let place = State::new(StateId::new(1), (0.0, 0.0));
+    /// let place = State::new((0.0, 0.0));
     /// let moved = place.clone();
     /// let _canvas = Rectangle::new()
     ///     .frame(200.0, 100.0)
@@ -1090,8 +1097,8 @@ pub trait ViewExt: View {
     /// ```rust
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// let snaps = State::new(StateId::new(1), true);
-    /// let focused = State::new(StateId::new(2), false);
+    /// let snaps = State::new(true);
+    /// let focused = State::new(false);
     /// let editor = Text::new("Notes")
     ///     .focusable(focused)
     ///     .on_modifiers_changed(move |held| snaps.set(!held.shift));
@@ -1608,8 +1615,8 @@ pub trait ViewExt: View {
     /// ```rust
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// let width = State::new(StateId::new(1), 200.0_f32);
-    /// let before = State::new(StateId::new(2), 200.0_f32);
+    /// let width = State::new(200.0_f32);
+    /// let before = State::new(200.0_f32);
     /// let handle = Rectangle::new().frame(6.0, 40.0).on_drag_gesture(
     ///     DragGesture::new().axis(TouchDragAxis::Horizontal),
     ///     move |drag| match drag.phase {
@@ -1647,7 +1654,7 @@ pub trait ViewExt: View {
     /// ```rust
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// let zoom = State::new(StateId::new(1), 2.0_f32);
+    /// let zoom = State::new(2.0_f32);
     /// let map = Text::new("Map").on_tap_gesture(2, move |_| zoom.set(1.0));
     /// ```
     fn on_tap_gesture(
@@ -1673,7 +1680,7 @@ pub trait ViewExt: View {
     /// ```rust
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// let editing = State::new(StateId::new(1), false);
+    /// let editing = State::new(false);
     /// let title = Text::new("Title")
     ///     .on_long_press_gesture(LongPressGesture::new(), move |_| editing.set(true));
     /// ```
@@ -1701,7 +1708,7 @@ pub trait ViewExt: View {
     /// ```no_run
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// # let files = State::new(StateId::new(1), Vec::<String>::new());
+    /// # let files = State::new(Vec::<String>::new());
     /// let file = Text::new("notes.txt").draggable("notes.txt".to_string());
     /// let folder = Text::new("Documents").drop_destination(move |name: String, _| {
     ///     files.update(|files| files.push(name.clone()));
@@ -1731,7 +1738,8 @@ pub trait ViewExt: View {
     /// Let the user select and copy the [`Text`](crate::views::Text) and
     /// [`RichText`](crate::views::RichText) in this view.
     ///
-    /// A selection stays within one text. The text does not react to clicks
+    /// Each text has a selection of its own for now. Do not rely on a selection
+    /// ending where its text ends. The text does not react to clicks
     /// for a view around it while the pointer selects, so do not use this for
     /// the labels of clickable things.
     fn text_selection(self, enabled: bool) -> crate::environment::EnvironmentView<Self>

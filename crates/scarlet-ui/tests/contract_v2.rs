@@ -6,72 +6,14 @@ use scarlet_ui::backend::{
     RecordedPaint,
 };
 use scarlet_ui::drawing::{self, PaintContext};
-use scarlet_ui::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use scarlet_ui::element::{Element, RenderObject, LayoutConstraints, RenderElement};
 use scarlet_ui::pipeline::{PresentedFrame, RenderingPipeline};
-use scarlet_ui::platform::{self, DamageRect};
-use scarlet_ui::{Affine, Buffer, Color, Point, Rect, Size, View};
-use std::any::{Any, TypeId};
+use scarlet_ui::platform::{DamageRect, PlatformWindow};
+use scarlet_ui::{Affine, Buffer, Color, Error, Event, Point, Rect, Result, Size, View};
+use std::any::Any;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-
-/// Each function has a type of its own.
-fn function<F: 'static>(_: F) -> TypeId {
-    TypeId::of::<F>()
-}
-
-// The older paths go away before 2.0, and this test with them.
-#[test]
-fn old_and_new_paths_name_the_same_items() {
-    use scarlet_ui::{compositor, element, event, graphics, icon, pipeline, renderer, views};
-
-    macro_rules! same {
-        ($($new:ty = $old:ty),* $(,)?) => {
-            $(assert_eq!(TypeId::of::<$new>(), TypeId::of::<$old>(), stringify!($new));)*
-        };
-    }
-    macro_rules! same_function {
-        ($new:ident, $old:ident: $($name:ident),*) => {
-            $(assert_eq!(function($new::$name), function($old::$name), stringify!($name));)*
-        };
-    }
-
-    same! {
-        drawing::PaintContext<'static> = renderer::PaintContext<'static>,
-        drawing::Path = renderer::Path,
-
-        backend::BackendFrame<'static> = renderer::BackendFrame<'static>,
-        backend::BufferHandle = renderer::BufferHandle,
-        backend::CpuPaintBackend = renderer::CpuPaintBackend,
-        backend::CpuPaintRenderer = renderer::CpuPaintRenderer,
-        backend::DisplayList = renderer::DisplayList,
-        dyn backend::PaintBackend = dyn renderer::PaintBackend,
-        backend::PaintBuffer<'static> = renderer::PaintBuffer<'static>,
-        backend::PaintCommand = renderer::PaintCommand,
-        backend::PaintDependencies = renderer::PaintDependencies,
-        dyn backend::PaintExtension = dyn renderer::PaintExtension,
-        backend::PaintRegion = renderer::PaintRegion,
-        backend::ElementTree = element::ElementTree,
-        backend::EventDispatcher = event::EventDispatcher,
-        backend::GlyphRasterKey = graphics::GlyphRasterKey,
-        backend::RasterizedGlyph = graphics::RasterizedGlyph,
-        backend::IconMaskKey = icon::IconMaskKey,
-        backend::RasterizedIcon = icon::RasterizedIcon,
-        backend::text::TextViewLayout = views::text_view::TextViewLayout,
-        backend::text::VisualLine = views::text_view::VisualLine,
-
-        platform::DamageRect = compositor::DamageRect,
-        platform::RendererBackendKind = renderer::RendererBackendKind,
-        platform::CompositorBackendKind = renderer::CompositorBackendKind,
-        pipeline::PresentedFrame<'static> = renderer::PresentedFrame<'static>,
-    }
-    same_function!(drawing, renderer:
-        path_circle, path_rect, path_rounded_rect, path_triangle);
-    same_function!(backend, graphics:
-        rasterize_text, rasterize_text_cached, rasterize_text_cached_with_font_stack,
-        rasterize_text_with_font_stack);
-    same_function!(backend, icon: rasterize_icon);
-}
 
 const AREA: Rect = Rect {
     origin: Point { x: 10.0, y: 5.0 },
@@ -98,7 +40,6 @@ fn sample(picture: &Buffer) -> PaintContext<'_> {
     paint
 }
 
-// Everything goes through the trait, as `PaintContext` still has the methods too.
 fn read<'a>(paint: &impl RecordedPaint<'a>, picture: &Buffer) {
     assert!(matches!(
         paint.commands(),
@@ -294,7 +235,7 @@ impl View for Mark {
     }
 }
 
-impl ElementRenderObject for MarkObject {
+impl RenderObject for MarkObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::new(40.0, 30.0));
         self.size
@@ -304,11 +245,8 @@ impl ElementRenderObject for MarkObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
-        ctx.fill_path(drawing::path_rect(Rect::new(origin, self.size)), self.color);
-        true
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
+        ctx.fill_path(drawing::Path::rect(Rect::new(origin, self.size)), self.color);
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -373,4 +311,48 @@ fn a_backend_gets_what_a_view_paints() {
     let frame = pipeline.render_for_present().unwrap();
     assert!(matches!(frame, PresentedFrame::Idle));
     assert_eq!(colors.borrow().len(), 1);
+}
+
+/// A window with nothing but what every window has.
+struct PlainWindow(Size);
+
+impl PlatformWindow for PlainWindow {
+    fn poll_event(&mut self) -> Option<Event> {
+        None
+    }
+    fn present(&mut self, _: &Buffer) {}
+    fn set_title(&mut self, _: &str) {}
+    fn size(&self) -> Size {
+        self.0
+    }
+    fn resize(&mut self, width: u32, height: u32) -> Result<()> {
+        self.0 = Size::new(width as f32, height as f32);
+        Ok(())
+    }
+    fn close(&mut self) -> Result<()> {
+        Ok(())
+    }
+    fn surface_id(&self) -> u32 {
+        1
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+#[test]
+fn a_window_says_what_it_cannot_do() {
+    let mut window = PlainWindow(Size::new(200.0, 100.0));
+    let unsupported = Err(Error::WindowOperationUnsupported);
+    assert_eq!(window.minimize(), unsupported);
+    assert_eq!(window.maximize(), unsupported);
+    assert_eq!(window.restore(), unsupported);
+    assert_eq!(window.set_fullscreen(true), unsupported);
+    assert_eq!(window.request_move(), unsupported);
+    assert_eq!(window.move_window(0, 0), unsupported);
+    assert!(window.get_screen_size().is_err());
+    // What only describes the window is passed over.
+    assert_eq!(window.set_resizable(false), Ok(()));
+    assert_eq!(window.set_opaque(false), Ok(()));
+    assert_eq!(window.set_menu_titles("[]"), Ok(()));
 }

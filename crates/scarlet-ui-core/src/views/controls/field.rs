@@ -2,7 +2,7 @@
 
 use super::{Interaction, steady};
 use crate::color::{Color, ColorPalette};
-use crate::element::{Element, ElementRenderObject, LayoutConstraints, UpdateResult};
+use crate::element::{Element, RenderObject, LayoutConstraints, UpdateResult};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::state::State;
@@ -103,7 +103,7 @@ impl<T> PopupRenderObject<T> {
     }
 }
 
-impl<T: 'static> ElementRenderObject for PopupRenderObject<T> {
+impl<T: 'static> RenderObject for PopupRenderObject<T> {
     fn layout(&mut self, _: LayoutConstraints) -> Size {
         self.size
     }
@@ -120,8 +120,6 @@ impl<T: 'static> ElementRenderObject for PopupRenderObject<T> {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

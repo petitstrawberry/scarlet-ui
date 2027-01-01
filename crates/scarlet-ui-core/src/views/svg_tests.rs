@@ -1,6 +1,6 @@
 use super::*;
 use crate::color::AdaptiveColor;
-use crate::element::{ElementRenderObject, UpdateResult};
+use crate::element::{RenderObject, UpdateResult};
 use crate::renderer::PaintCommand;
 use crate::views::image::{Image, ImageRenderObject, ImageSource, VectorImageData};
 
@@ -32,7 +32,7 @@ fn picture(source: &ImageSource) -> &Picture {
 /// Where the picture is painted, its pixels, and its opacity.
 fn painted(object: &ImageRenderObject) -> (Rect, Arc<Buffer>, f32) {
     let mut ctx = PaintContext::new();
-    assert!(object.paint(&mut ctx, Point::new(3.0, 4.0)));
+    object.paint(&mut ctx, Point::new(3.0, 4.0));
     let [PaintCommand::DrawBufferRect { dst, opacity, .. }] = ctx.commands() else {
         panic!("one picture");
     };

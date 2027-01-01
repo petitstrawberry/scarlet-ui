@@ -5,7 +5,7 @@
 use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::animation::{Animated, Animation, current_transaction};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderElement, RenderObject, UpdateResult};
 use crate::environment::EnvironmentKey;
 use crate::geometry::{Alignment, Point, Size};
 use crate::system_preferences::ReduceMotion;
@@ -204,6 +204,16 @@ impl<V: View + Clone> View for Frame<V> {
                     && self.max_height == previous.max_height
                     && self.inner.is_unchanged_from(&previous.inner)
             })
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        // A frame with a finite maximum on either axis does not fill the page,
+        // so letting its inner scroll view consume the page insets would leave
+        // them reserved for edges it no longer touches.
+        if self.max_width.is_finite() || self.max_height.is_finite() {
+            return false;
+        }
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -587,7 +597,7 @@ impl FrameRenderObject {
     }
 }
 
-impl ElementRenderObject for FrameRenderObject {
+impl RenderObject for FrameRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -727,10 +737,6 @@ impl ElementRenderObject for FrameRenderObject {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // Modifier doesn't directly render - child handles its own rendering
     }
 }
 

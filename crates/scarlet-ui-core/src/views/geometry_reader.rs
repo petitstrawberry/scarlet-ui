@@ -92,6 +92,8 @@ impl GeometryReaderElement {
     }
 }
 
+impl crate::element::Sealed for GeometryReaderElement {}
+
 impl Element for GeometryReaderElement {
     fn id(&self) -> ElementId {
         self.id
@@ -219,18 +221,12 @@ impl Element for GeometryReaderElement {
     fn fill_height(&self) -> bool {
         true
     }
-
-    fn clear_buffers(&mut self) {
-        if let Some(child) = &mut self.child {
-            child.clear_buffers();
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{State, generate_state_id};
+    use crate::state::State;
     use crate::view::ViewExt;
     use crate::views::rebuilt::Rebuilt;
     use crate::views::{HStack, Rectangle, Text, Window};
@@ -318,6 +314,6 @@ mod tests {
     }
 
     fn state<T: Clone + 'static>(value: T) -> State<T> {
-        State::new(generate_state_id(), value)
+        State::new(value)
     }
 }

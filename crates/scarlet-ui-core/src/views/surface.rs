@@ -10,7 +10,7 @@ use core::marker::PhantomData;
 
 use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{
-    ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    ChildViews, Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::EnvironmentKey;
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
@@ -320,7 +320,7 @@ impl<V: View> SurfaceRenderObject<V> {
     }
 }
 
-impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
+impl<V: View + Clone> RenderObject for SurfaceRenderObject<V> {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -370,17 +370,15 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
         Rect::new(Point::ZERO, self.size).contains(point)
     }
 
-    fn render(&mut self) {}
-
     fn reads_backdrop(&self) -> bool {
         self.material
             .is_some_and(|material| material.blur_radius > 0.)
     }
 
-    fn paint(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         let rect = self.rect(origin);
         if rect.size.width <= 0.0 || rect.size.height <= 0.0 {
-            return false;
+            return;
         }
         let palette = ColorPalette::current();
         let radius = style::radius_for(rect, self.corner_radius);
@@ -402,12 +400,11 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
         } else {
             ctx.fill_rounded_rect(rect, radius, fill);
         }
-        true
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         if !self.bordered || self.size.width <= 0.0 || self.size.height <= 0.0 {
-            return false;
+            return;
         }
         let palette = ColorPalette::current();
         let rect = self.rect(origin);
@@ -419,7 +416,6 @@ impl<V: View + Clone> ElementRenderObject for SurfaceRenderObject<V> {
             style::metrics().border_width,
             self.resolved_border(&palette),
         );
-        true
     }
 
     fn paint_outsets(&self) -> EdgeInsets {
@@ -518,7 +514,7 @@ mod tests {
         let render = laid_out(&surface);
         let mut ctx = PaintContext::new();
 
-        assert!(render.paint(&mut ctx, Point::ZERO));
+        render.paint(&mut ctx, Point::ZERO);
         assert!(matches!(
             ctx.commands(),
             [PaintCommand::FillRoundedRect { .. }]

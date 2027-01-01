@@ -1,9 +1,7 @@
 //! Small marks that say that something is new, or how much of it.
 
 use crate::color::{AdaptiveColor, Color, SystemColor};
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::icon::IconStyle;
 use crate::renderer::PaintContext;
@@ -260,6 +258,10 @@ impl<V: View + Clone> View for BadgeView<V> {
         })
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -328,7 +330,7 @@ impl BadgeRenderObject {
     }
 }
 
-impl ElementRenderObject for BadgeRenderObject {
+impl RenderObject for BadgeRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -397,13 +399,10 @@ impl ElementRenderObject for BadgeRenderObject {
         )
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         let at = self.corner();
         self.badge.paint(ctx, origin.x + at.x, origin.y + at.y);
-        self.badge.is_shown()
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self
@@ -420,7 +419,7 @@ mod tests {
     use crate::accessibility::{AccessibilityNode, AccessibilityRole};
     use crate::event::MouseEvent;
     use crate::icon::{Icon, IconSize};
-    use crate::state::{State, generate_state_id};
+    use crate::state::State;
     use crate::view::ViewExt;
     use crate::views::controls::tests::Host;
     use crate::views::navigation::{
@@ -451,7 +450,7 @@ mod tests {
 
     #[test]
     fn a_badge_takes_no_room_and_leaves_nothing_behind() {
-        let count = State::new(generate_state_id(), 0_u32);
+        let count = State::new(0_u32);
         let presses = Rc::new(Cell::new(0));
         let pressed = presses.clone();
         let mut host = Host::new(Rebuilt::new(count.clone(), move |count| {
@@ -494,7 +493,7 @@ mod tests {
     #[test]
     fn a_changed_badge_looks_like_a_new_one() {
         fn check<V: View + Clone + 'static>(build: impl Fn(Badge) -> V + Clone + 'static) {
-            let badge = State::new(generate_state_id(), Badge::count(0));
+            let badge = State::new(Badge::count(0));
             let rebuilt = Rebuilt::new(badge.clone(), build.clone());
             let mut host = Host::new(rebuilt);
             for next in [
@@ -652,8 +651,8 @@ mod tests {
 
     #[test]
     fn tabs_make_room_for_their_badges() {
-        let count = State::new(generate_state_id(), 0_u32);
-        let selected = State::new(generate_state_id(), 0);
+        let count = State::new(0_u32);
+        let selected = State::new(0);
         let chosen = selected.clone();
         let mut host = Host::new(Rebuilt::new(count.clone(), move |count| {
             let item = |label: &str| TabItem::new(label, || Text::new("Page"));
@@ -692,7 +691,7 @@ mod tests {
             (Simple, BottomBar, true),
             (Simple, BottomBar, false),
         ] {
-            let count = State::new(generate_state_id(), 0_u32);
+            let count = State::new(0_u32);
             let mut host = Host::new(Rebuilt::new(count.clone(), move |count| {
                 let link = |label: &str| NavigationLink::new(label, || Text::new("Page"));
                 NavigationView::new((

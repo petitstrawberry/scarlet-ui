@@ -46,7 +46,7 @@ pub enum PickerStyle {
 ///     Imperial,
 /// }
 ///
-/// let unit = State::new(StateId::new(1), Unit::Metric);
+/// let unit = State::new(Unit::Metric);
 /// let view = Picker::new(unit)
 ///     .option(Unit::Metric, "Metric")
 ///     .option(Unit::Imperial, "Imperial")

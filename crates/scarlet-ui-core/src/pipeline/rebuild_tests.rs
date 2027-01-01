@@ -3,7 +3,7 @@
 use super::*;
 use crate::element::ComponentElement;
 use crate::prelude::*;
-use crate::state::{Listenable, State, generate_state_id};
+use crate::state::{Listenable, State};
 use crate::views::{BitmapImage, Image, ImageFit};
 use core::any::Any;
 
@@ -123,7 +123,7 @@ fn pixels(p: &mut RenderingPipeline) -> Vec<u32> {
 
 #[test]
 fn unchanged_parent_rebuild_retains_images_text_icons_and_layout() {
-    let state = State::new(generate_state_id(), model());
+    let state = State::new(model());
     let view = Preview {
         state: state.clone(),
         clear: Color::TRANSPARENT,
@@ -140,7 +140,7 @@ fn unchanged_parent_rebuild_retains_images_text_icons_and_layout() {
 #[test]
 fn expose_requests_a_complete_frame_without_repainting_retained_artwork() {
     let view = Preview {
-        state: State::new(generate_state_id(), model()),
+        state: State::new(model()),
         clear: Color::TRANSPARENT,
     };
     let mut p = pipeline(&view, 2000);
@@ -160,7 +160,7 @@ fn expose_requests_a_complete_frame_without_repainting_retained_artwork() {
 fn selection_repairs_only_damage_and_matches_full_render_with_overlapping_alpha() {
     for clear in [Color::TRANSPARENT, Color::BLACK] {
         for scale in [1000, 1500, 2000] {
-            let state = State::new(generate_state_id(), model());
+            let state = State::new(model());
             let view = Preview {
                 state: state.clone(),
                 clear,
@@ -201,7 +201,7 @@ fn selection_repairs_only_damage_and_matches_full_render_with_overlapping_alpha(
 
 #[test]
 fn retained_layout_and_artwork_still_update_and_match_fresh_frames() {
-    let state = State::new(generate_state_id(), model());
+    let state = State::new(model());
     let view = Preview {
         state: state.clone(),
         clear: Color::TRANSPARENT,

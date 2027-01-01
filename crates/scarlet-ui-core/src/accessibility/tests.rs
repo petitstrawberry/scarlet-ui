@@ -3,7 +3,7 @@ use crate::color::Color;
 use crate::event::{Event, MouseButton, MouseEvent, WindowEvent};
 use crate::geometry::{Point, Rect, Size};
 use crate::pipeline::RenderingPipeline;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::{View, ViewExt};
 use crate::views::modifiers::AccessibilityChildren;
 use crate::views::*;
@@ -12,7 +12,7 @@ use alloc::vec;
 use core::cell::{Cell, RefCell};
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn window(content: impl View + Clone + 'static) -> RenderingPipeline {

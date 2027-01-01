@@ -1,10 +1,11 @@
 //! CPU render-command diagnostics using the real Toggle/Slider render objects.
 //! These images are not native window screenshots or event-routing verification.
 //! cargo run -p scarlet-ui-core --example thumb-state-study -- /tmp/thumb-state-study
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
-    element::{ElementRenderObject, LayoutConstraints},
+    element::{RenderObject, LayoutConstraints},
     prelude::*,
-    renderer::{CpuPaintRenderer, PaintContext},
+    backend::CpuPaintRenderer, drawing::PaintContext,
     views::{SliderRenderObject, ToggleRenderObject},
 };
 use std::{
@@ -39,10 +40,10 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         "Slider / minimum",
         "Slider / maximum",
     ];
-    let mut controls: Vec<(Box<dyn ElementRenderObject>, Point)> = Vec::new();
+    let mut controls: Vec<(Box<dyn RenderObject>, Point)> = Vec::new();
     for row in 0..rows.len() {
         for (column, held) in [false, true].into_iter().enumerate() {
-            let control: Box<dyn ElementRenderObject> = if row < 2 {
+            let control: Box<dyn RenderObject> = if row < 2 {
                 let mut toggle = ToggleRenderObject::new(row == 1);
                 toggle.set_pressed(held);
                 Box::new(toggle)
@@ -109,7 +110,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             );
         }
         for (control, origin) in &controls {
-            assert!(control.paint(&mut ctx, *origin));
+            control.paint(&mut ctx, *origin);
         }
         ctx.draw_text(
             Point::new(28.0, 452.0),

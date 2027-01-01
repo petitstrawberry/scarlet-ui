@@ -101,7 +101,7 @@ More of them, and larger, are in the [showcase](https://ui.scarlet-os.org/showca
 use scarlet_ui::{prelude::*, vstack};
 use scarlet_ui_macros::View;
 
-#[derive(View, Clone)]
+#[derive(View, Clone, Default)]
 #[view(body = content)]
 struct TeaTimer {
     minutes: State<f32>,

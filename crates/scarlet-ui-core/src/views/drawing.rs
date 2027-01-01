@@ -4,7 +4,7 @@
 //! which asks again only when the element is dirty, resized or recolored.
 
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Affine, EdgeInsets, Point, Size};
 use crate::renderer::PaintContext;
@@ -22,7 +22,7 @@ use core::any::{Any, TypeId};
 /// use scarlet_ui_core::generate_state_id;
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let level = State::new(generate_state_id(), 0.4_f32);
+/// let level = State::new(0.4_f32);
 /// let gauge = {
 ///     let shown = level.clone();
 ///     Drawing::new(move |ctx, size| {
@@ -238,7 +238,7 @@ impl DrawingRenderObject {
     }
 }
 
-impl ElementRenderObject for DrawingRenderObject {
+impl RenderObject for DrawingRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -268,9 +268,7 @@ impl ElementRenderObject for DrawingRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         // The retained renderer records each element on its own, at the origin.
         if origin == Point::ZERO && ctx.is_empty() {
             (self.view.draw)(ctx, self.size);
@@ -287,7 +285,6 @@ impl ElementRenderObject for DrawingRenderObject {
                 ctx.draw_display_list(origin, recording.into_display_list());
             }
         }
-        true
     }
 
     fn paint_outsets(&self) -> EdgeInsets {

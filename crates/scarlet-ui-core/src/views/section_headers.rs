@@ -8,7 +8,7 @@
 use super::list::AnyView;
 use super::modifiers::RepaintBoundary;
 use crate::element::{
-    Element, ElementId, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, ElementId, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
     update_child,
 };
 use crate::environment::{EnvironmentKey, Values};
@@ -222,7 +222,7 @@ pub(crate) struct WithHeaderRenderObject {
     size: Size,
 }
 
-impl ElementRenderObject for WithHeaderRenderObject {
+impl RenderObject for WithHeaderRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::ZERO);
         self.size
@@ -258,8 +258,6 @@ impl ElementRenderObject for WithHeaderRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 /// The headers near the visible region, as the stack with the items has them.
@@ -545,6 +543,8 @@ fn lay_out(header: &mut dyn Element, size: Size) {
     header.begin_layout();
     header.layout(LayoutConstraints::tight(size.width, size.height));
 }
+
+impl crate::element::Sealed for HeaderLayerElement {}
 
 impl Element for HeaderLayerElement {
     fn id(&self) -> ElementId {

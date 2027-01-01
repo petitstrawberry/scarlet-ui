@@ -1,4 +1,3 @@
-use scarlet_ui::NavigationLink;
 use scarlet_ui::hstack;
 use scarlet_ui::prelude::*;
 use scarlet_ui::vstack;
@@ -11,7 +10,7 @@ struct PreviewApp {
 impl Default for PreviewApp {
     fn default() -> Self {
         Self {
-            count: State::initial(StateId::new(0)),
+            count: State::new(0),
         }
     }
 }
@@ -67,17 +66,14 @@ struct WidgetFactory {
 impl Default for WidgetFactory {
     fn default() -> Self {
         Self {
-            slider_value: State::new(StateId::new(20), 0.42),
-            toggle_on: State::new(StateId::new(21), true),
-            text_value: State::new(StateId::new(22), String::from("Factory text field")),
-            selected: State::new(StateId::new(23), 1usize),
-            text_document: State::new(
-                StateId::new(24),
-                TextDocument::from_str(
+            slider_value: State::new(0.42),
+            toggle_on: State::new(true),
+            text_value: State::new(String::from("Factory text field")),
+            selected: State::new(1usize),
+            text_document: State::new(TextDocument::from_str(
                     "# Hello TextView\n\nType here...\n\n- Item 1\n- Item 2\n- Item 3\n",
-                ),
-            ),
-            text_selection: State::new(StateId::new(25), TextSelection::collapsed(0)),
+                )),
+            text_selection: State::new(TextSelection::collapsed(0)),
         }
     }
 }
@@ -328,10 +324,10 @@ fn button_preview() -> impl View + Clone {
 
 #[scarlet_ui::preview(width = 520.0, height = 520.0)]
 fn showcase_preview() -> impl View + Clone {
-    let slider_value = State::new(StateId::new(10), 0.35f32);
-    let toggle_on = State::new(StateId::new(11), true);
-    let text_value = State::new(StateId::new(12), String::from("Hello ScarletUI"));
-    let selected = State::new(StateId::new(13), 1usize);
+    let slider_value = State::new(0.35f32);
+    let toggle_on = State::new(true);
+    let text_value = State::new(String::from("Hello ScarletUI"));
+    let selected = State::new(1usize);
 
     vstack! {
         Text::new("Showcase").font_size(28.0),
@@ -389,13 +385,10 @@ fn adaptive_portrait_preview() -> impl View + Clone {
 
 #[scarlet_ui::preview(width = 600.0, height = 400.0)]
 fn text_view_preview() -> impl View + Clone {
-    let text = State::new(
-        StateId::new(30),
-        String::from(
+    let text = State::new(String::from(
             "# TextView Demo\n\nThis is a multi-line text editor built with ScarletUI.\n\nFeatures:\n- Keyboard editing with cursor movement\n- Japanese IME support (preedit/commit)\n- Mouse click/drag selection\n- Double-click word select, triple-click line select\n- Both wrap modes (None / Soft)\n- Horizontal and vertical scrolling\n- Clipboard callbacks (copy/paste/cut)\n\nTry typing here!\n",
-        ),
-    );
-    let selection = State::new(StateId::new(31), TextSelection::collapsed(0));
+        ));
+    let selection = State::new(TextSelection::collapsed(0));
     TextView::new(text, selection)
         .placeholder("Start typing...")
         .font_size(14.0)

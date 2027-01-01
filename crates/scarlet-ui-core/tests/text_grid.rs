@@ -1,9 +1,10 @@
 //! Lines of neighbouring cells of a text grid meet, whatever fonts there are.
 
-use scarlet_ui_core::element::ElementRenderObject;
+use scarlet_ui_core::element::RenderObject;
 use scarlet_ui_core::graphics::{FontStack, set_current_scale_milli, set_default_font};
 use scarlet_ui_core::prelude::*;
-use scarlet_ui_core::renderer::{CpuPaintRenderer, PaintCommand, PaintContext};
+use scarlet_ui_core::backend::{CpuPaintRenderer, PaintCommand, RecordedPaint};
+use scarlet_ui_core::drawing::PaintContext;
 use scarlet_ui_core::views::TextGridRenderObject;
 use scarlet_ui_core::{LayoutConstraints, TextGridBuffer, TextGridCell};
 
@@ -278,7 +279,9 @@ fn grid(rows: &[&str], change: impl Fn(TextGridCell) -> TextGridCell) -> TextGri
     let mut grid = TextGridBuffer::new(rows[0].chars().count(), rows.len(), blank);
     for (row, text) in rows.iter().enumerate() {
         for (column, ch) in text.chars().enumerate() {
-            grid.set_cell(column, row, change(TextGridCell { ch, ..blank }));
+            let mut cell = blank;
+            cell.ch = ch;
+            grid.set_cell(column, row, change(cell));
         }
     }
     grid
@@ -518,23 +521,4 @@ fn letters_are_monospaced_and_begin_at_their_cells() {
     let mut places: Vec<_> = found.iter().map(|(x, .., font)| (*x, *font)).collect();
     places.sort_by(|a, b| a.0.total_cmp(&b.0));
     assert_eq!(places, [(0.0, id), (8.0, id), (9.0, id)]);
-}
-
-#[test]
-#[allow(deprecated)]
-fn a_buffer_shows_the_same_as_the_paint_commands() {
-    for scale in SCALES {
-        set_current_scale_milli(scale);
-        let mut object = object(grid(&["a┌┬╮", "b╞╬╳"], |cell| cell), (8.0, 17.0), None);
-        object.render();
-        let mut paint = PaintContext::new();
-        object.paint(&mut paint, Point::ZERO);
-        let mut renderer = CpuPaintRenderer::new(object.size(), scale, Color::CLEAR);
-        renderer.execute(&paint);
-        set_current_scale_milli(1000);
-        assert_eq!(
-            object.get_buffer().unwrap().as_slice(),
-            renderer.buffer().as_slice()
-        );
-    }
 }

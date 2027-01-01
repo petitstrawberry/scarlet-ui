@@ -1,6 +1,6 @@
 [package]
 name = "scarlet-ui-icons-tabler"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 edition = "2024"
 build = "build.rs"
 description = "Vector data of the Tabler icons that ScarletUI uses"

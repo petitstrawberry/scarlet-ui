@@ -1,13 +1,14 @@
 //! GPU pixels of scaled and rotated recordings, compared with the CPU renderer.
 #![cfg(not(target_arch = "wasm32"))]
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     buffer::Buffer,
     color::Color,
     geometry::{Affine, Offset, Point, Rect, Size},
-    renderer::{CpuPaintRenderer, DisplayList, PaintContext},
+    backend::{CpuPaintRenderer, DisplayList}, drawing::PaintContext,
 };
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
-use sgfx::ir::{TextureFormat, TextureId};
+use sgfx_core::ir::{TextureFormat, TextureId};
 use sgfx_backend_wgpu::{Context, Device, Resources};
 use std::sync::Arc;
 
@@ -125,7 +126,7 @@ fn card() -> Arc<DisplayList> {
     paint.draw_text(Point::new(12., 36.), "Rotate", Color::BLACK, 14.);
     let mut image = Buffer::new(Size::new(20., 20.));
     image.clear(Color::rgb(0., 0.6, 0.2));
-    paint.draw_buffer(Rect::from_xywh(60., 12., 20., 20.), image);
+    paint.draw_temporary_buffer(Rect::from_xywh(60., 12., 20., 20.), image);
     paint.push_clip(Rect::from_xywh(12., 56., 30., 14.));
     paint.fill_rect(
         Rect::from_xywh(0., 50., 100., 100.),

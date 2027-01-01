@@ -6,7 +6,7 @@
 //! (same radius) for a rounded view with a matching border.
 
 use crate::color::{AdaptiveColor, Color};
-use crate::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
@@ -106,6 +106,10 @@ impl<V: View + Clone> View for Border<V> {
             })
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -131,7 +135,7 @@ impl BorderRenderObject {
     }
 }
 
-impl ElementRenderObject for BorderRenderObject {
+impl RenderObject for BorderRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -184,9 +188,9 @@ impl ElementRenderObject for BorderRenderObject {
         .contains(point)
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         if self.width <= 0.0 {
-            return false;
+            return;
         }
         // Rectangle strokes already grow inward in the paint contract (CPU
         // and SGFX). Insetting again leaves a strip of the child outside its
@@ -197,7 +201,6 @@ impl ElementRenderObject for BorderRenderObject {
         } else {
             ctx.stroke_rect(rect, self.width, self.color);
         }
-        true
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -207,8 +210,6 @@ impl ElementRenderObject for BorderRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 #[cfg(test)]
@@ -228,7 +229,7 @@ mod tests {
     fn sharp_border_emits_stroke_rect() {
         let ro = sized_border(2.0, 0.0);
         let mut ctx = PaintContext::new();
-        assert!(ro.paint_overlay(&mut ctx, Point::ZERO));
+        ro.paint_overlay(&mut ctx, Point::ZERO);
         let [cmd] = ctx.commands() else {
             panic!("expected exactly one command, got {:?}", ctx.commands());
         };
@@ -251,7 +252,7 @@ mod tests {
     fn rounded_border_emits_stroke_rounded_rect() {
         let ro = sized_border(2.0, 8.0);
         let mut ctx = PaintContext::new();
-        assert!(ro.paint_overlay(&mut ctx, Point::ZERO));
+        ro.paint_overlay(&mut ctx, Point::ZERO);
         match ctx.commands().first() {
             Some(PaintCommand::StrokeRoundedRect {
                 corner_radius,
@@ -269,7 +270,7 @@ mod tests {
     fn zero_width_border_paints_nothing() {
         let ro = sized_border(0.0, 0.0);
         let mut ctx = PaintContext::new();
-        assert!(!ro.paint_overlay(&mut ctx, Point::ZERO));
+        ro.paint_overlay(&mut ctx, Point::ZERO);
         assert!(ctx.commands().is_empty());
     }
 

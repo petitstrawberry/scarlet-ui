@@ -1,7 +1,7 @@
 //! Typed icon views backed by Tabler alpha-mask rendering.
 
 use crate::color::{AdaptiveColor, Color, ColorPalette};
-use crate::element::{Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use crate::element::{Element, RenderObject, LayoutConstraints, RenderElement};
 use crate::geometry::{Point, Rect, Size};
 use crate::icon::{Icon, IconFill, IconSize, IconStyle, IconWeight};
 use crate::renderer::PaintContext;
@@ -187,7 +187,7 @@ pub(crate) fn paint_icon(
     );
 }
 
-impl ElementRenderObject for IconRenderObject {
+impl RenderObject for IconRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -220,9 +220,7 @@ impl ElementRenderObject for IconRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let side = self.size.width.min(self.size.height);
         let icon_origin = Point::new(
             origin.x + (self.size.width - side) * 0.5,
@@ -236,7 +234,6 @@ impl ElementRenderObject for IconRenderObject {
             badge::beside_badge(self.style, self.badge_height, side),
             self.color.unwrap_or_else(|| ColorPalette::current().text()),
         );
-        true
     }
 
     fn as_any(&self) -> &dyn Any {

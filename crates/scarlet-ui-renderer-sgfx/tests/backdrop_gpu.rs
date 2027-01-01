@@ -1,8 +1,9 @@
 //! Headless execution/readback coverage for the portable fixed-pipeline blur.
 #![cfg(not(target_arch = "wasm32"))]
-use scarlet_ui_core::{color::Color, geometry::Rect, renderer::PaintContext};
+use scarlet_ui_core::backend::RecordedPaint;
+use scarlet_ui_core::{color::Color, geometry::Rect, drawing::PaintContext};
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
-use sgfx::ir::TextureFormat;
+use sgfx_core::ir::TextureFormat;
 use sgfx_backend_wgpu::{Context, Device};
 use std::time::Instant;
 
@@ -438,7 +439,7 @@ fn real_backdrop_pixels_clips_foreground_updates_and_alpha_at_1x_2x() {
 
 #[test]
 fn refractive_edges_bend_live_pixels_keep_centers_and_foreground_stable() {
-    use scarlet_ui_core::{geometry::Size, renderer::CpuPaintRenderer};
+    use scarlet_ui_core::{geometry::Size, backend::CpuPaintRenderer};
     let Some(context) = context() else {
         return;
     };
@@ -1142,7 +1143,7 @@ fn wide_blur_does_not_alias_fine_background_stripes() {
 
 #[test]
 fn retained_revisions_and_partial_backdrop_reconstruction_match_full_frames() {
-    use scarlet_ui_core::{geometry::Point, renderer::DisplayList};
+    use scarlet_ui_core::{geometry::Point, backend::DisplayList};
     use std::sync::Arc;
     let Some(context) = context() else {
         return;
@@ -1287,7 +1288,7 @@ fn retained_revisions_and_partial_backdrop_reconstruction_match_full_frames() {
 
 #[test]
 fn nested_cached_scroll_pictures_match_full_frames_in_window_space() {
-    use scarlet_ui_core::{geometry::Point, renderer::DisplayList};
+    use scarlet_ui_core::{geometry::Point, backend::DisplayList};
     use std::sync::Arc;
     let font = Arc::new(
         scarlet_ui_core::graphics::FontStack::new(include_bytes!(
@@ -1575,7 +1576,7 @@ fn nested_cache_depth_fallback_preserves_window_space_text() {
 /// may look different for it, whatever else changes.
 #[test]
 fn content_moving_on_glass_matches_full_frames() {
-    use scarlet_ui_core::{geometry::Point, renderer::DisplayList};
+    use scarlet_ui_core::{geometry::Point, backend::DisplayList};
     use std::sync::Arc;
     let Some(context) = context() else {
         return;

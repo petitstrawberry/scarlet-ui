@@ -2,7 +2,7 @@
 //! opacity changes. An animation then submits a matrix instead of its content.
 use super::retained::protect_resources;
 use super::*;
-use scarlet_ui_core::{geometry::Point, renderer::DisplayList};
+use scarlet_ui_core::{geometry::Point, backend::DisplayList};
 
 /// Meshes up to this size share the frame's buffer and its batches. Moving
 /// their vertices costs less than separate draws.
@@ -432,7 +432,7 @@ mod tests {
         color::Color,
         geometry::{Affine, Rect},
     };
-    use sgfx::ir::{Command, CommandBuffer};
+    use sgfx_core::ir::{Command, CommandBuffer};
 
     const CLEAR_BYTES: usize = 3 * PAINT_VERTEX_STRIDE as usize;
 

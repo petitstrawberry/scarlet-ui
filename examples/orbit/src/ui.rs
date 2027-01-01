@@ -992,10 +992,7 @@ impl Orbit {
             stage: Stage {
                 canvas: SgfxCanvasHandle::new(),
                 scene: Rc::new(RefCell::new(Space::new())),
-                frame: State::new(
-                    scarlet_ui::state::generate_state_id(),
-                    Arc::new(SgfxCanvasFrame::new(0, Color::BLACK)),
-                ),
+                frame: State::new(Arc::new(SgfxCanvasFrame::new(0, Color::BLACK))),
             },
             pointer: Pointer::default(),
             last_frame: Rc::default(),

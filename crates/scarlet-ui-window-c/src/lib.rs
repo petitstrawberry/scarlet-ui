@@ -178,6 +178,7 @@ pub unsafe extern "C" fn scarlet_ui_frame_pointer(
             WindowEvent::MoveRequested => 2,
             WindowEvent::MinimizeRequested => 4,
             WindowEvent::MaximizeRequested | WindowEvent::RestoreRequested => 8,
+            _ => 0,
         };
     }
     unsafe {

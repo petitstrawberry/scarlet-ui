@@ -10,7 +10,7 @@ use alloc::vec;
 use core::any::Any;
 
 use crate::element::{
-    Element, ElementId, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, ElementId, LayoutConstraints, RenderElement, RenderObject, UpdateResult,
 };
 use crate::environment::{self, EnvironmentKey, IsEnabled, Values};
 use crate::geometry::{Affine, EdgeInsets, Point, Size};
@@ -96,6 +96,10 @@ impl<V: View + Clone, T: Clone + 'static> View for DraggableView<V, T> {
             },
             |view| vec![Box::new(view.inner.clone())],
         ))
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -421,6 +425,10 @@ impl<V: View + Clone, T: Clone + 'static> View for DropDestinationView<V, T> {
         ))
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -477,7 +485,7 @@ impl DropDestinationRenderObject {
 
 macro_rules! transparent_render_object {
     ($object:ty $(, $more:item)*) => {
-        impl ElementRenderObject for $object {
+        impl RenderObject for $object {
             $($more)*
 
             fn forwards_transitions(&self) -> bool {
@@ -511,8 +519,6 @@ macro_rules! transparent_render_object {
             fn hit_test(&self, point: Point) -> bool {
                 crate::geometry::Rect::new(Point::ZERO, self.size).contains(point)
             }
-
-            fn render(&mut self) {}
 
             fn as_any(&self) -> &dyn Any {
                 self
@@ -549,12 +555,10 @@ macro_rules! swelling_render_object {
             fn paint_outsets(&self) -> EdgeInsets {
                 (self.swell()).map_or(EdgeInsets::ZERO, |swell| swell.outsets(self.size))
             },
-            fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
-                let before = ctx.commands().len();
+            fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
                 if let Some(swell) = self.swell() {
                     swell.paint_light(ctx, origin, self.size);
                 }
-                ctx.commands().len() > before
             }
             $(, $more)*
         );

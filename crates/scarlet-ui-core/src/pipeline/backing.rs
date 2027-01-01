@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn a_changed_row_is_recorded_on_the_same_ground() {
-        let on = State::new(crate::generate_state_id(), false);
+        let on = State::new(false);
         let view = ScrollView::new(VStack::new((
             Toggle::new(on.clone()),
             Button::new("Row").frame(120., 24.),

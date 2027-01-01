@@ -179,9 +179,9 @@ fn editor(element: &dyn Element) -> Option<&TextViewRenderObject> {
 #[test]
 fn an_overview_follows_the_wrapped_lines_of_an_editor() {
     let page = Page {
-        text: State::new(StateId::new(9001), "some words ".repeat(40)),
-        selection: State::new(StateId::new(9002), TextSelection::default()),
-        margin: State::new(StateId::new(9003), 0.0),
+        text: State::new("some words ".repeat(40)),
+        selection: State::new(TextSelection::default()),
+        margin: State::new(0.0),
         lines: Lines::default(),
     };
     let size = Size::new(300.0, 200.0);

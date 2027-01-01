@@ -71,7 +71,7 @@ name.
 
 ## Custom render objects
 
-Implement `ElementRenderObject::accessibility` to describe what the object draws.
+Implement `RenderObject::accessibility` to describe what the object draws.
 `AccessibilityPart` describes pieces that are drawn without elements of their
 own, in local coordinates. `perform_accessibility_action` receives the part and
 the action. Only actions listed in `AccessibilityProperties::actions` arrive,

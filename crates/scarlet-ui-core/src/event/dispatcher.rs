@@ -3060,7 +3060,7 @@ mod focus_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::element::{ElementRenderObject, LayoutConstraints, UpdateResult};
+    use crate::element::{RenderObject, LayoutConstraints, UpdateResult};
     use crate::event::{MouseEvent, ScrollSource, WheelPhase};
     use crate::geometry::{Rect, Size};
     use crate::view::{View, ViewExt};
@@ -3143,11 +3143,8 @@ mod tests {
             crate::InputEnvironment::desktop(),
         );
         for render_between_pointer_events in [false, true] {
-            let text = State::new(
-                crate::state::generate_state_id(),
-                TextDocument::from_str("Type here..."),
-            );
-            let selection = State::new(crate::state::generate_state_id(), TextSelection::default());
+            let text = State::new(TextDocument::from_str("Type here..."));
+            let selection = State::new(TextSelection::default());
             let builds = Rc::new(Cell::new(0));
             let root = Root {
                 text: text.clone(),
@@ -3249,7 +3246,7 @@ mod tests {
         captures_wheel: bool,
     }
 
-    impl ElementRenderObject for WheelCaptureRenderObject {
+    impl RenderObject for WheelCaptureRenderObject {
         fn layout(&mut self, _constraints: LayoutConstraints) -> Size {
             self.size
         }
@@ -3257,8 +3254,6 @@ mod tests {
         fn size(&self) -> Size {
             self.size
         }
-
-        fn render(&mut self) {}
 
         fn captures_wheel_event(&self, event: &MouseEvent) -> bool {
             self.captures_wheel && matches!(event, MouseEvent::Wheel { .. })
@@ -3299,6 +3294,8 @@ mod tests {
             }
         }
     }
+
+    impl crate::element::Sealed for WheelTestElement {}
 
     impl Element for WheelTestElement {
         fn id(&self) -> ElementId {
@@ -3366,7 +3363,7 @@ mod tests {
             false
         }
 
-        fn render_object(&self) -> Option<&dyn ElementRenderObject> {
+        fn render_object(&self) -> Option<&dyn RenderObject> {
             Some(&self.render_object)
         }
     }
@@ -4011,9 +4008,9 @@ mod tests {
     }
     #[test]
     fn touch_blurs_editor_only_after_resolved_non_editable_tap() {
-        use crate::state::{State, generate_state_id};
+        use crate::state::State;
         use crate::views::{ScrollView, TextField, VStack};
-        let text = State::new(generate_state_id(), "keep editing".into());
+        let text = State::new("keep editing".into());
         let root = VStack::new((
             TextField::new(text.clone())
                 .autofocus(true)
@@ -4078,7 +4075,7 @@ mod tests {
     }
     #[test]
     fn dismissing_keyboard_does_not_move_button_before_touch_or_mouse_activation() {
-        use crate::state::{State, generate_state_id};
+        use crate::state::State;
         use crate::views::{ScrollView, TextField, VStack};
         fn button_center(e: &dyn Element, origin: Point) -> Option<Point> {
             let origin = Point::new(origin.x + e.position().x, origin.y + e.position().y);
@@ -4102,7 +4099,7 @@ mod tests {
                 Button::new("Done")
                     .on_click(move || clicked.set(clicked.get() + 1))
                     .frame(100.0, 30.0),
-                TextField::new(State::new(generate_state_id(), "caret".into()))
+                TextField::new(State::new("caret".into()))
                     .autofocus(true)
                     .frame(100.0, 40.0),
             )))
@@ -4167,11 +4164,11 @@ mod tests {
 
     #[test]
     fn caret_reveal_handles_fitting_content_restoration_and_active_touch() {
-        use crate::state::{State, generate_state_id};
+        use crate::state::State;
         use crate::views::{ScrollView, TextField, VStack};
         let root = ScrollView::new(VStack::new((
             Rectangle::new().frame(100.0, 160.0),
-            TextField::new(State::new(generate_state_id(), "caret".into()))
+            TextField::new(State::new("caret".into()))
                 .autofocus(true)
                 .frame(100.0, 40.0),
         )))
@@ -4276,11 +4273,11 @@ mod tests {
 
     #[test]
     fn caret_reveal_walks_nested_scrolls_and_restores_allowances_on_blur() {
-        use crate::state::{State, generate_state_id};
+        use crate::state::State;
         use crate::views::{ScrollView, TextField, VStack};
         let inner = ScrollView::new(VStack::new((
             Rectangle::new().frame(100.0, 160.0),
-            TextField::new(State::new(generate_state_id(), "nested".into()))
+            TextField::new(State::new("nested".into()))
                 .autofocus(true)
                 .frame(100.0, 30.0),
         )))

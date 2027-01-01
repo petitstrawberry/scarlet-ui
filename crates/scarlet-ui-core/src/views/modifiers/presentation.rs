@@ -2,8 +2,7 @@
 
 use crate::animation::{Animated, Animation, current_transaction};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
-    UpdateResult,
+    Element, LayoutConstraints, RenderElement, RenderObject, ScrollOffsetUpdate, UpdateResult,
 };
 use crate::geometry::{Affine, Alignment, Point, Size};
 use crate::view::View;
@@ -119,7 +118,7 @@ impl OffsetRenderObject {
     }
 }
 
-impl ElementRenderObject for OffsetRenderObject {
+impl RenderObject for OffsetRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -198,8 +197,6 @@ impl ElementRenderObject for OffsetRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -252,6 +249,10 @@ impl<V: View + Clone> View for Opacity<V> {
         self.inner.listenables()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -292,7 +293,7 @@ impl OpacityRenderObject {
     }
 }
 
-impl ElementRenderObject for OpacityRenderObject {
+impl RenderObject for OpacityRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -357,8 +358,6 @@ impl ElementRenderObject for OpacityRenderObject {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self
@@ -447,7 +446,7 @@ pub struct TransformRenderObject {
     size: Size,
 }
 
-impl ElementRenderObject for TransformRenderObject {
+impl RenderObject for TransformRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -517,8 +516,6 @@ impl ElementRenderObject for TransformRenderObject {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

@@ -8,7 +8,7 @@ use core::any::Any;
 use core::cell::Cell;
 
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Size};
 use crate::state::{Binding, InvalidationKind, Listenable};
@@ -130,7 +130,7 @@ impl FocusedRenderObject {
     }
 }
 
-impl ElementRenderObject for FocusedRenderObject {
+impl RenderObject for FocusedRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -180,8 +180,6 @@ impl ElementRenderObject for FocusedRenderObject {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

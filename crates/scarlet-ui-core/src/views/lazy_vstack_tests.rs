@@ -3,7 +3,7 @@ use super::*;
 use crate::accessibility::AccessibilityTree;
 use crate::event::{Event, MouseEvent, ScrollSource, WheelPhase};
 use crate::pipeline::RenderingPipeline;
-use crate::state::{Listenable, generate_state_id};
+use crate::state::Listenable;
 use crate::view::ViewExt;
 use crate::views::{Either, ScrollView, Text, Window};
 use crate::{ComponentElement, vstack};
@@ -172,7 +172,7 @@ impl View for Chat {
 
 #[test]
 fn items_added_above_leave_the_visible_ones_in_place() {
-    let ids = State::new(generate_state_id(), (100..200).collect::<Vec<_>>());
+    let ids = State::new((100..200).collect::<Vec<_>>());
     let mut host = Host::new(Chat(ids.clone()));
     for _ in 0..10 {
         host.wheel(100.0);
@@ -214,7 +214,7 @@ fn an_item_that_grows_moves_the_ones_below() {
             self
         }
     }
-    let tall = State::new(generate_state_id(), 20.0);
+    let tall = State::new(20.0);
     let first = tall.clone();
     let list = LazyVStack::fitting(50, 40.0, move |index| match index {
         0 => Either::A(Growing(first.clone())),

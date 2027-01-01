@@ -5,7 +5,7 @@ use crate::event::{
 };
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
-use crate::state::{Listenable, State, generate_state_id};
+use crate::state::{Listenable, State};
 use crate::views::{Button, Rectangle, ScrollView, Slider, VStack, Window};
 use crate::{Alignment, Color};
 use alloc::string::String;
@@ -147,7 +147,7 @@ impl Host {
 }
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn log() -> (Log, impl Fn(String) + Clone + 'static) {
@@ -985,13 +985,15 @@ mod press {
     fn at_rest_it_costs_nothing() {
         fn paints(element: &dyn Element) -> bool {
             element.render_object().is_some_and(|object| {
+                let mut overlay = PaintContext::new();
+                object.paint_overlay(&mut overlay, Point::ZERO);
                 object.as_any().is::<DraggableRenderObject>()
                     && (object.has_opacity_scope()
                         || object.presentation_affects_subtree_bounds()
                         || object.has_visual_animation()
                         || object.subtree_transform().is_some()
                         || object.paint_outsets() != EdgeInsets::ZERO
-                        || object.paint_overlay(&mut PaintContext::new(), Point::ZERO))
+                        || !overlay.is_empty())
             }) || element
                 .children()
                 .iter()

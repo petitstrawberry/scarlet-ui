@@ -4,7 +4,7 @@
 
 use crate::buffer::Buffer;
 use crate::color::Color;
-use crate::element::{Element, ElementRenderObject, LayoutConstraints};
+use crate::element::{Element, RenderObject, LayoutConstraints};
 use crate::event::Event;
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -158,7 +158,7 @@ impl CanvasRenderObject {
     }
 }
 
-impl ElementRenderObject for CanvasRenderObject {
+impl RenderObject for CanvasRenderObject {
     fn touch_drag_axis(&self, _point: Point) -> Option<crate::event::TouchDragAxis> { self.touch_drag_axis }
 
     fn handle_event(&mut self, event: &Event, phase: crate::event::Phase) -> bool {
@@ -182,17 +182,6 @@ impl ElementRenderObject for CanvasRenderObject {
         let size = Size { width, height };
         self.size = size;
 
-        // Create/update buffer
-        let w = libm::ceilf(width) as u32;
-        let h = libm::ceilf(height) as u32;
-        let needs_resize = self
-            .buffer
-            .as_ref()
-            .map_or(true, |b| b.logical_width() != w || b.logical_height() != h);
-        if needs_resize {
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-        }
-
         size
     }
 
@@ -200,23 +189,21 @@ impl ElementRenderObject for CanvasRenderObject {
         self.size
     }
 
-    fn render(&mut self) {
-        if let Some(ref mut buffer) = self.buffer {
-            let width = buffer.width();
-            let height = buffer.height();
-            let mut data = buffer.data_mut();
-
-            // Call the user's render callback
-            (self.render_callback)(&mut data, width, height);
+    fn prepare_paint(&mut self) {
+        let width = libm::ceilf(self.size.width) as u32;
+        let height = libm::ceilf(self.size.height) as u32;
+        let scale = crate::graphics::current_scale_milli();
+        if self.buffer.as_ref().is_none_or(|buffer| {
+            (buffer.logical_width(), buffer.logical_height()) != (width, height)
+                || buffer.scale_milli() != scale
+        }) {
+            self.buffer = None;
         }
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
+        let buffer = self
+            .buffer
+            .get_or_insert_with(|| Buffer::from_logical_dimensions(width, height));
+        let (width, height) = (buffer.width(), buffer.height());
+        (self.render_callback)(buffer.data_mut(), width, height);
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -227,18 +214,13 @@ impl ElementRenderObject for CanvasRenderObject {
         self
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let rect = Rect::new(origin, self.size);
         if let Some(buffer) = self.buffer.as_ref() {
             ctx.draw_buffer_ref(rect, buffer);
         } else {
             ctx.fill_rect(rect, Color::TRANSPARENT);
         }
-        true
-    }
-
-    fn requires_buffer_render_for_paint(&self) -> bool {
-        true
     }
 
     fn update(&mut self, new_view: &dyn View) -> crate::element::UpdateResult {

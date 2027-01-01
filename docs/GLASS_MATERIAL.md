@@ -163,7 +163,7 @@ region with antialiased clip coverage. Subsequent text and icons remain sharp.
 Nested clip layers are resolved at the material boundary. A later overlapping
 material can therefore sample an earlier material's output.
 
-A custom `ElementRenderObject` emitting this command, including through a display
+A custom `RenderObject` emitting this command, including through a display
 list or popup, must return true from `reads_backdrop()`. This pure query is needed
 before routing the frame: probing by calling `paint()` twice is unsafe because
 paint can update damage history. Built-in material controls provide the query.
@@ -203,9 +203,6 @@ exposes that event. Backend resource failures still propagate normally.
 The finished pixels of glass are kept while nothing in or behind it changes, so
 content that scrolls on a panel does not blur it again. This starts with the
 second frame, or with the first one if the glass covers a third of the window.
-
-A standalone legacy popup window cannot see the parent app's pixels. Its Menu
-buffer remains opaque and readable rather than claiming cross-window blur.
 
 ## Performance and quality policy
 

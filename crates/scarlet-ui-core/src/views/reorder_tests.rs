@@ -15,8 +15,8 @@ fn list(count: usize) -> List {
 }
 
 fn list_of(count: usize, with: impl FnOnce(ListView<usize>) -> ListView<usize>) -> List {
-    let items = State::new(generate_state_id(), (0..count).collect::<Vec<_>>());
-    let selected = State::new(generate_state_id(), None);
+    let items = State::new((0..count).collect::<Vec<_>>());
+    let selected = State::new(None);
     let moves = Rc::new(RefCell::new(Vec::new()));
     let log = moves.clone();
     let view = ListView::new(items.clone(), selected.clone(), 40.0, |_, item, _| {
@@ -264,7 +264,7 @@ impl View for Tiles {
 
 #[test]
 fn a_cancelled_drag_follows_a_view_that_goes_back_only_then() {
-    let order = State::new(generate_state_id(), alloc::vec![0, 1, 2, 3]);
+    let order = State::new(alloc::vec![0, 1, 2, 3]);
     let mut host = Host::new(Tiles(order.clone()));
     host.press(50.0, 20.0);
     host.move_to(50.0, 100.0);

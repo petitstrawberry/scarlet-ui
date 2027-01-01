@@ -5,7 +5,7 @@ use crate::accessibility::{
 use crate::animation::{Animated, Animation};
 use crate::color::{AdaptiveColor, Color, ColorPalette};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -344,7 +344,7 @@ fn ring_part(center: Point, radius: f32, half: f32, from: f32, to: f32) -> Vec<P
 /// How much of a color shows on the track.
 const FAINT: f32 = 0.28;
 
-impl ElementRenderObject for GaugeRenderObject {
+impl RenderObject for GaugeRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -388,16 +388,13 @@ impl ElementRenderObject for GaugeRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let palette = ColorPalette::current();
         let bounds = Rect::new(origin, self.size);
         match self.view.style {
             GaugeStyle::Linear => self.paint_linear(ctx, bounds, &palette),
             GaugeStyle::Circular => self.paint_circular(ctx, bounds, &palette),
         }
-        true
     }
 
     fn accessibility(&self) -> Option<AccessibilityInfo> {

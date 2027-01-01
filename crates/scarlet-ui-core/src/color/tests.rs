@@ -6,7 +6,7 @@ use crate::geometry::Size;
 use crate::icon::Icon;
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
-use crate::state::{Listenable, State, generate_state_id};
+use crate::state::{Listenable, State};
 use crate::view::{View, ViewExt};
 use crate::views::style::GlassMaterial;
 use crate::views::{
@@ -27,7 +27,7 @@ const WIDTH: u32 = 320;
 const HEIGHT: u32 = 200;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 struct Host {

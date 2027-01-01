@@ -13,7 +13,7 @@ use crate::element::{ComponentElement, Element, LayoutConstraints, RenderElement
 use crate::event::{GesturePhase, KeyCode, TouchDragAxis, WHEEL_LINE};
 use crate::geometry::{Alignment, Point, Rect, Size};
 use crate::renderer::PaintContext;
-use crate::state::{Binding, Listenable, State, generate_state_id};
+use crate::state::{Binding, Listenable, State};
 use crate::view::{View, ViewExt};
 use crate::views::{HStack, motion, style};
 use alloc::boxed::Box;
@@ -29,7 +29,7 @@ use core::time::Duration;
 /// ```rust
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let alarm = State::new(StateId::new(1), Time::new(6, 30, 0).unwrap());
+/// let alarm = State::new(Time::new(6, 30, 0).unwrap());
 /// let view = TimePicker::new(alarm)
 ///     .minute_step(5)
 ///     .format(TimeFormat::english().twelve_hour(true));
@@ -109,7 +109,7 @@ impl TimePicker {
                 on_change: None,
             },
             label: String::new(),
-            is_open: State::new(generate_state_id(), false),
+            is_open: State::new(false),
         }
     }
 
@@ -927,7 +927,7 @@ impl Control for ColumnsControl {
 /// let day = Date::new(2028, 2, 29).unwrap();
 /// let start = DateTime::new(day, Time::new(9, 30, 0).unwrap());
 /// let last = DateTime::new(day.add_days(30), Time::new(18, 0, 0).unwrap());
-/// let view = DateTimePicker::new(State::new(StateId::new(1), start))
+/// let view = DateTimePicker::new(State::new(start))
 ///     .range(start..=last)
 ///     .minute_step(15);
 /// ```

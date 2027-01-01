@@ -3,7 +3,7 @@
 //! no detail that needs full resolution, so it is done in a smaller image.
 use super::*;
 use crate::{Error, Result};
-use sgfx::ir::*;
+use sgfx_core::ir::*;
 
 const PARAMETER_BYTES: usize = 80 + MAX_BLUR_TAPS * 16;
 /// Where the parameters of the next material start in the shared buffer.

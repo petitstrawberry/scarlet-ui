@@ -13,7 +13,7 @@ use scarlet_ui::{
 static CLONE_COUNT: AtomicUsize = AtomicUsize::new(0);
 static CONTENT_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-#[derive(scarlet_ui_macros::View)]
+#[derive(scarlet_ui_macros::View, Default)]
 #[view(body = build_counter)]
 struct Counter {
     count: State<i32>,
@@ -68,7 +68,7 @@ fn derived_view_builds_content_and_retains_state() {
     assert_eq!(element.children()[0].id(), child_id);
 }
 
-#[derive(scarlet_ui_macros::View, Clone)]
+#[derive(scarlet_ui_macros::View, Clone, Default)]
 struct SceneApp {
     count: State<i32>,
     label: State<String>,
@@ -130,7 +130,7 @@ enum Field {
 }
 
 /// The form of `docs/FOCUS.md`, which needs no value but its states.
-#[derive(scarlet_ui_macros::View, Clone)]
+#[derive(scarlet_ui_macros::View, Clone, Default)]
 #[view(body = body)]
 struct SignIn {
     name: State<String>,
@@ -158,12 +158,12 @@ fn a_focus_state_is_a_state_of_the_component() {
     let _element = form.create_element();
 }
 
-#[derive(scarlet_ui_macros::View, Clone)]
+#[derive(scarlet_ui_macros::View, Clone, Default)]
 struct Volume {
     level: State<f32>,
 }
 
-#[derive(scarlet_ui_macros::View, Clone)]
+#[derive(scarlet_ui_macros::View, Clone, Default)]
 struct Brightness {
     level: State<f32>,
 }

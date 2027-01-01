@@ -7,7 +7,7 @@ use crate::event::{
 };
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::PresentedFrame;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::testing::layout_probe::LayoutProbe;
 use crate::view::{View, ViewExt};
 use crate::views::navigation::{
@@ -301,7 +301,7 @@ fn bar(kind: Bar, start: usize) -> (Host, State<usize>) {
     if kind == Bar::Tabs {
         let tab = |name: &str| TabItem::new(String::from(name), striped);
         let tabs = alloc::vec![tab("One"), tab("Second"), tab("Three")];
-        let selected = State::new(generate_state_id(), start);
+        let selected = State::new(start);
         let view = TabView::with_selected_index(tabs, selected.clone());
         return (Host::new(view), selected);
     }
@@ -564,7 +564,7 @@ fn tab_view(placement: TabBarPlacement, style: ChromeStyle, start: usize) -> (Ho
     let page = || Rectangle::new().fill(Color::rgb(60, 160, 200));
     let tab = |name: &str| TabItem::new(String::from(name), page);
     let tabs = alloc::vec![tab("One"), tab("Second"), tab("Three")];
-    let selected = State::new(generate_state_id(), start);
+    let selected = State::new(start);
     let view = TabView::with_selected_index(tabs, selected.clone())
         .chrome_style(style)
         .tab_bar_placement(placement)
@@ -1050,7 +1050,7 @@ fn rows_of_a_sidebar_can_change_while_one_is_held() {
         let selected = NavigationView::new_with_state_key((), key)
             .selected_index_state()
             .clone();
-        let step = State::new(generate_state_id(), 0);
+        let step = State::new(0);
         let mut host = Host::new(Changing {
             key,
             step: step.clone(),

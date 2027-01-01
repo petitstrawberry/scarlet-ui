@@ -2,8 +2,7 @@
 //! scrolling to the control, the software keyboard, and that it all rests.
 use scarlet_ui_core::element::TextInputElementState;
 use scarlet_ui_core::{
-    Buffer, PlatformBackend, PlatformWindow, Result, WindowCreateRequest, event::*,
-    generate_state_id, prelude::*,
+    Buffer, PlatformBackend, PlatformWindow, Result, WindowCreateRequest, event::*, prelude::*,
 };
 use std::any::Any;
 use std::cell::RefCell;
@@ -13,7 +12,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 const SIZE: Size = Size {
@@ -39,11 +38,6 @@ struct Screen {
 }
 
 impl PlatformWindow for Screen {
-    fn new(_app_id: &str, _title: &str, size: Size) -> Result<Self> {
-        let probe = Shared::default();
-        Ok(Self { size, probe })
-    }
-
     fn poll_event(&mut self) -> Option<Event> {
         self.probe.borrow_mut().events.pop_front()
     }
@@ -87,59 +81,8 @@ impl PlatformWindow for Screen {
     fn close(&mut self) -> Result<()> {
         Ok(())
     }
-    fn minimize(&mut self) -> Result<()> {
-        Ok(())
-    }
-    fn maximize(&mut self) -> Result<()> {
-        Ok(())
-    }
-    fn set_fullscreen(&mut self, _fullscreen: bool) -> Result<()> {
-        Ok(())
-    }
-    fn restore(&mut self) -> Result<()> {
-        Ok(())
-    }
-    fn request_move(&mut self) -> Result<()> {
-        Ok(())
-    }
-    fn create_popup(&mut self, _position: Point, _size: Size) -> Result<u32> {
-        Ok(0)
-    }
-    fn destroy_popup(&mut self, _surface_id: u32) -> Result<()> {
-        Ok(())
-    }
-    fn set_workarea(&mut self, _x: i32, _y: i32, _width: u32, _height: u32) -> Result<()> {
-        Ok(())
-    }
-    fn create_window_with_type(
-        &mut self,
-        app_id: &str,
-        title: &str,
-        size: Size,
-        _window_type: u32,
-    ) -> Result<Self> {
-        Self::new(app_id, title, size)
-    }
-    fn move_window(&mut self, _x: i32, _y: i32) -> Result<()> {
-        Ok(())
-    }
-    fn set_window_type(&mut self, _surface_id: u32, _window_type: u32) -> Result<()> {
-        Ok(())
-    }
-    fn get_screen_size(&mut self) -> Result<(u32, u32)> {
-        Ok((1000, 1000))
-    }
     fn surface_id(&self) -> u32 {
         1
-    }
-    fn set_resizable(&mut self, _resizable: bool) -> Result<()> {
-        Ok(())
-    }
-    fn set_opaque(&mut self, _opaque: bool) -> Result<()> {
-        Ok(())
-    }
-    fn set_menu_titles(&mut self, _menu_titles: &str) -> Result<()> {
-        Ok(())
     }
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self

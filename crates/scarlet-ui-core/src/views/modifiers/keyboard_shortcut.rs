@@ -1,8 +1,6 @@
 //! Keyboard shortcuts for views.
 
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{KeyCode, KeyModifiers, Registration, Shortcut};
 use crate::geometry::{Point, Size};
@@ -52,6 +50,10 @@ impl<V: View + Clone> View for KeyboardShortcut<V> {
         ))
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -76,7 +78,7 @@ impl KeyboardShortcutRenderObject {
     }
 }
 
-impl ElementRenderObject for KeyboardShortcutRenderObject {
+impl RenderObject for KeyboardShortcutRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::ZERO);
         self.size
@@ -107,8 +109,6 @@ impl ElementRenderObject for KeyboardShortcutRenderObject {
     fn forwards_transitions(&self) -> bool {
         true
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

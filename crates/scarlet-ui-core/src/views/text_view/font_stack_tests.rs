@@ -1,5 +1,4 @@
 use super::*;
-use crate::generate_state_id;
 
 fn primary() -> FontStack {
     FontStack::new(include_bytes!("../../testing/fonts/metrics-primary.ttf")).unwrap()
@@ -13,8 +12,8 @@ fn stack() -> FontStack {
 
 fn editor(text: &str) -> TextView {
     TextView::new(
-        State::new(StateId::new(7500), text.to_string()),
-        State::new(StateId::new(7501), TextSelection::collapsed(0)),
+        State::new(text.to_string()),
+        State::new(TextSelection::collapsed(0)),
     )
     .font_size(20.)
 }
@@ -44,10 +43,10 @@ fn assert_text_stacks(ctx: &PaintContext<'_>, stack: &FontStack) -> Vec<String> 
 
 #[test]
 fn line_number_gutter_keeps_text_and_hit_targets_stable_across_digit_boundaries() {
-    let document = State::new(generate_state_id(), TextDocument::from_str("Ai"));
+    let document = State::new(TextDocument::from_str("Ai"));
     let view = TextView::with_document(
         document.clone(),
-        State::new(generate_state_id(), TextSelection::collapsed(0)),
+        State::new(TextSelection::collapsed(0)),
     )
     .font_size(20.)
     .font_stack(stack())
@@ -121,11 +120,7 @@ fn explicit_stack_controls_em_metrics_tabs_wrap_carets_hit_testing_and_selection
         caret: TextPosition::new(9),
     };
     let mut ctx = PaintContext::new();
-    assert!(object.paint(&mut ctx, Point::ZERO));
-    #[allow(deprecated)]
-    {
-        assert!(object.get_buffer().is_none());
-    }
+    object.paint(&mut ctx, Point::ZERO);
     assert_text_stacks(&ctx, &stack);
     assert!(ctx.commands().iter().any(|command| matches!(command,
         PaintCommand::FillPath { path, color }

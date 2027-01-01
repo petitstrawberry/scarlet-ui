@@ -18,7 +18,7 @@ use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, Accessibi
 use crate::animation::{Animation, Edge, Transition};
 use crate::color::{Color, ColorPalette, SystemColor};
 use crate::element::{
-    Element, ElementId, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, ElementId, LayoutConstraints, RenderElement, RenderObject, UpdateResult,
 };
 use crate::environment::{self, Transplanted, Values};
 use crate::event::{Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Phase, TouchGesture};
@@ -596,6 +596,10 @@ impl<V: View + Clone> View for PresentationView<V> {
         self.source.state().into_iter().collect()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -635,6 +639,10 @@ impl<V: View + Clone> View for HelpView<V> {
             },
             |view| vec![Box::new(view.inner.clone())],
         ))
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -720,7 +728,7 @@ impl PresenterRenderObject {
     }
 }
 
-impl ElementRenderObject for PresenterRenderObject {
+impl RenderObject for PresenterRenderObject {
     fn forwards_transitions(&self) -> bool {
         true
     }
@@ -747,8 +755,6 @@ impl ElementRenderObject for PresenterRenderObject {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self
@@ -990,7 +996,7 @@ impl ModalLayerRenderObject {
     }
 }
 
-impl ElementRenderObject for ModalLayerRenderObject {
+impl RenderObject for ModalLayerRenderObject {
     fn accessibility(&self) -> Option<AccessibilityInfo> {
         self.properties.clone().map(|properties| AccessibilityInfo {
             visible: Some(self.panel),
@@ -1087,13 +1093,10 @@ impl ElementRenderObject for ModalLayerRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         if let Some(color) = self.scrim {
             ctx.fill_rect(Rect::new(origin, self.size), color);
         }
-        true
     }
 
     fn as_any(&self) -> &dyn Any {

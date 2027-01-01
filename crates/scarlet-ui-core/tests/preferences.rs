@@ -3,14 +3,13 @@
 //! are where the spots are, in the same frame and with the same pixels as a
 //! frame that is drawn from nothing.
 
-use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::element::{ComponentElement, Element, UpdateResult};
 use scarlet_ui_core::event::{Event, MouseEvent, ScrollSource, WheelPhase};
-use scarlet_ui_core::generate_state_id;
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::prelude::*;
-use scarlet_ui_core::renderer::{BackendFrame, CpuPaintRenderer, PaintBackend};
-use scarlet_ui_core::{ElementRenderObject, RenderElement};
+use scarlet_ui_core::backend::{BackendFrame, CpuPaintRenderer, PaintBackend};
+use scarlet_ui_core::{RenderObject, RenderElement};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -25,7 +24,7 @@ const SIZE: Size = Size {
 type Count = Rc<Cell<usize>>;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 /// Where the spots are.
@@ -111,7 +110,7 @@ struct LeafObject {
     size: Size,
 }
 
-impl ElementRenderObject for LeafObject {
+impl RenderObject for LeafObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -138,11 +137,8 @@ impl ElementRenderObject for LeafObject {
         false
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         ctx.fill_rect(Rect::new(origin, self.size), self.leaf.color);
-        true
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -742,7 +738,7 @@ fn the_nearest_value_replaces_and_places_are_added_in_order() {
     fn read(content: impl View + Clone) -> String {
         let seen: Rc<RefCell<Vec<String>>> = Rc::default();
         let calls = seen.clone();
-        let mut element = scarlet_ui_core::ElementTree::new();
+        let mut element = scarlet_ui_core::backend::ElementTree::new();
         let reader = content.on_preference_change::<Name>(move |name| {
             calls.borrow_mut().push(name.clone());
         });
@@ -1307,4 +1303,110 @@ fn a_transition_around_a_reader_takes_what_is_shown_along() {
     host.advance(60);
     let frame = host.frame();
     assert!(frame.iter().all(|pixel| *pixel == Color::WHITE.to_bgra()));
+}
+
+/// Where a part of the view is for the one around it, whenever that changes.
+fn place_of(content: impl View + Clone, anchor: Anchor) -> (Host, Rc<Cell<Option<Rect>>>) {
+    struct Place;
+    impl PreferenceKey for Place {
+        type Value = Option<Rect>;
+        fn default_value() -> Self::Value {
+            None
+        }
+        fn reduce(place: &mut Self::Value, next: Self::Value) {
+            *place = place.or(next);
+        }
+    }
+    let seen = Rc::new(Cell::new(None));
+    let tell = seen.clone();
+    let content = (content.anchor_preference::<Place>(anchor, Some).padding(5.0))
+        .on_preference_change::<Place>(move |place| tell.set(*place));
+    (Host::new(content), seen)
+}
+
+fn press(host: &mut Host, x: f32, y: f32) {
+    let button = MouseButton::Left;
+    let click_count = 1;
+    for event in [
+        MouseEvent::ButtonPressed { button, x, y, click_count },
+        MouseEvent::ButtonReleased { button, x, y, click_count },
+    ] {
+        host.pipeline.handle_event(&Event::Mouse(event));
+    }
+    host.frame();
+    host.frame();
+}
+
+fn width(text: &str) -> f32 {
+    scarlet_ui_core::graphics::measure_text_sized(text, 16.0).0 as f32
+}
+
+#[track_caller]
+fn expect_near(actual: f32, expected: f32) {
+    assert!((actual - expected).abs() < 1.5, "{actual} instead of {expected}");
+}
+
+#[test]
+fn a_place_can_be_some_letters_of_a_text() {
+    let text = "one two\nthree";
+    let of = |bytes| {
+        // The text is not the view itself, and something else comes first.
+        let view = HStack::new((Rectangle::new().frame(7.0, 3.0), Text::new(text).font_size(16.0)));
+        let view = view.spacing(0.0).alignment(Alignment::TopLeading);
+        place_of(view, Anchor::text(bytes)).1.get().unwrap()
+    };
+    let two = of(4..7);
+    expect_near(two.left(), 12.0 + width("one "));
+    expect_near(two.size.width, width("two"));
+    expect_near(two.top(), 5.0);
+    let three = of(8..13);
+    expect_near(three.left(), 12.0);
+    expect_near(three.size.width, width("three"));
+    expect_near(three.top(), two.bottom());
+    // Several lines are one rectangle. The line break alone is not a part.
+    let both = of(4..10);
+    expect_near(both.left(), 12.0);
+    expect_near(both.right(), two.right());
+    expect_near(both.bottom(), three.bottom());
+    assert_eq!(of(7..13), three);
+    // A place between letters, and one that is behind the text.
+    assert_eq!((of(4..4).left(), of(4..4).size.width), (two.left(), 0.0));
+    assert_eq!((of(90..99).left(), of(90..99).size.width), (three.right(), 0.0));
+}
+
+#[test]
+fn letters_have_a_place_in_every_kind_of_text() {
+    let text = || state(String::from("one two"));
+    let rich = place_of(RichText::new("one two").font_size(16.0), Anchor::text(4..7));
+    expect_near(rich.1.get().unwrap().left(), 5.0 + width("one "));
+    let all = |view: AnyView, bytes| place_of(view, Anchor::text(bytes)).1.get().unwrap();
+    let field = || TextField::new(text()).font_size(16.0).frame_width(150.0);
+    let start = all(AnyView::new(field()), 0..0).left();
+    let two = all(AnyView::new(field()), 4..7);
+    expect_near(two.left() - start, width("one "));
+    expect_near(two.size.width, width("two"));
+    let view = || TextView::new(text(), state(TextSelection::default())).font_size(16.0).frame(150.0, 80.0);
+    let start = all(AnyView::new(view()), 0..0).left();
+    let two = all(AnyView::new(view()), 4..7);
+    expect_near(two.left() - start, width("one "));
+    // The dots of a secure field stand for letters, not for bytes.
+    let secure = |bytes| {
+        let field = TextField::new(state(String::from("ééé"))).secure(true);
+        all(AnyView::new(field.frame_width(150.0)), bytes)
+    };
+    expect_near(secure(0..2).size.width, secure(0..6).size.width / 3.0);
+}
+
+#[test]
+fn a_mark_follows_the_caret_while_there_is_one() {
+    let text = state(String::from("one two"));
+    let field = TextField::new(text.clone()).font_size(16.0).frame_width(150.0);
+    let (mut host, caret) = place_of(field, Anchor::caret());
+    assert_eq!(caret.get(), None, "nothing has the focus");
+    press(&mut host, 140.0, 15.0);
+    let end = caret.get().unwrap();
+    press(&mut host, 7.0, 15.0);
+    let start = caret.get().unwrap();
+    expect_near(end.left() - start.left(), width("one two"));
+    assert_eq!(start.top(), end.top());
 }

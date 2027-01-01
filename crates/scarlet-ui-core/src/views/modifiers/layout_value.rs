@@ -1,8 +1,6 @@
 //! A value that a view gives to the layout around it.
 
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use crate::views::containers::LayoutValueKey;
@@ -64,6 +62,10 @@ impl<V: View + Clone, K: LayoutValueKey> View for LayoutValue<V, K> {
             })
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -85,7 +87,7 @@ impl LayoutValueRenderObject {
     }
 }
 
-impl ElementRenderObject for LayoutValueRenderObject {
+impl RenderObject for LayoutValueRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -131,8 +133,6 @@ impl ElementRenderObject for LayoutValueRenderObject {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

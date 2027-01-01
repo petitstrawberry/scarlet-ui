@@ -133,6 +133,6 @@ that a timer focuses, gets the caret, and the keyboard opens with the next tap o
 ## Render objects
 
 An object of your own takes part with the methods `accepts_focus`, `has_focus` and
-`focus_changed` of `ElementRenderObject`. See
+`focus_changed` of `RenderObject`. See
 [keys for a render object](KEYBOARD.md). A view with `focused` around it then reports
 and moves its focus like that of any other control.

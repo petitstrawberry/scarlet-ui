@@ -43,7 +43,7 @@ use crate::accessibility::{AccessibilityAction, AccessibilityActions, Accessibil
 use crate::animation::Animated;
 use crate::color::{Color, ColorPalette};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
@@ -571,7 +571,7 @@ impl ControlRenderObject {
     }
 }
 
-impl ElementRenderObject for ControlRenderObject {
+impl RenderObject for ControlRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -605,9 +605,7 @@ impl ElementRenderObject for ControlRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let bounds = Rect::from_xywh(origin.x, origin.y, self.size.width, self.size.height);
         let place = |at: Point| Point::new(at.x + origin.x, at.y + origin.y);
         let state = Interaction {
@@ -619,7 +617,6 @@ impl ElementRenderObject for ControlRenderObject {
             enabled: self.enabled,
         };
         self.control.paint(ctx, bounds, &state);
-        true
     }
 
     fn paint_outsets(&self) -> EdgeInsets {

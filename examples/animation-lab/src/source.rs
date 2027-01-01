@@ -70,7 +70,7 @@ impl ExampleId {
                 &[
                     "Load again sets the State<Model> progress target to 1.0 inside a 2200 ms ease-in-out transaction. A new load resets the displayed progress first.",
                     "StageRenderer owns AnimatedValue tracks. Its linear phase repeats every 2600 ms; Speed up halves that period. Phase 0..1 becomes an angle in radians.",
-                    "The custom ElementRenderObject advances the tracks and paints their displayed values. Open play.rs for the RenderElement hookup and pause/reset handling.",
+                    "The custom RenderObject advances the tracks and paints their displayed values. Open play.rs for the RenderElement hookup and pause/reset handling.",
                     "The inner arc sweeps through TAU * progress. Sine and cosine place the moving dots around the same center.",
                 ],
                 "Draw the ring and orbiting dots",

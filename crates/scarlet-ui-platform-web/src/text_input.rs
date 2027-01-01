@@ -759,7 +759,7 @@ mod tests {
         View,
         geometry::{Rect, Size},
         pipeline::RenderingPipeline,
-        state::{State, generate_state_id},
+        state::State,
         views::{TextField, TextView},
     };
     use wasm_bindgen_test::*;
@@ -801,15 +801,12 @@ mod tests {
             }));
             let bridge = TextInput::new(canvas, events.clone(), Rc::downgrade(&runner)).unwrap();
             runner.borrow_mut().text_input = Rc::downgrade(&bridge);
-            let text = State::new(generate_state_id(), initial.to_owned());
+            let text = State::new(initial.to_owned());
             let mut pipeline = RenderingPipeline::new();
             pipeline.set_root(if multiline {
                 TextView::new(
                     text.clone(),
-                    State::new(
-                        generate_state_id(),
-                        scarlet_ui_core::views::TextSelection::collapsed(0),
-                    ),
+                    State::new(scarlet_ui_core::views::TextSelection::collapsed(0)),
                 )
                 .create_element()
             } else {

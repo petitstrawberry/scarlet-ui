@@ -1,6 +1,6 @@
 [package]
 name = "scarlet-ui-platform-winit"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 edition = "2024"
 description = "ScarletUI on macOS, Windows and Linux desktops"
 license.workspace = true
@@ -39,7 +39,7 @@ arboard = { version = "3.6", default-features = false, features = ["wayland-data
 softbuffer = "0.4.8"
 winit = "0.30.13"
 raw-window-handle = { version = "0.6", optional = true }
-sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "570855384f6a75ebd8f23d84dca29c6de65bdbb3", package = "sgfx", default-features = false, features = ["std", "backend-wgpu"], optional = true }
+sgfx = { workspace = true, features = ["std", "backend-wgpu"], optional = true }
 unicode-segmentation = { version = "1", optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]

@@ -699,6 +699,8 @@ impl LazyVStackElement {
     }
 }
 
+impl crate::element::Sealed for LazyVStackElement {}
+
 impl Element for LazyVStackElement {
     fn id(&self) -> ElementId {
         self.id
@@ -920,12 +922,6 @@ impl Element for LazyVStackElement {
 
     fn hit_test(&self, point: Point) -> bool {
         self.bounds().contains(point)
-    }
-
-    fn clear_buffers(&mut self) {
-        for child in self.children.iter_mut() {
-            child.clear_buffers();
-        }
     }
 }
 

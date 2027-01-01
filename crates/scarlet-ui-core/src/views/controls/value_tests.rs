@@ -2,8 +2,8 @@
 
 use super::tests::{Host, state};
 use super::*;
-use crate::BackendFrame;
-use crate::PaintBackend;
+use crate::backend::BackendFrame;
+use crate::backend::PaintBackend;
 use crate::accessibility::AccessibilityRole::{Button, Group, Meter, RadioButton, Slider};
 use crate::accessibility::{AccessibilityNode, AccessibilityRole};
 use crate::color::SystemColor;
@@ -315,7 +315,7 @@ impl PaintBackend for Commands {
         _: &PaintContext<'_>,
         _: Color,
         _: Option<&[Rect]>,
-        _: Option<&[crate::compositor::DamageRect]>,
+        _: Option<&[crate::platform::DamageRect]>,
     ) -> crate::error::Result<BackendFrame<'a>> {
         Ok(BackendFrame::External)
     }

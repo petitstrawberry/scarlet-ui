@@ -4,7 +4,7 @@ use crate::color::Color;
 use crate::element::{ComponentElement, LayoutConstraints};
 use crate::geometry::{Alignment, Point, Size};
 use crate::renderer::{BackendFrame, PaintBackend};
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::{View, ViewExt};
 use crate::views::{
     ContentMode, HStack, Layout, LayoutChildren, LayoutValueKey, LazyVStack, Rectangle, ScrollView,
@@ -211,7 +211,7 @@ fn check_with(name: &str, seed: u32, view: &impl Fn(&[Cell]) -> Box<dyn View>) {
     // The last ones stand for views that are not among the usual ones.
     let kind = |value| if value < 36 { value } else { value + 64 };
     let cells: Vec<Cell> = (0..120)
-        .map(|_| State::new(generate_state_id(), kind(next(40))))
+        .map(|_| State::new(kind(next(40))))
         .collect();
     let (mut pipeline, pixels) = mount(ZStack::new(vec![view(&cells)]));
     for step in 0..60 {
@@ -395,7 +395,7 @@ impl Layout for Columns {
                 if let Some(stack) =
                     left.render_object::<crate::views::containers::HStackRenderObject>()
                 {
-                    x += crate::element::ElementRenderObject::size(stack).height;
+                    x += crate::element::RenderObject::size(stack).height;
                 }
             }
             left.place(Point::new(x, y));
@@ -545,19 +545,16 @@ fn children_that_come_go_and_move_in_custom_layouts_end_like_a_fresh_layout() {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             (seed >> 16) % limit
         };
-        let cells = (0..12).map(|_| State::new(generate_state_id(), next(36)));
+        let cells = (0..12).map(|_| State::new(next(36)));
         let view = Shaped {
             cells: cells.collect(),
-            shape: State::new(
-                generate_state_id(),
-                Shape {
+            shape: State::new(Shape {
                     order: vec![0, 1, 2, 3, 4],
                     shows: true,
                     indents: [2.0; 5],
                     looks_inside: true,
                     size: Size::new(200.0, 150.0),
-                },
-            ),
+                }),
         };
         let (mut pipeline, pixels) = mount(view.clone());
         for step in 0..60 {
@@ -630,7 +627,7 @@ fn changes_in_a_long_scrolled_list_end_like_a_fresh_layout() {
 #[test]
 fn a_change_in_a_list_leaves_the_other_rows_alone() {
     let cells: Vec<Cell> = (0..400)
-        .map(|_| State::new(generate_state_id(), 29))
+        .map(|_| State::new(29))
         .collect();
     let rows = VStack::new(cells.iter().map(cell).collect::<Vec<_>>());
     let (mut pipeline, _) = mount(ScrollView::new(rows).vertical());
@@ -725,14 +722,14 @@ impl View for Ordered {
 
 fn cells(count: usize) -> Vec<Cell> {
     (0..count)
-        .map(|index| State::new(generate_state_id(), index as u32 % 36))
+        .map(|index| State::new(index as u32 % 36))
         .collect()
 }
 
 #[test]
 fn rows_in_another_order_end_like_a_fresh_layout() {
     let list = Ordered {
-        order: State::new(generate_state_id(), (0..30).collect()),
+        order: State::new((0..30).collect()),
         cells: cells(60),
         scrolls: None,
     };
@@ -776,7 +773,7 @@ fn rows_in_another_order_end_like_a_fresh_layout() {
 #[test]
 fn rows_that_only_move_are_passed_over() {
     for sized in [false, true] {
-        let order = State::new(generate_state_id(), (0..399).collect::<Vec<_>>());
+        let order = State::new((0..399).collect::<Vec<_>>());
         let (mut pipeline, _) = mount(Ordered {
             order: order.clone(),
             cells: cells(400),
@@ -849,7 +846,7 @@ impl View for Offered {
 #[test]
 fn other_offers_end_like_a_fresh_layout() {
     let view = Offered {
-        space: State::new(generate_state_id(), (200.0, 200.0)),
+        space: State::new((200.0, 200.0)),
         cells: cells(5),
     };
     let (mut pipeline, pixels) = mount(view.clone());
@@ -895,7 +892,7 @@ fn wheel(pipeline: &mut RenderingPipeline, delta_y: f32) {
 fn other_window_sizes_end_like_a_fresh_recording() {
     for first in 0..6u32 {
         let list = Ordered {
-            order: State::new(generate_state_id(), (0..80).collect()),
+            order: State::new((0..80).collect()),
             cells: cells(120),
             scrolls: Some(first % 2 == 0),
         };
@@ -949,7 +946,7 @@ fn other_window_sizes_end_like_a_fresh_recording() {
 /// A window of another size only records the rows that it shows again.
 #[test]
 fn rows_out_of_sight_wait_while_a_window_changes_its_size() {
-    let order = State::new(generate_state_id(), (0..400).collect::<Vec<_>>());
+    let order = State::new((0..400).collect::<Vec<_>>());
     let (mut pipeline, _) = mount(Ordered {
         order,
         cells: cells(400),

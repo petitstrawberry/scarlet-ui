@@ -8,6 +8,7 @@ use super::*;
 
 /// How heavy the strokes of text are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum FontWeight {
     /// Thinner than ordinary text, if the font has such a face.
     Light,
@@ -45,6 +46,7 @@ impl FontWeight {
 
 /// A variant of the default UI font.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct FontVariant {
     /// How heavy the strokes are.
     pub weight: FontWeight,

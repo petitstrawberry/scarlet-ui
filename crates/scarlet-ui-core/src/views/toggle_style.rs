@@ -4,7 +4,7 @@ use crate::accessibility::{
     AccessibilityAction, AccessibilityActions, AccessibilityProperties, AccessibilityRole,
 };
 use crate::element::{
-    ChildViews, ComponentElement, Element, ElementRenderObject, LayoutConstraints, RenderElement,
+    ChildViews, ComponentElement, Element, RenderObject, LayoutConstraints, RenderElement,
     UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled, Values};
@@ -49,7 +49,7 @@ use core::time::Duration;
 ///     }
 /// }
 ///
-/// let lamp = State::new(StateId::new(1), true);
+/// let lamp = State::new(true);
 /// let view = Toggle::new(lamp).toggle_style(Block);
 /// # view.create_element();
 /// ```
@@ -241,7 +241,7 @@ impl View for StandardToggle {
 /// Draws like a toggle, but nothing takes it for one.
 struct ToggleFace(ToggleRenderObject);
 
-impl ElementRenderObject for ToggleFace {
+impl RenderObject for ToggleFace {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -266,13 +266,11 @@ impl ElementRenderObject for ToggleFace {
         self.0.reads_backdrop()
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         self.0.paint(ctx, origin)
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         self.0.paint_overlay(ctx, origin)
     }
 

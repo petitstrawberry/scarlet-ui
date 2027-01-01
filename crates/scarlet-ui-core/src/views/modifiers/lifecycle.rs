@@ -7,9 +7,7 @@ use core::any::Any;
 use core::cell::{Cell, RefCell};
 
 use crate::after_update::after_update;
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{Point, Size};
 use crate::state::Listenable;
 use crate::view::View;
@@ -58,6 +56,10 @@ impl<V: View + Clone> View for OnAppear<V> {
         self.inner.listenables()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -101,6 +103,10 @@ impl<V: View + Clone> View for OnDisappear<V> {
 
     fn listenables(&self) -> Vec<&dyn Listenable> {
         self.inner.listenables()
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -148,6 +154,10 @@ impl<V: View + Clone, T: PartialEq + Clone + 'static> View for OnChangeOf<V, T> 
 
     fn listenables(&self) -> Vec<&dyn Listenable> {
         self.inner.listenables()
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -260,7 +270,7 @@ impl<O> Observer<O> {
     }
 }
 
-impl<O: Observes> ElementRenderObject for Observer<O> {
+impl<O: Observes> RenderObject for Observer<O> {
     fn presentation_affects_subtree_bounds(&self) -> bool {
         self.observes.reaches_outside()
     }
@@ -316,8 +326,6 @@ impl<O: Observes> ElementRenderObject for Observer<O> {
     fn unmounted(&mut self) {
         self.observes.removed();
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

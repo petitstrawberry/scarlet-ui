@@ -28,7 +28,7 @@ labels, not newly registered global keyboard shortcuts; views
 [register these](KEYBOARD.md#shortcuts). Hierarchical submenus
 and touch long-press invocation are not supported by this context-menu API.
 
-Custom render objects can implement `ElementRenderObject::context_menu` to build
+Custom render objects can implement `RenderObject::context_menu` to build
 commands from their latest state. Advanced hosts can also call
 `RenderingPipeline::open_context_menu_at(menu, position)` with window-local
 logical coordinates. Menus taller than the window are clipped by the window;

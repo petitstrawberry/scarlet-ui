@@ -3,7 +3,7 @@ use super::*;
 use crate::color::Color;
 use crate::element::{ComponentElement, Element};
 use crate::geometry::Size;
-use crate::state::{Listenable, State, generate_state_id};
+use crate::state::{Listenable, State};
 use crate::view::{View, ViewExt};
 use crate::views::{HStack, Rectangle, VStack, Window};
 use core::any::Any;
@@ -93,8 +93,8 @@ impl View for Pane {
 #[test]
 fn touching_queue_and_transport_damage_preserves_unchanged_content() {
     for scale in [1000, 2000] {
-        let right = State::new(generate_state_id(), Color::RED);
-        let bottom = State::new(generate_state_id(), Color::BLUE);
+        let right = State::new(Color::RED);
+        let bottom = State::new(Color::BLUE);
         let static_color = Color::rgb(20, 180, 60);
         let content = VStack::new((
             HStack::new((
@@ -183,8 +183,8 @@ fn clean_deferral_keeps_damage_relative_to_last_accepted_scene() {
             Ok(BackendFrame::External)
         }
     }
-    let a = State::new(generate_state_id(), Color::BLACK);
-    let b = State::new(generate_state_id(), Color::BLACK);
+    let a = State::new(Color::BLACK);
+    let b = State::new(Color::BLACK);
     let blocked = Rc::new(Cell::new(false));
     let damage = Rc::new(RefCell::new(None));
     let mut p = RenderingPipeline::new();
@@ -299,13 +299,13 @@ fn typing_on_glass_damages_its_line_where_the_backend_can_repair_it() {
 
     for local in [true, false] {
         let lines = |word: &str| TextDocument::from_str(&alloc::format!("{word}\n").repeat(4));
-        let text = State::new(generate_state_id(), lines("line"));
+        let text = State::new(lines("line"));
         let caret = TextPosition::new(0);
         let selection = TextSelection {
             anchor: caret,
             caret,
         };
-        let selection = State::new(generate_state_id(), selection);
+        let selection = State::new(selection);
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_root(TextView::with_document(text.clone(), selection).create_element());
         pipeline.resize(Size::new(400., 400.));

@@ -17,7 +17,7 @@ mod tests {
         fills_height: bool,
     }
 
-    impl crate::element::ElementRenderObject for CountedLeaf {
+    impl crate::element::RenderObject for CountedLeaf {
         fn layout(&mut self, constraints: LayoutConstraints) -> Size {
             let calls = self.calls.get() + 1;
             assert!(calls <= 512, "deep intrinsic layout repeated its subtrees");
@@ -38,7 +38,6 @@ mod tests {
         fn fill_height(&self) -> bool {
             self.fills_height
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn core::any::Any {
             self
         }
@@ -145,12 +144,12 @@ mod tests {
 
     #[test]
     fn a_filling_text_view_in_a_loose_stack_takes_the_offered_width() {
-        use crate::state::{State, generate_state_id};
+        use crate::state::State;
         use crate::views::{TextSelection, TextView};
         // A text view measured without a width limit asks for 400 px; the
         // stack must still stay within what its parent offers.
-        let text = State::new(generate_state_id(), alloc::string::String::new());
-        let selection = State::new(generate_state_id(), TextSelection::default());
+        let text = State::new(alloc::string::String::new());
+        let selection = State::new(TextSelection::default());
         let mut column = VStack::new((
             Text::new("main"),
             TextView::new(text, selection).frame(f32::INFINITY, 76.0),
@@ -450,7 +449,7 @@ mod tests {
         let render_object_address = element.children()[0].children()[0]
             .render_object()
             .expect("Canvas should own a render object")
-            as *const dyn crate::element::ElementRenderObject
+            as *const dyn crate::element::RenderObject
             as *const ();
 
         let next =
@@ -466,7 +465,7 @@ mod tests {
         let next_render_object_address = element.children()[0].children()[0]
             .render_object()
             .expect("Canvas should retain its render object")
-            as *const dyn crate::element::ElementRenderObject
+            as *const dyn crate::element::RenderObject
             as *const ();
         assert_eq!(next_render_object_address, render_object_address);
     }

@@ -4,9 +4,9 @@
 mod random_scene;
 
 use random_scene::{Change, Host, Part, SIZE, Script, clips};
-use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::prelude::*;
-use scarlet_ui_core::renderer::{BackendFrame, CpuPaintRenderer, PaintBackend};
+use scarlet_ui_core::backend::{BackendFrame, CpuPaintRenderer, PaintBackend};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 

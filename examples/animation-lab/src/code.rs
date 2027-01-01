@@ -5,11 +5,11 @@ use crate::{
 };
 use scarlet_ui::{
     clipboard::TextClipboard,
-    element::{Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult},
+    element::{Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult},
     graphics::{self, FontStack},
     prelude::*,
-    renderer::PaintContext,
-    state::{Listenable, generate_state_id},
+    drawing::PaintContext,
+    state::Listenable,
 };
 use std::{
     any::Any,
@@ -36,10 +36,10 @@ pub(crate) struct CodeBrowser {
 impl Default for CodeBrowser {
     fn default() -> Self {
         Self {
-            selected: State::new(generate_state_id(), None),
-            file: State::new(generate_state_id(), None),
-            wrap: State::new(generate_state_id(), true),
-            feedback: State::new(generate_state_id(), String::new()),
+            selected: State::new(None),
+            file: State::new(None),
+            wrap: State::new(true),
+            feedback: State::new(String::new()),
             clipboard: Arc::default(),
         }
     }
@@ -426,7 +426,7 @@ impl View for CodeText {
     }
 }
 struct CodePaint(CodeText);
-impl ElementRenderObject for CodePaint {
+impl RenderObject for CodePaint {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         constraints.constrain(self.0.size)
     }
@@ -436,7 +436,7 @@ impl ElementRenderObject for CodePaint {
     fn hit_test(&self, _: Point) -> bool {
         false
     }
-    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) {
         let font = font();
         for (row, line) in self.0.lines.iter().enumerate() {
             let y = origin.y + 12.0 + row as f32 * LINE_HEIGHT;
@@ -460,9 +460,7 @@ impl ElementRenderObject for CodePaint {
                 font.clone(),
             );
         }
-        true
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }

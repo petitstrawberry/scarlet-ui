@@ -9,8 +9,7 @@ use crate::accessibility::{
 use crate::animation::{AnimatedValue, Animation};
 use crate::color::ColorPalette;
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
-    UpdateResult,
+    Element, LayoutConstraints, RenderElement, RenderObject, ScrollOffsetUpdate, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
@@ -140,6 +139,10 @@ impl<V: View + Clone> View for Refreshable<V> {
 
     fn listenables(&self) -> Vec<&dyn Listenable> {
         vec![&self.refresh.refreshing]
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.content.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -295,7 +298,7 @@ impl RefreshRenderObject {
     }
 }
 
-impl ElementRenderObject for RefreshRenderObject {
+impl RenderObject for RefreshRenderObject {
     fn fill_width(&self) -> bool {
         true
     }
@@ -426,10 +429,10 @@ impl ElementRenderObject for RefreshRenderObject {
         motion::advance(&mut self.shift, None)
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let shift = self.shift.value();
         if shift <= 0.0 {
-            return false;
+            return;
         }
         let spinner = self.spinner();
         let spinner = Rect::new(
@@ -449,7 +452,6 @@ impl ElementRenderObject for RefreshRenderObject {
             paint_spokes(ctx, spinner, color, last, count.min(SPOKES));
         }
         ctx.pop_clip();
-        true
     }
 
     fn accessibility(&self) -> Option<AccessibilityInfo> {
@@ -467,8 +469,6 @@ impl ElementRenderObject for RefreshRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 #[cfg(test)]

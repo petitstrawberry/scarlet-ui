@@ -6,9 +6,7 @@ use alloc::vec::Vec;
 use core::any::Any;
 
 use crate::after_update::after_update;
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
     DragEvent, DragGesture, Event, GestureInput, GesturePhase, GestureSpec, LongPressEvent,
@@ -109,6 +107,10 @@ impl<V: View + Clone> View for GestureView<V> {
         self.inner.listenables()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -136,7 +138,7 @@ impl GestureRenderObject {
     }
 }
 
-impl ElementRenderObject for GestureRenderObject {
+impl RenderObject for GestureRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -235,8 +237,6 @@ impl ElementRenderObject for GestureRenderObject {
     fn unmounted(&mut self) {
         self.cancel_after_update();
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

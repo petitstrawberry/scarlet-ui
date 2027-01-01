@@ -557,7 +557,7 @@ impl PaintBackend for Capture {
         context: &PaintContext<'_>,
         background: Color,
         damage: Option<&[Rect]>,
-        _: Option<&[crate::compositor::DamageRect]>,
+        _: Option<&[crate::platform::DamageRect]>,
     ) -> crate::Result<BackendFrame<'a>> {
         self.renderer.set_background_color(background);
         self.renderer.execute_with_damage(context, damage);

@@ -3,7 +3,7 @@
 //! Arranges children in a horizontal row with spacing.
 
 use super::ViewTuple;
-use crate::element::{ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use crate::element::{ChildViews, Element, RenderObject, LayoutConstraints, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use crate::views::preference::content_of;
@@ -219,7 +219,7 @@ impl HStackRenderObject {
     }
 }
 
-impl ElementRenderObject for HStackRenderObject {
+impl RenderObject for HStackRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -559,9 +559,5 @@ impl ElementRenderObject for HStackRenderObject {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // Container doesn't directly render.
     }
 }

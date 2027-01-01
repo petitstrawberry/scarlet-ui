@@ -9,7 +9,7 @@ use scarlet_ui::{
     pipeline::RenderingPipeline,
     platform::{PlatformBackend, WindowCreateRequest},
     prelude::*,
-    renderer::{PresentedFrame, RendererBackendKind},
+    pipeline::PresentedFrame, platform::RendererBackendKind,
     views::{BitmapImage, ProgressView},
 };
 use std::{
@@ -77,14 +77,11 @@ fn main() {
             })
             .collect(),
     );
-    let items = State::new(
-        scarlet_ui::generate_state_id(),
-        (0..50_000usize).collect::<Vec<_>>(),
-    );
+    let items = State::new((0..50_000usize).collect::<Vec<_>>());
     let row_case = case.clone();
     let view = ListView::new(
         items.clone(),
-        State::new(scarlet_ui::generate_state_id(), None),
+        State::new(None),
         42.,
         move |_, id, _| Row {
             id,

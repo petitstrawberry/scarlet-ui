@@ -3,7 +3,6 @@ use crate::element::ComponentElement;
 use crate::event::{ScrollSource, WheelPhase};
 use crate::pipeline::RenderingPipeline;
 use crate::prelude::*;
-use crate::state::generate_state_id;
 use crate::testing::alloc_counter::measure_allocations;
 use crate::views::ScrollViewRenderObject;
 use alloc::boxed::Box;
@@ -193,7 +192,7 @@ impl Host {
 }
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn tile() -> impl View + Clone {

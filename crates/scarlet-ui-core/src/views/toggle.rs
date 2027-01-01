@@ -3,9 +3,8 @@
 //! Toggle is a switch control that can be on or off.
 
 use crate::animation::{Animatable, Animated, Animation};
-use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
-use crate::element::{Element, ElementRenderObject, RenderElement};
+use crate::element::{Element, RenderObject, RenderElement};
 use crate::environment::EnvironmentKey;
 use crate::geometry::{EdgeInsets, Offset, Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -117,7 +116,6 @@ pub struct ToggleRenderObject {
     /// Only a view is given time to move. Other users see each state at once.
     animates: bool,
     size: Size,
-    buffer: Option<Buffer>,
 }
 
 impl ToggleRenderObject {
@@ -233,7 +231,6 @@ impl ToggleRenderObject {
             held: Animated::new(0.0),
             animates: false,
             size: Size::new(metrics.toggle_width, metrics.toggle_height),
-            buffer: None,
         }
     }
 
@@ -265,34 +262,9 @@ impl ToggleRenderObject {
         self.pressed.set_touch(id, pressed);
         self.follow();
     }
-
-    /// Replay the retained drawing for identical geometry and edges at every scale.
-    fn draw_toggle(&mut self) {
-        let outsets = self.paint_outsets();
-        let w = libm::ceilf(self.size.width + outsets.left + outsets.right) as u32;
-        let h = libm::ceilf(self.size.height + outsets.top + outsets.bottom) as u32;
-        let old_buffer = self.buffer.take();
-        let scale = old_buffer.as_ref().map(|buffer| buffer.scale_milli());
-        let mut buffer = old_buffer
-            .filter(|buffer| buffer.logical_width() == w && buffer.logical_height() == h)
-            .unwrap_or_else(|| match scale {
-                Some(scale) => Buffer::from_logical_dimensions_with_scale(w, h, scale),
-                None => Buffer::from_logical_dimensions(w, h),
-            });
-        let mut ctx = PaintContext::new();
-        self.paint(&mut ctx, Point::new(outsets.left, outsets.top));
-        #[allow(deprecated)]
-        crate::renderer::CpuPaintRenderer::execute_into_buffer(
-            &mut buffer,
-            Color::CLEAR,
-            &ctx,
-            None,
-        );
-        self.buffer = Some(buffer);
-    }
 }
 
-impl ElementRenderObject for ToggleRenderObject {
+impl RenderObject for ToggleRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -323,16 +295,6 @@ impl ElementRenderObject for ToggleRenderObject {
 
         self.size = Size { width, height };
 
-        // Create buffer
-        let w = libm::ceilf(width) as u32;
-        let h = libm::ceilf(height) as u32;
-        let needs_resize = self
-            .buffer
-            .as_ref()
-            .map_or(true, |b| b.logical_width() != w || b.logical_height() != h);
-        if needs_resize {
-            self.buffer = Some(Buffer::from_logical_dimensions(w, h));
-        }
 
         self.size
     }
@@ -347,11 +309,6 @@ impl ElementRenderObject for ToggleRenderObject {
         EdgeInsets::all(10.0)
     }
 
-    fn buffer_origin(&self) -> Point {
-        let outsets = self.paint_outsets();
-        Point::new(-outsets.left, -outsets.top)
-    }
-
     fn size(&self) -> Size {
         self.size
     }
@@ -364,19 +321,7 @@ impl ElementRenderObject for ToggleRenderObject {
         self
     }
 
-    fn render(&mut self) {
-        self.draw_toggle();
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
-    }
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let palette = ColorPalette::current();
         let (mut bg_color, thumb_color) = self.colors(&palette);
         if !self.enabled {
@@ -419,12 +364,10 @@ impl ElementRenderObject for ToggleRenderObject {
                 ..style::GlassMaterial::thumb()
             },
         );
-        true
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
-        let shown = self.focus_ring && self.focused;
-        if shown {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
+        if self.focus_ring && self.focused {
             let track = Rect::from_xywh(
                 origin.x - 3.0,
                 origin.y + self.size.height / 2.0 - 11.0,
@@ -433,7 +376,6 @@ impl ElementRenderObject for ToggleRenderObject {
             );
             style::keyboard_focus(ctx, track, 11.0, None);
         }
-        shown
     }
 
     fn update(&mut self, new_view: &dyn crate::view::View) -> crate::element::UpdateResult {
@@ -491,7 +433,7 @@ mod tests {
     #[test]
     fn keyboard_activation_retains_focus_and_repeat_suppression() {
         use crate::event::{Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, Phase};
-        let state = State::new(crate::state::generate_state_id(), false);
+        let state = State::new(false);
         let mut element = Toggle::new(state.clone()).create_element();
         let key = |pressed| {
             Event::Keyboard(if pressed {
@@ -671,36 +613,6 @@ mod tests {
             assert_eq!(lenses[1].size, Size::new(21.0, 14.0));
             assert_eq!(lenses[1].origin.y, 23.0);
             assert_eq!(lenses[1].origin.x, if on { 24.0 } else { 11.0 });
-        }
-    }
-
-    #[test]
-    fn legacy_buffer_matches_retained_material_at_1x_and_2x() {
-        for scale in [1000, 2000] {
-            for held in [false, true] {
-                let mut control = ToggleRenderObject::new(true);
-                control.set_pressed(held);
-                control.buffer = Some(Buffer::from_logical_dimensions_with_scale(
-                    control.size.width as u32,
-                    control.size.height as u32,
-                    scale,
-                ));
-                control.draw_toggle();
-                let mut ctx = PaintContext::new();
-                let outsets = control.paint_outsets();
-                control.paint(&mut ctx, Point::new(outsets.left, outsets.top));
-                let buffer_size = Size::new(
-                    control.size.width + outsets.left + outsets.right,
-                    control.size.height + outsets.top + outsets.bottom,
-                );
-                let mut renderer =
-                    crate::renderer::CpuPaintRenderer::new(buffer_size, scale, Color::CLEAR);
-                renderer.execute(&ctx);
-                let buffer = control.get_buffer().unwrap();
-                assert_eq!(buffer.scale_milli(), scale);
-                assert_eq!(buffer.data(), renderer.buffer().data());
-                assert!(buffer.data().iter().any(|&byte| byte != 0));
-            }
         }
     }
     fn held_capsule(control: &ToggleRenderObject) -> Option<(Rect, Color)> {

@@ -5,11 +5,8 @@ use unicode_segmentation::UnicodeSegmentation;
 fn unchanged_editor_keeps_recording_state_and_refreshes_nonvisual_bindings() {
     use crate::element::UpdateResult;
     let document = TextDocument::from_str(&"line\n".repeat(30));
-    let text = State::new(crate::state::generate_state_id(), document.clone());
-    let selection = State::new(
-        crate::state::generate_state_id(),
-        TextSelection::collapsed(0),
-    );
+    let text = State::new(document.clone());
+    let selection = State::new(TextSelection::collapsed(0));
     let view =
         TextView::with_document(text.clone(), selection.clone()).text_spans(vec![TextStyleSpan {
             range: 0..4,
@@ -33,10 +30,7 @@ fn unchanged_editor_keeps_recording_state_and_refreshes_nonvisual_bindings() {
     assert_eq!(object.desired_x, Some(42.));
     // A broad declaration can recreate equal decoration indexes and rebind
     // outputs without changing any pixels. The new caret output still updates.
-    let caret = State::new(
-        crate::state::generate_state_id(),
-        Rect::from_xywh(-1., -1., 0., 0.),
-    );
+    let caret = State::new(Rect::from_xywh(-1., -1., 0., 0.));
     let rebound = view
         .clone()
         .text_spans(vec![TextStyleSpan {
@@ -48,10 +42,7 @@ fn unchanged_editor_keeps_recording_state_and_refreshes_nonvisual_bindings() {
     assert_eq!(caret.get(), object.text_input_cursor_rect());
     selection.set(TextSelection::collapsed(1));
     assert!(matches!(object.update(&rebound), UpdateResult::Updated));
-    let scrolled = rebound.clone().scroll_state(State::new(
-        crate::state::generate_state_id(),
-        TextViewScroll { x: 0., y: 30. },
-    ));
+    let scrolled = rebound.clone().scroll_state(State::new(TextViewScroll { x: 0., y: 30. }));
     assert!(matches!(object.update(&scrolled), UpdateResult::Updated));
     text.set(document.replace(0..1, "changed").0);
     assert!(matches!(object.update(&scrolled), UpdateResult::Updated));
@@ -274,9 +265,9 @@ fn cached_carets_use_shaped_clusters_and_preserve_document_offsets() {
 fn scrolling_and_state_rebuild_reuse_document_and_layout_allocations() {
     let document = TextDocument::from_str(&"line of text e\u{301} 日本\t\n".repeat(1000));
     let (work, retained_storage) = with_stable_font_revision(|| {
-        let state = State::new(StateId::new(7100), document.clone());
-        let selection = State::new(StateId::new(7101), TextSelection::collapsed(0));
-        let scroll = State::new(StateId::new(7102), TextViewScroll::default());
+        let state = State::new(document.clone());
+        let selection = State::new(TextSelection::collapsed(0));
+        let scroll = State::new(TextViewScroll::default());
         let view = TextView::with_document(state, selection)
             .scroll_state(scroll.clone())
             .wrap_mode(WrapMode::Soft);
@@ -312,11 +303,8 @@ fn scrolling_and_state_rebuild_reuse_document_and_layout_allocations() {
 
 #[test]
 fn layout_invalidates_for_text_width_font_padding_and_wrap_changes() {
-    let text = State::new(
-        StateId::new(7110),
-        String::from("alpha beta 日本 e\u{301} end\nnext"),
-    );
-    let selection = State::new(StateId::new(7111), TextSelection::collapsed(0));
+    let text = State::new(String::from("alpha beta 日本 e\u{301} end\nnext"));
+    let selection = State::new(TextSelection::collapsed(0));
     let mut view = TextView::new(text.clone(), selection);
     let mut object = render_object_with_size(&view, 190.0, 120.0);
     for step in 0..5 {
@@ -344,9 +332,9 @@ fn layout_invalidates_for_text_width_font_padding_and_wrap_changes() {
 
 #[test]
 fn external_selection_reveal_does_not_override_manual_scrolling_or_ime() {
-    let text = State::new(StateId::new(7120), "日本 text\n".repeat(50));
-    let selection = State::new(StateId::new(7121), TextSelection::collapsed(0));
-    let scroll = State::new(StateId::new(7122), TextViewScroll::default());
+    let text = State::new("日本 text\n".repeat(50));
+    let selection = State::new(TextSelection::collapsed(0));
+    let scroll = State::new(TextViewScroll::default());
     let view = TextView::new(text.clone(), selection.clone())
         .scroll_state(scroll.clone())
         .reveal_selection_on_change(true)
@@ -377,8 +365,8 @@ fn composition_cursor_reveals_without_rewrapping_or_mutating_text() {
     for wrap in [WrapMode::None, WrapMode::Soft] {
         let text = "abc 日本 e\u{301} 👩‍💻 ".repeat(4);
         let view = TextView::new(
-            State::new(StateId::new(7123), text.clone()),
-            State::new(StateId::new(7124), TextSelection::collapsed(text.len())),
+            State::new(text.clone()),
+            State::new(TextSelection::collapsed(text.len())),
         )
         .wrap_mode(wrap)
         .autofocus(true);
@@ -438,8 +426,8 @@ fn composition_cursor_reveals_without_rewrapping_or_mutating_text() {
 #[test]
 fn wheel_at_bounds_or_with_zero_delta_does_not_claim_a_change() {
     let view = TextView::new(
-        State::new(StateId::new(7130), String::from("short")),
-        State::new(StateId::new(7131), TextSelection::collapsed(0)),
+        State::new(String::from("short")),
+        State::new(TextSelection::collapsed(0)),
     );
     let mut object = render_object_with_size(&view, 200.0, 90.0);
     for delta in [-100.0, 0.0, 100.0] {
@@ -462,14 +450,13 @@ fn wheel_at_bounds_or_with_zero_delta_does_not_claim_a_change() {
 fn mounted_pipeline_scroll_rebuild_keeps_measured_layout_and_keyboard_focus() {
     use crate::pipeline::RenderingPipeline;
     let document = TextDocument::from_str(&"日本 text\n".repeat(200));
-    let value = State::new(StateId::new(7140), document.clone());
-    let selection = State::new(StateId::new(7141), TextSelection::collapsed(0));
-    let scroll = State::new(StateId::new(7142), TextViewScroll::default());
+    let value = State::new(document.clone());
+    let selection = State::new(TextSelection::collapsed(0));
+    let scroll = State::new(TextViewScroll::default());
     let view = TextView::with_document(value.clone(), selection)
         .scroll_state(scroll.clone())
         .autofocus(true);
     let mut pipeline = RenderingPipeline::new();
-    pipeline.set_paint_enabled(false);
     pipeline.set_root(view.create_element());
     pipeline.layout_initial();
     pipeline.resize(Size::new(320.0, 180.0));
@@ -510,10 +497,10 @@ fn mounted_pipeline_scroll_rebuild_keeps_measured_layout_and_keyboard_focus() {
 fn viewport_height_changes_reuse_metrics_and_refresh_visible_range() {
     let document = TextDocument::from_str(&"one two three four five\n".repeat(30));
     let (object, fresh, retained_storage) = with_stable_font_revision(|| {
-        let state = State::new(StateId::new(7150), document.clone());
+        let state = State::new(document.clone());
         let view = TextView::with_document(
             state,
-            State::new(StateId::new(7151), TextSelection::collapsed(0)),
+            State::new(TextSelection::collapsed(0)),
         )
         .wrap_mode(WrapMode::Soft);
         let mut object = render_object_with_size(&view, 140.0, 90.0);
@@ -541,20 +528,17 @@ fn viewport_height_changes_reuse_metrics_and_refresh_visible_range() {
 #[test]
 fn selection_drag_keeps_scrolled_editor_geometry_without_ancestor_layout() {
     use crate::pipeline::RenderingPipeline;
-    use crate::state::generate_state_id;
+    
     use crate::view::ViewExt;
     use crate::views::{Text, VStack, Window};
     use core::sync::atomic::{AtomicUsize, Ordering};
 
-    let selection = State::new(generate_state_id(), TextSelection::collapsed(0));
-    let scroll = State::new(generate_state_id(), TextViewScroll::default());
+    let selection = State::new(TextSelection::collapsed(0));
+    let scroll = State::new(TextViewScroll::default());
     let layouts = Arc::new(AtomicUsize::new(0));
     let count = layouts.clone();
     let view = TextView::new(
-        State::new(
-            generate_state_id(),
-            "日本 long editor line ".repeat(30) + &"\nrow".repeat(100),
-        ),
+        State::new("日本 long editor line ".repeat(30) + &"\nrow".repeat(100)),
         selection.clone(),
     )
     .line_numbers(true)
@@ -573,7 +557,6 @@ fn selection_drag_keeps_scrolled_editor_geometry_without_ancestor_layout() {
         |_| {},
     );
     let mut pipeline = RenderingPipeline::new();
-    pipeline.set_paint_enabled(false);
     pipeline.set_root(
         Window::new("Selection", VStack::new((view, Text::new("status"))))
             .decorated(false)
@@ -616,12 +599,9 @@ fn selection_drag_keeps_scrolled_editor_geometry_without_ancestor_layout() {
 fn hover_reports_scrolled_unicode_byte_and_leave_without_selection_or_scroll_changes() {
     let hits = Arc::new(Mutex::new(Vec::new()));
     let observed = hits.clone();
-    let selection = State::new(StateId::new(7160), TextSelection::collapsed(0));
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(
-        State::new(
-            StateId::new(7161),
-            "日本 e\u{301} 👩‍💻 long line\n".repeat(20),
-        ),
+        State::new("日本 e\u{301} 👩‍💻 long line\n".repeat(20)),
         selection.clone(),
     )
     .line_numbers(true)
@@ -672,18 +652,18 @@ fn hover_reports_scrolled_unicode_byte_and_leave_without_selection_or_scroll_cha
 #[test]
 fn caret_geometry_binding_tracks_layout_selection_scroll_and_ime_only_when_changed() {
     use crate::geometry::Rect;
-    use crate::state::{Listenable, generate_state_id};
+    use crate::state::Listenable;
     use core::sync::atomic::{AtomicUsize, Ordering};
-    let rect = State::new(generate_state_id(), Rect::from_xywh(0.0, 0.0, 0.0, 0.0));
+    let rect = State::new(Rect::from_xywh(0.0, 0.0, 0.0, 0.0));
     let notifications = Arc::new(AtomicUsize::new(0));
     let count = notifications.clone();
     rect.subscribe_any(Arc::new(move || {
         count.fetch_add(1, Ordering::Relaxed);
     }));
-    let selection = State::new(generate_state_id(), TextSelection::collapsed(0));
-    let scroll = State::new(generate_state_id(), TextViewScroll::default());
+    let selection = State::new(TextSelection::collapsed(0));
+    let scroll = State::new(TextViewScroll::default());
     let view = TextView::new(
-        State::new(generate_state_id(), "日本 text\n".repeat(30)),
+        State::new("日本 text\n".repeat(30)),
         selection.clone(),
     )
     .caret_rect_state(rect.clone())
@@ -723,14 +703,14 @@ fn caret_geometry_binding_tracks_layout_selection_scroll_and_ime_only_when_chang
 #[test]
 fn borderless_document_surface_has_square_fill_and_no_control_outline() {
     let view = TextView::new(
-        State::new(StateId::new(7190), "code".into()),
-        State::new(StateId::new(7191), TextSelection::collapsed(0)),
+        State::new("code".into()),
+        State::new(TextSelection::collapsed(0)),
     )
     .borderless()
     .autofocus(true);
     let object = render_object_with_size(&view, 240.0, 120.0);
     let mut context = PaintContext::new();
-    assert!(object.paint(&mut context, Point::ZERO));
+    object.paint(&mut context, Point::ZERO);
     assert!(
         !context.commands().iter().any(|command| matches!(
             command,
@@ -752,11 +732,8 @@ fn borderless_document_surface_has_square_fill_and_no_control_outline() {
 #[test]
 fn parent_measurement_probes_do_not_reset_the_committed_editor_scroll() {
     let view = TextView::new(
-        State::new(
-            StateId::new(7192),
-            "long line ".repeat(160) + &"\nlast".repeat(60),
-        ),
-        State::new(StateId::new(7193), TextSelection::collapsed(0)),
+        State::new("long line ".repeat(160) + &"\nlast".repeat(60)),
+        State::new(TextSelection::collapsed(0)),
     );
     let mut object = render_object_with_size(&view, 240.0, 120.0);
     handle_text_view_mouse(
@@ -787,8 +764,8 @@ fn selection_drag_cancels_hover_and_does_not_schedule_more_hover_requests() {
     let hits = Arc::new(Mutex::new(Vec::new()));
     let observed = hits.clone();
     let view = TextView::new(
-        State::new(StateId::new(7194), "alpha beta gamma".into()),
-        State::new(StateId::new(7195), TextSelection::collapsed(0)),
+        State::new("alpha beta gamma".into()),
+        State::new(TextSelection::collapsed(0)),
     )
     .on_hover(move |hit| observed.lock().unwrap().push(hit));
     let mut object = render_object_with_size(&view, 300.0, 120.0);

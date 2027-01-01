@@ -7,9 +7,10 @@ use core::any::Any;
 use scarlet_ui_core::__private::IdAllocator;
 
 use scarlet_ui_core::color::Color;
-use scarlet_ui_core::element::{Element, ElementRenderObject, LayoutConstraints, UpdateResult};
+use scarlet_ui_core::element::{Element, RenderObject, LayoutConstraints, UpdateResult};
 use scarlet_ui_core::geometry::{Point, Rect, Size};
-use scarlet_ui_core::renderer::{PaintContext, PaintDependencies, PaintExtension, PaintRegion};
+use scarlet_ui_core::drawing::PaintContext;
+use scarlet_ui_core::backend::{PaintDependencies, PaintExtension, PaintRegion, RecordedPaint};
 use scarlet_ui_core::state::{InvalidationKind, Listenable, State, SubscriptionId};
 use scarlet_ui_core::view::View;
 
@@ -232,7 +233,7 @@ impl SgfxTexture {
     /// intermediate canvas target or CPU pixel upload.
     pub fn paint(
         self: &Arc<Self>,
-        ctx: &mut scarlet_ui_core::renderer::PaintContext<'_>,
+        ctx: &mut scarlet_ui_core::drawing::PaintContext<'_>,
         rect: scarlet_ui_core::geometry::Rect,
     ) {
         ctx.draw_extension_with_dependencies(
@@ -713,7 +714,7 @@ pub struct SgfxCanvasRenderObject {
     placeholder: Color,
 }
 
-impl ElementRenderObject for SgfxCanvasRenderObject {
+impl RenderObject for SgfxCanvasRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let width = self
             .size
@@ -731,9 +732,7 @@ impl ElementRenderObject for SgfxCanvasRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let rect = Rect::new(origin, self.size);
         ctx.fill_rect(rect, self.placeholder);
         ctx.draw_extension_with_dependencies(
@@ -744,7 +743,6 @@ impl ElementRenderObject for SgfxCanvasRenderObject {
             }),
             image_dependencies(rect),
         );
-        true
     }
 
     fn emits_paint_extension(&self) -> bool {
@@ -783,13 +781,10 @@ mod tests {
 
     #[test]
     fn frame_updates_repaint_existing_canvas_without_resetting_layout() {
-        use scarlet_ui_core::renderer::PaintCommand;
-        use scarlet_ui_core::state::generate_state_id;
+        use scarlet_ui_core::backend::PaintCommand;
+        
 
-        let frames = State::new(
-            generate_state_id(),
-            Arc::new(SgfxCanvasFrame::new(1, Color::BLACK)),
-        );
+        let frames = State::new(Arc::new(SgfxCanvasFrame::new(1, Color::BLACK)));
         let view = SgfxCanvas::from_state(SgfxCanvasHandle::new(), 800.0, 600.0, frames.clone());
         assert_eq!(
             view.listenables()[0].invalidation_kind(),
@@ -802,7 +797,7 @@ mod tests {
         let render = element.render_object().unwrap();
         assert_eq!(render.size(), Size::new(320.0, 240.0));
         let mut paint = PaintContext::default();
-        assert!(render.paint(&mut paint, Point::ZERO));
+        render.paint(&mut paint, Point::ZERO);
         let frame = paint
             .commands()
             .iter()
@@ -818,12 +813,9 @@ mod tests {
 
     #[test]
     fn canvas_and_direct_image_revisions_have_local_damage() {
-        use scarlet_ui_core::state::generate_state_id;
+        
         let rect = Rect::from_xywh(7.25, 11.75, 80.5, 40.25);
-        let frames = State::new(
-            generate_state_id(),
-            Arc::new(SgfxCanvasFrame::new(1, Color::BLACK)),
-        );
+        let frames = State::new(Arc::new(SgfxCanvasFrame::new(1, Color::BLACK)));
         let mut element = SgfxCanvas::from_state(
             SgfxCanvasHandle::new(),
             rect.size.width,

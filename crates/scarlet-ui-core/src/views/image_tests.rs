@@ -126,7 +126,7 @@ fn painted(image: &Image, side: f32) -> (Rect, Rect, Arc<Buffer>, f32) {
     };
     object.layout(LayoutConstraints::tight(side, side));
     let mut ctx = PaintContext::new();
-    assert!(object.paint(&mut ctx, Point::ZERO));
+    object.paint(&mut ctx, Point::ZERO);
     let [
         PaintCommand::DrawBufferRect {
             dst, src, opacity, ..

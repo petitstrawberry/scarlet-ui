@@ -4,7 +4,7 @@
 
 use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::Alignment;
 use crate::geometry::{Point, Size};
 use crate::view::View;
@@ -60,6 +60,10 @@ impl<V: View + Clone> View for AlignmentFrame<V> {
                 self.alignment == previous.alignment
                     && self.inner.is_unchanged_from(&previous.inner)
             })
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -156,7 +160,7 @@ impl AlignmentRenderObject {
     }
 }
 
-impl ElementRenderObject for AlignmentRenderObject {
+impl RenderObject for AlignmentRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -218,9 +222,5 @@ impl ElementRenderObject for AlignmentRenderObject {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // Modifier doesn't directly render - child handles its own rendering
     }
 }

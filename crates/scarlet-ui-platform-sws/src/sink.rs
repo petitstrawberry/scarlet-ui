@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_renderer_sgfx::SgfxFrameLease;
 use sgfx::ImageRef;
 

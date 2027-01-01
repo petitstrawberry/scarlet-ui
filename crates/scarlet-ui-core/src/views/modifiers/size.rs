@@ -3,7 +3,7 @@
 //! Constrains a child view to minimum/maximum dimensions.
 
 use crate::element::LayoutConstraints;
-use crate::element::{ChildViews, Element, ElementRenderObject, RenderElement};
+use crate::element::{ChildViews, Element, RenderElement, RenderObject};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -130,7 +130,7 @@ impl SizeRenderObject {
     }
 }
 
-impl ElementRenderObject for SizeRenderObject {
+impl RenderObject for SizeRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -177,10 +177,6 @@ impl ElementRenderObject for SizeRenderObject {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // Modifier doesn't directly render - child handles its own rendering
     }
 }
 

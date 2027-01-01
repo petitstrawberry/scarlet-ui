@@ -24,7 +24,7 @@ std::thread_local! {
 /// Use the fonts of the browser, unless the application has a source of its own.
 pub(crate) fn install() {
     if !scarlet_ui_core::graphics::has_glyph_source() {
-        scarlet_ui_core::graphics::set_glyph_source(GlyphSource { advance, rasterize });
+        scarlet_ui_core::graphics::set_glyph_source(GlyphSource::new(advance, rasterize));
     }
 }
 
@@ -123,14 +123,11 @@ impl Pen {
             .ok()?
             .data();
         let (pixels, _) = pixels.as_chunks::<4>();
-        let coverage = GlyphCoverage {
-            left: left as i32,
-            top: top as i32,
-            width: width as u32,
-            height: height as u32,
-            mask: pixels.iter().map(coverage).collect(),
-        };
-        trimmed(coverage)
+        let mut glyph = GlyphCoverage::default();
+        (glyph.left, glyph.top) = (left as i32, top as i32);
+        (glyph.width, glyph.height) = (width as u32, height as u32);
+        glyph.mask = pixels.iter().map(coverage).collect();
+        trimmed(glyph)
     }
 }
 
@@ -155,13 +152,12 @@ fn trimmed(glyph: GlyphCoverage) -> Option<GlyphCoverage> {
     let left = (0..width).find(inked)?;
     let right = (0..width).rev().find(inked)? + 1;
     let mask = rows().take(bottom).skip(top);
-    Some(GlyphCoverage {
-        left: glyph.left + left as i32,
-        top: glyph.top + top as i32,
-        width: (right - left) as u32,
-        height: (bottom - top) as u32,
-        mask: mask.flat_map(|row| &row[left..right]).copied().collect(),
-    })
+    let mut inked = GlyphCoverage::default();
+    inked.left = glyph.left + left as i32;
+    inked.top = glyph.top + top as i32;
+    (inked.width, inked.height) = ((right - left) as u32, (bottom - top) as u32);
+    inked.mask = mask.flat_map(|row| &row[left..right]).copied().collect();
+    Some(inked)
 }
 
 fn advance(text: &str, variant: FontVariant) -> Option<f32> {

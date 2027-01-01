@@ -3,7 +3,7 @@
 use scarlet_ui_core::accessibility::{
     AccessibilityAction, AccessibilityActionRequest, AccessibilityRole,
 };
-use scarlet_ui_core::{event::*, generate_state_id, pipeline::RenderingPipeline, prelude::*};
+use scarlet_ui_core::{event::*, pipeline::RenderingPipeline, prelude::*};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -19,7 +19,7 @@ enum Field {
 use Field::{A, B, C, Panel, Row};
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 const WIDTH: f32 = 300.0;

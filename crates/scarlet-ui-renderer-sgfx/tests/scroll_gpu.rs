@@ -1,14 +1,15 @@
 //! A scrolled list looks the same however it was drawn in the frames before:
 //! with tiles, parts of tiles or without any, and with text that is kept.
 #![cfg(not(target_arch = "wasm32"))]
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     color::Color,
     geometry::{Point, Rect},
     icon::{ALL_ICONS, IconStyle},
-    renderer::{DisplayList, PaintContext},
+    backend::DisplayList, drawing::PaintContext,
 };
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
-use sgfx::ir::{TextureFormat, TextureId};
+use sgfx_core::ir::{TextureFormat, TextureId};
 use sgfx_backend_wgpu::{Context, Device, Resources};
 use std::{ops::Range, sync::Arc};
 

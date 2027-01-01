@@ -417,6 +417,10 @@ impl<V: View + Clone> View for EnvironmentView<V> {
         ))
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     // The wrapped view subscribes for itself.
     fn as_any(&self) -> &dyn Any {
         self
@@ -437,6 +441,10 @@ impl View for Transplanted {
             |view| view.content.clone(),
             |view, _| view.environment.clone(),
         ))
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.content.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {

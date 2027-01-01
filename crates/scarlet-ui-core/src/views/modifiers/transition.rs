@@ -5,8 +5,7 @@ use crate::animation::{
     transition::{Effect, IDENTITY, Presentation},
 };
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
-    UpdateResult,
+    Element, LayoutConstraints, RenderElement, RenderObject, ScrollOffsetUpdate, UpdateResult,
 };
 use crate::environment::EnvironmentKey;
 use crate::geometry::{Affine, Point, Size};
@@ -56,6 +55,10 @@ impl<V: View + Clone> View for TransitionView<V> {
 
     fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
         self.inner.listenables()
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -140,7 +143,7 @@ impl TransitionRenderObject {
     }
 }
 
-impl ElementRenderObject for TransitionRenderObject {
+impl RenderObject for TransitionRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -251,8 +254,6 @@ impl ElementRenderObject for TransitionRenderObject {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

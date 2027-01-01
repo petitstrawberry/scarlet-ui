@@ -4,7 +4,7 @@
 
 use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{Alignment, Point, Rect, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -210,7 +210,7 @@ impl AspectRatioRenderObject {
     }
 }
 
-impl ElementRenderObject for AspectRatioRenderObject {
+impl RenderObject for AspectRatioRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -249,10 +249,6 @@ impl ElementRenderObject for AspectRatioRenderObject {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // Modifier doesn't directly render - child handles its own rendering
     }
 }
 

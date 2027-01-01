@@ -1,12 +1,12 @@
 use super::*;
 use crate::animation::{Animation, Transition, with_animation};
 use crate::color::Color;
-use crate::compositor::DamageRect;
+use crate::platform::DamageRect;
 use crate::element::{ComponentElement, ElementId};
 use crate::event::EventDispatcher;
 use crate::pipeline::RenderingPipeline;
 use crate::renderer::{BackendFrame, CpuPaintRenderer, PaintBackend, PaintContext};
-use crate::state::{Listenable, State, generate_state_id};
+use crate::state::{Listenable, State};
 use crate::view::ViewExt;
 use crate::views::{Drawing, Rectangle, VStack, Window, ZStack};
 use alloc::rc::Rc;
@@ -21,7 +21,7 @@ const SIZE: Size = Size {
 type Count = Rc<Cell<usize>>;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 /// A layout made of closures, which counts how often it runs.
@@ -141,7 +141,7 @@ struct LeafObject {
     size: Size,
 }
 
-impl ElementRenderObject for LeafObject {
+impl RenderObject for LeafObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -163,8 +163,6 @@ impl ElementRenderObject for LeafObject {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

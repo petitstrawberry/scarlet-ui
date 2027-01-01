@@ -4,14 +4,14 @@ use scarlet_ui_core::{
     color::Color,
     element::LayoutConstraints,
     geometry::{Point, Rect},
-    renderer::PaintContext,
+    drawing::PaintContext,
     view::View,
 };
 use scarlet_ui_renderer_sgfx::{
     ExternalGpuSurface, SgfxCanvas, SgfxCanvasDraw, SgfxCanvasFrame, SgfxCanvasHandle,
     SgfxCanvasVertex, SgfxMesh, SgfxPaintEncoder, SgfxTexture,
 };
-use sgfx::ir::TextureFormat;
+use sgfx_core::ir::TextureFormat;
 use sgfx_backend_wgpu::{Context, Device};
 use std::sync::Arc;
 

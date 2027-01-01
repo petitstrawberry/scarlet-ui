@@ -4,13 +4,13 @@
 use core::time::Duration;
 use scarlet_ui_core::glass::{GlassLens, GlassQuality, set_glass_lens, set_glass_quality};
 use scarlet_ui_core::{
-    event::*, generate_state_id, pipeline::RenderingPipeline, prelude::*, renderer::PresentedFrame,
+    event::*, pipeline::RenderingPipeline, prelude::*, PresentedFrame,
 };
 
 const SIZE: u32 = 260;
 
 fn state(value: i32) -> State<i32> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn page(mark: &State<i32>, picker: &State<i32>) -> impl View + Clone + use<> {

@@ -27,11 +27,36 @@ or `riscv64gc-unknown-scarlet`.
 Applications that already use `std` change nothing. The feature `std` is still
 accepted, but turns on nothing: leaving it out has no effect.
 
-## Ids of states, sliders and selects
+## States and their ids
 
-The `Default` that `#[derive(View)]` writes gives each state a new id. It used
-to number the fields from 0 in every type, so `StateId::new(0)` no longer names
-the first one. Compare with the `id()` of the state instead.
+`State::new(value)` creates a state with an id of its own. It used to take the
+id first; code that needs a chosen id, such as tests and tools, calls
+`State::with_id(id, value)` instead. `State::initial(id)` keeps its explicit
+id; `State::default()` and `State::new(T::default())` create a state with a new
+id.
+
+`#[derive(View)]` no longer implements `Default`. Write the `Default` or the
+constructor that the component needs, for example:
+
+```rust
+use scarlet_ui::State;
+use scarlet_ui_macros::View;
+
+#[derive(View, Clone)]
+struct CounterApp {
+    count: State<i32>,
+}
+
+impl Default for CounterApp {
+    fn default() -> Self {
+        Self { count: State::new(0) }
+    }
+}
+```
+
+A `Default` derived by the application on its own gives each state its own id.
+It used to number the fields from 0 in every type, so `StateId::new(0)` no
+longer names the first one. Compare with the `id()` of the state instead.
 
 A `Slider` or a `Select` keeps for itself whether it is dragged or open. Two of
 them for one state do not share that, and one that is removed and later
@@ -54,7 +79,7 @@ less than a pixel at a time. This changes the fields of `MouseEvent`,
 Before:
 
 ```rust
-let place = State::new(StateId::new(1), (0, 0));
+let place = State::new((0, 0));
 canvas.on_mouse_move(move |x: i32, y: i32| place.set((x, y)));
 
 if let Event::Mouse(MouseEvent::Wheel { delta_y, .. }) = event {
@@ -67,7 +92,7 @@ if let Event::Mouse(MouseEvent::Wheel { delta_y, .. }) = event {
 Now:
 
 ```rust
-let place = State::new(StateId::new(1), (0.0, 0.0));
+let place = State::new((0.0, 0.0));
 canvas.on_mouse_move(move |x: f32, y: f32| place.set((x, y)));
 
 if let Event::Mouse(MouseEvent::Wheel { delta_y, .. }) = event {
@@ -146,14 +171,87 @@ Nothing in ScarletUI used them, and an application had to give them every event
 itself. Use the modifiers `on_tap_gesture`, `on_drag_gesture` and
 `on_long_press_gesture` instead. [Gestures](GESTURES.md) describes them.
 
+## Render objects
+
+The extension trait `ElementRenderObject` is now named `RenderObject`, as in
+the architecture guide. Import `RenderObject` from the prelude or from
+`element` instead.
+
+A render object paints only with `paint` and `paint_overlay`. They return
+nothing now; an object that has nothing to show draws nothing:
+
+```rust
+fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
+    ctx.fill_rect(Rect::new(origin, self.size), self.color);
+}
+```
+
+Gone from `RenderObject` are `render`, `get_buffer`, `clear_buffer`,
+`buffer_origin` and `requires_buffer_render_for_paint`. An object
+that makes pixels by itself does so in `prepare_paint`, keeps them in a `Buffer`
+of its own, and draws that in `paint` with `PaintContext::draw_buffer_ref`.
+
+With them went the path that put buffers of elements together:
+
+- the modules `compositor` and `render`; `DamageRect` is in `platform`;
+- `render`, `get_buffer` and `clear_buffers` of `Element`;
+- `Renderer`, `CpuRenderer`, `Frame` and `FrameSize`. To get the pixels of a
+  tree, call `RenderingPipeline::render`; to draw paint commands into a buffer,
+  use `backend::CpuPaintRenderer`;
+- `set_paint_enabled` and `window_buffer` of `RenderingPipeline`;
+- `draw_buffer` and `draw_buffer_rect` of `PaintContext`. Use
+  `draw_buffer_ref` or `draw_temporary_buffer`, or the same names with `_rect`.
+
+`WgpuRenderer::new` of `scarlet-ui-renderer-wgpu` takes no arguments. It presents
+finished pictures and draws no views.
+
+## `Element` is implemented by the library only
+
+Other crates can call the methods of `Element`, but not implement it. A type that
+handed its calls on to another element missed every method that was added later.
+Instead of an element of your own, use
+
+- a modifier or a component, to put something around a view;
+- `RenderElement::with_children` and a `RenderObject`, to place children and to
+  paint around them;
+- a `Layout`, if only the places of the children matter.
+
+## Types that can grow
+
+Enums and structs that may gain variants or fields in 2.x are marked
+`#[non_exhaustive]`. A `match` over such an enum needs a `_` arm, and a struct
+is created through its constructor, `Default` or a builder instead of a struct
+literal. The exhaustive enums without the attribute are complete on purpose,
+such as axis choices, gesture phases and light and dark.
+
+`Alignment` and `TextAlignment` are among them, and so are `GlyphSource`, which
+is now made with `GlyphSource::new(advance, rasterize)`, and `GlyphCoverage`, whose
+fields are set on a `GlyphCoverage::default()`.
+
+## Paths are a type of their own
+
+`Path` is a struct and no longer another name for `Vec<Point>`. `fill_path`,
+`stroke_path` and `stroke_line` still take points as a `Vec`, an array or a
+slice. The functions that made paths are now constructors:
+
+| Before | Now |
+| --- | --- |
+| `path_rect(rect)` | `Path::rect(rect)` |
+| `path_rounded_rect(rect, radius)` | `Path::rounded_rect(rect, radius)` |
+| `path_circle(center, radius)` | `Path::circle(center, radius)` |
+| `path_triangle(a, b, c)` | `Path::triangle(a, b, c)` |
+
+To change the points, do it before they become a `Path`. `PaintCommand` of the
+module `backend` has them as a `Vec<Point>`.
+
 ## New paths for drawing and renderers
 
-The modules `drawing` and `backend` are new. For now these are second paths to the
-same items, so nothing has to change yet. The older paths go away before 2.0.
+The module `renderer` is gone. What draws is in `drawing`, and what a renderer is
+made of in `backend`. The modules below keep everything else.
 
 | Items | Older path | New path |
 | --- | --- | --- |
-| `PaintContext`, `Path`, `path_rect`, `path_circle`, `path_triangle`, `path_rounded_rect` | `renderer` | `drawing` |
+| `PaintContext`, `Path` | `renderer` | `drawing` |
 | `PaintBackend`, `BackendFrame`, `CpuPaintBackend`, `CpuPaintRenderer`, `DisplayList`, `PaintCommand`, `PaintBuffer`, `BufferHandle`, `PaintExtension`, `PaintDependencies`, `PaintRegion` | `renderer` | `backend` |
 | `GlyphRasterKey`, `RasterizedGlyph`, `rasterize_text` and its variants | `graphics` | `backend` |
 | `IconMaskKey`, `RasterizedIcon`, `rasterize_icon` | `icon` | `backend` |
@@ -161,26 +259,40 @@ same items, so nothing has to change yet. The older paths go away before 2.0.
 | `EventDispatcher` | `event` | `backend` |
 | `TextViewLayout`, `VisualLine` | `views::text_view` | `backend::text` |
 | `PresentedFrame` | `renderer` | `pipeline` |
-| `DamageRect` | `compositor` | `platform` |
 | `RendererBackendKind`, `CompositorBackendKind` | `renderer` | `platform` |
 
-What moves to `backend` also leaves the root and the prelude. `RendererBackendKind`
-and `CompositorBackendKind` leave the prelude only. `PaintContext` stays in it.
+What moved to `backend` also left the root and the prelude. `RendererBackendKind`
+and `CompositorBackendKind` left the prelude only. `PaintContext` stays in it.
 
 `backend` may change in any 2.x release. The [draft of the 2.0
 contract](2.0-contract.md) says what that means.
 
 The methods of `PaintContext` that draw stay as they are. Those that read or join
 recordings, such as `commands`, `buffers` and `append`, and those that draw a
-display list or an extension move to the trait `backend::RecordedPaint`. Import it
+display list or an extension are in the trait `backend::RecordedPaint`. Import it
 where you call them:
 
 ```rust
 use scarlet_ui::backend::RecordedPaint;
 ```
 
-`PaintContext` still has these methods itself, so the compiler may call this
-import unused until they are gone.
+## Platform windows
+
+An implementation of `PlatformWindow` needs only `poll_event`, `present`,
+`set_title`, `size`, `resize`, `close`, `surface_id` and `as_any_mut`. Everything
+else has a default. `minimize`, `maximize`, `restore`, `set_fullscreen`,
+`request_move`, `move_window` and `get_screen_size` return
+`Error::WindowOperationUnsupported` there; remove methods that did nothing.
+
+The constructors `new` and `create_window_with_type` are no part of the trait, as
+`PlatformBackend::create_window` makes the windows. `create_popup`,
+`destroy_popup`, `set_workarea` and `set_window_type` are methods of
+`SWSPlatformWindow`, the only window that had them.
+
+## Errors of fonts
+
+`FontStack::new`, `set_default_font` and the other functions that take the data
+of a font return `FontError`. It was the error type of the font library before.
 
 ## Corners that a clip cuts off
 
@@ -226,6 +338,34 @@ rests on an option for a while now chooses it when it is lifted.
 A `TextGrid` without a font of its own uses the monospaced default font, and no longer
 the default font of other texts. Set one with
 `set_default_font_variant(FontVariant::new().monospaced(), font)`, or give the grid a font.
+
+## Navigation pages and safe areas
+
+Fixed and mixed content of a `NavigationView` destination now stays inside the
+safe area by default, clear of system edges and floating navigation chrome. A
+destination that should paint edge to edge, such as a map or full-width image,
+opts out with `NavigationLink::content_safe_area(SafeAreaEdges::NONE)`. Pages
+whose root is a `ScrollView`, `ListView`, `GridView`, `TreeView`, a
+`Refreshable` around one, or `ContentShell` — including through transparent
+wrappers such as `key`, `on_geometry_change`, `tint`, or `Either` — keep their
+full-bleed viewport and consume safe-area reservations as content insets, as
+before; fixed content no longer needs an outer
+`.safe_area_padding(SafeAreaEdges::ALL)`.
+
+An application-defined page component is treated as fixed content even when
+its body returns a `ScrollView`. Use
+`NavigationLink::content_safe_area(SafeAreaEdges::NONE)` on that destination to
+restore the full-bleed viewport; the inner scroll view still consumes the
+safe-area reservations. A page that handles its own safe area ignores the
+link's edges; configure partial edges with `ScrollView::content_safe_area` or
+`safe_area_padding` instead, and note that `GeometryProxy::safe_area_insets()`
+reports zero for handled edges inside that page.
+
+Because fixed content is now laid out inside the safe rectangle, a page
+background such as `VStack { .. }.background(color)` covers only that rectangle
+instead of the canvas behind floating chrome. Put the background on the
+`NavigationView` itself, or use a link with `SafeAreaEdges::NONE` and give the
+page `content.safe_area_padding(SafeAreaEdges::ALL).background(color)`.
 
 ## Pages of tabs and navigation
 

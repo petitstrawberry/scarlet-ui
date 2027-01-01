@@ -511,7 +511,7 @@ fn cells_hold_controls_and_assistive_technology_operates_the_table() {
     assert_eq!(*pressed.borrow(), [1]);
     assert_eq!(selected.get(), None, "the button used the click");
 
-    let mut perform = |host: &mut Host, target| {
+    let perform = |host: &mut Host, target| {
         let action = AccessibilityAction::Activate;
         let request = AccessibilityActionRequest { target, action };
         assert!(host.pipeline.perform_accessibility_action(&request));

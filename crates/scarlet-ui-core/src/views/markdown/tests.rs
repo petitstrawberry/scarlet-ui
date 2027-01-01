@@ -3,7 +3,7 @@ use super::highlight::{Kind, pieces};
 use super::*;
 use crate::accessibility::{AccessibilityNode, AccessibilityRole, AccessibilityTree};
 use crate::pipeline::RenderingPipeline;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::views::{ScrollView, TextAlignment, Window};
 use alloc::format;
 use core::cell::RefCell;
@@ -356,7 +356,7 @@ fn a_document_that_grows_keeps_its_place() {
             self
         }
     }
-    let text = State::new(generate_state_id(), String::from("First\n\n```rust\nlet a"));
+    let text = State::new(String::from("First\n\n```rust\nlet a"));
     let mut host = Host::new(Chat(text.clone()), 300.0);
     let first = host.find("First").bounds;
     host.find("let a");

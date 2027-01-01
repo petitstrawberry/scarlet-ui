@@ -11,7 +11,7 @@ use crate::event::{GesturePhase, KeyCode, TouchDragAxis};
 use crate::geometry::{Affine, Alignment, EdgeInsets, Offset, Point, Rect, Size};
 use crate::input_environment::{InteractionMode, current_input_environment};
 use crate::renderer::PaintContext;
-use crate::state::{Binding, Listenable, State, generate_state_id};
+use crate::state::{Binding, Listenable, State};
 use crate::view::{View, ViewExt};
 use crate::views::number_field::NumberText;
 use crate::views::{HStack, TextField, VStack, style};
@@ -34,7 +34,7 @@ const WELL_WIDTH: f32 = 46.0;
 /// ```rust
 /// use scarlet_ui_core::prelude::*;
 ///
-/// let ink = State::new(StateId::new(1), Color::BLACK);
+/// let ink = State::new(Color::BLACK);
 /// let view = ColorPicker::new(ink)
 ///     .label("Ink")
 ///     .opacity(true)
@@ -103,7 +103,7 @@ impl ColorPicker {
         };
         Self {
             options: Options {
-                chosen: State::new(generate_state_id(), Hsv::new(color.get(), red)),
+                chosen: State::new(Hsv::new(color.get(), red)),
                 color,
                 opacity: false,
                 names: ["Hue", "Saturation", "Brightness", "Opacity", "Hex"].map(String::from),
@@ -112,7 +112,7 @@ impl ColorPicker {
             },
             presets: Vec::new(),
             label: String::new(),
-            is_open: State::new(generate_state_id(), false),
+            is_open: State::new(false),
         }
     }
 
@@ -170,7 +170,7 @@ impl ColorPicker {
             options: options.clone(),
             channel,
         };
-        let state = State::new(generate_state_id(), String::new());
+        let state = State::new(String::new());
         let hex = TextField::new(state)
             .number(Rc::new(Hex(options.clone())))
             .enabled(options.enabled)

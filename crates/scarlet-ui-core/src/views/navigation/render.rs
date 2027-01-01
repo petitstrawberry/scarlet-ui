@@ -1,9 +1,8 @@
 //! Render objects used by `NavigationView`.
 
-use crate::buffer::Buffer;
 use crate::color::{Color, ColorPalette};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::geometry::{Affine, EdgeInsets, Point, Rect, Size};
 use crate::graphics;
@@ -16,7 +15,6 @@ use crate::views::reaction::{self, Mark, Press, Slide, Span};
 use crate::views::style;
 use crate::views::text_fit::{Truncation, shorten};
 use crate::views::{Badge, badge};
-use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -215,7 +213,7 @@ impl NavigationViewRenderObject {
     }
 }
 
-impl ElementRenderObject for NavigationViewRenderObject {
+impl RenderObject for NavigationViewRenderObject {
     fn accessibility(&self) -> Option<crate::accessibility::AccessibilityInfo> {
         // The sidebar and the header are drawn over the content they lead to.
         Some(crate::accessibility::AccessibilityInfo {
@@ -401,8 +399,6 @@ impl ElementRenderObject for NavigationViewRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -495,7 +491,6 @@ pub(crate) struct NavigationSidebarRenderObject {
     last_painted_light: Cell<bool>,
     item_height: f32,
     size: Size,
-    buffer: Option<Buffer>,
     font_size: f32,
     icon_size: u32,
     item_padding: f32,
@@ -526,7 +521,6 @@ impl NavigationSidebarRenderObject {
             last_painted_light: Cell::new(false),
             item_height: style::metrics().navigation_item_height,
             size: Size::ZERO,
-            buffer: None,
             font_size: 14.0,
             icon_size: 16,
             item_padding: 8.0,
@@ -1452,7 +1446,7 @@ impl NavigationSidebarRenderObject {
     }
 }
 
-impl ElementRenderObject for NavigationSidebarRenderObject {
+impl RenderObject for NavigationSidebarRenderObject {
     fn reads_backdrop(&self) -> bool {
         self.is_floating() || self.is_glass_bottom_bar()
     }
@@ -1514,14 +1508,6 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
 
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(constraints.max_width, constraints.max_height);
-        let width = libm::ceilf(self.size.width.max(0.0)) as u32;
-        let height = libm::ceilf(self.size.height.max(0.0)) as u32;
-        let needs_resize = self.buffer.as_ref().is_none_or(|buffer| {
-            buffer.logical_width() != width || buffer.logical_height() != height
-        });
-        if needs_resize {
-            self.buffer = Some(Buffer::from_logical_dimensions(width, height));
-        }
         self.size
     }
 
@@ -1647,203 +1633,10 @@ impl ElementRenderObject for NavigationSidebarRenderObject {
         }
     }
 
-    fn render(&mut self) {
-        if self.reads_backdrop() {
-            if let Some(mut buffer) = self.buffer.take() {
-                let mut ctx = PaintContext::new();
-                self.paint_commands(&mut ctx, Point::ZERO);
-                #[allow(deprecated)]
-                crate::renderer::CpuPaintRenderer::execute_into_buffer(
-                    &mut buffer,
-                    Color::CLEAR,
-                    &ctx,
-                    None,
-                );
-                self.buffer = Some(buffer);
-            }
-            self.last_painted_hovered_index.set(self.hovered_index);
-            self.last_painted_light.set(self.lit_row().is_some());
-            return;
-        }
-        if let Some(buffer) = self.buffer.as_mut() {
-            let palette = ColorPalette::current();
-            let metrics = style::metrics();
-            let width = buffer.logical_width();
-            let height = buffer.logical_height();
-            let selected = self.selected_index.get();
-            {
-                let mut canvas = graphics::Canvas::for_buffer(buffer);
-                canvas.fill_rect(
-                    0,
-                    0,
-                    width,
-                    height,
-                    style::surface_color(&palette, style::SurfaceRole::Structural),
-                );
-                for index in 0..self.labels.len() {
-                    let is_bottom_bar = self.presentation == NavigationPresentation::BottomBar;
-                    let item_width = if is_bottom_bar && !self.labels.is_empty() {
-                        width as f32 / self.labels.len() as f32
-                    } else {
-                        width as f32
-                    };
-                    let item_x = if is_bottom_bar {
-                        index as f32 * item_width
-                    } else {
-                        0.0
-                    };
-                    let item_y = if is_bottom_bar {
-                        0.0
-                    } else {
-                        index as f32 * self.item_height
-                    };
-                    let item_height = if is_bottom_bar {
-                        height as f32
-                    } else {
-                        self.item_height
-                    };
-                    let item_left = libm::floorf(item_x) as i32;
-                    let item_top = libm::floorf(item_y) as i32;
-                    let item_right = libm::ceilf(item_x + item_width) as i32;
-                    let item_bottom = libm::ceilf(item_y + item_height) as i32;
-                    let item_pixel_width = (item_right - item_left).max(0) as u32;
-                    let item_pixel_height = (item_bottom - item_top).max(0) as u32;
-                    if self.hovered_index == Some(index) {
-                        canvas.fill_rect(
-                            item_left,
-                            item_top,
-                            item_pixel_width,
-                            item_pixel_height,
-                            palette.menu_hover(),
-                        );
-                    }
-                    if selected == index {
-                        if is_bottom_bar {
-                            canvas.fill_rect(
-                                item_left,
-                                0,
-                                item_pixel_width,
-                                metrics.navigation_indicator_width as u32,
-                                palette.primary(),
-                            );
-                        } else {
-                            canvas.fill_rect(
-                                0,
-                                item_top,
-                                metrics.navigation_indicator_width as u32,
-                                item_pixel_height,
-                                palette.primary(),
-                            );
-                        }
-                    }
-                    let color = if selected == index {
-                        palette.primary()
-                    } else {
-                        palette.text()
-                    };
-                    let (text_width, text_height) =
-                        graphics::measure_text_sized(&self.labels[index], self.font_size);
-                    let bottom_content = is_bottom_bar.then(|| {
-                        bottom_bar_content_geometry(
-                            Rect::from_xywh(item_x, item_y, item_width, item_height),
-                            self.shows_icons && self.icons.get(index).copied().flatten().is_some(),
-                            self.icon_size as f32,
-                            self.font_size,
-                            text_width as f32,
-                        )
-                    });
-                    let text_origin = bottom_content.map_or_else(
-                        || {
-                            Point::new(
-                                self.item_padding + 8.0,
-                                item_y + (self.item_height - text_height as f32) * 0.5,
-                            )
-                        },
-                        |content| content.text_origin,
-                    );
-                    canvas.draw_text_sized(
-                        libm::roundf(text_origin.x) as i32,
-                        libm::roundf(text_origin.y) as i32,
-                        self.labels.get(index).map(String::as_str).unwrap_or("Item"),
-                        color,
-                        self.font_size,
-                    );
-                }
-                if width > 0 && self.presentation == NavigationPresentation::BottomBar {
-                    canvas.draw_line(0, 0, width as i32, 0, palette.divider());
-                } else if width > 0 {
-                    canvas.draw_line(
-                        width as i32 - 1,
-                        0,
-                        width as i32 - 1,
-                        height as i32,
-                        palette.divider(),
-                    );
-                }
-            }
-
-            if self.presentation == NavigationPresentation::BottomBar
-                && self.shows_icons
-                && !self.labels.is_empty()
-            {
-                let scale_milli = buffer.scale_milli();
-                let item_width = width as f32 / self.labels.len() as f32;
-                let pixel_icon_size =
-                    libm::ceilf(self.icon_size as f32 * scale_milli as f32 / 1_000.0) as u16;
-                for index in 0..self.labels.len() {
-                    let Some(icon) = self.icons.get(index).copied().flatten() else {
-                        continue;
-                    };
-                    let (text_width, _) =
-                        graphics::measure_text_sized(&self.labels[index], self.font_size);
-                    let content = bottom_bar_content_geometry(
-                        Rect::from_xywh(index as f32 * item_width, 0.0, item_width, height as f32),
-                        true,
-                        self.icon_size as f32,
-                        self.font_size,
-                        text_width as f32,
-                    );
-                    let Some(origin) = content.icon_origin else {
-                        continue;
-                    };
-                    let raster =
-                        crate::icon::rasterize_icon(icon, pixel_icon_size, self.icon_style);
-                    let color = self.icon_color.unwrap_or_else(|| {
-                        if selected == index {
-                            palette.primary()
-                        } else {
-                            palette.text()
-                        }
-                    });
-                    buffer.composite_alpha_mask(
-                        &raster.mask,
-                        raster.width,
-                        raster.height,
-                        libm::roundf(origin.x * scale_milli as f32 / 1_000.0) as i32,
-                        libm::roundf(origin.y * scale_milli as f32 / 1_000.0) as i32,
-                        color,
-                        None,
-                    );
-                }
-            }
-        }
-        self.last_painted_hovered_index.set(self.hovered_index);
-        self.last_painted_light.set(self.lit_row().is_some());
-    }
-
-    fn paint(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         self.paint_commands(ctx, origin);
         self.last_painted_hovered_index.set(self.hovered_index);
         self.last_painted_light.set(self.lit_row().is_some());
-        true
-    }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        self.buffer.as_ref()
-    }
-
-    fn clear_buffer(&mut self) {
-        self.buffer = None;
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1864,7 +1657,7 @@ mod tests {
             vec![String::from("One")],
             vec![None],
             vec![None],
-            State::new(crate::state::generate_state_id(), 0),
+            State::new(0),
             false,
             IconStyle::default(),
             None,
@@ -1892,7 +1685,7 @@ mod tests {
         use crate::element::UpdateResult;
         use alloc::rc::Rc;
         use core::cell::Cell;
-        let selected = State::new(crate::state::generate_state_id(), 0);
+        let selected = State::new(0);
         let mut view = NavigationSidebar::new(
             vec![String::from("One"), String::from("Two")],
             vec![None, None],
@@ -1920,7 +1713,7 @@ mod tests {
         NavigationViewRenderObject, bottom_bar_content_geometry, bottom_bar_height,
     };
     use crate::color::Color;
-    use crate::element::{ElementRenderObject, LayoutConstraints};
+    use crate::element::{RenderObject, LayoutConstraints};
     use crate::geometry::Point;
     use crate::geometry::{EdgeInsets, Rect, Size};
     use crate::icon::{Icon, IconStyle};
@@ -1986,7 +1779,7 @@ mod tests {
             ],
             vec![None, None, None],
             vec![None, None, None],
-            State::new(crate::state::generate_state_id(), 0),
+            State::new(0),
             false,
             IconStyle::default(),
             None,
@@ -2004,45 +1797,12 @@ mod tests {
         assert_eq!(render_object.index_at_point(10.0, bottom_height), None);
     }
 
-    #[test]
-    #[allow(deprecated)]
-    fn legacy_bottom_bar_buffer_renders_configured_icon() {
-        let build = |shows_icons| {
-            NavigationSidebar::new(
-                vec![String::new()],
-                vec![Some(Icon::Home)],
-                vec![None],
-                State::new(crate::state::generate_state_id(), 99),
-                shows_icons,
-                IconStyle::default(),
-                Some(Color::rgb(1.0, 0.0, 0.0)),
-                NavigationPresentation::BottomBar,
-            )
-        };
-        let bottom_height =
-            bottom_bar_height(crate::views::style::metrics().navigation_item_height);
-        let mut without_icon = NavigationSidebarRenderObject::from_view(&build(false));
-        without_icon.layout(LayoutConstraints::tight(100.0, bottom_height));
-        without_icon.render();
-        let mut with_icon = NavigationSidebarRenderObject::from_view(&build(true));
-        with_icon.layout(LayoutConstraints::tight(100.0, bottom_height));
-        with_icon.render();
-
-        assert_ne!(
-            without_icon.get_buffer().expect("legacy buffer").data(),
-            with_icon
-                .get_buffer()
-                .expect("legacy buffer with icon")
-                .data()
-        );
-    }
-
     fn floating_sidebar() -> NavigationSidebar {
         NavigationSidebar::new(
             vec![String::from("One"), String::from("Two")],
             vec![Some(Icon::Home), None],
             vec![None, None],
-            State::new(crate::state::generate_state_id(), 0),
+            State::new(0),
             true,
             IconStyle::default(),
             None,
@@ -2310,36 +2070,10 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
-    fn floating_sidebar_buffer_matches_retained_paint_and_accepts_style_updates() {
+    fn floating_sidebar_accepts_style_updates() {
         let view = floating_sidebar();
         let mut render = NavigationSidebarRenderObject::from_view(&view);
         render.layout(LayoutConstraints::tight(200.0, 200.0));
-        // Other tests change the process-wide UI scale. Fix both targets to
-        // the same explicit scale instead of sampling that global twice.
-        render.buffer = Some(crate::buffer::Buffer::from_logical_dimensions_with_scale(
-            200, 200, 1000,
-        ));
-        render.render();
-        let mut expected =
-            crate::buffer::Buffer::from_logical_dimensions_with_scale(200, 200, 1000);
-        let mut ctx = crate::renderer::PaintContext::new();
-        render.paint(&mut ctx, crate::geometry::Point::ZERO);
-        crate::renderer::CpuPaintRenderer::execute_into_buffer(
-            &mut expected,
-            Color::CLEAR,
-            &ctx,
-            None,
-        );
-        let actual = render.get_buffer().unwrap();
-        assert_eq!(
-            (actual.width(), actual.height()),
-            (expected.width(), expected.height())
-        );
-        assert!(
-            actual.data() == expected.data(),
-            "floating sidebar CPU and retained pixels differ"
-        );
         let plain = view.sidebar_style(super::NavigationSidebarStyle::Simple);
         render.update(&plain);
         assert!(!render.is_floating());
@@ -2352,7 +2086,7 @@ mod tests {
             vec![String::from("One"), String::from("Two")],
             vec![None, None],
             vec![None, None],
-            State::new(crate::state::generate_state_id(), 0),
+            State::new(0),
             false,
             IconStyle::default(),
             None,

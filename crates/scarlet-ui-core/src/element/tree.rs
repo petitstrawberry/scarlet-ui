@@ -4,7 +4,6 @@
 //! StateRegistry is now managed by PipelineOwner to ensure there's only
 //! one registry per application.
 
-#![allow(deprecated)]
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
@@ -981,15 +980,13 @@ impl ElementTree {
         let type_name = element.type_name_debug();
         let id = element.id().get();
         let children = element.children();
-        let has_buffer = element.get_buffer().is_some();
 
         crate::logln!(
-            "{}[{}] id={} (children={}, buffer={})",
+            "{}[{}] id={} (children={})",
             indent,
             type_name,
             id,
-            children.len(),
-            has_buffer
+            children.len()
         );
 
         for child in children {
@@ -1009,13 +1006,13 @@ mod text_input_tests {
     use super::*;
     use crate::element::LayoutConstraints;
     use crate::event::{Event, EventDispatcher, MouseEvent, ScrollSource, WheelPhase};
-    use crate::state::{State, generate_state_id};
+    use crate::state::State;
     use crate::view::{View, ViewExt};
     use crate::views::{ScrollView, TextField};
 
     #[test]
     fn input_bounds_respect_scroll_clip_without_clipping_caret_or_losing_identity() {
-        let text = State::new(generate_state_id(), "long text beyond viewport ".repeat(8));
+        let text = State::new("long text beyond viewport ".repeat(8));
         let root = ScrollView::new(
             TextField::new(text.clone())
                 .autofocus(true)

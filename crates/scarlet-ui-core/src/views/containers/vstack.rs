@@ -3,7 +3,7 @@
 //! Arranges children in a vertical column with spacing.
 
 use super::ViewTuple;
-use crate::element::{ChildViews, Element, ElementRenderObject, LayoutConstraints, RenderElement};
+use crate::element::{ChildViews, Element, RenderObject, LayoutConstraints, RenderElement};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -129,7 +129,7 @@ impl VStackRenderObject {
     }
 }
 
-impl ElementRenderObject for VStackRenderObject {
+impl RenderObject for VStackRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -462,9 +462,5 @@ impl ElementRenderObject for VStackRenderObject {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // Container doesn't directly render.
     }
 }

@@ -5,9 +5,10 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use scarlet_ui_core::color::Color;
-use scarlet_ui_core::compositor::DamageRect;
+use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::geometry::{Rect, Size};
-use scarlet_ui_core::renderer::{BackendFrame, PaintBackend, PaintContext};
+use scarlet_ui_core::backend::{BackendFrame, PaintBackend};
+use scarlet_ui_core::drawing::PaintContext;
 use scarlet_ui_core::{Error, RenderFailure, RenderFailureKind, Result};
 use scarlet_ui_renderer_sgfx::{FrameError, SgfxPaintEncoder};
 use sgfx::{MappedTargetSession, WindowContext};
@@ -192,10 +193,10 @@ impl PaintBackend for SgfxWindowPaintBackend {
                 if matches!(error, FrameError::Lowering(_)) && submitted.is_ok() {
                     // Nothing was presented, so the window keeps its picture.
                     self.encoder.discard_frame();
-                    return Err(Error::RenderFailure(RenderFailure {
-                        kind: RenderFailureKind::Rejected,
+                    return Err(Error::RenderFailure(RenderFailure::new(
+                        RenderFailureKind::Rejected,
                         reason,
-                    }));
+                    )));
                 }
                 eprintln!("[ScarletUI] SGFX render failed: {reason}");
                 return Err(Error::RenderError);

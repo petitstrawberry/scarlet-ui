@@ -24,6 +24,7 @@ pub enum RenderFailureKind {
 /// They do not imply rollback of offscreen caches or permission to replay a raw
 /// command stream. The next attempt must encode a new, complete frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RenderFailure {
     /// Stable recovery classification.
     pub kind: RenderFailureKind,
@@ -54,6 +55,7 @@ impl fmt::Display for RenderFailure {
 
 /// ScarletUI error types
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Error {
     /// Invalid window size
     InvalidSize { width: u32, height: u32 },
@@ -100,6 +102,9 @@ pub enum Error {
     /// Pointer lock is not supported by the selected platform backend.
     PointerLockUnsupported,
 
+    /// The system has no such operation for its windows.
+    WindowOperationUnsupported,
+
     /// Duplicate scene window key
     DuplicateSceneWindowKey,
 }
@@ -130,6 +135,9 @@ impl fmt::Display for Error {
             }
             Error::EventDispatchError => write!(f, "Event dispatch error"),
             Error::PointerLockUnsupported => write!(f, "Pointer lock is not supported"),
+            Error::WindowOperationUnsupported => {
+                write!(f, "Windows of this system do not support the operation")
+            }
             Error::DuplicateSceneWindowKey => write!(f, "Duplicate scene window key"),
         }
     }

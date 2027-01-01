@@ -1241,7 +1241,7 @@ mod tests {
 
     #[test]
     fn cached_ink_bounds_follow_paint_outsets_without_layout_and_child_motion() {
-        use crate::element::{ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult};
+        use crate::element::{RenderObject, LayoutConstraints, RenderElement, UpdateResult};
         use crate::geometry::EdgeInsets;
         use core::any::Any;
         #[derive(Clone)]
@@ -1257,14 +1257,13 @@ mod tests {
                 self
             }
         }
-        impl ElementRenderObject for Ink {
+        impl RenderObject for Ink {
             fn layout(&mut self, _: LayoutConstraints) -> Size {
                 self.size
             }
             fn size(&self) -> Size {
                 self.size
             }
-            fn render(&mut self) {}
             fn paint_outsets(&self) -> EdgeInsets {
                 EdgeInsets::all(self.pad)
             }
@@ -1278,7 +1277,7 @@ mod tests {
                 self.pad = view.pad;
                 UpdateResult::Updated
             }
-            fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+            fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
                 ctx.fill_rect(
                     Rect::from_xywh(
                         origin.x - self.pad,
@@ -1288,7 +1287,6 @@ mod tests {
                     ),
                     Color::BLUE,
                 );
-                true
             }
             fn as_any(&self) -> &dyn Any {
                 self
@@ -1548,7 +1546,7 @@ mod tests {
             context: &PaintContext<'_>,
             background: Color,
             damage: Option<&[Rect]>,
-            _: Option<&[crate::compositor::DamageRect]>,
+            _: Option<&[crate::platform::DamageRect]>,
         ) -> crate::Result<BackendFrame<'a>> {
             self.lists.borrow_mut().clear();
             for command in context.commands() {
@@ -1584,7 +1582,7 @@ mod tests {
                 "Retained",
                 ListView::new(
                     items,
-                    State::new(crate::generate_state_id(), None),
+                    State::new(None),
                     20.,
                     |_, id, _| {
                         Rectangle::new()
@@ -1653,7 +1651,7 @@ mod tests {
 
     #[test]
     fn composite_and_virtualization_reuse_recordings_and_match_direct_pixels() {
-        let items = State::new(crate::generate_state_id(), (0..100).collect());
+        let items = State::new((0..100).collect());
         let (mut retained, pixels, lists) = pipeline(items.clone(), true);
         let (mut direct, expected, _) = pipeline(items, false);
         let original = lists.borrow().clone();
@@ -1673,7 +1671,7 @@ mod tests {
     }
     #[test]
     fn content_update_scroll_and_shrink_are_committed_together() {
-        let items = State::new(crate::generate_state_id(), (0..100).collect());
+        let items = State::new((0..100).collect());
         let (mut retained, pixels, _) = pipeline(items.clone(), true);
         let (mut direct, expected, _) = pipeline(items.clone(), false);
         wheel(&mut retained, -400.0);
@@ -1987,7 +1985,7 @@ mod tests {
 
     #[test]
     fn offscreen_content_commit_is_not_lost_on_an_idle_frame() {
-        let content = State::new(crate::generate_state_id(), "AAA".to_string());
+        let content = State::new("AAA".to_string());
         let mut pipelines = Vec::new();
         for retained in [true, false] {
             let pixels = Rc::new(RefCell::new(Buffer::new(Size::new(200., 100.))));

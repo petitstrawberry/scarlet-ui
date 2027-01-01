@@ -4,8 +4,8 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 use core::fmt;
 
-use sgfx::backend::{CommandExecutor, CommandSubmitter, Completion, CompletionStatus, SubmitError};
-use sgfx::ir::CommandBuffer;
+use sgfx_core::backend::{CommandExecutor, CommandSubmitter, Completion, CompletionStatus, SubmitError};
+use sgfx_core::ir::CommandBuffer;
 
 const MAX_IN_FLIGHT: usize = 16;
 
@@ -259,7 +259,7 @@ mod tests {
     use alloc::rc::Rc;
     use core::cell::Cell;
     use core::time::Duration;
-    use sgfx::ir::{CommandEncoder, ResourceTable};
+    use sgfx_core::ir::{CommandEncoder, ResourceTable};
 
     #[derive(Debug)]
     struct Receipt {

@@ -6,7 +6,7 @@ use crate::accessibility::{
     AccessibilityRole,
 };
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, Phase, TouchGesture};
@@ -232,7 +232,7 @@ struct SelectableItemRenderObject {
     size: Size,
 }
 
-impl ElementRenderObject for SelectableItemRenderObject {
+impl RenderObject for SelectableItemRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::ZERO);
         self.size
@@ -283,8 +283,6 @@ impl ElementRenderObject for SelectableItemRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 /// What is at a point.
@@ -380,7 +378,7 @@ impl SelectionAreaRenderObject {
     }
 }
 
-impl ElementRenderObject for SelectionAreaRenderObject {
+impl RenderObject for SelectionAreaRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::ZERO);
         self.size
@@ -465,8 +463,6 @@ impl ElementRenderObject for SelectionAreaRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 #[cfg(test)]

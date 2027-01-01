@@ -3,11 +3,10 @@
 //! one paints only what changed and the other one everything.
 
 use scarlet_ui_core::element::{ComponentElement, Element, UpdateResult};
-use scarlet_ui_core::generate_state_id;
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::prelude::*;
-use scarlet_ui_core::renderer::PaintBackend;
-use scarlet_ui_core::{ElementRenderObject, RenderElement};
+use scarlet_ui_core::backend::PaintBackend;
+use scarlet_ui_core::{RenderObject, RenderElement};
 use std::any::Any;
 use std::rc::Rc;
 use std::time::Duration;
@@ -191,7 +190,7 @@ impl Script {
 }
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn color(id: u32) -> Color {
@@ -265,7 +264,7 @@ struct LeafObject {
     resized: bool,
 }
 
-impl ElementRenderObject for LeafObject {
+impl RenderObject for LeafObject {
     fn update_needs_layout(&self) -> bool {
         self.resized
     }
@@ -286,15 +285,12 @@ impl ElementRenderObject for LeafObject {
         false
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         ctx.fill_rect(Rect::new(origin, self.size), self.color);
         let mark = Rect::from_xywh(origin.x + 2.5, origin.y + 1.5, 4.0, 3.0);
         if self.size.width >= 7.0 && self.size.height >= 5.0 {
             ctx.fill_rounded_rect(mark, 1.0, Color::WHITE);
         }
-        true
     }
 
     fn as_any(&self) -> &dyn Any {

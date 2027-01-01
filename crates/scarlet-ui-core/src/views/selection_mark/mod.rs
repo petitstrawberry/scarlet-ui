@@ -174,7 +174,7 @@ impl<V: View, T: Clone + PartialEq + Send + Sync + 'static> SelectionMark<V, T> 
     /// ```
     /// use scarlet_ui_core::prelude::*;
     ///
-    /// let days = State::new(StateId::new(1), 7);
+    /// let days = State::new(7);
     /// let choices = HStack::new((
     ///     Text::new("Week").padding(8.0).selection_item(7),
     ///     Text::new("Month").padding(8.0).selection_item(30),

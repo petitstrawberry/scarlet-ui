@@ -1,10 +1,11 @@
 //! Deterministic release benchmark: input, virtualization, layout and paint.
 //! The command backend excludes GPU execution/presentation; this is not FPS.
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::{
     event::{Event, MouseEvent, ScrollSource, WheelPhase},
     prelude::*,
-    renderer::{BackendFrame, PaintBackend, PaintContext},
+    backend::{BackendFrame, PaintBackend}, drawing::PaintContext,
 };
 use std::{cell::Cell, rc::Rc, time::Instant};
 struct CommandBackend(Rc<Cell<usize>>);
@@ -15,7 +16,7 @@ impl PaintBackend for CommandBackend {
         context: &PaintContext<'_>,
         _: Color,
         _: Option<&[Rect]>,
-        _: Option<&[scarlet_ui_core::compositor::DamageRect]>,
+        _: Option<&[scarlet_ui_core::platform::DamageRect]>,
     ) -> scarlet_ui_core::Result<BackendFrame<'a>> {
         self.0.set(context.commands().len());
         Ok(BackendFrame::External)
@@ -61,14 +62,11 @@ fn measure(view: impl View + Clone, name: &str) {
 }
 fn main() {
     for count in [500, 50_000] {
-        let items = State::new(
-            scarlet_ui_core::state::generate_state_id(),
-            (0..count).collect(),
-        );
+        let items = State::new((0..count).collect());
         measure(
             ListView::new(
                 items.clone(),
-                State::new(scarlet_ui_core::state::generate_state_id(), None),
+                State::new(None),
                 38.,
                 |i, _, _| {
                     scarlet_ui_core::hstack! {
@@ -84,7 +82,7 @@ fn main() {
         measure(
             GridView::new(
                 items,
-                State::new(scarlet_ui_core::state::generate_state_id(), None),
+                State::new(None),
                 6,
                 230.,
                 |i, _, _| {

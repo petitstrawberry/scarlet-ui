@@ -8,7 +8,7 @@ use crate::accessibility::{
 };
 use crate::color::ColorPalette;
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Phase, TouchPhase};
@@ -132,7 +132,7 @@ impl LinkRenderObject {
     }
 }
 
-impl ElementRenderObject for LinkRenderObject {
+impl RenderObject for LinkRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(constraints.max_width, constraints.max_height);
         self.size
@@ -146,12 +146,10 @@ impl ElementRenderObject for LinkRenderObject {
         self.lines.iter().any(|line| line.contains(point))
     }
 
-    fn render(&mut self) {}
-
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let pressed = self.pressed.is_pressed();
         if !self.enabled || !(self.hovered || pressed || self.focused) {
-            return true;
+            return;
         }
         let palette = ColorPalette::current();
         for line in &self.lines {
@@ -171,7 +169,6 @@ impl ElementRenderObject for LinkRenderObject {
                 ctx.stroke_rounded_rect(rect, 3.0, 1.5, color);
             }
         }
-        true
     }
 
     fn paint_outsets(&self) -> EdgeInsets {

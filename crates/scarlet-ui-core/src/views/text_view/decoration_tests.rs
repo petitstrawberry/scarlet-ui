@@ -9,8 +9,8 @@ fn stack() -> FontStack {
 
 fn editor(text: &str) -> TextView {
     TextView::new(
-        State::new(StateId::new(7600), text.to_string()),
-        State::new(StateId::new(7601), TextSelection::collapsed(0)),
+        State::new(text.to_string()),
+        State::new(TextSelection::collapsed(0)),
     )
     .font_stack(stack())
     .font_size(20.)

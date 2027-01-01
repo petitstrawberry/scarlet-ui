@@ -4,7 +4,7 @@ mod decoration;
 mod document;
 mod editing;
 mod inlay;
-mod layout;
+pub(crate) mod layout;
 pub use inlay::TextInlayHint;
 pub(crate) mod paint;
 mod selection;
@@ -27,13 +27,12 @@ pub(crate) use editing::{
     handle_text_view_keyboard, handle_text_view_mouse, handle_text_view_scroll_gesture,
     handle_text_view_text_input, handle_text_view_touch, text_edit_state,
 };
-pub use layout::{TextViewLayout, VisualLine};
+pub(crate) use layout::TextViewLayout;
 pub use selection::{TabMode, TextSelection, TextViewScroll, WrapMode};
 
-use crate::buffer::Buffer;
 use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, TextInputElementState,
+    Element, RenderObject, LayoutConstraints, RenderElement, TextInputElementState,
 };
 use crate::geometry::{Point, Rect, Size};
 use crate::graphics::FontStack;
@@ -1023,7 +1022,7 @@ impl TextViewRenderObject {
     }
 }
 
-impl ElementRenderObject for TextViewRenderObject {
+impl RenderObject for TextViewRenderObject {
     fn accepts_touch_scroll(&self) -> bool {
         self.layout.content_width > self.layout.viewport_width
             || self.layout.content_height > self.layout.viewport_height
@@ -1124,8 +1123,6 @@ impl ElementRenderObject for TextViewRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
     fn hit_test(&self, point: Point) -> bool {
         Rect::new(Point::ZERO, self.size).contains(point)
     }
@@ -1134,7 +1131,7 @@ impl ElementRenderObject for TextViewRenderObject {
         self.material.is_some() && !self.borderless
     }
 
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let paint_content = if let Some(material) = self.material.filter(|_| !self.borderless) {
             style::paint_glass_material(
                 ctx,
@@ -1179,14 +1176,7 @@ impl ElementRenderObject for TextViewRenderObject {
             &self.decorations,
             self.borderless,
         );
-        true
     }
-
-    fn get_buffer(&self) -> Option<&Buffer> {
-        None
-    }
-
-    fn clear_buffer(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self
@@ -1348,11 +1338,8 @@ mod material_tests {
 
     fn view() -> TextView {
         TextView::new(
-            State::new(crate::state::generate_state_id(), String::from("one\ntwo")),
-            State::new(
-                crate::state::generate_state_id(),
-                TextSelection::collapsed(0),
-            ),
+            State::new(String::from("one\ntwo")),
+            State::new(TextSelection::collapsed(0)),
         )
     }
 

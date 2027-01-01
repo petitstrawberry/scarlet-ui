@@ -103,7 +103,7 @@ impl Words {
 
 #[test]
 fn a_marker_glides_to_the_chosen_word() {
-    let chosen = State::new(StateId::new(9101), 1);
+    let chosen = State::new(1);
     let mut pipeline = show(Words {
         chosen: chosen.clone(),
     });
@@ -136,7 +136,7 @@ impl PreferenceKey for PageTitle {
 
 #[test]
 fn a_page_gives_the_window_its_title() {
-    let title = State::new(StateId::new(9102), String::new());
+    let title = State::new(String::new());
     let shown = title.clone();
     let page = Text::new("Dear reader").preference::<PageTitle>(String::from("Letter"));
     let window = VStack::new((Text::from_state(title.clone()), page))

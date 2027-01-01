@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::element::ComponentElement;
-use crate::state::{Listenable, State, generate_state_id};
+use crate::state::{Listenable, State};
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::rc::Rc;
 use alloc::sync::Weak;
@@ -72,7 +72,7 @@ impl Load {
             }
             let load = Arc::new(Self {
                 key: key.clone(),
-                progress: State::new(generate_state_id(), Progress::Loading),
+                progress: State::new(Progress::Loading),
                 read: Mutex::new(Some(read)),
                 ui: crate::schedule::UiThread::current(),
             });

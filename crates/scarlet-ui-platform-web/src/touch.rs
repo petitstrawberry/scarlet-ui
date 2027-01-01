@@ -24,27 +24,29 @@ impl TouchContacts {
             self.time_ns
         };
         self.time_ns = timestamp.max(self.time_ns.saturating_add(1));
-        Some(TouchFrame {
-            seat_id: 0,
-            serial: self.serial,
-            time_ns: self.time_ns,
-            changes: changes
+        Some(TouchFrame::new(
+            0,
+            self.serial,
+            self.time_ns,
+            changes
                 .into_iter()
-                .map(|(id, phase, x, y)| TouchChange {
-                    seat_id: 0,
-                    serial: self.serial,
-                    time_ns: self.time_ns,
-                    // Preserve the full signed browser pointer ID without collisions.
-                    id: id as u32 as u64,
-                    phase,
-                    x,
-                    y,
-                    // Browser normalized pressure has no core-defined physical unit.
-                    pressure: None,
-                    touch_major: None,
+                .map(|(id, phase, x, y)| {
+                    TouchChange::new(
+                        0,
+                        self.serial,
+                        self.time_ns,
+                        // Preserve the full signed browser pointer ID without collisions.
+                        id as u32 as u64,
+                        phase,
+                        x,
+                        y,
+                        // Browser normalized pressure has no core-defined physical unit.
+                        None,
+                        None,
+                    )
                 })
                 .collect(),
-        })
+        ))
     }
     pub(crate) fn pointer(
         &mut self,

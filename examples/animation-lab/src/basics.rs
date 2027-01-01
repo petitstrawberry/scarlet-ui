@@ -5,7 +5,7 @@ use core::time::Duration;
 use scarlet_ui::{
     element::{ComponentElement, Element},
     prelude::*,
-    state::{Listenable, generate_state_id},
+    state::Listenable,
 };
 
 const INK: Color = Color::rgb_f32(0.12, 0.16, 0.24);
@@ -24,8 +24,8 @@ pub(crate) struct Basics {
 impl Default for Basics {
     fn default() -> Self {
         Self {
-            explicit: State::new(generate_state_id(), false),
-            implicit: State::new(generate_state_id(), false),
+            explicit: State::new(false),
+            implicit: State::new(false),
             width: 800.0,
             code: CodeBrowser::default(),
         }

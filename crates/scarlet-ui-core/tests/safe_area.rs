@@ -3,7 +3,7 @@ use scarlet_ui_core::{
     geometry::{EdgeInsets, Rect, Size},
     pipeline::RenderingPipeline,
     platform::WindowDecoration,
-    renderer::PresentedFrame,
+    pipeline::PresentedFrame,
     view::{View, ViewExt},
     views::{Rectangle, Window},
 };
@@ -269,7 +269,7 @@ fn safe_area_padding_and_nested_scroll_do_not_double_inset() {
 
 #[test]
 fn safe_area_context_is_retained_through_components_and_child_reconciliation() {
-    use scarlet_ui_core::{SafeAreaEdges, State, state::generate_state_id, views::Either};
+    use scarlet_ui_core::{SafeAreaEdges, State, views::Either};
     #[derive(Clone)]
     struct Rebuild {
         changed: State<bool>,
@@ -300,7 +300,7 @@ fn safe_area_context_is_retained_through_components_and_child_reconciliation() {
             self
         }
     }
-    let changed = State::new(generate_state_id(), false);
+    let changed = State::new(false);
     let mut pipeline = edge_to_edge(Rebuild {
         changed: changed.clone(),
     });
@@ -346,7 +346,7 @@ fn artwork_can_opt_out_of_scroll_content_safe_area() {
 #[test]
 fn safe_area_scrolling_does_not_relayout_content() {
     use scarlet_ui_core::element::RenderElement;
-    use scarlet_ui_core::{Element, ElementRenderObject, LayoutConstraints, Point, ScrollView};
+    use scarlet_ui_core::{Element, RenderObject, LayoutConstraints, Point, ScrollView};
     use std::{any::Any, cell::Cell, rc::Rc};
     #[derive(Clone)]
     struct CountLayout(Rc<Cell<usize>>);
@@ -368,7 +368,7 @@ fn safe_area_scrolling_does_not_relayout_content() {
             self
         }
     }
-    impl ElementRenderObject for Counter {
+    impl RenderObject for Counter {
         fn layout(&mut self, constraints: LayoutConstraints) -> Size {
             self.count.set(self.count.get() + 1);
             self.size = constraints.constrain(Size::new(10., 10.));
@@ -377,7 +377,6 @@ fn safe_area_scrolling_does_not_relayout_content() {
         fn size(&self) -> Size {
             self.size
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn Any {
             self
         }

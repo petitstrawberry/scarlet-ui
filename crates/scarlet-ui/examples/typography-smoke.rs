@@ -2,7 +2,7 @@
 //! `cargo run -p scarlet-ui --example typography-smoke --features platform-winit`
 //! Set SCARLET_TYPOGRAPHY_FONT_DIR to Scarlet's bundled share/fonts directory
 //! for reproducible primary/fallback selection. No documents are written.
-use scarlet_ui::{graphics, prelude::*, vstack};
+use scarlet_ui::{backend, graphics, prelude::*, vstack};
 use scarlet_ui_macros::View;
 
 const LATIN: &str = "AVATAR WiFi minimum 0123456789";
@@ -66,7 +66,7 @@ fn main() {
         for size in [12., 14., 18., 24.] {
             let measured = graphics::measure_text_sized(sample, size);
             for dpi in [1000, 1250, 2000] {
-                let glyphs = graphics::rasterize_text(sample, size, dpi);
+                let glyphs = backend::rasterize_text(sample, size, dpi);
                 let ink_right = glyphs
                     .iter()
                     .map(|g| g.x + g.width as i32)
@@ -86,12 +86,9 @@ fn main() {
         return;
     }
     TypographyProbe {
-        field: State::new(StateId::new(100), MIXED.to_owned()),
-        document: State::new(
-            StateId::new(101),
-            TextDocument::from_str(&format!("{LATIN}\n{JAPANESE}\n{MIXED}\n{FALLBACK}")),
-        ),
-        selection: State::new(StateId::new(102), TextSelection::collapsed(0)),
+        field: State::new(MIXED.to_owned()),
+        document: State::new(TextDocument::from_str(&format!("{LATIN}\n{JAPANESE}\n{MIXED}\n{FALLBACK}"))),
+        selection: State::new(TextSelection::collapsed(0)),
     }
     .run()
     .unwrap();

@@ -47,7 +47,6 @@ pub mod clipboard;
 mod clock;
 pub mod color;
 pub mod command;
-pub mod compositor;
 pub mod debug;
 pub mod drawing;
 pub mod element;
@@ -73,8 +72,7 @@ pub mod pipeline;
 pub mod platform;
 #[cfg(feature = "preview")]
 pub mod preview;
-pub mod render;
-pub mod renderer;
+pub(crate) mod renderer;
 pub mod scene;
 mod schedule;
 mod shape;
@@ -124,10 +122,9 @@ pub use color::{
     AdaptiveColor, Color, ColorPalette, ColorScheme, SemanticColor, SystemColor, SystemColors,
 };
 pub use command::{dismiss_window, open_new_window, open_url, open_window, request_attention};
-pub use compositor::Compositor;
 pub use element::{
-    ComponentElement, DirtyFlags, Element, ElementId, ElementRenderObject, ElementTree,
-    LayoutConstraints, RenderElement,
+    ComponentElement, DirtyFlags, Element, ElementId, LayoutConstraints,
+    RenderElement, RenderObject,
 };
 pub use environment::{EnvironmentKey, EnvironmentView, IsEnabled};
 pub use error::{Error, RenderFailure, RenderFailureKind, Result};
@@ -136,7 +133,7 @@ pub use event::{
     PointerHover, PointerKind, TapEvent, TouchDragAxis,
 };
 pub use event::{
-    Event, EventDispatcher, FocusEvent, GamepadButton, GamepadEvent, InputEvent, KeyCode, KeyEvent,
+    Event, FocusEvent, GamepadButton, GamepadEvent, InputEvent, KeyCode, KeyEvent,
     LifecycleEvent, MouseButton, MouseEvent, ScrollSource, Shortcut, WheelPhase,
 };
 pub use file_drop::{DroppedFile, DroppedFiles, FileReadError};
@@ -144,15 +141,13 @@ pub use geometry::{
     Affine, Alignment, EdgeInsets, GeometryProxy, Offset, Point, Rect, SafeAreaEdges, Size,
 };
 pub use graphics::{
-    Canvas, FontStack, FontVariant, FontWeight, GlyphRasterKey, RasterizedGlyph,
+    Canvas, FontError, FontStack, FontVariant, FontWeight,
     add_default_font_fallback, clear_default_font_fallbacks, default_font_stack,
-    measure_text_sized, measure_text_sized_with_font_stack, rasterize_text,
-    rasterize_text_with_font_stack, set_default_font, set_default_font_stack,
+    measure_text_sized, measure_text_sized_with_font_stack, set_default_font, set_default_font_stack,
     set_default_font_variant,
 };
 pub use icon::{
-    ALL_ICONS, Icon, IconFill, IconMaskKey, IconSize, IconStyle, IconWeight, RasterizedIcon,
-    rasterize_icon,
+    ALL_ICONS, Icon, IconFill, IconSize, IconStyle, IconWeight,
 };
 pub use input_environment::{
     InputEnvironment, InteractionMode, WindowingMode, current_input_environment,
@@ -160,16 +155,13 @@ pub use input_environment::{
 pub use menu_model::{MenuBarModel, MenuEntry, MenuItemModel};
 pub use notification::{Notification, NotificationError, NotificationHandle, NotificationResult};
 pub use pipeline::{
-    DirtyPhase, MountContext, PipelineId, PipelineOwner, RenderingPipeline, StateRegistry,
+    DirtyPhase, MountContext, PipelineId, PipelineOwner, PresentedFrame, RenderingPipeline,
+    StateRegistry,
 };
 pub use platform::{
-    PlatformBackend, PlatformWindow, PlatformWindowDefaults, WindowCreateRequest, WindowDecoration,
+    CompositorBackendKind, PlatformBackend, PlatformWindow, PlatformWindowDefaults,
+    RendererBackendKind, WindowCreateRequest, WindowDecoration,
     WindowFrame, WindowPlacement, WindowTitleBar,
-};
-pub use render::{RenderNode, RenderTree};
-pub use renderer::{
-    BackendFrame, CompositorBackendKind, CpuPaintBackend, PaintBackend, PresentedFrame,
-    RendererBackendKind,
 };
 pub use scene::{Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId};
 pub use schedule::{TimerHandle, after, every, run_on_ui_thread};
@@ -249,7 +241,7 @@ pub mod prelude {
         dismiss_window, open_new_window, open_url, open_window, request_attention,
     };
     pub use crate::element::{
-        DirtyFlags, Element, ElementId, ElementRenderObject, LayoutConstraints,
+        DirtyFlags, Element, ElementId, LayoutConstraints, RenderObject,
     };
     pub use crate::environment::{EnvironmentKey, IsEnabled};
     pub use crate::error::{Error, Result};
@@ -267,9 +259,9 @@ pub mod prelude {
         GlassLens, GlassQuality, glass_lens, glass_quality, set_glass_lens, set_glass_quality,
     };
     pub use crate::graphics::{
-        FontStack, FontVariant, FontWeight, GlyphRasterKey, RasterizedGlyph,
+        FontStack, FontVariant, FontWeight,
         add_default_font_fallback, clear_default_font_fallbacks, default_font_stack,
-        measure_text_sized_with_font_stack, rasterize_text, rasterize_text_with_font_stack,
+        measure_text_sized_with_font_stack,
         set_default_font_stack, set_default_font_variant,
     };
     pub use crate::icon::{Icon, IconFill, IconSize, IconStyle, IconWeight};
@@ -281,7 +273,7 @@ pub mod prelude {
     pub use crate::platform::{
         PlatformWindowDefaults, WindowDecoration, WindowFrame, WindowTitleBar,
     };
-    pub use crate::renderer::{CompositorBackendKind, PaintContext, RendererBackendKind};
+    pub use crate::drawing::PaintContext;
     pub use crate::scene::{
         Scene, SceneBuilder, SceneWindowKey, WindowContext, WindowGroup, WindowId,
     };

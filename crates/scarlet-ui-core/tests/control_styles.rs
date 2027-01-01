@@ -1,12 +1,12 @@
 //! How buttons and toggles look and act, with styles of the application and
 //! without.
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     accessibility::{AccessibilityAction, AccessibilityActionRequest, AccessibilityNode},
     event::*,
-    generate_state_id,
     pipeline::RenderingPipeline,
     prelude::*,
-    renderer::{PaintCommand, PresentedFrame},
+    backend::PaintCommand, pipeline::PresentedFrame,
     views::{ButtonRenderObject, ToggleRenderObject},
 };
 use std::cell::{Cell, RefCell};
@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 /// Write down what was drawn, without where a font puts the text.
@@ -656,7 +656,7 @@ fn a_style_that_comes_or_goes_leaves_the_focus() {
         }),
     );
     let mut host = Host::new(content);
-    let mut press = |host: &mut Host| {
+    let press = |host: &mut Host| {
         host.key(KeyCode::Enter, true);
         host.key(KeyCode::Enter, false);
         clicks.take()
@@ -683,7 +683,7 @@ fn a_style_described_again_draws_nothing() {
     let view = Rebuilding(
         round.clone(),
         Rc::new(move |_| {
-            let on = State::new(StateId::new(u32::MAX), true);
+            let on = State::new(true);
             let both = HStack::new((Button::new("Lamp"), Toggle::new(on)));
             let inside = HStack::new((Button::new("Plain"),)).button_style(AutomaticButtonStyle);
             let all = HStack::new((both, inside));
@@ -929,7 +929,7 @@ fn a_container_does_not_pass_the_focus_to_a_button_in_it() {
             if asks {
                 AnyView::new(HStack::new((button,)))
             } else {
-                AnyView::new(Toggle::new(State::new(StateId::new(u32::MAX), false)))
+                AnyView::new(Toggle::new(State::new(false)))
             }
         }),
     );

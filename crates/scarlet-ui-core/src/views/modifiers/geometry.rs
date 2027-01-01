@@ -4,9 +4,7 @@ use alloc::boxed::Box;
 use core::any::Any;
 use core::marker::PhantomData;
 
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{EdgeInsets, GeometryProxy, Size};
 use crate::state::Listenable;
 use crate::view::View;
@@ -55,6 +53,10 @@ where
         self.inner.listenables()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -83,7 +85,7 @@ impl<T, P, A> OnGeometryChangeRenderObject<T, P, A> {
     }
 }
 
-impl<T, P, A> ElementRenderObject for OnGeometryChangeRenderObject<T, P, A>
+impl<T, P, A> RenderObject for OnGeometryChangeRenderObject<T, P, A>
 where
     T: PartialEq + Clone + 'static,
     P: Fn(GeometryProxy) -> T + 'static,
@@ -122,8 +124,6 @@ where
             (self.action)(value);
         }
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self
@@ -209,7 +209,7 @@ mod tests {
         projected.set(1);
         let mut owner = PipelineOwner::with_pipeline_id(tree.pipeline_id());
         owner.mark_needs_layout(observer_id);
-        owner.flush_with_legacy_paint(&mut tree, Size::new(100.0, 100.0), false);
+        owner.flush(&mut tree, Size::new(100.0, 100.0));
         assert_eq!(&*values.borrow(), &[0, 1]);
     }
 }

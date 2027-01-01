@@ -3,22 +3,22 @@ use scarlet_ui_core::views::ScrollViewRenderObject;
 use scarlet_ui_core::{event::*, pipeline::RenderingPipeline, prelude::*};
 
 fn touch(serial: u64, phase: TouchPhase, x: f32, y: f32) -> Event {
-    Event::TouchFrame(TouchFrame {
-        seat_id: 0,
+    Event::TouchFrame(TouchFrame::new(
+        0,
         serial,
-        time_ns: serial * 16_000_000,
-        changes: vec![TouchChange {
-            seat_id: 0,
+        serial * 16_000_000,
+        vec![TouchChange::new(
+            0,
             serial,
-            time_ns: serial * 16_000_000,
-            id: 7,
+            serial * 16_000_000,
+            7,
             phase,
             x,
             y,
-            pressure: None,
-            touch_major: None,
-        }],
-    })
+            None,
+            None,
+        )],
+    ))
 }
 
 fn pipeline(view: impl View + Clone + 'static) -> RenderingPipeline {

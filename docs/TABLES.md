@@ -12,8 +12,8 @@ struct File {
     size: u64,
 }
 
-let files: State<Vec<File>> = State::new(StateId::new(1), load_files());
-let selected = State::new(StateId::new(2), None);
+let files: State<Vec<File>> = State::new(load_files());
+let selected = State::new(None);
 
 let table = Table::new(
     files.clone(),
@@ -68,7 +68,7 @@ order they have there. To choose the first order, or to save the one people
 chose, keep it in a state:
 
 ```rust
-let order = State::new(StateId::new(3), Some(TableSort::descending(1)));
+let order = State::new(Some(TableSort::descending(1)));
 let table = table.sort_order(order.clone());
 ```
 

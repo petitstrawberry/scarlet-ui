@@ -1,7 +1,7 @@
 use super::*;
 use crate::color::Color;
 use crate::pipeline::RenderingPipeline;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::testing::layout_probe::LayoutProbe;
 use crate::view::ViewExt;
 use crate::views::rebuilt::Rebuilt;
@@ -363,7 +363,7 @@ fn own_size(pipeline: &mut RenderingPipeline) -> Size {
 /// own size, and with it the ratio, is another one now.
 #[test]
 fn the_own_ratio_follows_a_change_below() {
-    let wide = State::new(generate_state_id(), false);
+    let wide = State::new(false);
     let content = Rebuilt::new(wide.clone(), |wide| {
         let width = if wide { 40.0 } else { 10.0 };
         Rectangle::new().fill(Color::BLACK).frame(width, 10.0)

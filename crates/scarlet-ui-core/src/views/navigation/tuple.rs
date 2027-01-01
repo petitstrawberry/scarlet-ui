@@ -4,6 +4,7 @@
 //! implementations for fixed-size arrays and existing tuple callers.
 
 use super::NavigationHeader;
+use crate::geometry::SafeAreaEdges;
 use crate::view::View;
 use crate::views::Badge;
 use crate::views::navigation::link::NavigationLink;
@@ -104,6 +105,11 @@ pub trait NavigationLinkTuple {
     fn get_badge(&self, _index: usize) -> Option<Badge> {
         None
     }
+
+    /// Safe-area edges reserved by NavigationView for this destination.
+    fn get_content_safe_area_edges(&self, _index: usize) -> SafeAreaEdges {
+        SafeAreaEdges::ALL
+    }
 }
 
 // Import Icon type for use in trait methods
@@ -112,6 +118,10 @@ use crate::icon::Icon;
 impl<const N: usize> NavigationLinkTuple for [NavigationLink; N] {
     fn count(&self) -> usize {
         N
+    }
+
+    fn get_content_safe_area_edges(&self, index: usize) -> SafeAreaEdges {
+        self[index].content_safe_area_edges()
     }
 
     fn get_label(&self, index: usize) -> &str {
@@ -168,6 +178,10 @@ impl NavigationLinkTuple for (NavigationLink,) {
         1
     }
 
+    fn get_content_safe_area_edges(&self, index: usize) -> SafeAreaEdges {
+        [&self.0][index].content_safe_area_edges()
+    }
+
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
         [&self.0][index].header.clone()
     }
@@ -209,6 +223,10 @@ impl NavigationLinkTuple for (NavigationLink,) {
 impl NavigationLinkTuple for (NavigationLink, NavigationLink) {
     fn count(&self) -> usize {
         2
+    }
+
+    fn get_content_safe_area_edges(&self, index: usize) -> SafeAreaEdges {
+        [&self.0, &self.1][index].content_safe_area_edges()
     }
 
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
@@ -256,6 +274,10 @@ impl NavigationLinkTuple for (NavigationLink, NavigationLink) {
 impl NavigationLinkTuple for (NavigationLink, NavigationLink, NavigationLink) {
     fn count(&self) -> usize {
         3
+    }
+
+    fn get_content_safe_area_edges(&self, index: usize) -> SafeAreaEdges {
+        [&self.0, &self.1, &self.2][index].content_safe_area_edges()
     }
 
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
@@ -314,6 +336,10 @@ impl NavigationLinkTuple
 {
     fn count(&self) -> usize {
         4
+    }
+
+    fn get_content_safe_area_edges(&self, index: usize) -> SafeAreaEdges {
+        [&self.0, &self.1, &self.2, &self.3][index].content_safe_area_edges()
     }
 
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
@@ -378,6 +404,10 @@ impl NavigationLinkTuple
 {
     fn count(&self) -> usize {
         6
+    }
+
+    fn get_content_safe_area_edges(&self, index: usize) -> SafeAreaEdges {
+        [&self.0, &self.1, &self.2, &self.3, &self.4, &self.5][index].content_safe_area_edges()
     }
 
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
@@ -455,6 +485,10 @@ impl NavigationLinkTuple
         5
     }
 
+    fn get_content_safe_area_edges(&self, index: usize) -> SafeAreaEdges {
+        [&self.0, &self.1, &self.2, &self.3, &self.4][index].content_safe_area_edges()
+    }
+
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {
         [&self.0, &self.1, &self.2, &self.3, &self.4][index]
             .header
@@ -526,6 +560,13 @@ impl NavigationLinkTuple
 {
     fn count(&self) -> usize {
         7
+    }
+
+    fn get_content_safe_area_edges(&self, index: usize) -> SafeAreaEdges {
+        [
+            &self.0, &self.1, &self.2, &self.3, &self.4, &self.5, &self.6,
+        ][index]
+            .content_safe_area_edges()
     }
 
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {

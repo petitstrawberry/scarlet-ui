@@ -1,6 +1,6 @@
 //! Counts leaf layout work for virtualization regressions.
 use crate::{
-    element::{Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult},
+    element::{Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult},
     geometry::{Point, Size},
     view::View,
 };
@@ -26,7 +26,7 @@ struct ProbeObject {
     calls: Rc<Cell<usize>>,
     size: Size,
 }
-impl ElementRenderObject for ProbeObject {
+impl RenderObject for ProbeObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.calls.set(self.calls.get() + 1);
         self.size = constraints.constrain(Size::new(10., 10.));
@@ -44,7 +44,6 @@ impl ElementRenderObject for ProbeObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-    fn render(&mut self) {}
     fn update(&mut self, _: &dyn View) -> UpdateResult {
         UpdateResult::NoChange
     }

@@ -2,7 +2,7 @@
 use scarlet_ui::{prelude::*, vstack};
 use scarlet_ui_macros::View;
 
-#[derive(View, Clone)]
+#[derive(View, Clone, Default)]
 #[view(body = content)]
 struct TeaTimer {
     minutes: State<f32>,

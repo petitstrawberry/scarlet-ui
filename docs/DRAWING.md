@@ -101,6 +101,8 @@ ctx.stroke_path(points, 2.0, color);       // closed if it has more than two poi
 ctx.stroke_arc(center, 40.0, start_angle, sweep, 8.0, color);
 ```
 
+- A path is a list of points, or a shape of `scarlet_ui::drawing::Path`:
+  `rect`, `rounded_rect`, `circle` or `triangle`.
 - A stroke is one shape. Where a translucent one bends or crosses itself it is
   no darker than elsewhere.
 - Strokes have square ends and pointed corners. Corners sharper than about 60

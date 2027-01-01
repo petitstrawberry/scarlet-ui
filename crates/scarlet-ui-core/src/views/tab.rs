@@ -9,7 +9,7 @@ use crate::accessibility::{
 };
 use crate::color::{Color, ColorPalette};
 use crate::element::{
-    ComponentElement, Element, ElementRenderObject, LayoutConstraints, RenderElement,
+    ComponentElement, Element, RenderObject, LayoutConstraints, RenderElement,
 };
 use crate::event::{
     Event, GesturePhase, MouseButton, MouseEvent, Phase, TouchDragAxis, TouchGesture, TouchPhase,
@@ -170,6 +170,7 @@ impl TabItem {
 /// being described, see [`ColorPalette::current`]. Tabs without a style of
 /// their own follow the palette around them.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TabStyle {
     /// Background of the full tab bar.
     pub background_color: Color,
@@ -279,7 +280,7 @@ impl TabView {
     ///
     /// New tab view.
     pub fn new(tabs: Vec<TabItem>) -> Self {
-        Self::with_selected_index(tabs, State::initial(crate::state::generate_state_id()))
+        Self::with_selected_index(tabs, State::default())
     }
 
     /// Create a tab view with caller-owned selected-index state.
@@ -1081,7 +1082,7 @@ impl TabViewRenderObject {
     }
 }
 
-impl ElementRenderObject for TabViewRenderObject {
+impl RenderObject for TabViewRenderObject {
     fn takes_layout_values(&self) -> bool {
         true
     }
@@ -1302,7 +1303,7 @@ impl ElementRenderObject for TabViewRenderObject {
         )
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let tab_bar_y = origin.y + self.tab_bar_origin_y();
         let bar = self.bar_at(origin);
         self.painted_lens.set(self.lens_bounds());
@@ -1429,13 +1430,12 @@ impl ElementRenderObject for TabViewRenderObject {
             self.paint_indicator(ctx, origin, mark);
         }
         ctx.pop_clip();
-        true
     }
 
     /// The lens rises out of the bar, so that it has to be above the content.
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         let Some((material, mark)) = self.lens() else {
-            return false;
+            return;
         };
         let bar = self.bar_at(origin);
         let lens = self.mark_rect(bar, mark);
@@ -1455,7 +1455,6 @@ impl ElementRenderObject for TabViewRenderObject {
         self.push_bar_clip(ctx, bar);
         self.paint_indicator(ctx, origin, Some(mark));
         ctx.pop_clip();
-        true
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1561,10 +1560,6 @@ impl ElementRenderObject for TabViewRenderObject {
     fn touch_drag_axis(&self, at: Point) -> Option<TouchDragAxis> {
         self.tab_index_at(at).map(|_| TouchDragAxis::Horizontal)
     }
-
-    fn render(&mut self) {
-        // PaintCommand path handles tab strip drawing.
-    }
 }
 
 fn finite_tab_axis(min: f32, max: f32) -> f32 {
@@ -1646,7 +1641,7 @@ mod tests {
 
     #[test]
     fn click_changes_selected_index() {
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let mut render_object = TabViewRenderObject::new(
             vec![String::from("Mixer"), String::from("Editor")],
             selected.clone(),
@@ -1676,7 +1671,7 @@ mod tests {
 
     #[test]
     fn touch_tab_selection_commits_on_tap_and_cancels_pressed_feedback() {
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let palette = ColorPalette::default();
         let mut tabs = TabViewRenderObject::new(
             vec![String::from("Mixer"), String::from("Editor")],
@@ -1773,7 +1768,7 @@ mod tests {
         let _environment = crate::input_environment::install_test_input_environment(
             crate::InputEnvironment::new(1, Some(true), None, true, false, false, false),
         );
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let mut render_object = TabViewRenderObject::new(
             vec![String::from("Mixer")],
             selected,
@@ -1796,7 +1791,7 @@ mod tests {
 
     #[test]
     fn compact_window_places_automatic_tabs_at_the_bottom_for_layout_and_hits() {
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let mut render_object = TabViewRenderObject::with_placement(
             vec![String::from("Mixer"), String::from("Editor")],
             selected.clone(),
@@ -1833,7 +1828,7 @@ mod tests {
 
     #[test]
     fn pressing_selected_first_tab_sets_pressed_index() {
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let mut render_object = TabViewRenderObject::new(
             vec![String::from("Mixer"), String::from("Editor")],
             selected.clone(),
@@ -1876,7 +1871,7 @@ mod tests {
 
     #[test]
     fn cancelled_press_clears_tab_feedback_without_selecting() {
-        let selected = State::initial(crate::state::generate_state_id());
+        let selected = State::default();
         let mut render_object = TabViewRenderObject::new(
             vec![String::from("Mixer"), String::from("Editor")],
             selected.clone(),
@@ -2159,7 +2154,7 @@ mod tests {
 
     #[test]
     fn bubble_glass_is_default_for_both_tab_constructors_and_switches_live() {
-        let selected = State::new(crate::state::generate_state_id(), 1);
+        let selected = State::new(1);
         for tabs in [
             TabView::new(vec![TabItem::new("One", Spacer::new)]),
             TabView::with_selected_index(
@@ -2224,7 +2219,9 @@ mod tests {
                 let bar = Rect::from_xywh(0.0, y, 320.0, tabs.tab_bar_height);
                 let paint = |tabs: &TabViewRenderObject| {
                     tabs.paint(&mut PaintContext::new(), Point::ZERO);
-                    tabs.paint_overlay(&mut PaintContext::new(), Point::ZERO)
+                    let mut overlay = PaintContext::new();
+                    tabs.paint_overlay(&mut overlay, Point::ZERO);
+                    !overlay.is_empty()
                 };
                 let assert_rests = |tabs: &TabViewRenderObject| {
                     assert!(!paint(tabs));
@@ -2496,10 +2493,10 @@ mod tests {
 
     #[test]
     fn tab_strip_and_content_remain_visible_after_ancestor_state_update() {
-        let sample = State::new(crate::state::generate_state_id(), 0u32);
+        let sample = State::new(0u32);
         let harness = UpdatingTabHarness {
             sample: sample.clone(),
-            selected_tab: State::new(crate::state::generate_state_id(), 0usize),
+            selected_tab: State::new(0usize),
         };
         let mut pipeline = RenderingPipeline::new();
         pipeline.resize(Size::new(780.0, 600.0));

@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use core::any::Any;
 
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
 };
 use crate::event::{HoverPhase, InputObserver, KeyModifiers, ObserverAction};
 use crate::geometry::{Point, Rect, Size};
@@ -119,7 +119,7 @@ impl ObserverRenderObject {
     }
 }
 
-impl ElementRenderObject for ObserverRenderObject {
+impl RenderObject for ObserverRenderObject {
     fn input_observer(&self) -> Option<&InputObserver> {
         Some(&self.observer)
     }
@@ -168,8 +168,6 @@ impl ElementRenderObject for ObserverRenderObject {
     fn size(&self) -> Size {
         self.size
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

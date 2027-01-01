@@ -1,6 +1,6 @@
 //! Stateless candy-colored artwork; the parent supplies all animation values.
 
-use scarlet_ui::{prelude::*, renderer::PaintContext};
+use scarlet_ui::{prelude::*, drawing::PaintContext};
 use std::f32::consts::{PI, TAU};
 
 #[derive(Clone, Copy, PartialEq, Eq)]

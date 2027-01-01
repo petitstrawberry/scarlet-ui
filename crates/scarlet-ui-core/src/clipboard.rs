@@ -9,6 +9,7 @@ use core::{
 pub const MAX_TEXT_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ClipboardError {
     Unsupported,
     AccessDenied,
@@ -46,6 +47,7 @@ pub enum TextEditAction {
 
 /// A retained editor snapshot used to reject stale asynchronous edits.
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct TextEditState {
     pub document: crate::views::TextDocument,
     pub selection: crate::views::TextSelection,

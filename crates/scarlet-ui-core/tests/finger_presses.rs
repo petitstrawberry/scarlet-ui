@@ -2,8 +2,8 @@
 //! Every test compares pictures, through the whole pipeline.
 use core::time::Duration;
 use scarlet_ui_core::{
-    NavigationLink, NavigationView, accessibility::AccessibilityRole, event::*, generate_state_id,
-    pipeline::RenderingPipeline, prelude::*, renderer::PresentedFrame,
+    NavigationLink, NavigationView, accessibility::AccessibilityRole, event::*,
+    pipeline::RenderingPipeline, prelude::*, PresentedFrame,
 };
 use std::vec::Vec;
 
@@ -13,7 +13,7 @@ const HEIGHT: u32 = 340;
 const AWAY: Point = Point { x: 2.0, y: 338.0 };
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 struct Host {

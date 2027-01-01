@@ -8,12 +8,13 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::sync::Arc;
 use core::any::Any;
+use core::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};
 use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, TextInputElementState,
+    Element, RenderObject, LayoutConstraints, RenderElement, TextInputElementState,
 };
 use crate::event::{FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent};
 use crate::geometry::{Point, Rect, Size};
@@ -462,6 +463,16 @@ impl TextFieldRenderObject {
         TextPosition::new(text[..before].graphemes(true).count() * DOT.len())
     }
 
+    pub(crate) fn text_layout(&self) -> &TextViewLayout {
+        &self.layout
+    }
+
+    /// Where a part of the text is in what is shown.
+    pub(crate) fn shown_range(&self, bytes: &Range<usize>) -> Range<usize> {
+        let shown = |byte| self.to_shown(TextPosition::new(byte)).byte;
+        shown(bytes.start)..shown(bytes.end)
+    }
+
     /// The position in the text that a position in what is shown stands for.
     fn from_shown(&self, position: TextPosition) -> TextPosition {
         if self.dots.is_none() {
@@ -591,7 +602,7 @@ impl TextFieldRenderObject {
     }
 }
 
-impl ElementRenderObject for TextFieldRenderObject {
+impl RenderObject for TextFieldRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let document_text = self.shown().as_str();
         let visible_text = if self.text_document.is_empty() && self.preedit.is_empty() {
@@ -636,14 +647,6 @@ impl ElementRenderObject for TextFieldRenderObject {
     fn hit_test(&self, point: Point) -> bool {
         point.x >= 0.0 && point.y >= 0.0 && point.x < self.size.width && point.y < self.size.height
     }
-
-    fn render(&mut self) {}
-
-    fn get_buffer(&self) -> Option<&crate::buffer::Buffer> {
-        None
-    }
-
-    fn clear_buffer(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self
@@ -739,7 +742,7 @@ impl ElementRenderObject for TextFieldRenderObject {
         self.material.is_some()
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let palette = ColorPalette::current();
         let background = if self.enabled {
             self.background_color
@@ -822,7 +825,6 @@ impl ElementRenderObject for TextFieldRenderObject {
         if self.is_search {
             ctx.pop_clip();
         }
-        true
     }
 }
 
@@ -1616,7 +1618,7 @@ mod tests {
     #[test]
     fn unchanged_descriptor_preserves_live_editing_without_rebuilding_layout() {
         use crate::testing::alloc_counter::measure_allocations;
-        let text = State::new(crate::state::generate_state_id(), String::new());
+        let text = State::new(String::new());
         let view = TextField::new(text.clone());
         let mut field = TextFieldRenderObject::from_view(&view);
         field.layout(LayoutConstraints::tight(200., 40.));
@@ -1654,7 +1656,7 @@ mod tests {
     }
     use crate::event::{Event, KeyEvent, MouseButton, MouseEvent};
     use crate::renderer::PaintCommand;
-    use crate::state::StateId;
+    
 
     fn glass_tint(render_object: &TextFieldRenderObject) -> Color {
         let mut context = PaintContext::new();
@@ -1682,7 +1684,7 @@ mod tests {
     /// background unless the app gives its own (its theme's, say).
     #[test]
     fn selection_follows_the_background_or_the_given_color() {
-        let state = || State::new(StateId::new(1), String::from("text"));
+        let state = || State::new(String::from("text"));
         let luma = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
         let dark = Color::rgb(30, 30, 30);
         let field = TextField::new(state()).background_color(dark);
@@ -1712,7 +1714,7 @@ mod tests {
 
     #[test]
     fn default_field_uses_editing_material_and_uniform_state_faces() {
-        let text = State::new(crate::state::generate_state_id(), String::from("Name"));
+        let text = State::new(String::from("Name"));
         let mut field = TextFieldRenderObject::from_view(&TextField::new(text.clone()));
         field.layout(LayoutConstraints::tight(160.0, 36.0));
         assert!(field.reads_backdrop());
@@ -1733,12 +1735,11 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn focus_ring_is_visible_without_darkening_light_or_dark_glass() {
         for palette in [ColorPalette::light(), ColorPalette::dark()] {
             let material =
                 style::GlassMaterial::new(18.0, palette.button_background().with_opacity(0.78));
-            let view = TextField::new(State::new(crate::state::generate_state_id(), String::new()))
+            let view = TextField::new(State::new(String::new()))
                 .material(material);
             let mut object = TextFieldRenderObject::from_view(&view);
             object.layout(LayoutConstraints::tight(160.0, 36.0));
@@ -1748,14 +1749,13 @@ mod tests {
                 object.set_focused(focused);
                 let mut context = PaintContext::new();
                 object.paint(&mut context, Point::ZERO);
-                let mut buffer =
-                    crate::buffer::Buffer::from_logical_dimensions_with_scale(160, 36, 1000);
-                crate::renderer::CpuPaintRenderer::execute_into_buffer(
-                    &mut buffer,
+                let mut renderer = crate::renderer::CpuPaintRenderer::new(
+                    object.size(),
+                    1000,
                     palette.background(),
-                    &context,
-                    None,
                 );
+                renderer.execute(&context);
+                let buffer = renderer.buffer();
                 face_samples[index] = buffer.as_slice()[18 * 160 + 80];
                 ring_samples[index] = buffer.as_slice()[160 + 80];
                 assert!(
@@ -1801,7 +1801,7 @@ mod tests {
 
     #[test]
     fn glass_focus_ring_uses_the_explicit_theme_color_after_updates() {
-        let text = State::new(crate::state::generate_state_id(), String::new());
+        let text = State::new(String::new());
         let mut object = TextFieldRenderObject::from_view(&TextField::new(text.clone()));
         for color in [Color::rgb(51, 114, 187), Color::rgb(138, 180, 230)] {
             let view = TextField::new(text.clone())
@@ -1823,7 +1823,7 @@ mod tests {
     #[test]
     fn custom_field_face_is_uniform_and_preserves_requested_color() {
         let color = Color::rgb(30u8, 50u8, 70u8);
-        let field = TextField::new(State::new(crate::state::generate_state_id(), String::new()))
+        let field = TextField::new(State::new(String::new()))
             .background_color(color)
             .border_color(Color::CLEAR);
         let mut object = TextFieldRenderObject::from_view(&field);
@@ -1852,7 +1852,7 @@ mod tests {
 
     #[test]
     fn explicit_field_chrome_preserves_custom_colors_and_readback_updates() {
-        let text = State::new(crate::state::generate_state_id(), String::new());
+        let text = State::new(String::new());
         let view = TextField::new(text).background_color(Color::CLEAR);
         let mut field = TextFieldRenderObject::from_view(&view);
         assert!(!field.reads_backdrop());
@@ -1862,7 +1862,7 @@ mod tests {
 
     #[test]
     fn physical_space_and_text_insert_one_space() {
-        let text = State::new(crate::state::generate_state_id(), String::from("ab"));
+        let text = State::new(String::from("ab"));
         let field = TextField::new(text.clone()).autofocus(true);
         let mut render_object = TextFieldRenderObject::from_view(&field);
         for event in [
@@ -1888,7 +1888,7 @@ mod tests {
 
     #[test]
     fn autofocus_changes_are_applied_without_losing_interactive_focus() {
-        let text = State::new(crate::state::generate_state_id(), String::new());
+        let text = State::new(String::new());
         let unfocused = TextField::new(text.clone());
         let mut render_object = TextFieldRenderObject::from_view(&unfocused);
         assert!(!render_object.is_focused());
@@ -1912,7 +1912,7 @@ mod tests {
 
     #[test]
     fn focused_field_handles_caret_movement_and_backspace() {
-        let text = State::new(crate::state::generate_state_id(), String::from("abc"));
+        let text = State::new(String::from("abc"));
         let field = TextField::new(text.clone()).autofocus(true);
         let mut render_object = TextFieldRenderObject::from_view(&field);
 
@@ -1957,8 +1957,8 @@ mod tests {
                     after_bytes: 0,
                 },
             ] {
-                let text = State::new(crate::state::generate_state_id(), String::from("あ"));
-                let empty_calls = State::new(crate::state::generate_state_id(), 0usize);
+                let text = State::new(String::from("あ"));
+                let empty_calls = State::new(0usize);
                 let callback_calls = empty_calls.clone();
                 let field = TextField::new(text.clone())
                     .autofocus(true)
@@ -2003,7 +2003,7 @@ mod tests {
 
     #[test]
     fn deleting_from_an_empty_text_field_keeps_focus_by_default() {
-        let text = State::new(crate::state::generate_state_id(), String::new());
+        let text = State::new(String::new());
         let field = TextField::new(text).autofocus(true);
         let mut render_object = TextFieldRenderObject::from_view(&field);
 
@@ -2022,8 +2022,8 @@ mod tests {
 
     #[test]
     fn blur_on_empty_keeps_focus_until_the_last_character_is_deleted() {
-        let text = State::new(crate::state::generate_state_id(), String::from("ab"));
-        let empty_calls = State::new(crate::state::generate_state_id(), 0usize);
+        let text = State::new(String::from("ab"));
+        let empty_calls = State::new(0usize);
         let callback_calls = empty_calls.clone();
         let field = TextField::new(text.clone())
             .autofocus(true)
@@ -2048,7 +2048,7 @@ mod tests {
 
     #[test]
     fn paint_preedit_emits_underline() {
-        let field = TextField::new(State::new(StateId::new(1), String::new()));
+        let field = TextField::new(State::new(String::new()));
         let mut render_object = TextFieldRenderObject::from_view(&field);
         render_object.focused = true;
         render_object.set_preedit_state("かな", 6, 0, &[]);
@@ -2076,7 +2076,7 @@ mod tests {
 
     #[test]
     fn preedit_hides_placeholder() {
-        let field = TextField::new(State::new(StateId::new(2), String::new())).placeholder("Name");
+        let field = TextField::new(State::new(String::new())).placeholder("Name");
         let mut render_object = TextFieldRenderObject::from_view(&field);
         render_object.focused = true;
         render_object.set_preedit_state("な", 3, 0, &[]);
@@ -2097,7 +2097,7 @@ mod tests {
 
     #[test]
     fn commit_inserts_at_caret_and_remains_single_line() {
-        let text = State::new(StateId::new(3), String::from("ac"));
+        let text = State::new(String::from("ac"));
         let field = TextField::new(text.clone());
         let mut render_object = TextFieldRenderObject::from_view(&field);
         render_object.focused = true;
@@ -2119,7 +2119,7 @@ mod tests {
 
     #[test]
     fn mouse_single_click_positions_caret() {
-        let field = TextField::new(State::new(StateId::new(4), String::from("abcd")));
+        let field = TextField::new(State::new(String::from("abcd")));
         let mut render_object = TextFieldRenderObject::from_view(&field);
         render_object.layout(LayoutConstraints::tight(240.0, 32.0));
 
@@ -2141,7 +2141,7 @@ mod tests {
 
     #[test]
     fn touch_tap_positions_caret_without_leaving_mouse_drag_active() {
-        let field = TextField::new(State::new(StateId::new(401), String::from("abcd")));
+        let field = TextField::new(State::new(String::from("abcd")));
         let mut render_object = TextFieldRenderObject::from_view(&field);
         render_object.layout(LayoutConstraints::tight(240.0, 32.0));
 
@@ -2159,7 +2159,7 @@ mod tests {
 
     #[test]
     fn mouse_drag_extends_selection_and_release_clears_dragging() {
-        let field = TextField::new(State::new(StateId::new(5), String::from("abcdef")));
+        let field = TextField::new(State::new(String::from("abcdef")));
         let mut render_object = TextFieldRenderObject::from_view(&field);
         render_object.layout(LayoutConstraints::tight(240.0, 32.0));
 
@@ -2202,7 +2202,7 @@ mod tests {
 
     #[test]
     fn mouse_double_click_selects_word() {
-        let field = TextField::new(State::new(StateId::new(6), String::from("hello world")));
+        let field = TextField::new(State::new(String::from("hello world")));
         let mut render_object = TextFieldRenderObject::from_view(&field);
         render_object.layout(LayoutConstraints::tight(240.0, 32.0));
 
@@ -2223,7 +2223,7 @@ mod tests {
 
     #[test]
     fn single_line_text_is_vertically_centered_in_fixed_height() {
-        let field = TextField::new(State::new(StateId::new(7), String::from("text")))
+        let field = TextField::new(State::new(String::from("text")))
             .font_size(14.0)
             .padding(8.0);
         let mut render_object = TextFieldRenderObject::from_view(&field);
@@ -2242,7 +2242,7 @@ mod tests {
     }
 
     fn secure_field(text: &str) -> (State<String>, TextField, TextFieldRenderObject) {
-        let state = State::new(crate::state::generate_state_id(), String::from(text));
+        let state = State::new(String::from(text));
         let view = TextField::new(state.clone()).secure(true);
         let mut object = TextFieldRenderObject::from_view(&view);
         object.layout(LayoutConstraints::tight(200.0, 40.0));
@@ -2270,7 +2270,7 @@ mod tests {
         use crate::event::Event;
         let (state, view, mut object) = secure_field("aé👍🏽");
         let modifiers = KeyModifiers::empty();
-        let mut key = |object: &mut TextFieldRenderObject, keycode| {
+        let key = |object: &mut TextFieldRenderObject, keycode| {
             let event = KeyEvent::Pressed { keycode, modifiers };
             handle_text_field_keyboard(&view, object, event)
         };

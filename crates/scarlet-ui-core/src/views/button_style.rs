@@ -9,7 +9,7 @@ use crate::accessibility::{
 use crate::animation::{Animated, current_transaction};
 use crate::color::{AdaptiveColor, Color, SystemColor};
 use crate::element::{
-    ChildViews, ComponentElement, Element, ElementRenderObject, LayoutConstraints, RenderElement,
+    ChildViews, ComponentElement, Element, RenderObject, LayoutConstraints, RenderElement,
     UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled, Values};
@@ -370,7 +370,7 @@ impl ButtonFace {
     }
 }
 
-impl ElementRenderObject for ButtonFace {
+impl RenderObject for ButtonFace {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -395,13 +395,11 @@ impl ElementRenderObject for ButtonFace {
         self.0.reads_backdrop()
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         self.0.paint(ctx, origin)
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         self.0.paint_overlay(ctx, origin)
     }
 
@@ -530,7 +528,7 @@ struct LabelRenderObject {
     needs_layout: bool,
 }
 
-impl ElementRenderObject for LabelRenderObject {
+impl RenderObject for LabelRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -566,9 +564,7 @@ impl ElementRenderObject for LabelRenderObject {
         self.size
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let mut x = origin.x + ((self.size.width - self.width) / 2.0).max(0.0);
         if let Some(icon) = self.label.icon() {
             let side = self.label.icon_side();
@@ -592,7 +588,6 @@ impl ElementRenderObject for LabelRenderObject {
                 font_size,
             );
         }
-        true
     }
 
     fn update(&mut self, new_view: &dyn View) -> UpdateResult {

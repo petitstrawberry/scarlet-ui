@@ -5,7 +5,7 @@
 //! nothing behind it changed. A large panel is kept as soon as the first
 //! frame has it, so that not even the next one has to wait for it.
 use super::*;
-use scarlet_ui_core::renderer::PaintRegion;
+use scarlet_ui_core::backend::{PaintRegion, RecordedPaint};
 
 #[derive(Default)]
 pub(super) struct Still {

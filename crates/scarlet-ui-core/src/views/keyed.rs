@@ -68,6 +68,10 @@ where
         Some(&self.key)
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.content.content_consumes_safe_area()
+    }
+
     fn is_unchanged_from(&self, previous: &dyn View) -> bool {
         previous
             .as_any()

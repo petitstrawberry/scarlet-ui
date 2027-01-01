@@ -1,7 +1,7 @@
 //! Pages of a `TabView` or a `NavigationView` are different views.
 use scarlet_ui_core::views::{NavigationLink, NavigationView, ScrollViewRenderObject};
 use scarlet_ui_core::{
-    event::*, generate_state_id, pipeline::RenderingPipeline, prelude::*, vstack,
+    event::*, pipeline::RenderingPipeline, prelude::*, vstack,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -81,7 +81,7 @@ fn check(view: impl View + Clone + 'static, selected: State<usize>, presses: Pre
 
 #[test]
 fn a_tab_gives_neither_its_focus_nor_its_place_to_the_next() {
-    let (selected, presses) = (State::new(generate_state_id(), 0), Presses::default());
+    let (selected, presses) = (State::new(0), Presses::default());
     let tab = |index| {
         let presses = presses.clone();
         TabItem::new("Tab", move || page(index, &presses))

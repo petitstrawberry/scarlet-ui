@@ -1824,6 +1824,8 @@ impl<A: Application + View> SceneWindowRootElement<A> {
     }
 }
 
+impl<A: Application + View> crate::element::Sealed for SceneWindowRootElement<A> {}
+
 impl<A: Application + View> Element for SceneWindowRootElement<A> {
     fn id(&self) -> ElementId {
         self.id
@@ -2092,7 +2094,7 @@ mod tests {
     fn scene_window_component_routes_capture_once_before_focused_control() {
         use crate::event::{KeyCode, KeyEvent, KeyModifiers};
         let app = CaptureSceneApp {
-            text: crate::state::State::new(crate::state::generate_state_id(), "address".into()),
+            text: crate::state::State::new("address".into()),
             captures: Rc::new(Cell::new(0)),
             bubbles: Rc::new(Cell::new(0)),
         };
@@ -2172,8 +2174,8 @@ mod tests {
     #[test]
     fn scoped_scene_ignores_unrelated_updates_and_unsubscribes_on_teardown() {
         let app = ScopedSceneApp {
-            clock: crate::state::State::new(StateId::new(8101), 0),
-            content: crate::state::State::new(StateId::new(8102), 0),
+            clock: crate::state::State::new(0),
+            content: crate::state::State::new(0),
             built: Rc::new(RefCell::new(Vec::new())),
         };
         let create = |key: SceneWindowKey| {
@@ -2213,8 +2215,8 @@ mod tests {
     #[test]
     fn scoped_scene_reads_updates_between_construction_and_subscription() {
         let app = ScopedSceneApp {
-            clock: crate::state::State::new(StateId::new(8111), 0),
-            content: crate::state::State::new(StateId::new(8112), 0),
+            clock: crate::state::State::new(0),
+            content: crate::state::State::new(0),
             built: Rc::new(RefCell::new(Vec::new())),
         };
         let mut pipeline = RenderingPipeline::new();
@@ -2278,7 +2280,7 @@ mod tests {
             _: &crate::renderer::PaintContext<'_>,
             _: crate::color::Color,
             _: Option<&[Rect]>,
-            damage: Option<&[crate::compositor::DamageRect]>,
+            damage: Option<&[crate::platform::DamageRect]>,
         ) -> Result<crate::renderer::BackendFrame<'a>> {
             let mut probe = self.0.borrow_mut();
             probe.attempts += 1;
@@ -2542,7 +2544,7 @@ mod tests {
                 self
             }
         }
-        let on = crate::state::State::new(crate::state::generate_state_id(), false);
+        let on = crate::state::State::new(false);
         let mut app = App(on.clone());
         let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe {
             quit_emitted: [true; 2],
@@ -2831,13 +2833,6 @@ mod tests {
             }))
         }
 
-        fn new(_app_id: &str, _title: &str, size: Size) -> Result<Self> {
-            Ok(Self {
-                index: 0,
-                size,
-                probe: Rc::new(RefCell::new(EnvironmentRunnerProbe::default())),
-            })
-        }
 
         fn accessibility_active(&mut self) -> bool {
             self.index == 0 && self.probe.borrow().accessibility
@@ -2988,59 +2983,17 @@ mod tests {
             Ok(())
         }
 
-        fn minimize(&mut self) -> Result<()> {
-            Ok(())
-        }
 
-        fn maximize(&mut self) -> Result<()> {
-            Ok(())
-        }
 
-        fn set_fullscreen(&mut self, _fullscreen: bool) -> Result<()> {
-            Ok(())
-        }
 
-        fn restore(&mut self) -> Result<()> {
-            Ok(())
-        }
 
-        fn request_move(&mut self) -> Result<()> {
-            Ok(())
-        }
 
-        fn create_popup(&mut self, _position: Point, _size: Size) -> Result<u32> {
-            Ok(0)
-        }
 
-        fn destroy_popup(&mut self, _surface_id: u32) -> Result<()> {
-            Ok(())
-        }
 
-        fn set_workarea(&mut self, _x: i32, _y: i32, _width: u32, _height: u32) -> Result<()> {
-            Ok(())
-        }
 
-        fn create_window_with_type(
-            &mut self,
-            _app_id: &str,
-            _title: &str,
-            size: Size,
-            _window_type: u32,
-        ) -> Result<Self> {
-            Self::new("", "", size)
-        }
 
-        fn move_window(&mut self, _x: i32, _y: i32) -> Result<()> {
-            Ok(())
-        }
 
-        fn set_window_type(&mut self, _surface_id: u32, _window_type: u32) -> Result<()> {
-            Ok(())
-        }
 
-        fn get_screen_size(&mut self) -> Result<(u32, u32)> {
-            Ok((1024, 768))
-        }
 
         fn surface_id(&self) -> u32 {
             self.probe.borrow().menu_surface_id_offset + self.index as u32 + 1
@@ -3050,13 +3003,7 @@ mod tests {
             self
         }
 
-        fn set_resizable(&mut self, _resizable: bool) -> Result<()> {
-            Ok(())
-        }
 
-        fn set_opaque(&mut self, _opaque: bool) -> Result<()> {
-            Ok(())
-        }
 
         fn set_palette(&mut self, palette: &ColorPalette) {
             self.probe.borrow_mut().palettes.push(palette.clone());
@@ -3217,8 +3164,8 @@ mod tests {
         (
             MenuRuntimeApp {
                 documents: [
-                    crate::state::State::new(StateId::new(8201), MenuSnapshot::default()),
-                    crate::state::State::new(StateId::new(8202), MenuSnapshot::default()),
+                    crate::state::State::new(MenuSnapshot::default()),
+                    crate::state::State::new(MenuSnapshot::default()),
                 ],
                 activated,
             },
@@ -3291,7 +3238,7 @@ mod tests {
     impl IdleFixture {
         fn new() -> Self {
             let mut app = IdleApp {
-                label: crate::state::State::new(StateId::new(8301), "one".into()),
+                label: crate::state::State::new("one".into()),
                 presses: Rc::new(Cell::new(0)),
                 platform_waker: Rc::default(),
             };
@@ -3360,7 +3307,7 @@ mod tests {
         // The loop of the test gives up after some ticks.
         let rest = || {
             let mut app = IdleApp {
-                label: crate::state::State::new(StateId::new(8303), "one".into()),
+                label: crate::state::State::new("one".into()),
                 presses: Rc::new(Cell::new(0)),
                 platform_waker: Rc::default(),
             };
@@ -3463,7 +3410,7 @@ mod tests {
     fn an_owned_tick_tells_how_long_the_page_can_rest() {
         let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
         let app = IdleApp {
-            label: crate::state::State::new(StateId::new(8302), "one".into()),
+            label: crate::state::State::new("one".into()),
             presses: Rc::new(Cell::new(0)),
             platform_waker: Rc::default(),
         };

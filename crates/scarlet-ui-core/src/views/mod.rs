@@ -69,6 +69,7 @@ pub(crate) mod text_field;
 mod text_fit;
 mod text_grid;
 pub(crate) mod text_grid_boxdraw;
+mod text_places;
 mod text_selection;
 pub mod text_view;
 mod toast;

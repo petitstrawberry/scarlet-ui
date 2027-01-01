@@ -47,7 +47,7 @@ impl View for MaterialBackdrop {
     }
 }
 
-impl scarlet_ui::ElementRenderObject for MaterialBackdropRender {
+impl scarlet_ui::RenderObject for MaterialBackdropRender {
     fn layout(&mut self, constraints: scarlet_ui::LayoutConstraints) -> Size {
         self.size = constraints.constrain(Size::new(760.0, 140.0));
         self.size
@@ -55,14 +55,13 @@ impl scarlet_ui::ElementRenderObject for MaterialBackdropRender {
     fn size(&self) -> Size {
         self.size
     }
-    fn render(&mut self) {}
     fn hit_test(&self, _: Point) -> bool {
         false
     }
     fn paint_outsets(&self) -> scarlet_ui::EdgeInsets {
         scarlet_ui::EdgeInsets::all(12.0)
     }
-    fn paint(&self, ctx: &mut scarlet_ui::renderer::PaintContext<'_>, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut scarlet_ui::drawing::PaintContext<'_>, origin: Point) {
         let panel = Rect::from_xywh(
             origin.x - 12.0,
             origin.y,
@@ -105,7 +104,6 @@ impl scarlet_ui::ElementRenderObject for MaterialBackdropRender {
             }
         }
         ctx.pop_clip();
-        true
     }
     fn as_any(&self) -> &dyn core::any::Any {
         self
@@ -238,19 +236,16 @@ impl Specimen {
             width: 2.5,
         };
         let app = Self {
-            strokes: State::new(StateId::new(120), vec![ridge, horizon, sun]),
-            color: State::new(StateId::new(121), 0),
-            line_width: State::new(StateId::new(122), 3.0),
-            width: State::new(StateId::new(123), 400.0),
+            strokes: State::new(vec![ridge, horizon, sun]),
+            color: State::new(0),
+            line_width: State::new(3.0),
+            width: State::new(400.0),
             active: Default::default(),
             touch_id: Default::default(),
             revision: Default::default(),
             canvas: SgfxCanvasHandle::new(),
             mesh: scarlet_ui::SgfxMeshHandle::new(),
-            frame: State::new(
-                StateId::new(124),
-                Arc::new(SgfxCanvasFrame::new(0, Color::WHITE)),
-            ),
+            frame: State::new(Arc::new(SgfxCanvasFrame::new(0, Color::WHITE))),
         };
         app.refresh_frame();
         app
@@ -1354,9 +1349,9 @@ struct SystemPanel {
 impl SystemPanel {
     fn new() -> Self {
         Self {
-            scheme: State::new(StateId::new(49), 0),
-            reduces_motion: State::new(StateId::new(50), false),
-            moved: State::new(StateId::new(51), false),
+            scheme: State::new(0),
+            reduces_motion: State::new(false),
+            moved: State::new(false),
         }
     }
 
@@ -1702,39 +1697,34 @@ impl WidgetFactory {
     pub(crate) fn new() -> Self {
         let cube_mesh = cube_mesh();
         Self {
-            viewport: State::new(StateId::new(29), Size::new(860.0, 560.0)),
-            page_width: State::new(scarlet_ui::state::generate_state_id(), 500.0),
-            slider_value: State::new(StateId::new(20), 0.42),
-            level: State::new(StateId::new(129), -12.0),
-            check_switch: State::new(StateId::new(130), true),
-            toggle_on: State::new(StateId::new(21), true),
-            toggle_off: State::new(StateId::new(33), false),
-            sheet_shown: State::new(StateId::new(36), false),
-            alert_shown: State::new(StateId::new(37), false),
-            popover_shown: State::new(StateId::new(38), false),
-            planets: State::new(StateId::new(39), PLANETS.to_vec()),
-            planets_selected: State::new(StateId::new(40), BTreeSet::from(["Earth"])),
-            notifications: State::new(
-                StateId::new(41),
-                Notifications {
+            viewport: State::new(Size::new(860.0, 560.0)),
+            page_width: State::new(500.0),
+            slider_value: State::new(0.42),
+            level: State::new(-12.0),
+            check_switch: State::new(true),
+            toggle_on: State::new(true),
+            toggle_off: State::new(false),
+            sheet_shown: State::new(false),
+            alert_shown: State::new(false),
+            popover_shown: State::new(false),
+            planets: State::new(PLANETS.to_vec()),
+            planets_selected: State::new(BTreeSet::from(["Earth"])),
+            notifications: State::new(Notifications {
                     enabled: true,
                     sound: true,
                     badges: false,
                     volume: 0.6,
-                },
-            ),
-            cards: State::new(StateId::new(42), CARDS.to_vec()),
-            dragged_card: State::new(StateId::new(43), None),
-            dropped: State::new(StateId::new(67), Dropped::default()),
-            square_at: State::new(StateId::new(126), Offset::new(0.0, 0.0)),
-            square_before: State::new(StateId::new(127), Offset::new(0.0, 0.0)),
-            square_marked: State::new(StateId::new(128), false),
-            cut: State::new(StateId::new(131), None),
-            notified: State::new(StateId::new(68), String::new()),
+                }),
+            cards: State::new(CARDS.to_vec()),
+            dragged_card: State::new(None),
+            dropped: State::new(Dropped::default()),
+            square_at: State::new(Offset::new(0.0, 0.0)),
+            square_before: State::new(Offset::new(0.0, 0.0)),
+            square_marked: State::new(false),
+            cut: State::new(None),
+            notified: State::new(String::new()),
             sign_in: SignIn::default(),
-            order: State::new(
-                StateId::new(44),
-                Order {
+            order: State::new(Order {
                     size: 1,
                     copies: 2,
                     due: Date::new(2027, 3, 1).unwrap(),
@@ -1742,11 +1732,8 @@ impl WidgetFactory {
                     more: false,
                     note: String::new(),
                     password: String::new(),
-                },
-            ),
-            appointment: State::new(
-                StateId::new(60),
-                Appointment {
+                }),
+            appointment: State::new(Appointment {
                     start: DateTime::new(
                         Date::new(2027, 3, 1).unwrap(),
                         Time::new(9, 30, 0).unwrap(),
@@ -1755,40 +1742,36 @@ impl WidgetFactory {
                     color: Color::rgb(0x2Fu8, 0x6Fu8, 0xDEu8),
                     from: 9.0,
                     to: 17.0,
-                },
-            ),
-            toasts: State::new(StateId::new(45), Vec::new()),
-            query: State::new(StateId::new(46), String::new()),
-            songs: State::new(StateId::new(47), SONGS.to_vec()),
-            song: State::new(StateId::new(48), Some(0)),
-            chosen_songs: State::new(StateId::new(61), BTreeSet::from(["Overture"])),
-            choosing_songs: State::new(StateId::new(62), false),
-            refreshing_songs: State::new(StateId::new(66), false),
-            places: State::new(StateId::new(65), vec!["Earth", "Moon"]),
-            open_places: State::new(StateId::new(63), BTreeSet::from(["Earth", "Europe"])),
-            place: State::new(StateId::new(64), Some("Lisbon")),
-            text_size: State::new(scarlet_ui::state::generate_state_id(), 1),
-            text_value: State::new(StateId::new(22), String::from("Factory text field")),
-            selected: State::new(StateId::new(23), 1usize),
-            study_count: State::new(StateId::new(30), 0),
-            glass_quality: State::new(StateId::new(34), 2),
-            glass_lens: State::new(StateId::new(125), 0),
-            study_disabled_text: State::new(StateId::new(31), String::from("Project name")),
-            study_disabled_toggle: State::new(StateId::new(35), false),
-            study_disabled_selected: State::new(StateId::new(32), 0),
-            split_layout: State::new(StateId::new(27), 0usize),
-            tab_bar_placement: State::new(StateId::new(28), 0usize),
-            text_document: State::new(
-                StateId::new(24),
-                TextDocument::from_str(
+                }),
+            toasts: State::new(Vec::new()),
+            query: State::new(String::new()),
+            songs: State::new(SONGS.to_vec()),
+            song: State::new(Some(0)),
+            chosen_songs: State::new(BTreeSet::from(["Overture"])),
+            choosing_songs: State::new(false),
+            refreshing_songs: State::new(false),
+            places: State::new(vec!["Earth", "Moon"]),
+            open_places: State::new(BTreeSet::from(["Earth", "Europe"])),
+            place: State::new(Some("Lisbon")),
+            text_size: State::new(1),
+            text_value: State::new(String::from("Factory text field")),
+            selected: State::new(1usize),
+            study_count: State::new(0),
+            glass_quality: State::new(2),
+            glass_lens: State::new(0),
+            study_disabled_text: State::new(String::from("Project name")),
+            study_disabled_toggle: State::new(false),
+            study_disabled_selected: State::new(0),
+            split_layout: State::new(0usize),
+            tab_bar_placement: State::new(0usize),
+            text_document: State::new(TextDocument::from_str(
                     "# Hello TextView\n\nEdit headings and TODO markers.\n\n- Item 1\n- Item 2\n- Item 3\n",
-                ),
-            ),
-            text_selection: State::new(StateId::new(25), TextSelection::collapsed(0)),
+                )),
+            text_selection: State::new(TextSelection::collapsed(0)),
             system: SystemPanel::new(),
             samples: Samples::new(),
             cube_canvas: SgfxCanvasHandle::new(),
-            cube_frame: State::new(StateId::new(26), cube_frame(0, 0.0, Arc::clone(&cube_mesh))),
+            cube_frame: State::new(cube_frame(0, 0.0, Arc::clone(&cube_mesh))),
             cube_mesh,
             cube_started_at: Instant::now(),
             cube_revision: 0,
@@ -3229,6 +3212,7 @@ mod tests {
     static NAVIGATION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     use super::*;
+    use scarlet_ui::backend::RecordedPaint;
     use scarlet_ui::event::Phase;
     use scarlet_ui::views::SplitViewRenderObject;
 
@@ -3380,8 +3364,8 @@ mod tests {
                 }))
             }
         }
-        struct RetainedBackend(scarlet_ui::renderer::CpuPaintBackend);
-        impl scarlet_ui::renderer::PaintBackend for RetainedBackend {
+        struct RetainedBackend(scarlet_ui::backend::CpuPaintBackend);
+        impl scarlet_ui::backend::PaintBackend for RetainedBackend {
             fn supports_retained_display_lists(&self) -> bool {
                 true
             }
@@ -3390,32 +3374,23 @@ mod tests {
             }
             fn render<'a>(
                 &'a mut self,
-                context: &scarlet_ui::renderer::PaintContext<'_>,
+                context: &scarlet_ui::drawing::PaintContext<'_>,
                 color: Color,
                 logical: Option<&[Rect]>,
-                physical: Option<&[scarlet_ui::compositor::DamageRect]>,
-            ) -> Result<scarlet_ui::renderer::BackendFrame<'a>> {
+                physical: Option<&[scarlet_ui::platform::DamageRect]>,
+            ) -> Result<scarlet_ui::backend::BackendFrame<'a>> {
                 self.0.render(context, color, logical, physical)
             }
         }
         impl PlatformWindow for WindowMock {
             fn take_paint_backend(
                 &mut self,
-            ) -> Result<Option<Box<dyn scarlet_ui::renderer::PaintBackend>>> {
+            ) -> Result<Option<Box<dyn scarlet_ui::backend::PaintBackend>>> {
                 Ok(Some(Box::new(RetainedBackend(
-                    scarlet_ui::renderer::CpuPaintBackend::new(self.size, 1000, Color::WHITE),
+                    scarlet_ui::backend::CpuPaintBackend::new(self.size, 1000, Color::WHITE),
                 ))))
             }
 
-            fn new(_: &str, _: &str, size: Size) -> Result<Self> {
-                Ok(Self {
-                    size,
-                    probe: Rc::new(Probe {
-                        frames: Cell::new(0),
-                        last: RefCell::new(None),
-                    }),
-                })
-            }
             fn poll_event(&mut self) -> Option<scarlet_ui::Event> {
                 None
             }
@@ -3437,62 +3412,11 @@ mod tests {
             fn close(&mut self) -> Result<()> {
                 Ok(())
             }
-            fn minimize(&mut self) -> Result<()> {
-                Ok(())
-            }
-            fn maximize(&mut self) -> Result<()> {
-                Ok(())
-            }
-            fn set_fullscreen(&mut self, _: bool) -> Result<()> {
-                Ok(())
-            }
-            fn restore(&mut self) -> Result<()> {
-                Ok(())
-            }
-            fn request_move(&mut self) -> Result<()> {
-                Ok(())
-            }
-            fn create_popup(&mut self, _: Point, _: Size) -> Result<u32> {
-                Ok(0)
-            }
-            fn destroy_popup(&mut self, _: u32) -> Result<()> {
-                Ok(())
-            }
-            fn set_workarea(&mut self, _: i32, _: i32, _: u32, _: u32) -> Result<()> {
-                Ok(())
-            }
-            fn create_window_with_type(
-                &mut self,
-                app_id: &str,
-                title: &str,
-                size: Size,
-                _: u32,
-            ) -> Result<Self> {
-                Self::new(app_id, title, size)
-            }
-            fn move_window(&mut self, _: i32, _: i32) -> Result<()> {
-                Ok(())
-            }
-            fn set_window_type(&mut self, _: u32, _: u32) -> Result<()> {
-                Ok(())
-            }
-            fn get_screen_size(&mut self) -> Result<(u32, u32)> {
-                Ok((390, 640))
-            }
             fn surface_id(&self) -> u32 {
                 1
             }
             fn as_any_mut(&mut self) -> &mut dyn core::any::Any {
                 self
-            }
-            fn set_resizable(&mut self, _: bool) -> Result<()> {
-                Ok(())
-            }
-            fn set_opaque(&mut self, _: bool) -> Result<()> {
-                Ok(())
-            }
-            fn set_menu_titles(&mut self, _: &str) -> Result<()> {
-                Ok(())
             }
         }
         let probe = Rc::new(Probe {
@@ -3659,7 +3583,8 @@ mod tests {
 
     #[test]
     fn layout_gallery_keeps_glass_tabs_without_the_diagnostic_backdrop() {
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         fn inspect(element: &dyn Element, tabs: &mut usize, proofs: &mut usize) {
             if let Some(render) = element.render_object() {
                 if render.as_any().is::<MaterialBackdropRender>() {
@@ -3711,7 +3636,8 @@ mod tests {
 
     #[test]
     fn mixer_content_has_equal_columns_and_is_centered_inside_tab_view() {
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         fn labels(element: &dyn Element, origin: Point, out: &mut Vec<(String, Rect)>) {
             let origin = Point::new(
                 origin.x + element.position().x,
@@ -3768,7 +3694,8 @@ mod tests {
 
     #[test]
     fn nested_scroll_demo_starts_with_readable_leading_heading_and_track_labels() {
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         fn labels(element: &dyn Element, origin: Point, out: &mut Vec<(String, Point)>) {
             let origin = Point::new(
                 origin.x + element.position().x,
@@ -3809,7 +3736,8 @@ mod tests {
     #[test]
     fn factory_pages_fit_responsive_widths_and_align_every_row_label() {
         use scarlet_ui::element::LayoutConstraints;
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         fn inspect(
             element: &dyn Element,
             origin: Point,
@@ -4248,22 +4176,22 @@ mod tests {
         let mut serial = 0;
         let mut send = |id, phase, x, y| {
             serial += 1;
-            pipeline.handle_event(&Event::TouchFrame(TouchFrame {
-                seat_id: 0,
+            pipeline.handle_event(&Event::TouchFrame(TouchFrame::new(
+                0,
                 serial,
-                time_ns: serial * 16_000_000,
-                changes: vec![TouchChange {
-                    seat_id: 0,
+                serial * 16_000_000,
+                vec![TouchChange::new(
+                    0,
                     serial,
-                    time_ns: serial * 16_000_000,
+                    serial * 16_000_000,
                     id,
                     phase,
                     x,
                     y,
-                    pressure: None,
-                    touch_major: None,
-                }],
-            }));
+                    None,
+                    None,
+                )],
+            )));
             pipeline.render_with_damage();
         };
         send(1, TouchPhase::Down, start.0, start.1);
@@ -4341,7 +4269,8 @@ mod tests {
     fn factory_navigation_after_text_view_edit_needs_only_one_click() {
         let _navigation = NAVIGATION_TEST_LOCK.lock().unwrap();
         use scarlet_ui::event::{KeyCode, KeyEvent, KeyModifiers};
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         use scarlet_ui::{ComponentElement, RenderingPipeline, SceneBuilder};
 
         fn find_element(
@@ -4551,7 +4480,8 @@ mod tests {
     #[test]
     fn factory_demo_buttons_keep_the_visible_default_glass_material() {
         use scarlet_ui::element::LayoutConstraints;
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         fn inspect(element: &dyn Element) -> usize {
             let mut count = 0;
             if let Some(render) = element.render_object()
@@ -4615,7 +4545,8 @@ mod tests {
     #[ignore = "manual release CPU material performance measurement"]
     fn measure_factory_glass_frame_budget() {
         use scarlet_ui::event::{Event, MouseButton, MouseEvent};
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         use scarlet_ui::{ComponentElement, RenderingPipeline, SceneBuilder};
         fn label_position(element: &dyn Element, parent: Point) -> Option<(f32, f32)> {
             let origin = Point::new(
@@ -4699,7 +4630,8 @@ mod tests {
     #[test]
     fn static_controls_retains_one_background_backed_scroll_recording() {
         use scarlet_ui::event::{Event, MouseEvent, ScrollSource, WheelPhase};
-        use scarlet_ui::renderer::{BackendFrame, PaintBackend, PaintCommand, PaintContext};
+        use scarlet_ui::backend::{BackendFrame, PaintBackend, PaintCommand};
+        use scarlet_ui::drawing::PaintContext;
         use scarlet_ui::{ComponentElement, RenderingPipeline};
         use std::{cell::RefCell, rc::Rc};
         struct Capture(Rc<RefCell<Vec<(u64, Rect)>>>);
@@ -4713,7 +4645,7 @@ mod tests {
                 ctx: &PaintContext<'_>,
                 _: Color,
                 _: Option<&[Rect]>,
-                _: Option<&[scarlet_ui::compositor::DamageRect]>,
+                _: Option<&[scarlet_ui::platform::DamageRect]>,
             ) -> scarlet_ui::Result<BackendFrame<'a>> {
                 let mut lists = self.0.borrow_mut();
                 lists.clear();
@@ -4843,14 +4775,13 @@ mod tests {
     #[test]
     fn slider_notifications_preserve_unrelated_scroll_recordings_and_cache_lineage() {
         let _navigation_guard = NAVIGATION_TEST_LOCK.lock().unwrap();
-        use scarlet_ui::renderer::{
-            BackendFrame, DisplayList, PaintBackend, PaintCommand, PaintContext,
-        };
+        use scarlet_ui::backend::{BackendFrame, DisplayList, PaintBackend, PaintCommand};
+        use scarlet_ui::drawing::PaintContext;
         use scarlet_ui::{ComponentElement, RenderingPipeline};
         use std::{cell::RefCell, rc::Rc, sync::Arc};
         struct Capture(
             Rc<RefCell<Option<Arc<DisplayList>>>>,
-            Rc<RefCell<Option<Vec<scarlet_ui::compositor::DamageRect>>>>,
+            Rc<RefCell<Option<Vec<scarlet_ui::platform::DamageRect>>>>,
         );
         impl PaintBackend for Capture {
             fn supports_retained_display_lists(&self) -> bool {
@@ -4862,7 +4793,7 @@ mod tests {
                 ctx: &PaintContext<'_>,
                 _: Color,
                 _: Option<&[Rect]>,
-                damage: Option<&[scarlet_ui::compositor::DamageRect]>,
+                damage: Option<&[scarlet_ui::platform::DamageRect]>,
             ) -> scarlet_ui::Result<BackendFrame<'a>> {
                 *self.1.borrow_mut() = damage.map(|d| d.to_vec());
                 for command in ctx.commands() {

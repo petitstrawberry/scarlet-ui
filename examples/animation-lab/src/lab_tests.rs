@@ -1,10 +1,11 @@
+use scarlet_ui::backend::RecordedPaint;
 use super::*;
 use crate::source::{ExampleId, SourceFile};
 use scarlet_ui::{
     RenderingPipeline,
     element::RenderElement,
     event::{Event, MouseButton, MouseEvent, ScrollSource, WheelPhase},
-    renderer::{BackendFrame, PaintBackend, PaintCommand, PaintContext},
+    backend::{BackendFrame, PaintBackend, PaintCommand}, drawing::PaintContext,
     views::{
         ButtonRenderObject, HeaderBarRenderObject, TextRenderObject,
         navigation::NavigationViewRenderObject,
@@ -27,7 +28,7 @@ impl PaintBackend for HeadlessPaint {
         _: &PaintContext<'_>,
         _: Color,
         _: Option<&[Rect]>,
-        _: Option<&[scarlet_ui::compositor::DamageRect]>,
+        _: Option<&[scarlet_ui::platform::DamageRect]>,
     ) -> scarlet_ui::Result<BackendFrame<'a>> {
         Ok(BackendFrame::External)
     }
@@ -222,7 +223,7 @@ impl PaintBackend for RecordingPaint {
         context: &PaintContext<'_>,
         _: Color,
         _: Option<&[Rect]>,
-        _: Option<&[scarlet_ui::compositor::DamageRect]>,
+        _: Option<&[scarlet_ui::platform::DamageRect]>,
     ) -> scarlet_ui::Result<BackendFrame<'a>> {
         let mut frame = self.0.borrow_mut();
         frame.text.clear();
@@ -257,11 +258,15 @@ impl PaintBackend for RecordingPaint {
                 }
                 PaintCommand::FillPath { path, color } => {
                     // A bounding box alone would accept triangles or other partial fills.
-                    let expected = scarlet_ui::renderer::path_rect(Rect::new(
-                        Point::new(-offset.x, -offset.y),
-                        viewport.size,
-                    ));
-                    (path == &expected).then_some(*color)
+                    let (left, top) = (-offset.x, -offset.y);
+                    let (right, bottom) = (left + viewport.width(), top + viewport.height());
+                    let expected = [
+                        Point::new(left, top),
+                        Point::new(right, top),
+                        Point::new(right, bottom),
+                        Point::new(left, bottom),
+                    ];
+                    (path[..] == expected).then_some(*color)
                 }
                 PaintCommand::FillRoundedRect {
                     rect,

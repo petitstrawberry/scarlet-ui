@@ -4,7 +4,7 @@
 
 use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, ElementRenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::EdgeInsets;
 use crate::geometry::{Point, Size};
 use crate::view::View;
@@ -67,6 +67,10 @@ impl<V: View + Clone> View for Padding<V> {
             .is_some_and(|previous| {
                 self.insets == previous.insets && self.inner.is_unchanged_from(&previous.inner)
             })
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -144,7 +148,7 @@ impl PaddingRenderObject {
     }
 }
 
-impl ElementRenderObject for PaddingRenderObject {
+impl RenderObject for PaddingRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -203,9 +207,5 @@ impl ElementRenderObject for PaddingRenderObject {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-
-    fn render(&mut self) {
-        // Modifier doesn't directly render - child handles its own rendering
     }
 }

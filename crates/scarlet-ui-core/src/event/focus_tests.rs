@@ -3,7 +3,7 @@ use super::*;
 use crate::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::geometry::Size;
 use crate::pipeline::RenderingPipeline;
-use crate::state::{State, generate_state_id};
+use crate::state::State;
 use crate::view::{View, ViewExt};
 use crate::views::{
     Button, HStack, ScrollView, Select, Slider, Spacer, TabItem, TabView, TextField, TextSelection,
@@ -13,7 +13,7 @@ use alloc::{boxed::Box, rc::Rc, string::String, vec};
 use core::cell::Cell;
 
 fn state<T: Clone + Send + Sync + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 fn pipeline(view: impl View + Clone + 'static) -> RenderingPipeline {
@@ -1073,7 +1073,7 @@ fn disabling_and_moving_the_focus_at_once() {
 /// A render object that takes the focus with the hooks alone.
 mod custom_objects {
     use super::*;
-    use crate::element::{ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult};
+    use crate::element::{RenderObject, LayoutConstraints, RenderElement, UpdateResult};
     use crate::environment::{EnvironmentKey, IsEnabled};
     use core::cell::RefCell;
 
@@ -1133,7 +1133,7 @@ mod custom_objects {
         }
     }
 
-    impl ElementRenderObject for PadObject {
+    impl RenderObject for PadObject {
         fn accepts_focus(&self) -> bool {
             self.pad.enabled.get()
         }
@@ -1165,7 +1165,6 @@ mod custom_objects {
         fn size(&self) -> Size {
             self.size
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn core::any::Any {
             self
         }
@@ -1293,7 +1292,7 @@ mod custom_objects {
 
     struct RemadeObject(PadObject);
 
-    impl ElementRenderObject for RemadeObject {
+    impl RenderObject for RemadeObject {
         fn accepts_focus(&self) -> bool {
             self.0.accepts_focus()
         }
@@ -1309,7 +1308,6 @@ mod custom_objects {
         fn size(&self) -> Size {
             self.0.size()
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn core::any::Any {
             self
         }
@@ -1363,7 +1361,7 @@ mod custom_objects {
         enabled: bool,
     }
 
-    impl ElementRenderObject for FollowingObject {
+    impl RenderObject for FollowingObject {
         fn accepts_focus(&self) -> bool {
             self.enabled
         }
@@ -1384,7 +1382,6 @@ mod custom_objects {
         fn size(&self) -> Size {
             self.pad.size()
         }
-        fn render(&mut self) {}
         fn as_any(&self) -> &dyn core::any::Any {
             self
         }

@@ -293,7 +293,7 @@ mod tests {
         let mut image = Buffer::new(Size::new(12., 12.));
         image.clear(Color::BLACK);
         let mut picture = PaintContext::new();
-        picture.draw_buffer(r(1., 1., 12., 12.), image);
+        picture.draw_temporary_buffer(r(1., 1., 12., 12.), image);
         let picture = picture.into_display_list();
         // One recording drawn twice, below different clips, plus paint between
         // them: neither clip nor buffer identity may leak across visits.

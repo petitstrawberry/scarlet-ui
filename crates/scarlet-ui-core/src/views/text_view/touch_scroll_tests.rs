@@ -1,12 +1,11 @@
 use super::*;
 use crate::event::{GesturePhase, TouchChange, TouchFrame, TouchGesture, TouchPhase};
 use crate::pipeline::RenderingPipeline;
-use crate::state::generate_state_id;
 use crate::view::ViewExt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 #[test]

@@ -32,7 +32,7 @@ pub use zstack::{ZStack, ZStackRenderObject};
 /// Whether no child of a stack takes all the width or height there is. With
 /// spacers a stack does so by itself.
 fn hugs_content(children: &[Box<dyn Element>]) -> (bool, bool) {
-    let mut children = children.iter().filter(|child| child.occupies_layout());
+    let children = children.iter().filter(|child| child.occupies_layout());
     let (fills_width, fills_height) = children.fold((false, false), |(width, height), child| {
         (width || child.fill_width(), height || child.fill_height())
     });

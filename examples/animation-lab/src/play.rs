@@ -3,9 +3,9 @@ use crate::{code::CodeBrowser, lab::Views, source::ExampleId};
 use core::{any::Any, time::Duration};
 use scarlet_ui::{
     animation::AnimatedValue,
-    element::{Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult},
+    element::{Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult},
     prelude::*,
-    renderer::PaintContext,
+    drawing::PaintContext,
 };
 
 use crate::paint::{self as artwork, Scene};
@@ -203,7 +203,7 @@ impl StageRenderer {
     }
 }
 
-impl ElementRenderObject for StageRenderer {
+impl RenderObject for StageRenderer {
     fn update_needs_layout(&self) -> bool {
         false
     }
@@ -237,7 +237,7 @@ impl ElementRenderObject for StageRenderer {
     fn size(&self) -> Size {
         self.size
     }
-    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint(&self, context: &mut PaintContext<'_>, origin: Point) {
         artwork::paint(
             context,
             origin,
@@ -248,9 +248,7 @@ impl ElementRenderObject for StageRenderer {
             self.burst.value().clamp(0.0, 1.0),
             self.model.palette,
         );
-        true
     }
-    fn render(&mut self) {}
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -314,7 +312,7 @@ pub(crate) struct Playground {
 impl Default for Playground {
     fn default() -> Self {
         Self {
-            state: State::new(scarlet_ui::state::generate_state_id(), Model::default()),
+            state: State::new(Model::default()),
         }
     }
 }

@@ -83,7 +83,7 @@ impl fmt::Display for Time {
 /// use scarlet_ui_core::prelude::*;
 ///
 /// let start = DateTime::new(Date::new(2028, 2, 29).unwrap(), Time::new(9, 30, 0).unwrap());
-/// let start = State::new(StateId::new(1), start);
+/// let start = State::new(start);
 /// let view = HStack::new((
 ///     DatePicker::new(start.bind(|start| &mut start.date)),
 ///     TimePicker::new(start.bind(|start| &mut start.time)),

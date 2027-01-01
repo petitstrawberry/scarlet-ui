@@ -7,7 +7,7 @@ use scarlet_ui_core::element::Element;
 use scarlet_ui_core::geometry::Size;
 use scarlet_ui_core::prelude::*;
 use scarlet_ui_core::state::Listenable;
-use scarlet_ui_core::{ApplicationRunner, StateId, WindowContext, dismiss_window};
+use scarlet_ui_core::{ApplicationRunner, WindowContext, dismiss_window};
 use scarlet_ui_platform_winit::WinitBackend;
 use std::time::{Duration, Instant};
 
@@ -69,7 +69,7 @@ fn main() {
         std::process::exit(1);
     });
     let mut app = Busy {
-        frame: State::new(StateId::new(1), 0),
+        frame: State::new(0),
         times: Vec::new(),
     };
     ApplicationRunner::new(Box::new(WinitBackend::new()))

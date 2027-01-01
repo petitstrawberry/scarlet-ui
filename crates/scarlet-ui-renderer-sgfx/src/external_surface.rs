@@ -1,14 +1,15 @@
 //! External GPU images placed directly in the ScarletUI paint order.
 
+use scarlet_ui_core::backend::RecordedPaint;
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::any::Any;
 
 use scarlet_ui_core::color::Color;
-use scarlet_ui_core::element::{Element, ElementRenderObject, LayoutConstraints, UpdateResult};
+use scarlet_ui_core::element::{Element, RenderObject, LayoutConstraints, UpdateResult};
 use scarlet_ui_core::geometry::{Point, Rect, Size};
-use scarlet_ui_core::renderer::PaintContext;
+use scarlet_ui_core::drawing::PaintContext;
 use scarlet_ui_core::state::{InvalidationKind, Listenable, State, SubscriptionId};
 use scarlet_ui_core::view::View;
 
@@ -225,7 +226,7 @@ pub struct ExternalGpuSurfaceRenderObject {
     lease: Option<State<Option<SgfxFrameLease>>>,
 }
 
-impl ElementRenderObject for ExternalGpuSurfaceRenderObject {
+impl RenderObject for ExternalGpuSurfaceRenderObject {
     fn self_paint_bounds(&self, origin: Point) -> Option<Rect> {
         let damage = self.damage.as_ref()?.get()?;
         if !damage.origin.x.is_finite()
@@ -280,9 +281,7 @@ impl ElementRenderObject for ExternalGpuSurfaceRenderObject {
         self.resizable
     }
 
-    fn render(&mut self) {}
-
-    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) -> bool {
+    fn paint<'a>(&'a self, ctx: &mut PaintContext<'a>, origin: Point) {
         let rect = Rect::new(origin, self.size);
         ctx.fill_rect(rect, self.placeholder);
         ctx.draw_extension_with_dependencies(
@@ -293,7 +292,6 @@ impl ElementRenderObject for ExternalGpuSurfaceRenderObject {
             }),
             crate::canvas::image_dependencies(rect),
         );
-        true
     }
 
     fn emits_paint_extension(&self) -> bool {
@@ -330,21 +328,15 @@ impl ElementRenderObject for ExternalGpuSurfaceRenderObject {
 mod tests {
     use super::*;
     use core::sync::atomic::{AtomicUsize, Ordering};
-    use scarlet_ui_core::renderer::PaintCommand;
-    use scarlet_ui_core::state::generate_state_id;
+    use scarlet_ui_core::backend::PaintCommand;
+    
 
     #[test]
     fn producer_damage_clips_to_the_surface_and_full_damage_is_explicit() {
         #[derive(Debug)]
         struct Image;
-        let texture = State::new(
-            generate_state_id(),
-            SgfxTexture::external_bgra8(320, 240, Arc::new(Image)),
-        );
-        let damage = State::new(
-            generate_state_id(),
-            Some(Rect::from_xywh(20.0, 30.0, 40.0, 50.0)),
-        );
+        let texture = State::new(SgfxTexture::external_bgra8(320, 240, Arc::new(Image)));
+        let damage = State::new(Some(Rect::from_xywh(20.0, 30.0, 40.0, 50.0)));
         let view = ExternalGpuSurface::from_state(320.0, 240.0, texture).damage(damage.clone());
         let mut element = view.create_element();
         element.layout(LayoutConstraints::tight(320.0, 240.0));
@@ -449,12 +441,9 @@ mod tests {
         #[derive(Debug)]
         struct Image;
         let texture = SgfxTexture::external_bgra8(16, 16, Arc::new(Image));
-        let state = State::new(generate_state_id(), Arc::clone(&texture));
+        let state = State::new(Arc::clone(&texture));
         let owner = Arc::new(());
-        let lease = State::new(
-            generate_state_id(),
-            Some(SgfxFrameLease::new(owner.clone())),
-        );
+        let lease = State::new(Some(SgfxFrameLease::new(owner.clone())));
         let view = ExternalGpuSurface::from_state(16.0, 16.0, state).lease(lease.clone());
         let mut element = view.create_element();
         element.layout(LayoutConstraints::tight(16.0, 16.0));
@@ -483,7 +472,7 @@ mod tests {
         struct Image;
         let first = SgfxTexture::external_bgra8(16, 16, Arc::new(Image));
         let next = SgfxTexture::external_bgra8(16, 16, Arc::new(Image));
-        let state = State::new(generate_state_id(), first);
+        let state = State::new(first);
         let view = ExternalGpuSurface::from_state(800.0, 600.0, state.clone());
         let listenables = view.listenables();
         assert_eq!(listenables.len(), 1);
@@ -509,7 +498,7 @@ mod tests {
         let render = element.render_object().unwrap();
         assert_eq!(render.size(), Size::new(320.0, 240.0));
         let mut paint = PaintContext::new();
-        assert!(render.paint(&mut paint, Point::ZERO));
+        render.paint(&mut paint, Point::ZERO);
         let payloads: Vec<_> = paint
             .commands()
             .iter()
@@ -548,7 +537,7 @@ mod tests {
             after
                 .paint_dependencies(1000)
                 .iter()
-                .all(|dep| dep.reads == scarlet_ui_core::renderer::PaintRegion::Empty)
+                .all(|dep| dep.reads == scarlet_ui_core::backend::PaintRegion::Empty)
         );
         assert!(listenables[0].unsubscribe(subscription));
         state.set(next);

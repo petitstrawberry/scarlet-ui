@@ -240,8 +240,8 @@ impl Layout for Marked {
     }
 }
 
-let text = State::new(StateId::new(1), String::from("One\nTwo"));
-let selection = State::new(StateId::new(2), TextSelection::default());
+let text = State::new(String::from("One\nTwo"));
+let selection = State::new(TextSelection::default());
 let editor = Marked.children((
     TextView::new(text, selection),
     Rectangle::new().fill(Color::BLUE),

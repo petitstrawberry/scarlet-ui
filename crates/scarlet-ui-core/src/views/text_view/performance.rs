@@ -131,9 +131,9 @@ fn text_view_cpu_benchmark() {
             "{line:06}: A unique editor row, 日本語 e\u{301} 👩‍💻\tand more text for wrapping.\n"
         )).collect();
         let bytes = text.len();
-        let value = State::new(StateId::new(6000), text);
-        let selection = State::new(StateId::new(6001), TextSelection::collapsed(0));
-        let scroll = State::new(StateId::new(6002), TextViewScroll::default());
+        let value = State::new(text);
+        let selection = State::new(TextSelection::collapsed(0));
+        let scroll = State::new(TextViewScroll::default());
         let view = TextView::new(value, selection)
             .scroll_state(scroll)
             .wrap_mode(WrapMode::Soft)
@@ -190,8 +190,8 @@ fn text_view_long_line_benchmark() {
         let text = "日本 e\u{301} 👩‍💻 abcdefghijklmnopqrstuvwxyz ".repeat(repeats);
         let bytes = text.len();
         let view = TextView::with_document(
-            State::new(StateId::new(6010), TextDocument::from_str(&text)),
-            State::new(StateId::new(6011), TextSelection::collapsed(text.len() / 2)),
+            State::new(TextDocument::from_str(&text)),
+            State::new(TextSelection::collapsed(text.len() / 2)),
         )
         .wrap_mode(WrapMode::None)
         .autofocus(true);
@@ -310,9 +310,9 @@ fn text_view_verified_scroll_benchmark() {
             "{line:06}: A unique editor row, 日本語 e\u{301} 👩‍💻\tand more text for wrapping.\n"
         )).collect();
         let bytes = text.len();
-        let value = State::new(StateId::new(6020), text);
-        let selection = State::new(StateId::new(6021), TextSelection::collapsed(0));
-        let scroll = State::new(StateId::new(6022), TextViewScroll::default());
+        let value = State::new(text);
+        let selection = State::new(TextSelection::collapsed(0));
+        let scroll = State::new(TextViewScroll::default());
         let view = TextView::new(value, selection)
             .scroll_state(scroll.clone())
             .wrap_mode(WrapMode::Soft)
@@ -324,7 +324,7 @@ fn text_view_verified_scroll_benchmark() {
         let initial_ms = started.elapsed().as_secs_f64() * 1000.0;
         let mut previous_hash = {
             let mut paint = PaintContext::new();
-            assert!(object.paint(&mut paint, Point::ZERO));
+            object.paint(&mut paint, Point::ZERO);
             verified_paint_witness(&paint).2
         };
         for record in [false, true] {
@@ -352,22 +352,21 @@ fn text_view_verified_scroll_benchmark() {
                         source: ScrollSource::Trackpad,
                     },
                 );
-                let mut painted = false;
                 if record {
                     object.update(&view);
                     object.layout(LayoutConstraints::tight(640.0, 480.0));
-                    painted = object.paint(&mut paint, Point::ZERO);
+                    object.paint(&mut paint, Point::ZERO);
                 }
                 black_box(&object.layout);
                 let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
                 // Assertions, witness hashing and recording in wheel-only mode
                 // are deliberately outside the measured interval.
                 if !record {
-                    painted = object.paint(&mut paint, Point::ZERO);
+                    object.paint(&mut paint, Point::ZERO);
                 }
                 let (draw_text, body_text, hash) = verified_paint_witness(&paint);
                 let after_y = object.scroll.y;
-                assert!(handled && painted);
+                assert!(handled && !paint.is_empty());
                 assert_eq!(
                     after_y,
                     before_y - delta_y,

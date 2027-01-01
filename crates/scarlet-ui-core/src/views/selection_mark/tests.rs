@@ -1,5 +1,5 @@
 use crate::accessibility::{AccessibilityAction, AccessibilityRole};
-use crate::element::ElementRenderObject;
+use crate::element::RenderObject;
 use crate::event::{
     Event, KeyCode, MouseButton, MouseEvent, TouchChange, TouchFrame, TouchPhase, TouchPhase::*,
 };
@@ -110,7 +110,7 @@ fn mark(host: &Host) -> &MarkRenderObject {
 /// What the mark draws below and above its content, and where the largest
 /// filled rectangle is.
 fn drawn(host: &Host) -> (Vec<PaintCommand>, Vec<PaintCommand>) {
-    use crate::element::ElementRenderObject;
+    use crate::element::RenderObject;
     let mark = mark(host);
     let (mut below, mut above) = (PaintContext::new(), PaintContext::new());
     mark.paint(&mut below, Point::ZERO);

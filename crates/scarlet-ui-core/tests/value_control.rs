@@ -3,15 +3,15 @@ use scarlet_ui_core::accessibility::{
     AccessibilityAction, AccessibilityActionRequest, AccessibilityActions, AccessibilityNode,
 };
 use scarlet_ui_core::{
-    StepValue, event::*, generate_state_id, pipeline::RenderingPipeline, prelude::*,
-    renderer::PresentedFrame,
+    StepValue, event::*, pipeline::RenderingPipeline, prelude::*,
+    pipeline::PresentedFrame,
 };
 use std::cell::{Cell, RefCell};
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 /// A window of 200 by 200 with the view in its corner.

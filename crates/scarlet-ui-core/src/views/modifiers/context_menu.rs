@@ -1,7 +1,5 @@
 //! A layout-transparent context menu provider.
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::Size;
 use crate::view::View;
 use crate::views::Menu;
@@ -35,6 +33,11 @@ impl<V: View + Clone> View for ContextMenu<V> {
             |view| &view.inner,
         ))
     }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -43,7 +46,7 @@ pub(crate) struct ContextMenuRenderObject {
     menu: Menu,
     size: Size,
 }
-impl ElementRenderObject for ContextMenuRenderObject {
+impl RenderObject for ContextMenuRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -77,5 +80,4 @@ impl ElementRenderObject for ContextMenuRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-    fn render(&mut self) {}
 }

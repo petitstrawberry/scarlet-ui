@@ -6,20 +6,11 @@ use core::fmt::Debug;
 
 use crate::buffer::Buffer;
 use crate::color::Color;
-use crate::compositor::{Compositor, DamageRect};
-use crate::element::{Element, ElementId};
+use crate::platform::DamageRect;
+use crate::drawing::Path;
 use crate::error::Result;
 use crate::geometry::{Affine, Offset, Point, Rect, Size};
 use crate::icon::{Icon, IconStyle};
-
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct FrameSize {
-    pub width: f32,
-    pub height: f32,
-    pub scale_milli: u32,
-}
-
-pub type Path = Vec<Point>;
 
 #[path = "paint_dependencies.rs"]
 mod dependencies;
@@ -30,42 +21,13 @@ mod replay;
 mod stroke;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ClipRegion {
-    pub rect: Rect,
-    pub corner_radius: f32,
-}
-
-pub fn path_rect(rect: Rect) -> Path {
-    alloc::vec![
-        Point::new(rect.origin.x, rect.origin.y),
-        Point::new(rect.origin.x + rect.size.width, rect.origin.y),
-        Point::new(
-            rect.origin.x + rect.size.width,
-            rect.origin.y + rect.size.height
-        ),
-        Point::new(rect.origin.x, rect.origin.y + rect.size.height),
-    ]
-}
-
-pub fn path_triangle(a: Point, b: Point, c: Point) -> Path {
-    alloc::vec![a, b, c]
-}
-
-pub fn path_circle(center: Point, radius: f32) -> Path {
-    const SEGMENTS: usize = 48;
-    (0..SEGMENTS)
-        .map(|i| {
-            let angle = 2.0 * core::f32::consts::PI * (i as f32) / (SEGMENTS as f32);
-            Point::new(
-                center.x + radius * libm::cosf(angle),
-                center.y + radius * libm::sinf(angle),
-            )
-        })
-        .collect()
+pub(crate) struct ClipRegion {
+    pub(crate) rect: Rect,
+    pub(crate) corner_radius: f32,
 }
 
 /// The outline of an arc with round ends that is `half * 2` wide.
-fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Option<Path> {
+fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Option<Vec<Point>> {
     use core::f32::consts::{PI, TAU};
     let finite = [center.x, center.y, radius, start, sweep, half]
         .iter()
@@ -90,8 +52,8 @@ fn path_arc(center: Point, radius: f32, start: f32, sweep: f32, half: f32) -> Op
         libm::ceilf(angle.abs() * (libm::sqrtf(radius) * 2.0).max(4.0) / 2.0).clamp(1.0, 4096.0)
             as usize
     };
-    let mut path = Path::new();
-    let arc = |path: &mut Path, origin: Point, distance: f32, from: f32, turn: f32| {
+    let mut path = Vec::new();
+    let arc = |path: &mut Vec<Point>, origin: Point, distance: f32, from: f32, turn: f32| {
         let count = steps(distance, turn);
         path.extend(
             (0..=count)
@@ -153,33 +115,6 @@ pub fn open_line_points<P: PartialEq>(path: &[P]) -> Option<usize> {
     open.then_some(count / 2 + 1)
 }
 
-pub fn path_rounded_rect(rect: Rect, corner_radius: f32) -> Path {
-    let r = corner_radius
-        .max(0.0)
-        .min(rect.size.width / 2.0)
-        .min(rect.size.height / 2.0);
-    let corner_segments = (libm::ceilf(r * 0.75) as usize).clamp(8, 32);
-    let x0 = rect.origin.x;
-    let y0 = rect.origin.y;
-    let x1 = rect.origin.x + rect.size.width;
-    let y1 = rect.origin.y + rect.size.height;
-    let mut pts = Vec::new();
-    let corners = [
-        (x1 - r, y1 - r, 0.0),
-        (x0 + r, y1 - r, core::f32::consts::FRAC_PI_2),
-        (x0 + r, y0 + r, core::f32::consts::PI),
-        (x1 - r, y0 + r, 3.0 * core::f32::consts::FRAC_PI_2),
-    ];
-    for (cx, cy, start_angle) in corners {
-        for i in 0..=corner_segments {
-            let t =
-                start_angle + core::f32::consts::FRAC_PI_2 * (i as f32) / (corner_segments as f32);
-            pts.push(Point::new(cx + r * libm::cosf(t), cy + r * libm::sinf(t)));
-        }
-    }
-    pts
-}
-
 fn interpolate_color(start: Color, end: Color, amount: f32) -> Color {
     let amount = amount.clamp(0.0, 1.0);
     Color {
@@ -223,14 +158,14 @@ pub enum PaintCommand {
     },
     /// Replay an immutable recording through an affine map. Its opacity is
     /// relative to the opacity in effect here, and its clips stay inside it.
-    /// Record it with [`PaintContext::draw_transformed`], which places backdrop
+    /// Record it with [`RecordedPaint::draw_transformed`](crate::backend::RecordedPaint::draw_transformed), which places backdrop
     /// filters outside the recording: backends do not sample through a map.
     DrawTransformed {
         transform: Affine,
         list: Arc<DisplayList>,
     },
     FillPath {
-        path: Path,
+        path: Vec<Point>,
         color: Color,
     },
     FillRoundedRect {
@@ -273,7 +208,7 @@ pub enum PaintCommand {
         color: Color,
     },
     StrokePath {
-        path: Path,
+        path: Vec<Point>,
         stroke_width: f32,
         color: Color,
     },
@@ -646,7 +581,7 @@ impl<'a> PaintContext<'a> {
     /// Adopt a recording's commands and resources without borrowing its element.
     /// Immutable images share their pixels. Legacy borrowed pixel buffers are
     /// snapshotted once when their paint content changes, never on replay.
-    pub fn into_display_list(self) -> Arc<DisplayList> {
+    pub(crate) fn into_display_list(self) -> Arc<DisplayList> {
         static NEXT_LIST_ID: crate::id::IdAllocator = crate::id::IdAllocator::new();
         let mut depth = 0usize;
         let mut self_contained = true;
@@ -740,7 +675,7 @@ impl<'a> PaintContext<'a> {
     /// `bounds` must include all painting, including shadows and overflowing children.
     /// Backdrop reads must be covered by earlier opaque paint in this recording;
     /// otherwise the result remains a normal display list without a raster hint.
-    pub fn into_cached_layer(self, bounds: Rect) -> Arc<DisplayList> {
+    pub(crate) fn into_cached_layer(self, bounds: Rect) -> Arc<DisplayList> {
         // Without a sampling command there is nothing to prove. Do not flatten
         // every unchanged descendant for each revision of an ordinary picture.
         let mut list = self.into_display_list();
@@ -752,7 +687,7 @@ impl<'a> PaintContext<'a> {
     /// Retain the cache lineage while replacing an immutable picture's children.
     /// Backends compare revisions and redraw only affected regions; earlier
     /// snapshots remain immutable while an in-flight frame still references them.
-    pub fn into_cached_layer_revision(
+    pub(crate) fn into_cached_layer_revision(
         self,
         bounds: Rect,
         previous: &DisplayList,
@@ -764,7 +699,7 @@ impl<'a> PaintContext<'a> {
 
     /// Whether painting again produced the same commands and immutable resources.
     /// This does not suppress state notifications, builds or layout.
-    pub fn same_recording(&self, previous: &DisplayList) -> bool {
+    pub(crate) fn same_recording(&self, previous: &DisplayList) -> bool {
         // Extension payloads may contain interior-mutable GPU resources. Pointer
         // equality is not a content revision, even with known spatial footprints.
         !self.commands.iter().any(PaintCommand::has_live_content)
@@ -901,7 +836,7 @@ impl<'a> PaintContext<'a> {
     }
 
     /// Replay unchanged paint content without cloning strings, paths, or pixels.
-    pub fn draw_display_list(&mut self, origin: Point, list: Arc<DisplayList>) {
+    pub(crate) fn draw_display_list(&mut self, origin: Point, list: Arc<DisplayList>) {
         self.commands
             .push(PaintCommand::DrawDisplayList { origin, list });
     }
@@ -912,7 +847,7 @@ impl<'a> PaintContext<'a> {
     /// Backdrop filters are recorded at their mapped place instead, between the
     /// paint before and after them. One that is no longer upright cannot sample
     /// the scene and becomes its tint, opaque if it would have blurred.
-    pub fn draw_transformed(&mut self, transform: Affine, list: Arc<DisplayList>) {
+    pub(crate) fn draw_transformed(&mut self, transform: Affine, list: Arc<DisplayList>) {
         if transform.inverse().is_none() {
             return;
         }
@@ -966,7 +901,7 @@ impl<'a> PaintContext<'a> {
     }
 
     /// Expand retained recordings for a backend that consumes flat commands.
-    pub fn flattened(&self) -> PaintContext<'_> {
+    pub(crate) fn flattened(&self) -> PaintContext<'_> {
         let mut result = PaintContext::new();
         self.append_flattened(&mut result, Point::ZERO);
         result
@@ -975,7 +910,7 @@ impl<'a> PaintContext<'a> {
     /// Prepare a GPU tile without changing the window-space raster snapping of
     /// text, icons or images. The tile offset is an integral physical translation.
     #[doc(hidden)]
-    pub fn raster_tile_context(
+    pub(crate) fn raster_tile_context(
         &self,
         scene_origin: Point,
         offset: Point,
@@ -987,7 +922,7 @@ impl<'a> PaintContext<'a> {
     /// Prepare a tile while preserving independently cached child pictures.
     /// Backends must retain window-space raster snapping when descending into them.
     #[doc(hidden)]
-    pub fn raster_tile_composite_context(
+    pub(crate) fn raster_tile_composite_context(
         &self,
         scene_origin: Point,
         offset: Point,
@@ -1119,13 +1054,13 @@ impl<'a> PaintContext<'a> {
 
     pub fn fill_path(&mut self, path: impl Into<Path>, color: Color) {
         self.commands.push(PaintCommand::FillPath {
-            path: path.into(),
+            path: path.into().into_points(),
             color,
         });
     }
 
     pub fn fill_rect(&mut self, rect: Rect, color: Color) {
-        self.fill_path(path_rect(rect), color);
+        self.fill_path(Path::rect(rect), color);
     }
 
     pub fn fill_circle(&mut self, center: Point, radius: f32, color: Color) {
@@ -1140,7 +1075,7 @@ impl<'a> PaintContext<'a> {
     }
 
     pub fn fill_triangle(&mut self, a: Point, b: Point, c: Point, color: Color) {
-        self.fill_path(path_triangle(a, b, c), color);
+        self.fill_path(Path::triangle(a, b, c), color);
     }
 
     pub fn fill_rounded_rect(&mut self, rect: Rect, corner_radius: f32, color: Color) {
@@ -1177,7 +1112,7 @@ impl<'a> PaintContext<'a> {
     /// (still respecting SetOpacity and clip coverage) for readable fallback.
     /// This fallback is a renderer quality decision, not a different material.
     ///
-    /// Custom `ElementRenderObject` implementations emitting this command must
+    /// Custom `RenderObject` implementations emitting this command must
     /// return `true` from `reads_backdrop()` while a nonzero blur is present,
     /// including commands inside nested display lists or popups. This lets the
     /// rendering pipeline bypass isolated picture caches and replay the scene
@@ -1268,7 +1203,7 @@ impl<'a> PaintContext<'a> {
     /// one. A translucent stroke is equally dark where it meets itself.
     pub fn stroke_path(&mut self, path: impl Into<Path>, stroke_width: f32, color: Color) {
         self.commands.push(PaintCommand::StrokePath {
-            path: path.into(),
+            path: path.into().into_points(),
             stroke_width,
             color,
         });
@@ -1277,7 +1212,7 @@ impl<'a> PaintContext<'a> {
     /// Stroke a line through `points` that ends at the last one, such as a
     /// chart or a check mark.
     pub fn stroke_line(&mut self, points: impl Into<Path>, stroke_width: f32, color: Color) {
-        let mut path = points.into();
+        let mut path = points.into().into_points();
         for index in (1..path.len().saturating_sub(1)).rev() {
             path.push(path[index]);
         }
@@ -1422,14 +1357,6 @@ impl<'a> PaintContext<'a> {
         BufferHandle(idx)
     }
 
-    #[deprecated(
-        since = "0.1.0",
-        note = "use draw_buffer_ref for retained buffers or draw_temporary_buffer for one-frame compatibility buffers"
-    )]
-    pub fn draw_buffer(&mut self, dst: Rect, buffer: Buffer) -> BufferHandle {
-        self.draw_temporary_buffer(dst, buffer)
-    }
-
     pub fn draw_buffer_rect_ref(
         &mut self,
         dst: Rect,
@@ -1482,20 +1409,6 @@ impl<'a> PaintContext<'a> {
             opacity,
         });
         BufferHandle(idx)
-    }
-
-    #[deprecated(
-        since = "0.1.0",
-        note = "use draw_buffer_rect_ref for retained buffers or draw_temporary_buffer_rect for one-frame compatibility buffers"
-    )]
-    pub fn draw_buffer_rect(
-        &mut self,
-        dst: Rect,
-        src: Rect,
-        buffer: Buffer,
-        opacity: f32,
-    ) -> BufferHandle {
-        self.draw_temporary_buffer_rect(dst, src, buffer, opacity)
     }
 
     pub fn push_clip(&mut self, rect: Rect) {
@@ -1575,7 +1488,7 @@ impl<'a> PaintContext<'a> {
     ///
     /// * `rect` - Logical destination rectangle occupied by the extension.
     /// * `payload` - Backend payload shared with the synchronous render pass.
-    pub fn draw_extension(&mut self, rect: Rect, payload: Arc<dyn PaintExtension>) {
+    pub(crate) fn draw_extension(&mut self, rect: Rect, payload: Arc<dyn PaintExtension>) {
         self.commands.push(PaintCommand::Extension {
             rect,
             payload,
@@ -1585,7 +1498,7 @@ impl<'a> PaintContext<'a> {
 
     /// Declare a renderer extension's conservative output and preceding-pixel
     /// reads in logical coordinates. Undeclared extensions use full invalidation.
-    pub fn draw_extension_with_dependencies(
+    pub(crate) fn draw_extension_with_dependencies(
         &mut self,
         rect: Rect,
         payload: Arc<dyn PaintExtension>,
@@ -1766,7 +1679,7 @@ impl<'a> PaintContext<'a> {
 
     /// Visit retained commands without cloning their paths, strings or buffers.
     /// Positions supplied here are the accumulated logical replay origin.
-    pub fn visit_commands(&self, visit: &mut impl FnMut(&PaintCommand, Point)) {
+    pub(crate) fn visit_commands(&self, visit: &mut impl FnMut(&PaintCommand, Point)) {
         self.visit_commands_at(Point::ZERO, visit);
     }
     fn visit_commands_at(&self, offset: Point, visit: &mut impl FnMut(&PaintCommand, Point)) {
@@ -1781,7 +1694,7 @@ impl<'a> PaintContext<'a> {
     }
 
     /// Extract one command and its borrowed resource for backend lowering.
-    pub fn command_context(&self, index: usize) -> PaintContext<'_> {
+    pub(crate) fn command_context(&self, index: usize) -> PaintContext<'_> {
         let mut context = PaintContext::new();
         if let Some(command) = self.commands.get(index) {
             let mut command = command.clone();
@@ -1808,7 +1721,7 @@ impl<'a> PaintContext<'a> {
     /// # Panics
     ///
     /// If the range is not within the commands.
-    pub fn part(&self, range: core::ops::Range<usize>) -> PaintContext<'_> {
+    pub(crate) fn part(&self, range: core::ops::Range<usize>) -> PaintContext<'_> {
         let mut clips = Vec::new();
         let mut opacity: Option<&PaintCommand> = None;
         let mut part = PaintContext::new();
@@ -1840,29 +1753,29 @@ impl<'a> PaintContext<'a> {
         part
     }
     /// Append a context, remapping buffer handles and expanding nested lists.
-    pub fn append(&mut self, other: &'a PaintContext<'_>) {
+    pub(crate) fn append(&mut self, other: &'a PaintContext<'_>) {
         other.append_flattened(self, Point::ZERO);
     }
 
     /// Append commands at a logical offset, remapping buffers and retained lists.
-    pub fn append_at(&mut self, other: &'a PaintContext<'_>, origin: Point) {
+    pub(crate) fn append_at(&mut self, other: &'a PaintContext<'_>, origin: Point) {
         other.append_flattened(self, origin);
     }
 
     /// Append at an offset while preserving immutable display-list identities
     /// and raster-cache hints. Ordinary commands and buffer handles are
     /// translated/remapped as with [`Self::append_at`].
-    pub fn append_retained_at(&mut self, other: &'a PaintContext<'_>, origin: Point) {
+    pub(crate) fn append_retained_at(&mut self, other: &'a PaintContext<'_>, origin: Point) {
         other.append_commands_at(self, origin, false, false);
     }
 
-    pub fn commands(&self) -> &[PaintCommand] {
+    pub(crate) fn commands(&self) -> &[PaintCommand] {
         &self.commands
     }
-    pub fn buffers(&self) -> &[PaintBuffer<'a>] {
+    pub(crate) fn buffers(&self) -> &[PaintBuffer<'a>] {
         &self.buffers
     }
-    pub fn buffer(&self, handle: BufferHandle) -> Option<&Buffer> {
+    pub(crate) fn buffer(&self, handle: BufferHandle) -> Option<&Buffer> {
         self.buffers.get(handle.0).map(PaintBuffer::as_buffer)
     }
     pub fn clear(&mut self) {
@@ -2030,64 +1943,6 @@ pub enum PresentedFrame<'a> {
     External,
     /// No pixels changed and no presentation was submitted.
     Idle,
-}
-
-pub struct Frame<'a> {
-    pub buffer: &'a Buffer,
-    pub damage: Option<&'a [DamageRect]>,
-}
-
-pub trait Renderer {
-    fn resize(&mut self, size: FrameSize);
-    fn set_background_color(&mut self, color: Color);
-    fn composite(&mut self, root: &dyn Element, dirty_ids: &[ElementId]);
-    fn render_paint(&mut self, ctx: &PaintContext<'_>);
-    fn buffer(&self) -> &Buffer;
-    fn buffer_mut(&mut self) -> &mut Buffer;
-    fn damage(&self) -> Option<&[DamageRect]>;
-}
-
-pub struct CpuRenderer {
-    compositor: Compositor,
-}
-
-impl CpuRenderer {
-    pub fn new(size: Size, scale_milli: u32, background_color: Color) -> Self {
-        Self {
-            compositor: Compositor::new(size, scale_milli, background_color),
-        }
-    }
-    pub fn compositor(&self) -> &Compositor {
-        &self.compositor
-    }
-    pub fn compositor_mut(&mut self) -> &mut Compositor {
-        &mut self.compositor
-    }
-}
-
-impl Renderer for CpuRenderer {
-    fn resize(&mut self, size: FrameSize) {
-        let logical = Size::new(size.width, size.height);
-        self.compositor.set_scale_milli(size.scale_milli, logical);
-        self.compositor.resize(logical);
-    }
-    fn set_background_color(&mut self, color: Color) {
-        self.compositor.set_background_color(color);
-    }
-    fn composite(&mut self, root: &dyn Element, dirty_ids: &[ElementId]) {
-        self.compositor
-            .composite_elements_with_dirty(root, dirty_ids);
-    }
-    fn render_paint(&mut self, _ctx: &PaintContext<'_>) {}
-    fn buffer(&self) -> &Buffer {
-        self.compositor.window_buffer()
-    }
-    fn buffer_mut(&mut self) -> &mut Buffer {
-        self.compositor.window_buffer_mut()
-    }
-    fn damage(&self) -> Option<&[DamageRect]> {
-        self.compositor.last_damage_rects()
-    }
 }
 
 pub struct CpuPaintRenderer {
@@ -2421,34 +2276,6 @@ impl CpuPaintRenderer {
             backdrop: BackdropScratch::default(),
             base_opacity: 1.0,
         }
-    }
-
-    #[deprecated(
-        since = "0.1.0",
-        note = "use execute_into_external_buffer on a retained CpuPaintRenderer to reuse raster scratch"
-    )]
-    pub fn execute_into_buffer(
-        buffer: &mut Buffer,
-        background_color: Color,
-        ctx: &PaintContext<'_>,
-        damage_rects: Option<&[Rect]>,
-    ) {
-        let scale_milli = buffer.scale_milli();
-        let mut renderer = Self {
-            buffer: core::mem::replace(buffer, Buffer::empty()),
-            background_color,
-            scale_milli,
-            layer_stack: Vec::new(),
-            layer_pool: Vec::new(),
-            clip_stack: Vec::new(),
-            clip_entries: Vec::new(),
-            scratch: RasterScratch::new(),
-            shadow_cache: Vec::new(),
-            backdrop: BackdropScratch::default(),
-            base_opacity: 1.0,
-        };
-        renderer.execute_with_damage(ctx, damage_rects);
-        *buffer = renderer.into_buffer();
     }
 
     pub fn execute_into_external_buffer(
@@ -5072,9 +4899,9 @@ mod tests {
             Some(bounds)
         );
         for (path, color) in [
-            (path_rect(bounds), Color::WHITE.with_opacity(0.9)),
+            (Path::rect(bounds), Color::WHITE.with_opacity(0.9)),
             (
-                path_triangle(
+                Path::triangle(
                     Point::new(0., 0.),
                     Point::new(120., 0.),
                     Point::new(0., 80.),
@@ -5082,12 +4909,12 @@ mod tests {
                 Color::WHITE,
             ),
             (
-                alloc::vec![
+                Path::from([
                     Point::new(0., 0.),
                     Point::new(120., 80.),
                     Point::new(120., 0.),
-                    Point::new(0., 80.)
-                ],
+                    Point::new(0., 80.),
+                ]),
                 Color::WHITE,
             ),
         ] {
@@ -6143,16 +5970,16 @@ mod tests {
     }
     #[test]
     fn path_helpers() {
-        let r = path_rect(Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 20.0)));
+        let r = Path::rect(Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 20.0))).into_points();
         assert_eq!(r.len(), 4);
 
-        let c = path_circle(Point::new(50.0, 50.0), 10.0);
+        let c = Path::circle(Point::new(50.0, 50.0), 10.0).into_points();
         assert_eq!(c.len(), 48);
 
-        let t = path_triangle(Point::ZERO, Point::new(10.0, 0.0), Point::new(0.0, 10.0));
+        let t = Path::triangle(Point::ZERO, Point::new(10.0, 0.0), Point::new(0.0, 10.0)).into_points();
         assert_eq!(t.len(), 3);
 
-        let rr = path_rounded_rect(Rect::new(Point::new(0.0, 0.0), Size::new(40.0, 40.0)), 8.0);
+        let rr = Path::rounded_rect(Rect::new(Point::new(0.0, 0.0), Size::new(40.0, 40.0)), 8.0).into_points();
         assert_eq!(rr.len(), 36);
     }
 
@@ -6336,7 +6163,7 @@ mod tests {
     fn cpu_paint_renderer_reuses_scaled_point_scratch() {
         let mut ctx = PaintContext::new();
         ctx.fill_path(
-            path_circle(Point::new(50.0, 50.0), 20.0),
+            Path::circle(Point::new(50.0, 50.0), 20.0),
             Color::rgb(0, 255, 0),
         );
         let mut renderer =
@@ -6355,7 +6182,7 @@ mod tests {
     fn cpu_paint_renderer_reuses_scanline_crossings_scratch() {
         let mut ctx = PaintContext::new();
         ctx.fill_path(
-            path_rounded_rect(Rect::from_xywh(10.0, 10.0, 80.0, 80.0), 10.0),
+            Path::rounded_rect(Rect::from_xywh(10.0, 10.0, 80.0, 80.0), 10.0),
             Color::rgb(255, 255, 0),
         );
         let mut renderer =

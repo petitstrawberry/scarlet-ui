@@ -6,7 +6,7 @@ use crate::accessibility::{
     AccessibilityAction, AccessibilityActions, AccessibilityInfo, AccessibilityProperties,
     AccessibilityRole,
 };
-use crate::element::{Element, ElementRenderObject, LayoutConstraints, UpdateResult};
+use crate::element::{Element, RenderObject, LayoutConstraints, UpdateResult};
 use crate::event::{
     DragEvent, DragGesture, Event, GestureInput, GesturePhase, GestureSpec, KeyCode, KeyEvent,
     MouseButton, MouseEvent, Phase, TouchDragAxis, TouchGesture, TouchPhase,
@@ -67,7 +67,7 @@ impl ItemRenderObject {
     }
 }
 
-impl ElementRenderObject for ItemRenderObject {
+impl RenderObject for ItemRenderObject {
     fn depends_only_on_children(&self) -> bool {
         true
     }
@@ -117,8 +117,6 @@ impl ElementRenderObject for ItemRenderObject {
             _ => false,
         }
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self
@@ -440,7 +438,7 @@ impl MarkRenderObject {
     }
 }
 
-impl ElementRenderObject for MarkRenderObject {
+impl RenderObject for MarkRenderObject {
     fn has_visual_animation(&self) -> bool {
         self.core.is_moving()
     }
@@ -498,23 +496,21 @@ impl ElementRenderObject for MarkRenderObject {
         false
     }
 
-    fn paint(&self, ctx: &mut PaintContext, origin: Point) -> bool {
+    fn paint(&self, ctx: &mut PaintContext, origin: Point) {
         let look = self.look();
         let shape = self.shape(&look);
         let places = &self.places[..];
         (self.core).paint_below(ctx, origin, places, shape.as_ref(), &look);
         self.painted.set(self.covered(&look, shape.as_ref()));
-        true
     }
 
-    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) -> bool {
+    fn paint_overlay(&self, ctx: &mut PaintContext<'_>, origin: Point) {
         let look = self.look();
         let shape = self.shape(&look);
         self.core.paint_above(ctx, origin, shape.as_ref(), &look);
         if let Some((ring, radius)) = self.ring(shape.as_ref()) {
             style::keyboard_focus(ctx, shifted(ring, origin), radius, None);
         }
-        true
     }
 
     fn reads_backdrop(&self) -> bool {
@@ -650,8 +646,6 @@ impl ElementRenderObject for MarkRenderObject {
             .disabled(!self.enabled);
         Some(properties.into())
     }
-
-    fn render(&mut self) {}
 
     fn as_any(&self) -> &dyn Any {
         self

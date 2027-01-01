@@ -4,9 +4,10 @@
 
 use scarlet_ui::buffer::Buffer;
 use scarlet_ui::color::Color;
-use scarlet_ui::element::{ElementTree, LayoutConstraints};
+use scarlet_ui::backend::ElementTree;
+use scarlet_ui::element::LayoutConstraints;
 use scarlet_ui::geometry::{Point, Rect, Size};
-use scarlet_ui::state::{State, StateId};
+use scarlet_ui::state::State;
 
 #[cfg(test)]
 mod tests {
@@ -56,7 +57,7 @@ mod tests {
 
     #[test]
     fn test_state_creation() {
-        let state = State::new(StateId::new(1), 42);
+        let state = State::new(42);
         assert_eq!(state.get(), 42);
 
         state.set(100);
@@ -65,7 +66,7 @@ mod tests {
 
     #[test]
     fn test_state_cloning() {
-        let state1 = State::new(StateId::new(1), 10);
+        let state1 = State::new(10);
         let state2 = state1.clone();
 
         state1.set(20);

@@ -77,6 +77,10 @@ impl View for AnyView {
         self.0.layout_modifier()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.0.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self.0.as_any()
     }

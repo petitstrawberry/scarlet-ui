@@ -21,6 +21,14 @@ members = [
     "examples/orbit",
 ]
 
+[workspace.dependencies]
+# SGFX packages are pinned here once for the whole workspace. The SGFX release
+# in use names its own `sgfx-core` revision; every crate must see that same
+# core, or its IR types are duplicated.
+sgfx = { git = "https://github.com/petitstrawberry/sgfx", rev = "570855384f6a75ebd8f23d84dca29c6de65bdbb3", package = "sgfx", default-features = false }
+sgfx-core = { git = "https://github.com/petitstrawberry/sgfx", rev = "0ba12371440229ce467ba32c35b3f4b15c2437ee", package = "sgfx-core", default-features = false }
+sgfx-backend-wgpu = { git = "https://github.com/petitstrawberry/sgfx", rev = "570855384f6a75ebd8f23d84dca29c6de65bdbb3", package = "sgfx-backend-wgpu" }
+
 [workspace.package]
 license = "MIT"
 repository = "https://github.com/petitstrawberry/scarlet-ui"

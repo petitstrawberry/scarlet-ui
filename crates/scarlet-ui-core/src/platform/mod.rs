@@ -5,7 +5,7 @@ use crate::element::{TextInputElementState, WindowSizeLimits};
 use crate::error::Result;
 use crate::event::Event;
 use crate::geometry::Rect;
-use crate::geometry::{EdgeInsets, Point, Size};
+use crate::geometry::{EdgeInsets, Size};
 use crate::input_environment::InputEnvironment;
 use crate::renderer::PaintBackend;
 use crate::views::{WindowInfo, window_type};
@@ -16,9 +16,10 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
 #[doc(inline)]
-pub use crate::compositor::DamageRect;
-#[doc(inline)]
 pub use crate::renderer::{CompositorBackendKind, RendererBackendKind};
+
+/// A changed region of a window in physical pixels: x, y, width and height.
+pub type DamageRect = (u32, u32, u32, u32);
 
 /// Platform-specific defaults applied while building top-level windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,6 +254,7 @@ impl Default for WindowDecoration {
 }
 
 /// Parameters used by a backend to create a window.
+#[non_exhaustive]
 pub struct WindowCreateRequest {
     /// Preferred display; positions are local to this display. None follows activation.
     pub output_id: Option<u32>,
@@ -445,6 +447,11 @@ pub trait PlatformBackend {
 ///
 /// PlatformWindow abstracts platform-specific window functionality,
 /// allowing ScarletUI to work with different window systems.
+///
+/// Only what every window has is required. An operation that the system does not
+/// have keeps its default: a request returns
+/// [`Error::WindowOperationUnsupported`](crate::error::Error::WindowOperationUnsupported),
+/// and a hint is ignored.
 pub trait PlatformWindow: Any {
     /// Return a window-bound asynchronous service for the real platform clipboard.
     /// Unsupported backends never substitute a private app-local buffer.
@@ -467,11 +474,6 @@ pub trait PlatformWindow: Any {
             "file dialogs unavailable on this backend".into(),
         ))
     }
-
-    /// Create a new platform window
-    fn new(app_id: &str, title: &str, size: Size) -> Result<Self>
-    where
-        Self: Sized;
 
     /// Poll for events (returns None if no events available)
     fn poll_event(&mut self) -> Option<Event>;
@@ -667,13 +669,17 @@ pub trait PlatformWindow: Any {
     fn close(&mut self) -> Result<()>;
 
     /// Minimize the window (hide it)
-    fn minimize(&mut self) -> Result<()>;
+    fn minimize(&mut self) -> Result<()> {
+        Err(crate::error::Error::WindowOperationUnsupported)
+    }
 
     /// Maximize the window within the platform workarea.
     ///
     /// Maximized state remains distinct from fullscreen state and normally
     /// leaves shell UI such as panels visible.
-    fn maximize(&mut self) -> Result<()>;
+    fn maximize(&mut self) -> Result<()> {
+        Err(crate::error::Error::WindowOperationUnsupported)
+    }
 
     /// Set whether the window occupies an entire output in fullscreen mode.
     ///
@@ -688,7 +694,10 @@ pub trait PlatformWindow: Any {
     /// # Returns
     ///
     /// `Ok(())` when the platform accepted the request.
-    fn set_fullscreen(&mut self, fullscreen: bool) -> Result<()>;
+    fn set_fullscreen(&mut self, fullscreen: bool) -> Result<()> {
+        let _ = fullscreen;
+        Err(crate::error::Error::WindowOperationUnsupported)
+    }
 
     /// Request or release OS-level pointer lock for this window.
     ///
@@ -718,7 +727,9 @@ pub trait PlatformWindow: Any {
     ///
     /// This does not leave fullscreen state; call [`Self::set_fullscreen`]
     /// with `false` for that transition.
-    fn restore(&mut self) -> Result<()>;
+    fn restore(&mut self) -> Result<()> {
+        Err(crate::error::Error::WindowOperationUnsupported)
+    }
 
     /// Focus and raise the window through the platform window manager.
     ///
@@ -738,44 +749,23 @@ pub trait PlatformWindow: Any {
     }
 
     /// Request that the window manager begins an interactive move
-    fn request_move(&mut self) -> Result<()>;
-
-    /// Create a popup window (e.g., for dropdown menus)
-    ///
-    /// Returns the surface ID of the created popup window.
-    fn create_popup(&mut self, position: Point, size: Size) -> Result<u32>;
-
-    /// Destroy a popup window by surface ID
-    fn destroy_popup(&mut self, surface_id: u32) -> Result<()>;
-
-    /// Set the workarea (usable screen space excluding panels like taskbars)
-    ///
-    /// This informs the window manager about the area available for normal windows.
-    fn set_workarea(&mut self, x: i32, y: i32, width: u32, height: u32) -> Result<()>;
-
-    /// Create a window with a specific window type
-    ///
-    /// This is used to create special windows like TASKBAR, ALWAYS_ON_TOP, etc.
-    fn create_window_with_type(
-        &mut self,
-        app_id: &str,
-        title: &str,
-        size: Size,
-        window_type: u32,
-    ) -> Result<Self>
-    where
-        Self: Sized;
+    fn request_move(&mut self) -> Result<()> {
+        Err(crate::error::Error::WindowOperationUnsupported)
+    }
 
     /// Move a window to a specific position
-    fn move_window(&mut self, x: i32, y: i32) -> Result<()>;
-
-    /// Set the window type (NORMAL, TASKBAR, ALWAYS_ON_TOP, etc.)
-    fn set_window_type(&mut self, surface_id: u32, window_type: u32) -> Result<()>;
+    fn move_window(&mut self, x: i32, y: i32) -> Result<()> {
+        let _ = (x, y);
+        Err(crate::error::Error::WindowOperationUnsupported)
+    }
 
     /// Get the screen size
-    fn get_screen_size(&mut self) -> Result<(u32, u32)>;
+    fn get_screen_size(&mut self) -> Result<(u32, u32)> {
+        Err(crate::error::Error::WindowOperationUnsupported)
+    }
 
-    /// Get the underlying surface ID (for SWS-specific operations)
+    /// The number of this window, which no other window of the backend has.
+    /// Menu activations name the window by it.
     fn surface_id(&self) -> u32;
 
     /// Get the backend-native window ID as a backend-neutral integer.
@@ -786,11 +776,17 @@ pub trait PlatformWindow: Any {
     /// Return mutable Any for backend-specific escape hatches.
     fn as_any_mut(&mut self) -> &mut dyn Any;
 
-    /// Set whether the window is resizable
-    fn set_resizable(&mut self, resizable: bool) -> Result<()>;
+    /// Set whether the user can resize the window. The default ignores it.
+    fn set_resizable(&mut self, resizable: bool) -> Result<()> {
+        let _ = resizable;
+        Ok(())
+    }
 
     /// Set whether the window contents are fully opaque.
-    fn set_opaque(&mut self, opaque: bool) -> Result<()>;
+    fn set_opaque(&mut self, opaque: bool) -> Result<()> {
+        let _ = opaque;
+        Ok(())
+    }
     /// Select native gamepad delivery and optional menu navigation for this window.
     fn set_gamepad_input(&mut self, _enabled: bool, _navigation: bool) -> Result<()> {
         Ok(())
@@ -812,8 +808,12 @@ pub trait PlatformWindow: Any {
     /// installed, and each time the colors have changed.
     fn set_palette(&mut self, _palette: &crate::color::ColorPalette) {}
 
-    /// Update menu titles for the window (format: "menu1|menu2|menu3")
-    fn set_menu_titles(&mut self, menu_titles: &str) -> Result<()>;
+    /// Take the menus of the window, as JSON or empty for none. The default
+    /// leaves them out.
+    fn set_menu_titles(&mut self, menu_titles: &str) -> Result<()> {
+        let _ = menu_titles;
+        Ok(())
+    }
 
     /// Install a shared menu model. Native backends retain their existing JSON bridge.
     fn set_menu_model(&mut self, model: &crate::menu_model::MenuBarModel) -> Result<()> {

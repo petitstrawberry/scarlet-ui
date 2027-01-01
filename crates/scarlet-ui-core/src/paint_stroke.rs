@@ -199,7 +199,7 @@ mod tests {
         pixels[y * SIDE as usize + x][0]
     }
 
-    fn points(list: &[(f32, f32)]) -> Path {
+    fn points(list: &[(f32, f32)]) -> Vec<Point> {
         list.iter().map(|&(x, y)| Point::new(x, y)).collect()
     }
 
@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn a_line_goes_back_over_its_points() {
         for count in 2..6 {
-            let line: Path = (0..count).map(|i| Point::new(i as f32, 1.)).collect();
+            let line: Vec<_> = (0..count).map(|i| Point::new(i as f32, 1.)).collect();
             let mut paint = PaintContext::new();
             paint.stroke_line(line.clone(), 2., Color::BLACK);
             let PaintCommand::StrokePath { path, .. } = &paint.commands()[0] else {

@@ -3,7 +3,7 @@
 
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::prelude::*;
-use scarlet_ui_core::renderer::PresentedFrame;
+use scarlet_ui_core::PresentedFrame;
 use std::time::Duration;
 
 struct Host {

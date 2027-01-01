@@ -3,7 +3,7 @@ use crate::accessibility::AccessibilityRole;
 use crate::event::{Event, MouseButton, MouseEvent};
 use crate::geometry::{Point, Size};
 use crate::pipeline::RenderingPipeline;
-use crate::state::{Listenable, State, generate_state_id};
+use crate::state::{Listenable, State};
 use crate::view::ViewExt;
 use crate::views::{
     Button, GridView, LazyVStack, ScrollView, Select, Slider, Text, TextField, Toggle, VStack,
@@ -83,7 +83,7 @@ impl<V: View + Clone, F: Fn(u32) -> V + Clone + 'static> View for Host<F> {
 }
 
 fn state<T>(value: T) -> State<T> {
-    State::new(generate_state_id(), value)
+    State::new(value)
 }
 
 struct Readers {

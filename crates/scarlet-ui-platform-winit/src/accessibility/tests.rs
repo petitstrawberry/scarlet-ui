@@ -3,7 +3,7 @@ use accesskit::{Action, ActionData, Role, TextPosition, TextSelection};
 use scarlet_ui_core::accessibility::{AccessibilityAction, AccessibilityRole};
 use scarlet_ui_core::geometry::Size;
 use scarlet_ui_core::pipeline::RenderingPipeline;
-use scarlet_ui_core::state::{State, generate_state_id};
+use scarlet_ui_core::state::State;
 use scarlet_ui_core::view::{View, ViewExt};
 use scarlet_ui_core::views::{Button, Slider, Text, TextField, VStack, Window};
 
@@ -41,8 +41,8 @@ fn sent(update: &TreeUpdate, id: AccessibilityId) -> &accesskit::Node {
 
 #[test]
 fn a_tree_is_sent_once_and_then_only_its_changes() {
-    let name = State::new(generate_state_id(), "a b".to_string());
-    let volume = State::new(generate_state_id(), 0.5_f32);
+    let name = State::new("a b".to_string());
+    let volume = State::new(0.5_f32);
     let mut pipeline = window(&name, &volume);
     let tree = pipeline.accessibility_tree();
     let mut published = Published::default();
@@ -100,8 +100,8 @@ fn accepted_by_a_consumer(update: TreeUpdate) -> bool {
 
 #[test]
 fn requests_reach_the_core_in_its_own_terms() {
-    let name = State::new(generate_state_id(), "a👍b".to_string());
-    let volume = State::new(generate_state_id(), 0.5_f32);
+    let name = State::new("a👍b".to_string());
+    let volume = State::new(0.5_f32);
     let mut pipeline = window(&name, &volume);
     let tree = pipeline.accessibility_tree();
     let mut published = Published::default();
@@ -148,8 +148,8 @@ fn requests_reach_the_core_in_its_own_terms() {
 
 #[test]
 fn the_line_of_a_text_field_stands_for_the_field() {
-    let name = State::new(generate_state_id(), "abc".to_string());
-    let pipeline = window(&name, &State::new(generate_state_id(), 0.5));
+    let name = State::new("abc".to_string());
+    let pipeline = window(&name, &State::new(0.5));
     let tree = pipeline.accessibility_tree();
     let mut published = Published::default();
     let full = published.update(tree.clone(), 1.0, true);

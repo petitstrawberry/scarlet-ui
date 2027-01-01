@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! A small CPU framebuffer uploaded once and sampled into a larger GPU rect.
+use scarlet_ui_core::backend::RecordedPaint;
 use alloc::sync::Arc;
 use core::fmt;
-use scarlet_ui_core::{buffer::Buffer, geometry::Rect, renderer::PaintContext};
+use scarlet_ui_core::{buffer::Buffer, geometry::Rect, drawing::PaintContext};
 
 pub(crate) struct ScaledBufferPaint {
     pub buffer: Arc<Buffer>,

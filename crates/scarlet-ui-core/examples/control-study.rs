@@ -1,11 +1,12 @@
 //! Real ScarletUI control raster study. No browser, window server, or image dependency.
 //! cargo run -p scarlet-ui-core --example control-study -- /tmp/control-study
 //! Optional --baseline omits unsupported states from an unmodified comparison build.
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     element::{Element, LayoutConstraints},
     event::{Event, FocusEvent, MouseButton, MouseEvent, Phase},
     prelude::*,
-    renderer::{CpuPaintRenderer, PaintContext},
+    backend::CpuPaintRenderer, drawing::PaintContext,
 };
 use std::{
     fs,
@@ -24,7 +25,7 @@ struct Specimen {
 }
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {
-    State::new(scarlet_ui_core::generate_state_id(), value)
+    State::new(value)
 }
 
 fn deliver(element: &mut dyn Element, event: Event) {

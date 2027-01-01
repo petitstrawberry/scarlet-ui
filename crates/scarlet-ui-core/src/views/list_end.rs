@@ -1,8 +1,6 @@
 //! What happens and what is shown at the end of a list or grid.
 
-use crate::element::{
-    Element, ElementRenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{Point, Rect, Size};
 use crate::state::Listenable;
 use crate::view::{View, ViewKey};
@@ -97,6 +95,10 @@ impl<V: View + Clone + 'static> View for WithFooter<V> {
         self.items.listenables()
     }
 
+    fn content_consumes_safe_area(&self) -> bool {
+        self.items.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -106,7 +108,7 @@ struct WithFooterRenderObject {
     size: Size,
 }
 
-impl ElementRenderObject for WithFooterRenderObject {
+impl RenderObject for WithFooterRenderObject {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(constraints.min_width, 0.0);
         self.size
@@ -147,8 +149,6 @@ impl ElementRenderObject for WithFooterRenderObject {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-
-    fn render(&mut self) {}
 }
 
 #[cfg(test)]

@@ -4,13 +4,13 @@ use alloc::vec::Vec;
 use std::sync::{Arc, Mutex};
 
 use crate::color::ColorPalette;
-use crate::element::{ElementRenderObject, LayoutConstraints};
+use crate::element::{RenderObject, LayoutConstraints};
 use crate::event::{
     Event, FocusEvent, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, ScrollSource,
     WheelPhase,
 };
 use crate::renderer::PaintCommand;
-use crate::state::{State, StateId};
+use crate::state::State;
 use crate::view::View;
 use crate::{geometry::Point, graphics};
 
@@ -364,8 +364,8 @@ fn char_byte_conversion_clamps_safely() {
 
 #[test]
 fn text_view_constructors_expose_expected_states() {
-    let text = State::new(StateId::new(100), String::from("hello"));
-    let selection = State::new(StateId::new(101), TextSelection::collapsed(0));
+    let text = State::new(String::from("hello"));
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text.clone(), selection.clone())
         .placeholder("Type")
         .font_size(16.0)
@@ -382,9 +382,9 @@ fn text_view_constructors_expose_expected_states() {
     assert_eq!(view.selection_state().id(), selection.id());
     assert_eq!(view.listenables().len(), 2);
 
-    let document = State::new(StateId::new(102), TextDocument::from_str("hello"));
-    let scroll = State::new(StateId::new(103), TextViewScroll { x: 1.0, y: 2.0 });
-    let wrap = State::new(StateId::new(104), WrapMode::Soft);
+    let document = State::new(TextDocument::from_str("hello"));
+    let scroll = State::new(TextViewScroll { x: 1.0, y: 2.0 });
+    let wrap = State::new(WrapMode::Soft);
     let view = TextView::with_document(document, selection)
         .scroll_state(scroll)
         .wrap_mode_state(wrap);
@@ -395,8 +395,8 @@ fn text_view_constructors_expose_expected_states() {
 
 #[test]
 fn text_view_default_selection_color_uses_palette_primary() {
-    let text = State::new(StateId::new(1040), String::new());
-    let selection = State::new(StateId::new(1041), TextSelection::collapsed(0));
+    let text = State::new(String::new());
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text, selection);
 
     assert_eq!(
@@ -834,8 +834,8 @@ fn text_x(prefix: &str) -> f32 {
 
 #[test]
 fn down_arrow_moves_from_text_line_to_following_empty_line() {
-    let text = State::new(StateId::new(199), String::from("first\n\nthird"));
-    let selection = State::new(StateId::new(198), TextSelection::collapsed("first".len()));
+    let text = State::new(String::from("first\n\nthird"));
+    let selection = State::new(TextSelection::collapsed("first".len()));
     let view = TextView::new(text.clone(), selection.clone());
     let mut render_object = focused_render_object(&view);
 
@@ -858,8 +858,8 @@ fn down_arrow_moves_from_text_line_to_following_empty_line() {
 
 #[test]
 fn keyboard_character_insertion_updates_document_and_caret() {
-    let text = State::new(StateId::new(200), String::new());
-    let selection = State::new(StateId::new(201), TextSelection::collapsed(0));
+    let text = State::new(String::new());
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text.clone(), selection.clone());
     let mut render_object = focused_render_object(&view);
 
@@ -877,11 +877,8 @@ fn keyboard_character_insertion_updates_document_and_caret() {
 
 #[test]
 fn physical_space_and_text_insert_one_space() {
-    let text = State::new(crate::state::generate_state_id(), String::from("ab"));
-    let selection = State::new(
-        crate::state::generate_state_id(),
-        TextSelection::collapsed(1),
-    );
+    let text = State::new(String::from("ab"));
+    let selection = State::new(TextSelection::collapsed(1));
     let view = TextView::new(text.clone(), selection.clone());
     let mut render_object = focused_render_object(&view);
     for event in [
@@ -900,8 +897,8 @@ fn physical_space_and_text_insert_one_space() {
 
 #[test]
 fn keyboard_multibyte_insertion_tracks_byte_caret() {
-    let text = State::new(StateId::new(202), String::new());
-    let selection = State::new(StateId::new(203), TextSelection::collapsed(0));
+    let text = State::new(String::new());
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text.clone(), selection.clone());
     let mut render_object = focused_render_object(&view);
 
@@ -922,8 +919,8 @@ fn keyboard_multibyte_insertion_tracks_byte_caret() {
 
 #[test]
 fn backspace_deletes_grapheme_and_selection() {
-    let text = State::new(StateId::new(204), String::from("a👨‍👩‍👧‍👦b"));
-    let selection = State::new(StateId::new(205), TextSelection::collapsed("a👨‍👩‍👧‍👦".len()));
+    let text = State::new(String::from("a👨‍👩‍👧‍👦b"));
+    let selection = State::new(TextSelection::collapsed("a👨‍👩‍👧‍👦".len()));
     let view = TextView::new(text.clone(), selection);
     let mut render_object = focused_render_object(&view);
 
@@ -948,8 +945,8 @@ fn backspace_deletes_grapheme_and_selection() {
 
 #[test]
 fn delete_forward_deletes_next_grapheme() {
-    let text = State::new(StateId::new(206), String::from("aéb"));
-    let selection = State::new(StateId::new(207), TextSelection::collapsed(1));
+    let text = State::new(String::from("aéb"));
+    let selection = State::new(TextSelection::collapsed(1));
     let view = TextView::new(text, selection);
     let mut render_object = focused_render_object(&view);
 
@@ -965,8 +962,8 @@ fn delete_forward_deletes_next_grapheme() {
 
 #[test]
 fn enter_inserts_newline_and_updates_line_count() {
-    let text = State::new(StateId::new(208), String::from("one"));
-    let selection = State::new(StateId::new(209), TextSelection::collapsed(3));
+    let text = State::new(String::from("one"));
+    let selection = State::new(TextSelection::collapsed(3));
     let view = TextView::new(text, selection);
     let mut render_object = focused_render_object(&view);
 
@@ -982,8 +979,8 @@ fn enter_inserts_newline_and_updates_line_count() {
 
 #[test]
 fn tab_insertion_respects_tab_mode() {
-    let text = State::new(StateId::new(210), String::new());
-    let selection = State::new(StateId::new(211), TextSelection::collapsed(0));
+    let text = State::new(String::new());
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text.clone(), selection.clone()).tab_mode(TabMode::Tab);
     let mut render_object = focused_render_object(&view);
     assert!(handle_text_view_keyboard(
@@ -993,8 +990,8 @@ fn tab_insertion_respects_tab_mode() {
     ));
     assert_eq!(render_object.text_document.as_str(), Cow::Borrowed("\t"));
 
-    let text = State::new(StateId::new(212), String::new());
-    let selection = State::new(StateId::new(213), TextSelection::collapsed(0));
+    let text = State::new(String::new());
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text, selection).tab_mode(TabMode::Spaces(4));
     let mut render_object = focused_render_object(&view);
     assert!(handle_text_view_keyboard(
@@ -1007,8 +1004,8 @@ fn tab_insertion_respects_tab_mode() {
 
 #[test]
 fn arrows_move_by_grapheme_and_visual_line() {
-    let text = State::new(StateId::new(214), String::from("aé\ncd"));
-    let selection = State::new(StateId::new(215), TextSelection::collapsed("aé".len()));
+    let text = State::new(String::from("aé\ncd"));
+    let selection = State::new(TextSelection::collapsed("aé".len()));
     let view = TextView::new(text, selection);
     let mut render_object = focused_render_object(&view);
 
@@ -1036,8 +1033,8 @@ fn arrows_move_by_grapheme_and_visual_line() {
 
 #[test]
 fn shift_arrow_extends_selection() {
-    let text = State::new(StateId::new(216), String::from("abc"));
-    let selection = State::new(StateId::new(217), TextSelection::collapsed(1));
+    let text = State::new(String::from("abc"));
+    let selection = State::new(TextSelection::collapsed(1));
     let view = TextView::new(text, selection.clone());
     let mut render_object = focused_render_object(&view);
 
@@ -1054,8 +1051,8 @@ fn shift_arrow_extends_selection() {
 
 #[test]
 fn home_end_and_primary_a_update_selection() {
-    let text = State::new(StateId::new(218), String::from("one\ntwo"));
-    let selection = State::new(StateId::new(219), TextSelection::collapsed("one\nt".len()));
+    let text = State::new(String::from("one\ntwo"));
+    let selection = State::new(TextSelection::collapsed("one\nt".len()));
     let view = TextView::new(text, selection);
     let mut render_object = focused_render_object(&view);
 
@@ -1086,8 +1083,8 @@ fn home_end_and_primary_a_update_selection() {
 
 #[test]
 fn ime_commit_inserts_at_caret() {
-    let text = State::new(StateId::new(220), String::from("ab"));
-    let selection = State::new(StateId::new(221), TextSelection::collapsed(1));
+    let text = State::new(String::from("ab"));
+    let selection = State::new(TextSelection::collapsed(1));
     let view = TextView::new(text, selection);
     let mut render_object = focused_render_object(&view);
 
@@ -1110,8 +1107,8 @@ fn ime_commit_inserts_at_caret() {
 
 #[test]
 fn ime_preedit_stores_state_without_mutating_document() {
-    let text = State::new(StateId::new(222), String::from("base"));
-    let selection = State::new(StateId::new(223), TextSelection::collapsed(4));
+    let text = State::new(String::from("base"));
+    let selection = State::new(TextSelection::collapsed(4));
     let view = TextView::new(text, selection);
     let mut render_object = focused_render_object(&view);
 
@@ -1135,8 +1132,8 @@ fn ime_preedit_stores_state_without_mutating_document() {
 
 #[test]
 fn paint_preedit_text_uses_normal_text_color() {
-    let text = State::new(StateId::new(2220), String::from("base"));
-    let selection = State::new(StateId::new(2221), TextSelection::collapsed(4));
+    let text = State::new(String::from("base"));
+    let selection = State::new(TextSelection::collapsed(4));
     let view = TextView::new(text, selection);
     let mut render_object = focused_render_object(&view);
     render_object.set_preedit_state("か", 3, 0, &[]);
@@ -1153,8 +1150,8 @@ fn paint_preedit_text_uses_normal_text_color() {
 
 #[test]
 fn paint_preedit_shifts_following_text_instead_of_overlapping() {
-    let text = State::new(StateId::new(2222), String::from("abc"));
-    let selection = State::new(StateId::new(2223), TextSelection::collapsed(1));
+    let text = State::new(String::from("abc"));
+    let selection = State::new(TextSelection::collapsed(1));
     let view = TextView::new(text, selection);
     let mut render_object = focused_render_object(&view);
     render_object.set_preedit_state("か", 3, 0, &[]);
@@ -1183,8 +1180,8 @@ fn paint_preedit_shifts_following_text_instead_of_overlapping() {
 
 #[test]
 fn paint_preedit_hides_placeholder_for_empty_document() {
-    let text = State::new(StateId::new(2224), String::new());
-    let selection = State::new(StateId::new(2225), TextSelection::collapsed(0));
+    let text = State::new(String::new());
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text, selection).placeholder("Start typing...");
     let mut render_object = focused_render_object(&view);
     render_object.set_preedit_state("よ", 3, 0, &[]);
@@ -1205,9 +1202,9 @@ fn paint_preedit_hides_placeholder_for_empty_document() {
 #[test]
 fn paint_text_is_clipped_to_text_area_when_horizontally_scrolled_with_line_numbers() {
     let source = String::from("abcdefghijklmnopqrstuvwxyz");
-    let text = State::new(StateId::new(2226), source.clone());
-    let selection = State::new(StateId::new(2227), TextSelection::collapsed(0));
-    let scroll = State::new(StateId::new(2228), TextViewScroll { x: 80.0, y: 0.0 });
+    let text = State::new(source.clone());
+    let selection = State::new(TextSelection::collapsed(0));
+    let scroll = State::new(TextViewScroll { x: 80.0, y: 0.0 });
     let view = TextView::new(text, selection)
         .line_numbers(true)
         .scroll_state(scroll);
@@ -1265,8 +1262,8 @@ fn paint_text_is_clipped_to_text_area_when_horizontally_scrolled_with_line_numbe
 
 #[test]
 fn ime_delete_surrounding_text_deletes_around_caret() {
-    let text = State::new(StateId::new(224), String::from("abcd"));
-    let selection = State::new(StateId::new(225), TextSelection::collapsed(2));
+    let text = State::new(String::from("abcd"));
+    let selection = State::new(TextSelection::collapsed(2));
     let view = TextView::new(text, selection);
     let mut render_object = focused_render_object(&view);
 
@@ -1287,8 +1284,8 @@ fn ime_delete_surrounding_text_deletes_around_caret() {
 
 #[test]
 fn focus_events_toggle_focused_and_clear_preedit() {
-    let text = State::new(StateId::new(226), String::new());
-    let selection = State::new(StateId::new(227), TextSelection::collapsed(0));
+    let text = State::new(String::new());
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text, selection);
     let mut render_object = TextViewRenderObject::from_view(&view);
 
@@ -1305,8 +1302,8 @@ fn focus_events_toggle_focused_and_clear_preedit() {
 
 #[test]
 fn edits_sync_state_and_fire_text_change_callback() {
-    let text = State::new(StateId::new(228), String::new());
-    let selection = State::new(StateId::new(229), TextSelection::collapsed(0));
+    let text = State::new(String::new());
+    let selection = State::new(TextSelection::collapsed(0));
     let deltas = Arc::new(Mutex::new(Vec::<EditDelta>::new()));
     let deltas_for_callback = deltas.clone();
     let view = TextView::new(text.clone(), selection.clone()).on_text_change(move |delta| {
@@ -1330,14 +1327,11 @@ fn edits_sync_state_and_fire_text_change_callback() {
 
 #[test]
 fn text_input_state_reports_cursor_and_anchor_bytes() {
-    let text = State::new(StateId::new(230), String::from("hello"));
-    let selection = State::new(
-        StateId::new(231),
-        TextSelection {
+    let text = State::new(String::from("hello"));
+    let selection = State::new(TextSelection {
             anchor: TextPosition::new(1),
             caret: TextPosition::new(4),
-        },
-    );
+        });
     let view = TextView::new(text, selection);
     let render_object = focused_render_object(&view);
 
@@ -1350,8 +1344,8 @@ fn text_input_state_reports_cursor_and_anchor_bytes() {
 
 #[test]
 fn text_input_state_cursor_rect_tracks_preedit_anchor() {
-    let text = State::new(StateId::new(232), String::from("hello"));
-    let selection = State::new(StateId::new(233), TextSelection::collapsed(5));
+    let text = State::new(String::from("hello"));
+    let selection = State::new(TextSelection::collapsed(5));
     let view = TextView::new(text, selection);
     let mut render_object = focused_render_object(&view);
     let base_rect = render_object.cursor_rect();
@@ -1372,8 +1366,8 @@ fn text_input_state_cursor_rect_tracks_preedit_anchor() {
 
 #[test]
 fn mouse_single_click_positions_caret_and_collapses_selection() {
-    let text = State::new(StateId::new(234), String::from("abcd"));
-    let selection = State::new(StateId::new(235), TextSelection::collapsed(4));
+    let text = State::new(String::from("abcd"));
+    let selection = State::new(TextSelection::collapsed(4));
     let view = TextView::new(text, selection.clone());
     let mut render_object = render_object_with_size(&view, 240.0, 120.0);
 
@@ -1396,8 +1390,8 @@ fn mouse_single_click_positions_caret_and_collapses_selection() {
 
 #[test]
 fn a_selection_can_start_in_the_empty_space_around_the_text() {
-    let text = State::new(StateId::new(236), String::from("abcd\nefgh"));
-    let selection = State::new(StateId::new(237), TextSelection::collapsed(4));
+    let text = State::new(String::from("abcd\nefgh"));
+    let selection = State::new(TextSelection::collapsed(4));
     let view = TextView::new(text, selection.clone()).line_numbers(true);
     let mut object = render_object_with_size(&view, 240.0, 120.0);
     let left = object.layout.text_origin_x;
@@ -1443,8 +1437,8 @@ fn a_selection_can_start_in_the_empty_space_around_the_text() {
 
 #[test]
 fn touch_tap_positions_caret_without_starting_mouse_selection() {
-    let text = State::new(StateId::new(434), String::from("abcd"));
-    let selection = State::new(StateId::new(435), TextSelection::collapsed(4));
+    let text = State::new(String::from("abcd"));
+    let selection = State::new(TextSelection::collapsed(4));
     let view = TextView::new(text, selection.clone());
     let mut render_object = render_object_with_size(&view, 240.0, 120.0);
 
@@ -1461,8 +1455,8 @@ fn touch_tap_positions_caret_without_starting_mouse_selection() {
 
 #[test]
 fn mouse_double_click_selects_word_under_cursor() {
-    let text = State::new(StateId::new(234), String::from("hello world"));
-    let selection = State::new(StateId::new(235), TextSelection::collapsed(0));
+    let text = State::new(String::from("hello world"));
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text, selection.clone());
     let mut render_object = render_object_with_size(&view, 240.0, 120.0);
 
@@ -1484,8 +1478,8 @@ fn mouse_double_click_selects_word_under_cursor() {
 
 #[test]
 fn mouse_triple_click_selects_full_line_without_newline() {
-    let text = State::new(StateId::new(236), String::from("one\ntwo\nthree"));
-    let selection = State::new(StateId::new(237), TextSelection::collapsed(0));
+    let text = State::new(String::from("one\ntwo\nthree"));
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text, selection.clone());
     let mut render_object = render_object_with_size(&view, 240.0, 120.0);
     let second_line_y = 8.0 + render_object.layout.line_height + 1.0;
@@ -1508,8 +1502,8 @@ fn mouse_triple_click_selects_full_line_without_newline() {
 
 #[test]
 fn mouse_drag_extends_selection_and_release_clears_dragging() {
-    let text = State::new(StateId::new(238), String::from("abcdef"));
-    let selection = State::new(StateId::new(239), TextSelection::collapsed(0));
+    let text = State::new(String::from("abcdef"));
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text, selection.clone());
     let mut render_object = render_object_with_size(&view, 240.0, 120.0);
 
@@ -1552,12 +1546,9 @@ fn mouse_drag_extends_selection_and_release_clears_dragging() {
 
 #[test]
 fn mouse_wheel_scrolls_vertically_and_clamps() {
-    let text = State::new(
-        StateId::new(240),
-        String::from("0\n1\n2\n3\n4\n5\n6\n7\n8\n9"),
-    );
-    let selection = State::new(StateId::new(241), TextSelection::collapsed(0));
-    let scroll = State::new(StateId::new(242), TextViewScroll::default());
+    let text = State::new(String::from("0\n1\n2\n3\n4\n5\n6\n7\n8\n9"));
+    let selection = State::new(TextSelection::collapsed(0));
+    let scroll = State::new(TextViewScroll::default());
     let view = TextView::new(text, selection).scroll_state(scroll.clone());
     let mut render_object = render_object_with_size(&view, 120.0, 40.0);
 
@@ -1582,12 +1573,9 @@ fn mouse_wheel_scrolls_vertically_and_clamps() {
 
 #[test]
 fn mouse_wheel_scrolls_horizontally_without_wrapping() {
-    let text = State::new(
-        StateId::new(243),
-        String::from("a very long line that should require horizontal scrolling"),
-    );
-    let selection = State::new(StateId::new(244), TextSelection::collapsed(0));
-    let scroll = State::new(StateId::new(245), TextViewScroll::default());
+    let text = State::new(String::from("a very long line that should require horizontal scrolling"));
+    let selection = State::new(TextSelection::collapsed(0));
+    let scroll = State::new(TextViewScroll::default());
     let view = TextView::new(text, selection)
         .scroll_state(scroll.clone())
         .wrap_mode(WrapMode::None);
@@ -1612,12 +1600,9 @@ fn mouse_wheel_scrolls_horizontally_without_wrapping() {
 
 #[test]
 fn down_arrow_scrolls_when_caret_reaches_clip_bottom() {
-    let text = State::new(
-        StateId::new(1242),
-        String::from("0\n1\n2\n3\n4\n5\n6\n7\n8\n9"),
-    );
-    let selection = State::new(StateId::new(1243), TextSelection::collapsed(0));
-    let scroll = State::new(StateId::new(1244), TextViewScroll::default());
+    let text = State::new(String::from("0\n1\n2\n3\n4\n5\n6\n7\n8\n9"));
+    let selection = State::new(TextSelection::collapsed(0));
+    let scroll = State::new(TextViewScroll::default());
     let view = TextView::new(text, selection).scroll_state(scroll.clone());
     let mut render_object = render_object_with_size(&view, 120.0, 56.0);
     render_object.set_focused(true);
@@ -1638,12 +1623,9 @@ fn down_arrow_scrolls_when_caret_reaches_clip_bottom() {
 
 #[test]
 fn end_key_scrolls_when_caret_reaches_clip_right_edge() {
-    let text = State::new(
-        StateId::new(1245),
-        String::from("a very long line that should require horizontal scrolling"),
-    );
-    let selection = State::new(StateId::new(1246), TextSelection::collapsed(0));
-    let scroll = State::new(StateId::new(1247), TextViewScroll::default());
+    let text = State::new(String::from("a very long line that should require horizontal scrolling"));
+    let selection = State::new(TextSelection::collapsed(0));
+    let scroll = State::new(TextViewScroll::default());
     let view = TextView::new(text, selection)
         .scroll_state(scroll.clone())
         .wrap_mode(WrapMode::None);
@@ -1664,11 +1646,8 @@ fn end_key_scrolls_when_caret_reaches_clip_right_edge() {
 
 #[test]
 fn update_without_scroll_state_preserves_internal_scroll() {
-    let text = State::new(
-        StateId::new(1240),
-        String::from("zero\none\ntwo\nthree\nfour\nfive\nsix"),
-    );
-    let selection = State::new(StateId::new(1241), TextSelection::collapsed(0));
+    let text = State::new(String::from("zero\none\ntwo\nthree\nfour\nfive\nsix"));
+    let selection = State::new(TextSelection::collapsed(0));
     let view = TextView::new(text.clone(), selection.clone());
     let mut render_object = render_object_with_size(&view, 120.0, 56.0);
     render_object.requested_scroll = render_object.layout.clamp_scroll(TextViewScroll {
@@ -1691,14 +1670,11 @@ fn update_without_scroll_state_preserves_internal_scroll() {
 
 #[test]
 fn clipboard_copy_paste_and_cut_callbacks_work() {
-    let text = State::new(StateId::new(246), String::from("hello world"));
-    let selection = State::new(
-        StateId::new(247),
-        TextSelection {
+    let text = State::new(String::from("hello world"));
+    let selection = State::new(TextSelection {
             anchor: TextPosition::new(0),
             caret: TextPosition::new(5),
-        },
-    );
+        });
     let copied = Arc::new(Mutex::new(String::new()));
     let copied_for_callback = copied.clone();
     let view = TextView::new(text.clone(), selection)
@@ -1736,14 +1712,11 @@ fn clipboard_copy_paste_and_cut_callbacks_work() {
 
 #[test]
 fn clipboard_shortcuts_without_callbacks_are_no_ops() {
-    let text = State::new(StateId::new(248), String::from("hello"));
-    let selection = State::new(
-        StateId::new(249),
-        TextSelection {
+    let text = State::new(String::from("hello"));
+    let selection = State::new(TextSelection {
             anchor: TextPosition::new(0),
             caret: TextPosition::new(5),
-        },
-    );
+        });
     let view = TextView::new(text.clone(), selection);
     let mut render_object = focused_render_object(&view);
 

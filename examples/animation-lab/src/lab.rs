@@ -34,8 +34,8 @@ pub(crate) struct AnimationLab {
 impl AnimationLab {
     pub(crate) fn new(smoke: bool) -> Self {
         let mut app = Self {
-            width: State::new(scarlet_ui::state::generate_state_id(), 1000.0),
-            selected: State::new(scarlet_ui::state::generate_state_id(), 0),
+            width: State::new(1000.0),
+            selected: State::new(0),
             code: std::array::from_fn(|_| CodeBrowser::default()),
             play: Playground::default(),
             basics: Basics::default(),

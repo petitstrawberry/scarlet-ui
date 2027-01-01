@@ -1,6 +1,6 @@
 //! Window-local context menu state shared by every backend.
 use crate::accessibility::AccessibilityPart;
-use crate::element::ElementRenderObject;
+use crate::element::RenderObject;
 use crate::environment::Values;
 use crate::event::{Event, FocusEvent, KeyCode, KeyEvent, MouseButton, MouseEvent};
 use crate::geometry::{Point, Rect, Size};
@@ -76,18 +76,6 @@ impl ContextMenuPopup {
             full.size.width + shadow.left + shadow.right,
             full.size.height + shadow.top + shadow.bottom,
         ))
-    }
-    #[allow(deprecated)]
-    pub fn composite(&mut self, buffer: &mut crate::buffer::Buffer) {
-        self.renderer
-            .layout(crate::element::LayoutConstraints::unconstrained());
-        let scope = self.environment.enter();
-        self.renderer.render();
-        drop(scope);
-        if let Some(source) = self.renderer.get_buffer() {
-            let (x, y) = (self.origin.x as i32, self.origin.y as i32);
-            buffer.composite(source, x, y, self.reveal.opacity());
-        }
     }
     fn actionable(&self, index: usize) -> bool {
         self.menu
@@ -385,39 +373,36 @@ mod integration_tests {
     use alloc::vec;
     #[test]
     fn popup_paints_above_scene_and_dismissal_repairs_pixels() {
-        for paint in [false, true] {
-            let mut pipeline = RenderingPipeline::new();
-            pipeline.set_paint_enabled(paint);
-            pipeline.set_root(
-                Rectangle::new()
-                    .fill(Color::BLUE)
-                    .frame(300.0, 180.0)
-                    .create_element(),
-            );
-            pipeline.layout_initial();
-            pipeline.resize(Size::new(300.0, 180.0));
-            let before = pipeline.render().expect("CPU frame").as_slice().to_vec();
-            pipeline.open_context_menu_at(
-                Menu::new(vec![MenuItemContent::new("Command")]),
-                Point::new(10.0, 10.0),
-            );
-            let opened = pipeline.render().expect("open frame").as_slice().to_vec();
-            assert!(opened != before, "popup should paint, paint={paint}");
-            pipeline.handle_event(&Event::Keyboard(KeyEvent::Pressed {
-                keycode: KeyCode::Escape,
-                modifiers: crate::event::KeyModifiers::default(),
-            }));
-            assert!(!pipeline.context_menu_is_open());
-            pipeline.advance_visual_animations(Duration::from_secs(1));
-            assert!(!pipeline.has_visual_animation());
-            let closed = pipeline.render().expect("closed frame").as_slice().to_vec();
-            let mismatch = closed.iter().zip(&before).position(|(a, b)| a != b);
-            assert_eq!(closed.len(), before.len());
-            assert!(
-                mismatch.is_none(),
-                "dismissal repairs popup pixels, paint={paint}, first mismatch={mismatch:?}"
-            );
-        }
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_root(
+            Rectangle::new()
+                .fill(Color::BLUE)
+                .frame(300.0, 180.0)
+                .create_element(),
+        );
+        pipeline.layout_initial();
+        pipeline.resize(Size::new(300.0, 180.0));
+        let before = pipeline.render().expect("CPU frame").as_slice().to_vec();
+        pipeline.open_context_menu_at(
+            Menu::new(vec![MenuItemContent::new("Command")]),
+            Point::new(10.0, 10.0),
+        );
+        let opened = pipeline.render().expect("open frame").as_slice().to_vec();
+        assert!(opened != before, "popup should paint");
+        pipeline.handle_event(&Event::Keyboard(KeyEvent::Pressed {
+            keycode: KeyCode::Escape,
+            modifiers: crate::event::KeyModifiers::default(),
+        }));
+        assert!(!pipeline.context_menu_is_open());
+        pipeline.advance_visual_animations(Duration::from_secs(1));
+        assert!(!pipeline.has_visual_animation());
+        let closed = pipeline.render().expect("closed frame").as_slice().to_vec();
+        let mismatch = closed.iter().zip(&before).position(|(a, b)| a != b);
+        assert_eq!(closed.len(), before.len());
+        assert!(
+            mismatch.is_none(),
+            "dismissal repairs popup pixels, first mismatch={mismatch:?}"
+        );
     }
 
     #[test]

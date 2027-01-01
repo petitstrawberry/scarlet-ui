@@ -25,10 +25,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 ///     volume: f32,
 /// }
 ///
-/// let settings = State::new(
-///     StateId::new(1),
-///     Settings { sound: true, volume: 0.5 },
-/// );
+/// let settings = State::new(Settings { sound: true, volume: 0.5 });
 /// let sound = settings.bind(|settings| &mut settings.sound);
 /// let controls = VStack::new((
 ///     Toggle::new(sound.clone()),
@@ -149,9 +146,9 @@ macro_rules! binding_methods {
             /// too, so it must not change anything, nor use any state.
             ///
             /// ```rust
-            /// use scarlet_ui_core::{State, StateId};
+            /// use scarlet_ui_core::State;
             ///
-            /// let point = State::new(StateId::new(1), (1, 2));
+            /// let point = State::new((1, 2));
             /// let y = point.bind(|point| &mut point.1);
             /// y.set(5);
             /// assert_eq!(point.get(), (1, 5));
@@ -166,9 +163,9 @@ macro_rules! binding_methods {
             /// Bind a value computed from this one, with a way to write it back.
             ///
             /// ```rust
-            /// use scarlet_ui_core::{State, StateId};
+            /// use scarlet_ui_core::State;
             ///
-            /// let celsius = State::new(StateId::new(1), 100.0_f32);
+            /// let celsius = State::new(100.0_f32);
             /// let fahrenheit = celsius.bind_map(
             ///     |celsius| celsius * 1.8 + 32.0,
             ///     |celsius, value| *celsius = (value - 32.0) / 1.8,
@@ -217,10 +214,10 @@ macro_rules! binding_methods {
             ///     done: bool,
             /// }
             ///
-            /// let tasks = State::new(
-            ///     StateId::new(1),
-            ///     vec![Task { id: 1, done: false }, Task { id: 2, done: true }],
-            /// );
+            /// let tasks = State::new(vec![
+            ///     Task { id: 1, done: false },
+            ///     Task { id: 2, done: true },
+            /// ]);
             /// let rows = tasks
             ///     .bind_items(|task| task.id)
             ///     .into_iter()

@@ -26,7 +26,7 @@ fn rounded_paths_include_all_eight_tangent_points() {
             (4., 50. - r),
             (4., 6. + r),
         ];
-        let path = path_rounded_rect(rect, radius);
+        let path = Path::rounded_rect(rect, radius).into_points();
         for (x, y) in tangents {
             assert!(
                 path.iter()
@@ -52,7 +52,7 @@ fn rounded_fill_is_symmetric_and_matches_circle_within_tessellation_error() {
             for use_path in [false, true] {
                 let mut ctx = PaintContext::new();
                 if use_path {
-                    ctx.fill_path(path_rounded_rect(rect, radius), Color::WHITE);
+                    ctx.fill_path(Path::rounded_rect(rect, radius), Color::WHITE);
                 } else {
                     ctx.fill_rounded_rect(rect, radius, Color::WHITE);
                 }
@@ -105,7 +105,7 @@ fn negative_radius_fill_matches_square_at_each_scale() {
         for use_path in [false, true] {
             let mut ctx = PaintContext::new();
             if use_path {
-                ctx.fill_path(path_rounded_rect(rect, -4.), Color::WHITE);
+                ctx.fill_path(Path::rounded_rect(rect, -4.), Color::WHITE);
             } else {
                 ctx.fill_rounded_rect(rect, -4., Color::WHITE);
             }

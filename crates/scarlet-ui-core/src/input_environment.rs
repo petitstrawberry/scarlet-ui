@@ -162,6 +162,7 @@ pub enum WindowingMode {
 /// newer snapshot supersedes an older one. Optional tablet and lid states keep
 /// "unknown" distinct from `false`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct InputEnvironment {
     /// Monotonic platform generation for this snapshot.
     pub generation: u64,
