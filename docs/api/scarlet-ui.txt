@@ -1493,6 +1493,7 @@ method scarlet_ui::PlatformBackend::create_remembered_window
 method scarlet_ui::PlatformBackend::initial_input_environment
 method scarlet_ui::PlatformBackend::run_event_loop
 method scarlet_ui::PlatformBackend::show_notification
+method scarlet_ui::PlatformBackend::waker
 method scarlet_ui::PlatformBackend::window_defaults
 method scarlet_ui::PlatformWindow::accessibility_active
 method scarlet_ui::PlatformWindow::apply_resize

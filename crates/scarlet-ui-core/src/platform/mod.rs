@@ -447,6 +447,16 @@ pub trait PlatformBackend {
     ) -> Result<bool> {
         Ok(false)
     }
+
+    /// Handle that ends the backend's wait from any thread, as a window's
+    /// [`waker`](PlatformWindow::waker) does. The runner waits on it while
+    /// it has no window, instead of going round every 16 ms. Anything that
+    /// changes what the runner does must then end the wait through it.
+    ///
+    /// Backends whose loop cannot be woken keep the default.
+    fn waker(&self) -> Option<crate::application::ApplicationWaker> {
+        None
+    }
 }
 
 /// Platform-independent window interface

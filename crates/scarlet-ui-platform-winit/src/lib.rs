@@ -287,6 +287,10 @@ impl PlatformBackend for WinitBackend {
         )?))
     }
 
+    fn waker(&self) -> Option<scarlet_ui_core::ApplicationWaker> {
+        (self.shared.is_driven.get()).then(|| self.shared.wake.waker())
+    }
+
     #[cfg(not(target_os = "macos"))]
     fn run_event_loop(
         &mut self,
@@ -1265,6 +1269,10 @@ impl PlatformBackend for WinitCallbackBackend<'_> {
             Some(key),
             Some(self.event_loop),
         )?))
+    }
+
+    fn waker(&self) -> Option<scarlet_ui_core::ApplicationWaker> {
+        (self.shared.is_driven.get()).then(|| self.shared.wake.waker())
     }
 }
 
