@@ -630,8 +630,8 @@ pub trait Element: Sealed {
     #[doc(hidden)]
     fn begin_layout(&mut self) {}
 
-    /// Whether this is a stack that has no child to give more width or height
-    /// to. A fixed frame around it then leaves it at the size of its content.
+    /// Whether this is text, or a stack that has no child to give more width or
+    /// height to. A fixed frame around it then leaves it at the size of its content.
     #[doc(hidden)]
     fn hugs_content(&self) -> (bool, bool) {
         (false, false)

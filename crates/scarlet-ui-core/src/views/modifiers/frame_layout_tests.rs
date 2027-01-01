@@ -315,3 +315,37 @@ fn a_stack_moves_when_it_starts_or_stops_to_fill_its_frame() {
         assert_eq!(stack.origin.x, x);
     }
 }
+
+#[test]
+fn a_fixed_frame_places_text_with_modifiers_around_it_like_text_alone() {
+    fn text_in(view: impl View) -> Rect {
+        let mut root = view.create_element();
+        root.layout(LayoutConstraints::loose(600.0, 400.0));
+        let texts = bounds::<TextRenderObject>(root.as_ref());
+        assert_eq!(texts.len(), 1);
+        texts[0]
+    }
+    let text = Text::new("Label");
+    let alone = text_in(text.clone().frame(200.0, 100.0));
+    assert!(alone.origin.x > 20.0 && alone.origin.y > 20.0);
+    assert_eq!(
+        text_in(text.clone().padding(8.0).frame(200.0, 100.0)),
+        alone
+    );
+    let tall = text_in(text.clone().padding(8.0).frame_height(100.0));
+    assert_eq!(tall.origin, Point::new(8.0, alone.origin.y));
+    let wide = text_in(text.clone().padding(8.0).frame_width(200.0));
+    assert_eq!(wide.origin, Point::new(alone.origin.x, 8.0));
+    let leading = text.clone().padding(8.0).frame(200.0, 100.0);
+    let leading = text_in(leading.content_alignment(Alignment::TopLeading));
+    assert_eq!(leading.origin, Point::new(8.0, 8.0));
+
+    // What is drawn around the text stays around it, as around a stack.
+    let tag = text.padding(8.0).background(Color::RED);
+    let mut root = tag.frame(200.0, 100.0).create_element();
+    root.layout(LayoutConstraints::loose(600.0, 400.0));
+    assert_eq!(bounds::<TextRenderObject>(root.as_ref())[0], alone);
+    let background = bounds::<BackgroundRenderObject>(root.as_ref())[0];
+    let around = Size::new(alone.size.width + 16.0, alone.size.height + 16.0);
+    assert_eq!(background.size, around);
+}
