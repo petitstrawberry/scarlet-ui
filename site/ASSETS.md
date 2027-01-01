@@ -53,6 +53,7 @@ there are two. No image service or picture generator was involved:
   this repository.
 - `orbit.webp` is the real sample, taken by its own `film` test at 1070 by 690 points
   and 2x, with step `4600 visit 6` and a shot at 9500. See `examples/orbit/README.md`.
+  The black outside of the window's round corners is made transparent.
 - `resonara-*` are captures of the running application on macOS with a demo song, from
   `docs/images/arrangement-*.png` of the Resonara repository at commit `a3acb767`,
   made smaller.

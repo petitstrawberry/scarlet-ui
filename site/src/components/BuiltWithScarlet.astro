@@ -33,7 +33,7 @@ const shown = showcase.filter((app) => app.id !== 'orbit').slice(0, 3);
   .built-with { margin-block-start: 3rem; }
   ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; margin: 1.5rem 0; padding: 0; list-style: none; }
   li a { display: flex; flex-direction: column; color: var(--sl-color-gray-2); text-decoration: none; }
-  img { width: 100%; height: auto; margin-block-end: .75rem; border: 1px solid var(--sl-color-gray-5); border-radius: .5rem; }
+  img { width: 100%; height: auto; margin-block-end: .75rem; filter: drop-shadow(0 0 1px rgb(0 0 0 / .35)); }
   :global([data-theme='light']) img.dark,
   :global([data-theme='dark']) img.light { display: none; }
   strong { color: var(--sl-color-white); }
