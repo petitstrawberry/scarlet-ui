@@ -13,6 +13,9 @@ use crate::view::{View, ViewKey};
 
 use super::id::ElementId;
 
+/// Implemented by the elements of this library.
+pub trait Sealed {}
+
 /// Stable content identity and its origin within a scrolling content element.
 #[derive(Clone, Debug)]
 pub struct ScrollAnchor {
@@ -235,7 +238,22 @@ impl LayoutConstraints {
 ///
 /// Elements are mutable and handle layout, rendering, and event handling.
 /// They are created by Views and managed by the ElementTree.
-pub trait Element {
+///
+/// Other crates call the methods, but cannot implement the trait: a type that
+/// hands on to another element would miss each method added later. Use a
+/// modifier, a [`ComponentElement`](super::ComponentElement) or a
+/// [`RenderObject`](super::RenderObject) instead.
+///
+/// ```compile_fail,E0277
+/// use scarlet_ui_core::element::Element;
+///
+/// struct Forwarding(Box<dyn Element>);
+///
+/// impl Element for Forwarding {
+///     // ...
+/// }
+/// ```
+pub trait Element: Sealed {
     /// Advance a registered visual property animation without rebuilding Views.
     fn advance_visual_animation(&mut self, _elapsed: core::time::Duration) -> bool {
         false

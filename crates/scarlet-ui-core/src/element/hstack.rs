@@ -48,6 +48,8 @@ impl HStackElement {
     }
 }
 
+impl crate::element::Sealed for HStackElement {}
+
 impl Element for HStackElement {
     fn id(&self) -> ElementId {
         self.id

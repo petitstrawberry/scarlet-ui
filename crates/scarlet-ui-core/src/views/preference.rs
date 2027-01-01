@@ -567,6 +567,8 @@ impl PreferenceReaderElement {
     }
 }
 
+impl crate::element::Sealed for PreferenceReaderElement {}
+
 impl Element for PreferenceReaderElement {
     fn id(&self) -> ElementId {
         self.id

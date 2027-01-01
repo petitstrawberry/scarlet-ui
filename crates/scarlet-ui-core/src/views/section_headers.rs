@@ -544,6 +544,8 @@ fn lay_out(header: &mut dyn Element, size: Size) {
     header.layout(LayoutConstraints::tight(size.width, size.height));
 }
 
+impl crate::element::Sealed for HeaderLayerElement {}
+
 impl Element for HeaderLayerElement {
     fn id(&self) -> ElementId {
         self.id

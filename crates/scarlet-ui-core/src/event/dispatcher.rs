@@ -3222,6 +3222,8 @@ mod tests {
         }
     }
 
+    impl crate::element::Sealed for WheelTestElement {}
+
     impl Element for WheelTestElement {
         fn id(&self) -> ElementId {
             self.id

@@ -205,6 +205,17 @@ With them went the path that put buffers of elements together:
 `WgpuRenderer::new` of `scarlet-ui-renderer-wgpu` takes no arguments. It presents
 finished pictures and draws no views.
 
+## `Element` is implemented by the library only
+
+Other crates can call the methods of `Element`, but not implement it. A type that
+handed its calls on to another element missed every method that was added later.
+Instead of an element of your own, use
+
+- a modifier or a component, to put something around a view;
+- `RenderElement::with_children` and a `RenderObject`, to place children and to
+  paint around them;
+- a `Layout`, if only the places of the children matter.
+
 ## Types that can grow
 
 Enums and structs that may gain variants or fields in 2.x are marked

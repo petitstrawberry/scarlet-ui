@@ -1815,6 +1815,8 @@ impl<A: Application + View> SceneWindowRootElement<A> {
     }
 }
 
+impl<A: Application + View> crate::element::Sealed for SceneWindowRootElement<A> {}
+
 impl<A: Application + View> Element for SceneWindowRootElement<A> {
     fn id(&self) -> ElementId {
         self.id

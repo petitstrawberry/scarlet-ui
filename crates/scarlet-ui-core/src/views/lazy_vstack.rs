@@ -699,6 +699,8 @@ impl LazyVStackElement {
     }
 }
 
+impl crate::element::Sealed for LazyVStackElement {}
+
 impl Element for LazyVStackElement {
     fn id(&self) -> ElementId {
         self.id

@@ -92,6 +92,8 @@ impl GeometryReaderElement {
     }
 }
 
+impl crate::element::Sealed for GeometryReaderElement {}
+
 impl Element for GeometryReaderElement {
     fn id(&self) -> ElementId {
         self.id

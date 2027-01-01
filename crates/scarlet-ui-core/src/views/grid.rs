@@ -794,6 +794,8 @@ impl<T: Clone + 'static> GridContentElement<T> {
     }
 }
 
+impl<T: Clone + 'static> crate::element::Sealed for GridContentElement<T> {}
+
 impl<T: Clone + 'static> Element for GridContentElement<T> {
     fn id(&self) -> ElementId {
         self.id

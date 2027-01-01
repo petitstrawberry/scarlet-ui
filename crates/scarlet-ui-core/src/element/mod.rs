@@ -15,6 +15,7 @@ mod space;
 mod tree;
 mod vstack;
 
+pub(crate) use element::Sealed;
 pub use component::ComponentElement;
 pub use dirty::DirtyFlags;
 pub use element::{

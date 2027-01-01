@@ -1674,6 +1674,8 @@ impl<C: View + Clone + WindowViewInfo> WindowRenderElement<C> {
     }
 }
 
+impl<C: View + Clone + WindowViewInfo> crate::element::Sealed for WindowRenderElement<C> {}
+
 impl<C: View + Clone + WindowViewInfo> Element for WindowRenderElement<C> {
     fn environment(&self) -> Option<&Values> {
         Some(&self.inner)

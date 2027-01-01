@@ -48,6 +48,8 @@ impl VStackElement {
     }
 }
 
+impl crate::element::Sealed for VStackElement {}
+
 impl Element for VStackElement {
     fn id(&self) -> ElementId {
         self.id

@@ -117,6 +117,8 @@ impl MenuBarElement {
     }
 }
 
+impl crate::element::Sealed for MenuBarElement {}
+
 impl Element for MenuBarElement {
     fn id(&self) -> ElementId {
         self.id

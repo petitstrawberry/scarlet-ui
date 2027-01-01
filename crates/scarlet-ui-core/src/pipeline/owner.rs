@@ -1337,6 +1337,8 @@ mod dense_update_tests {
             }
         }
     }
+    impl crate::element::Sealed for Probe {}
+
     impl Element for Probe {
         fn id(&self) -> ElementId {
             self.calls.borrow_mut().visits += 1;

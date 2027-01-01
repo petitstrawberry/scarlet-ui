@@ -1731,6 +1731,8 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
     }
 }
 
+impl<V: View + Clone, R: RenderObject> crate::element::Sealed for RenderElement<V, R> {}
+
 impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
     fn environment(&self) -> Option<&crate::environment::Values> {
         Some(&self.environment)
