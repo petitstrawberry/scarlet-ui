@@ -6,7 +6,7 @@ use scarlet_ui_core::{
     element::{RenderObject, LayoutConstraints},
     prelude::*,
     backend::CpuPaintRenderer, drawing::PaintContext,
-    views::{SliderRenderObject, ToggleRenderObject},
+    backend::objects::{SliderRenderObject, ToggleRenderObject},
 };
 use std::{
     fs,

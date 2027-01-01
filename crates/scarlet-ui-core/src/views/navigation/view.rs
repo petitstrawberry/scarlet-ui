@@ -36,6 +36,7 @@ const DEFAULT_MINIMUM_CONTENT_HEIGHT: f32 = 240.0;
 
 /// Visual treatment of navigation, retained across adaptive presentations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NavigationSidebarStyle {
     /// The original edge-to-edge rail and narrow selection indicator.
     Simple,
@@ -54,6 +55,7 @@ pub enum NavigationSidebarStyle {
 /// content size. Narrow portrait-like windows fall back to a bottom bar, while
 /// short landscape windows prefer a sidebar to preserve vertical content.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NavigationPresentation {
     /// Select a sidebar or bottom bar from the available layout size.
     #[default]

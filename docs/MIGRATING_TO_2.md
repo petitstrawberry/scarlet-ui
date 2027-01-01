@@ -228,6 +228,24 @@ such as axis choices, gesture phases and light and dark.
 is now made with `GlyphSource::new(advance, rasterize)`, and `GlyphCoverage`, whose
 fields are set on a `GlyphCoverage::default()`.
 
+Among them are `KeyCode`, `KeyEvent`, `SurfaceRole`, `NavigationPresentation`,
+`WindowPlacement` and other choices of a look or a behavior. `TextStyleSpan`,
+`TextDiagnosticSpan`, `TextInlayHint` and `FileDialogFilter` are made with `new`.
+
+## The objects behind the views
+
+The render objects of the built-in views, such as `ButtonRenderObject` and
+`TextRenderObject`, are in `backend::objects` and no longer in `views`. A test
+that looks for one imports it from there. `TextViewRenderObject` stays where it
+was. To make a control of your own, use a style, a `ValueControl` or a
+`RenderObject`, not one of these.
+
+Also in `backend` now: `PipelineOwner`, `StateRegistry`, `PipelineId`,
+`MountContext`, `DirtyFlags`, `DirtyPhase`, `ScrollAnchor`, `HitResult` and
+`TouchArena`. The functions `mark_element_*` and `generate_element_id` are
+private. A `State` or the result of `update` and `handle_event` tells what has
+to be drawn again.
+
 ## Paths are a type of their own
 
 `Path` is a struct and no longer another name for `Vec<Point>`. `fill_path`,

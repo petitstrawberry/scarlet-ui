@@ -149,9 +149,10 @@ pub(super) fn node(node: &AccessibilityNode, runs: Option<&TextRuns>, scale: f64
         out.set_level(properties.level);
     }
     match properties.live {
-        AccessibilityLive::Off => {}
         AccessibilityLive::Polite => out.set_live(Live::Polite),
         AccessibilityLive::Assertive => out.set_live(Live::Assertive),
+        // Off.
+        _ => {}
     }
     if let Some((index, count)) = properties.position {
         match role {
@@ -281,5 +282,5 @@ pub(super) fn action<'a>(
         }
         _ => return None,
     };
-    Some(AccessibilityActionRequest { target, action })
+    Some(AccessibilityActionRequest::new(target, action))
 }

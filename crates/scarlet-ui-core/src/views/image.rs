@@ -482,6 +482,7 @@ impl View for Image {
 
 /// How the image should fit within its frame
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
 pub enum ImageFit {
     /// Scale the image to fit within the frame while preserving aspect ratio
     Contain,

@@ -163,14 +163,14 @@ impl AccessibilityAction {
 
 /// An action and the node it is for.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct AccessibilityActionRequest {
     pub target: AccessibilityId,
     pub action: AccessibilityAction,
 }
 
 impl AccessibilityActionRequest {
-    /// For the crates of the platforms.
-    #[doc(hidden)]
+    /// For a platform backend.
     pub const fn new(target: AccessibilityId, action: AccessibilityAction) -> Self {
         Self { target, action }
     }
@@ -178,6 +178,7 @@ impl AccessibilityActionRequest {
 
 /// A number within bounds.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct AccessibilityRange {
     pub value: f32,
     pub min: f32,
@@ -200,6 +201,7 @@ impl AccessibilityRange {
 
 /// The scroll offset and its largest value on each axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct AccessibilityScroll {
     pub offset: Point,
     pub max: Point,
@@ -214,6 +216,7 @@ impl AccessibilityScroll {
 
 /// Text that can be read by character, and its selection.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct AccessibilityText {
     pub document: TextDocument,
     pub selection: TextSelection,
@@ -239,6 +242,7 @@ impl PartialEq for AccessibilityText {
 
 /// How changes to a node are announced without focus moving there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum AccessibilityLive {
     #[default]
     Off,
@@ -317,6 +321,7 @@ impl AccessibilityProperties {
 /// A node that an element draws itself instead of mounting a child for it,
 /// such as one tab of a tab bar.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct AccessibilityPart {
     /// Identity among the parts of the element. It must not be zero, which is
     /// the element itself, and must stay the same while the part exists.

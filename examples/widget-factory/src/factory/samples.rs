@@ -1174,10 +1174,7 @@ impl CodeSample {
                 (0, word)
             };
             if length > 0 {
-                spans.push(TextStyleSpan {
-                    range: first..first + length,
-                    color,
-                });
+                spans.push(TextStyleSpan::new(first..first + length, color));
             }
             start += line.len();
         }

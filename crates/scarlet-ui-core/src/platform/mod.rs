@@ -23,6 +23,7 @@ pub type DamageRect = (u32, u32, u32, u32);
 
 /// Platform-specific defaults applied while building top-level windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PlatformWindowDefaults {
     /// Whether ordinary custom-framed windows receive ScarletUI's standard shadow.
     pub standard_shadow: bool,
@@ -106,6 +107,7 @@ pub(crate) fn platform_standard_window_shadow() -> bool {
 /// should use this as an initial placement preference, not as ownership of
 /// global screen coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WindowPlacement {
     /// Let the window manager apply its normal placement policy.
     #[default]
@@ -118,6 +120,7 @@ pub enum WindowPlacement {
 
 /// Selects who owns the outer frame around a top-level window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WindowFrame {
     /// Use the current backend's preferred frame.
     #[default]
@@ -148,6 +151,7 @@ impl WindowFrame {
 
 /// Selects who owns the titlebar of a top-level window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WindowTitleBar {
     /// Use the current backend's preferred titlebar.
     #[default]
@@ -185,6 +189,7 @@ impl WindowTitleBar {
 
 /// Independent frame and titlebar ownership for a top-level window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct WindowDecoration {
     pub frame: WindowFrame,
     pub title_bar: WindowTitleBar,
@@ -347,6 +352,7 @@ impl WindowCreateRequest {
 /// Surface-local material and input region in logical pixels. A backdrop
 /// samples the already composed scene, before this window's sharp content.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SurfaceRegion {
     pub rect: Rect,
     pub corner_radius: f32,

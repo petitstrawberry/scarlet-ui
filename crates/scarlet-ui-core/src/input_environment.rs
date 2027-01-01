@@ -140,6 +140,7 @@ std::thread_local! {
 
 /// The interface density selected solely from the current tablet posture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum InteractionMode {
     /// Compact controls used while the device is not in tablet mode.
     Pointer,
@@ -149,6 +150,7 @@ pub enum InteractionMode {
 
 /// System-wide window-management presentation selected by SWS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WindowingMode {
     /// Conventional independently positioned and sized windows.
     Freeform,

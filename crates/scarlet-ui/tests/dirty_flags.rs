@@ -1,6 +1,6 @@
 //! Test DirtyFlags implementation
 
-use scarlet_ui::DirtyFlags;
+use scarlet_ui::backend::DirtyFlags;
 
 #[test]
 fn test_dirty_flags_empty() {

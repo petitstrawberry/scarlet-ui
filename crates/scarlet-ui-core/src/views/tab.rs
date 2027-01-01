@@ -45,6 +45,7 @@ const LENS_RISE: f32 = 4.0;
 /// tab bar, while regular and expanded windows keep tabs at the top. Explicit
 /// placements always win over adaptive layout.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TabBarPlacement {
     /// Resolve the placement from the current window size.
     #[default]
@@ -57,6 +58,7 @@ pub enum TabBarPlacement {
 
 /// Concrete tab-bar edge after resolving a [`TabBarPlacement`] policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TabBarPosition {
     /// The tab bar occupies the top edge of the view.
     Top,

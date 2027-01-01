@@ -71,8 +71,7 @@ pub struct AccessibilityNode {
 }
 
 impl AccessibilityNode {
-    /// For the crates of the platforms.
-    #[doc(hidden)]
+    /// For a platform backend.
     pub const fn new(
         id: AccessibilityId,
         bounds: Rect,
@@ -91,6 +90,7 @@ impl AccessibilityNode {
 /// The nodes of a window at one moment. The first node is the window, and
 /// every node comes before its children.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct AccessibilityTree {
     pub nodes: Vec<AccessibilityNode>,
     /// The node with keyboard focus, or the window.
@@ -98,8 +98,7 @@ pub struct AccessibilityTree {
 }
 
 impl AccessibilityTree {
-    /// For the crates of the platforms.
-    #[doc(hidden)]
+    /// For a platform backend.
     pub const fn new(nodes: Vec<AccessibilityNode>, focus: AccessibilityId) -> Self {
         Self { nodes, focus }
     }

@@ -1872,11 +1872,10 @@ impl WinitPlatformWindow {
         validate_window_decoration(request.decoration)?;
         let placement = request.placement;
         let requested_position = match request.placement {
-            scarlet_ui_core::platform::WindowPlacement::Default
-            | scarlet_ui_core::platform::WindowPlacement::Centered => None,
             scarlet_ui_core::platform::WindowPlacement::At { x, y } => {
                 Some(Position::Logical(LogicalPosition::new(x as f64, y as f64)))
             }
+            _ => None,
         };
         let mut attributes = window_attributes(&request)?;
         if let Some(position) = requested_position {

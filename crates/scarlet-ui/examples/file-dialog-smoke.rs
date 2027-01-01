@@ -59,10 +59,7 @@ impl Probe {
             }
             .into(),
         );
-        options.filters = vec![FileDialogFilter {
-            name: "WAV".into(),
-            extensions: vec!["wav".into()],
-        }];
+        options.filters = vec![FileDialogFilter::new("WAV", ["wav"])];
         println!("opening stage {}: {mode:?}", m.stage);
         let receipt = options.show(m.owner.unwrap());
         let probe = self.clone();

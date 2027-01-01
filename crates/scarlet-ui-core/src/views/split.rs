@@ -38,6 +38,7 @@ pub enum SplitAxis {
 /// [`SplitAxisPolicy::AdaptiveStack`] when a horizontal split should become a
 /// vertical stack for a narrow available width.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SplitAxisPolicy {
     /// Always use the configured [`SplitAxis`].
     #[default]

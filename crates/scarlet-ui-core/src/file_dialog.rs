@@ -62,6 +62,7 @@ pub enum FileDialogMode {
 /// Literal extensions without dots or wildcards (e.g. `wav`, `json`).
 /// Multiple filters are a union; labels are hints, not filesystem validation.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct FileDialogFilter {
     pub name: String,
     pub extensions: Vec<String>,
@@ -87,6 +88,7 @@ impl FileDialogFilter {
 }
 /// Whether the provider must apply the extension filters to its chooser UI.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FileDialogFilterPolicy {
     /// Return Unsupported when the chooser cannot apply the requested filters.
     #[default]

@@ -17,12 +17,19 @@ mod vstack;
 
 pub(crate) use element::Sealed;
 pub use component::ComponentElement;
-pub use dirty::DirtyFlags;
+/// For `backend`.
+pub(crate) mod parts {
+    pub use super::{dirty::DirtyFlags, element::ScrollAnchor};
+}
+pub(crate) use parts::*;
 pub use element::{
-    Element, LayoutConstraints, ScrollAnchor, TextInputElementState, UpdateResult, WindowSizeLimits,
+    Element, LayoutConstraints, TextInputElementState, UpdateResult, WindowSizeLimits,
 };
 pub(crate) use focus::{focused_descendant_path, restore_focus_at_path};
-pub use hstack::HStackElement;
+/// What stacks are in the tree, for `backend::objects`.
+pub(crate) mod objects {
+    pub use super::{hstack::HStackElement, vstack::VStackElement};
+}
 pub use id::ElementId;
 pub(crate) use layout_state::LayoutState;
 use offers::Offers;
@@ -32,8 +39,6 @@ pub use render::{RenderElement, RenderObject, ScrollOffsetUpdate};
 pub(crate) use space::{Space, children_at, is_hit, point_for_children, subtree_transform};
 pub(crate) use tree::invalidate_layouts_below;
 pub(crate) use tree::ElementTree;
-pub use tree::generate_element_id;
-pub use vstack::VStackElement;
 
 // What an element remembers about the structure below it. While its last layout
 // is valid, only this revision and that layout count.

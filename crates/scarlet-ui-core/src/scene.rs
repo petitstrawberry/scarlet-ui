@@ -59,12 +59,14 @@ impl WindowId {
 pub struct WindowContext {
     pub window_id: WindowId,
     pub scene_key: SceneWindowKey,
+    #[doc(hidden)]
     pub pipeline_id: crate::pipeline::PipelineId,
     pub platform_window_id: u64,
     pub is_primary: bool,
 }
 
 /// One top-level window declaration produced by a Scene.
+#[non_exhaustive]
 pub struct WindowDeclaration {
     pub key: SceneWindowKey,
     pub view: Box<dyn View>,

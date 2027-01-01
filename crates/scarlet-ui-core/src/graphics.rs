@@ -1160,6 +1160,7 @@ pub fn measure_text_sized_with_font_stack(
 /// Floating-point font metrics in logical pixels, relative to the baseline.
 /// Ascent and descent are positive distances; leading is extra inter-line space.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct FontMetrics {
     pub ascent: f32,
     pub descent: f32,

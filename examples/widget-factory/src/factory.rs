@@ -156,19 +156,16 @@ fn text_decorations(text: &str) -> (Vec<TextStyleSpan>, Vec<TextDiagnosticSpan>)
     for line in text.split_inclusive('\n') {
         let content = line.trim_end_matches(['\r', '\n']);
         if content.starts_with("# ") {
-            headings.push(TextStyleSpan {
-                range: offset..offset + content.len(),
-                color: heading,
-            });
+            headings.push(TextStyleSpan::new(
+                offset..offset + content.len(),
+                heading,
+            ));
         }
         offset += line.len();
     }
     let diagnostics = text
         .match_indices("TODO")
-        .map(|(start, word)| TextDiagnosticSpan {
-            range: start..start + word.len(),
-            color: todo,
-        })
+        .map(|(start, word)| TextDiagnosticSpan::new(start..start + word.len(), todo))
         .collect();
     (headings, diagnostics)
 }
@@ -3214,7 +3211,7 @@ mod tests {
     use super::*;
     use scarlet_ui::backend::RecordedPaint;
     use scarlet_ui::event::Phase;
-    use scarlet_ui::views::SplitViewRenderObject;
+    use scarlet_ui::backend::objects::SplitViewRenderObject;
 
     /// Whether this arranges a page, and not only has one inside.
     fn is_page(element: &dyn Element) -> bool {
@@ -3285,10 +3282,10 @@ mod tests {
             for row in rows {
                 let mut root = row.create_element();
                 root.layout(LayoutConstraints::loose(width, 100.0));
-                let label = find::<scarlet_ui::views::TextRenderObject>(root.as_ref(), Point::ZERO)
+                let label = find::<scarlet_ui::backend::objects::TextRenderObject>(root.as_ref(), Point::ZERO)
                     .unwrap();
                 let slider =
-                    find::<scarlet_ui::views::SliderRenderObject>(root.as_ref(), Point::ZERO)
+                    find::<scarlet_ui::backend::objects::SliderRenderObject>(root.as_ref(), Point::ZERO)
                         .unwrap();
                 assert_eq!(label.origin.x, 0.0);
                 assert_eq!(
@@ -3468,7 +3465,7 @@ mod tests {
     #[test]
     fn navigation_headers_fit_safe_areas_and_stay_fixed_while_pages_scroll() {
         let _navigation = NAVIGATION_TEST_LOCK.lock().unwrap();
-        use scarlet_ui::views::{HeaderBarRenderObject, navigation::NavigationViewRenderObject};
+        use scarlet_ui::backend::objects::{HeaderBarRenderObject, NavigationViewRenderObject};
         fn find<T: 'static>(element: &dyn Element) -> Option<&dyn Element> {
             if element
                 .render_object()
@@ -3592,7 +3589,7 @@ mod tests {
                 }
                 if render
                     .as_any()
-                    .is::<scarlet_ui::views::TabViewRenderObject>()
+                    .is::<scarlet_ui::backend::objects::TabViewRenderObject>()
                 {
                     *tabs += 1;
                     let mut ctx = PaintContext::new();
@@ -3644,7 +3641,7 @@ mod tests {
                 origin.y + element.position().y,
             );
             if let Some(render) = element.render_object()
-                && render.as_any().is::<scarlet_ui::views::TextRenderObject>()
+                && render.as_any().is::<scarlet_ui::backend::objects::TextRenderObject>()
             {
                 let mut paint = PaintContext::new();
                 render.paint(&mut paint, origin);
@@ -3702,7 +3699,7 @@ mod tests {
                 origin.y + element.position().y,
             );
             if let Some(render) = element.render_object()
-                && render.as_any().is::<scarlet_ui::views::TextRenderObject>()
+                && render.as_any().is::<scarlet_ui::backend::objects::TextRenderObject>()
             {
                 let mut paint = PaintContext::new();
                 render.paint(&mut paint, origin);
@@ -3770,7 +3767,7 @@ mod tests {
                         *extent
                     );
                 }
-                if render.as_any().is::<scarlet_ui::views::TextRenderObject>() {
+                if render.as_any().is::<scarlet_ui::backend::objects::TextRenderObject>() {
                     let mut paint = PaintContext::new();
                     render.paint(&mut paint, origin);
                     for command in paint.commands() {
@@ -4020,8 +4017,8 @@ mod tests {
             p.resize(Size::new(width, 300.));
             p.render_with_damage();
             let paper = rects::<scarlet_ui::SgfxCanvasRenderObject>(&p)[0];
-            let buttons = rects::<scarlet_ui::views::ButtonRenderObject>(&p);
-            let slider = rects::<scarlet_ui::views::SliderRenderObject>(&p)[0];
+            let buttons = rects::<scarlet_ui::backend::objects::ButtonRenderObject>(&p);
+            let slider = rects::<scarlet_ui::backend::objects::SliderRenderObject>(&p)[0];
             eprintln!(
                 "sketch width={width}: paper={paper:?}, buttons={buttons:?}, slider={slider:?}"
             );
@@ -4036,10 +4033,10 @@ mod tests {
             }
             assert_eq!(app.strokes.get(), initial);
         }
-        let buttons = rects::<scarlet_ui::views::ButtonRenderObject>(&p);
+        let buttons = rects::<scarlet_ui::backend::objects::ButtonRenderObject>(&p);
         click(&mut p, buttons[4]);
         assert_eq!(app.color.get(), 2);
-        let slider = rects::<scarlet_ui::views::SliderRenderObject>(&p)[0];
+        let slider = rects::<scarlet_ui::backend::objects::SliderRenderObject>(&p)[0];
         let x = slider.origin.x + slider.size.width * 0.85;
         let y = slider.origin.y + slider.size.height / 2.;
         event(
@@ -4131,10 +4128,10 @@ mod tests {
             },
         );
         assert_eq!(app.strokes.get(), canceled);
-        let undo = rects::<scarlet_ui::views::ButtonRenderObject>(&p)[0];
+        let undo = rects::<scarlet_ui::backend::objects::ButtonRenderObject>(&p)[0];
         click(&mut p, undo);
         assert_eq!(app.strokes.get(), drawn);
-        let clear = rects::<scarlet_ui::views::ButtonRenderObject>(&p)[1];
+        let clear = rects::<scarlet_ui::backend::objects::ButtonRenderObject>(&p)[1];
         click(&mut p, clear);
         assert!(app.strokes.get().is_empty());
         assert_eq!(app.frame.get().draw_count(), 0);
@@ -4487,7 +4484,7 @@ mod tests {
             if let Some(render) = element.render_object()
                 && render
                     .as_any()
-                    .is::<scarlet_ui::views::ButtonRenderObject>()
+                    .is::<scarlet_ui::backend::objects::ButtonRenderObject>()
             {
                 let mut paint = PaintContext::new();
                 render.paint(&mut paint, Point::ZERO);
@@ -4941,7 +4938,7 @@ mod tests {
                             .render_object()
                             .is_some_and(|r| r
                                 .as_any()
-                                .is::<scarlet_ui::views::SliderRenderObject>())),
+                                .is::<scarlet_ui::backend::objects::SliderRenderObject>())),
                         "slider notifications must not repaint an unchanged editor or select"
                     );
                     let editor =

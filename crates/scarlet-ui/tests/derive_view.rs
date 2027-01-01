@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use scarlet_ui::element::{Element, LayoutConstraints};
 use scarlet_ui::event::{Event, MouseButton, MouseEvent, Phase};
-use scarlet_ui::views::SliderRenderObject;
+use scarlet_ui::backend::objects::SliderRenderObject;
 use scarlet_ui::{
     Application, ComponentElement, FocusState, Scene, SceneBuilder, Slider, State, Text, TextField,
     View, ViewExt, Window, WindowGroup,

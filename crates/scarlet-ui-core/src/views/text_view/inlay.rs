@@ -5,6 +5,7 @@ use alloc::{string::String, sync::Arc, vec, vec::Vec};
 
 /// Non-editable text inserted before the source character at `byte`.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TextInlayHint {
     /// UTF-8 boundary in the original document (EOF is allowed).
     pub byte: usize,

@@ -6,6 +6,7 @@ use crate::os::Mutex;
 use crate::scene::SceneWindowKey;
 
 /// Scene-level command emitted by user callbacks and consumed by the runner.
+#[non_exhaustive]
 pub enum ApplicationCommand {
     /// Open a declared scene window only if no instance of its key is open.
     OpenWindow(SceneWindowKey),

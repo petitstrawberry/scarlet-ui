@@ -10,6 +10,7 @@ use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 /// Where [`Text`](super::Text) shortens a line that does not fit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Truncation {
     /// `…ong name.rs`: keeps the end.
     Head,

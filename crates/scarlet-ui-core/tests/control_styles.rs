@@ -7,7 +7,7 @@ use scarlet_ui_core::{
     pipeline::RenderingPipeline,
     prelude::*,
     backend::PaintCommand, pipeline::PresentedFrame,
-    views::{ButtonRenderObject, ToggleRenderObject},
+    backend::objects::{ButtonRenderObject, ToggleRenderObject},
 };
 use std::cell::{Cell, RefCell};
 use std::fmt::Write;

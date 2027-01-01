@@ -47,6 +47,7 @@ pub mod clipboard;
 mod clock;
 pub mod color;
 pub mod command;
+#[doc(hidden)]
 pub mod debug;
 pub mod drawing;
 pub mod element;
@@ -123,8 +124,7 @@ pub use color::{
 };
 pub use command::{dismiss_window, open_new_window, open_url, open_window, request_attention};
 pub use element::{
-    ComponentElement, DirtyFlags, Element, ElementId, LayoutConstraints,
-    RenderElement, RenderObject,
+    ComponentElement, Element, ElementId, LayoutConstraints, RenderElement, RenderObject,
 };
 pub use environment::{EnvironmentKey, EnvironmentView, IsEnabled};
 pub use error::{Error, RenderFailure, RenderFailureKind, Result};
@@ -154,10 +154,7 @@ pub use input_environment::{
 };
 pub use menu_model::{MenuBarModel, MenuEntry, MenuItemModel};
 pub use notification::{Notification, NotificationError, NotificationHandle, NotificationResult};
-pub use pipeline::{
-    DirtyPhase, MountContext, PipelineId, PipelineOwner, PresentedFrame, RenderingPipeline,
-    StateRegistry,
-};
+pub use pipeline::{PresentedFrame, RenderingPipeline};
 pub use platform::{
     CompositorBackendKind, PlatformBackend, PlatformWindow, PlatformWindowDefaults,
     RendererBackendKind, WindowCreateRequest, WindowDecoration,
@@ -240,9 +237,7 @@ pub mod prelude {
     pub use crate::command::{
         dismiss_window, open_new_window, open_url, open_window, request_attention,
     };
-    pub use crate::element::{
-        DirtyFlags, Element, ElementId, LayoutConstraints, RenderObject,
-    };
+    pub use crate::element::{Element, ElementId, LayoutConstraints, RenderObject};
     pub use crate::environment::{EnvironmentKey, IsEnabled};
     pub use crate::error::{Error, Result};
     pub use crate::event::{

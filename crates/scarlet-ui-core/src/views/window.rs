@@ -190,6 +190,7 @@ impl WindowInfo {
 
 /// Policy for a top-level ScarletUI window shadow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WindowShadow {
     /// Follow the selected platform backend's normal-window policy.
     #[default]

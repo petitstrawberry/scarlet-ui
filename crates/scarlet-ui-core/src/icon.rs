@@ -14,6 +14,7 @@ const DEFAULT_STROKE_WIDTH_MILLI: u16 = 1_500;
 
 /// Semantic stroke weights for outline icons.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum IconWeight {
     /// Light 1.0-unit strokes.
     Thin,
@@ -41,6 +42,7 @@ impl IconWeight {
 
 /// Vector treatment selected for an icon.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum IconFill {
     /// Draw the icon as stroked paths.
     #[default]
@@ -51,6 +53,7 @@ pub enum IconFill {
 
 /// Standard logical sizes for Scarlet UI icons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum IconSize {
     /// Compact controls and dense rows, 16 logical pixels.
     Small,

@@ -18,6 +18,7 @@ pub use transition::{Edge, Transition};
 
 /// Animation policy carried from a state mutation into its deferred rebuild.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Transaction {
     /// Animation requested by this scope, before applying the disable policy.
     pub animation: Option<Animation>,

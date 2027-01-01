@@ -21,10 +21,6 @@ assoc-const scarlet_ui::Color::RED
 assoc-const scarlet_ui::Color::TRANSPARENT
 assoc-const scarlet_ui::Color::WHITE
 assoc-const scarlet_ui::Color::YELLOW
-assoc-const scarlet_ui::DirtyFlags::BUILD
-assoc-const scarlet_ui::DirtyFlags::CHILDREN
-assoc-const scarlet_ui::DirtyFlags::LAYOUT
-assoc-const scarlet_ui::DirtyFlags::PAINT
 assoc-const scarlet_ui::EdgeInsets::ZERO
 assoc-const scarlet_ui::Offset::ZERO
 assoc-const scarlet_ui::Point::ZERO
@@ -71,7 +67,6 @@ enum scarlet_ui::ChromeStyle
 enum scarlet_ui::ColorScheme
 enum scarlet_ui::CompositorBackendKind
 enum scarlet_ui::ContentMode
-enum scarlet_ui::DirtyPhase
 enum scarlet_ui::DividerOrientation
 enum scarlet_ui::Edge
 enum scarlet_ui::EditPhase
@@ -516,7 +511,6 @@ field scarlet_ui::VectorTriangle.color
 field scarlet_ui::ViewKey::Named.0
 field scarlet_ui::ViewKey::Value.0
 field scarlet_ui::WindowContext.is_primary
-field scarlet_ui::WindowContext.pipeline_id
 field scarlet_ui::WindowContext.platform_window_id
 field scarlet_ui::WindowContext.scene_key
 field scarlet_ui::WindowContext.window_id
@@ -564,8 +558,6 @@ field scarlet_ui::clipboard::TextEditState.selection
 field scarlet_ui::command::ApplicationCommand::DismissWindow.0
 field scarlet_ui::command::ApplicationCommand::OpenNewWindow.0
 field scarlet_ui::command::ApplicationCommand::OpenWindow.0
-field scarlet_ui::element::ScrollAnchor.key
-field scarlet_ui::element::ScrollAnchor.position
 field scarlet_ui::element::TextInputElementState.anchor_byte
 field scarlet_ui::element::TextInputElementState.automatic_software_keyboard
 field scarlet_ui::element::TextInputElementState.cursor_byte
@@ -576,8 +568,6 @@ field scarlet_ui::element::TextInputElementState.surrounding_text
 field scarlet_ui::element::WindowSizeLimits.max
 field scarlet_ui::element::WindowSizeLimits.min
 field scarlet_ui::element::WindowSizeLimits.resizable
-field scarlet_ui::event::HitResult.path
-field scarlet_ui::event::HitResult.target
 field scarlet_ui::event::KeyModifiers.alt
 field scarlet_ui::event::KeyModifiers.control
 field scarlet_ui::event::KeyModifiers.shift
@@ -721,16 +711,7 @@ fn scarlet_ui::command::open_url
 fn scarlet_ui::command::open_window
 fn scarlet_ui::command::request_attention
 fn scarlet_ui::current_input_environment
-fn scarlet_ui::debug::frame_log_enabled
-fn scarlet_ui::debug::is_enabled
-fn scarlet_ui::debug::repaint_boundary_log_enabled
-fn scarlet_ui::debug::retained_paint_enabled
-fn scarlet_ui::debug::set_enabled
-fn scarlet_ui::debug::set_repaint_boundary_log_enabled
-fn scarlet_ui::debug::set_wheel_log_enabled
-fn scarlet_ui::debug::wheel_log_enabled
 fn scarlet_ui::default_font_stack
-fn scarlet_ui::element::generate_element_id
 fn scarlet_ui::every
 fn scarlet_ui::generate_state_id
 fn scarlet_ui::glass::glass_lens
@@ -753,12 +734,6 @@ fn scarlet_ui::graphics::set_glyph_source
 fn scarlet_ui::menu_model::invoke_menu_callback
 fn scarlet_ui::menu_model::register_menu_callbacks
 fn scarlet_ui::menu_model::unregister_menu_callbacks
-fn scarlet_ui::pipeline::mark_element_children_changed
-fn scarlet_ui::pipeline::mark_element_dirty
-fn scarlet_ui::pipeline::mark_element_needs_composite
-fn scarlet_ui::pipeline::mark_element_needs_layout
-fn scarlet_ui::pipeline::mark_element_needs_paint
-fn scarlet_ui::pipeline::mark_element_needs_self_paint
 fn scarlet_ui::prelude::run_on_ui_thread
 fn scarlet_ui::prelude::text_grid_cell_width
 fn scarlet_ui::preview::preview_session_from_view
@@ -776,6 +751,7 @@ macro scarlet_ui::scenes
 macro scarlet_ui::vstack
 macro scarlet_ui::zstack
 method scarlet_ui::AccessibilityAction::required
+method scarlet_ui::AccessibilityActionRequest::new
 method scarlet_ui::AccessibilityActions::contains
 method scarlet_ui::AccessibilityActions::is_empty
 method scarlet_ui::AccessibilityActions::union
@@ -787,6 +763,7 @@ method scarlet_ui::AccessibilityProperties::label
 method scarlet_ui::AccessibilityProperties::new
 method scarlet_ui::AccessibilityProperties::selected
 method scarlet_ui::AccessibilityProperties::value
+method scarlet_ui::AccessibilityTree::new
 method scarlet_ui::AccessibilityTree::node
 method scarlet_ui::AccessibilityView::accessibility_action
 method scarlet_ui::AccessibilityView::accessibility_adjustable
@@ -1121,28 +1098,6 @@ method scarlet_ui::DateTimePicker::on_change
 method scarlet_ui::DateTimePicker::range
 method scarlet_ui::DateTimePicker::seconds
 method scarlet_ui::DateTimePicker::today
-method scarlet_ui::DirtyFlags::all
-method scarlet_ui::DirtyFlags::bits
-method scarlet_ui::DirtyFlags::complement
-method scarlet_ui::DirtyFlags::contains
-method scarlet_ui::DirtyFlags::difference
-method scarlet_ui::DirtyFlags::empty
-method scarlet_ui::DirtyFlags::from_bits
-method scarlet_ui::DirtyFlags::from_bits_retain
-method scarlet_ui::DirtyFlags::from_bits_truncate
-method scarlet_ui::DirtyFlags::from_name
-method scarlet_ui::DirtyFlags::insert
-method scarlet_ui::DirtyFlags::intersection
-method scarlet_ui::DirtyFlags::intersects
-method scarlet_ui::DirtyFlags::is_all
-method scarlet_ui::DirtyFlags::is_empty
-method scarlet_ui::DirtyFlags::iter
-method scarlet_ui::DirtyFlags::iter_names
-method scarlet_ui::DirtyFlags::remove
-method scarlet_ui::DirtyFlags::set
-method scarlet_ui::DirtyFlags::symmetric_difference
-method scarlet_ui::DirtyFlags::toggle
-method scarlet_ui::DirtyFlags::union
 method scarlet_ui::DisclosureGroup::new
 method scarlet_ui::Divider::color
 method scarlet_ui::Divider::get_color
@@ -1193,65 +1148,19 @@ method scarlet_ui::EditDelta::deleted_text
 method scarlet_ui::EditDelta::is_deletion
 method scarlet_ui::EditDelta::is_insertion
 method scarlet_ui::EditDelta::is_replacement
-method scarlet_ui::Element::accepts_keyboard_focus
 method scarlet_ui::Element::accessibility
-method scarlet_ui::Element::advance_pointer_drag
-method scarlet_ui::Element::advance_visual_animation
-method scarlet_ui::Element::apply_text_edit
-method scarlet_ui::Element::avoid_input_occlusion
-method scarlet_ui::Element::begin_insertion
-method scarlet_ui::Element::begin_removal
 method scarlet_ui::Element::bounds
-method scarlet_ui::Element::cancel_removal
 method scarlet_ui::Element::fill_height
 method scarlet_ui::Element::fill_width
-method scarlet_ui::Element::finish_visual_animation
 method scarlet_ui::Element::flex_factor
-method scarlet_ui::Element::get_window_info
-method scarlet_ui::Element::get_window_size_limits
-method scarlet_ui::Element::handle_event
-method scarlet_ui::Element::has_layout_position
-method scarlet_ui::Element::has_scroll_dependencies
 method scarlet_ui::Element::hit_test
-method scarlet_ui::Element::holds_select
-method scarlet_ui::Element::invoke_press_repeat
-method scarlet_ui::Element::is_leaving
-method scarlet_ui::Element::last_layout_constraints
-method scarlet_ui::Element::modal_layers_mut
-method scarlet_ui::Element::modal_start
-method scarlet_ui::Element::mount
-method scarlet_ui::Element::move_focus_within
-method scarlet_ui::Element::occupies_layout
-method scarlet_ui::Element::perform_accessibility_action
-method scarlet_ui::Element::pointer_drag_needs_animation
 method scarlet_ui::Element::position
-method scarlet_ui::Element::presentation_affects_subtree_bounds
-method scarlet_ui::Element::press_repeat_timing
-method scarlet_ui::Element::release_removed_children
-method scarlet_ui::Element::remembered_frame
-method scarlet_ui::Element::removal_finished
 method scarlet_ui::Element::render_object
 method scarlet_ui::Element::render_object_mut
-method scarlet_ui::Element::resolve_scroll_anchor
-method scarlet_ui::Element::retains_virtual_items
-method scarlet_ui::Element::reveal_text_input
-method scarlet_ui::Element::scroll_anchor
-method scarlet_ui::Element::set_last_layout_constraints
-method scarlet_ui::Element::set_modal_views
 method scarlet_ui::Element::set_position
 method scarlet_ui::Element::set_safe_area_insets
-method scarlet_ui::Element::set_viewport_hint
-method scarlet_ui::Element::show_focus_ring
-method scarlet_ui::Element::take_window_action
-method scarlet_ui::Element::takes_viewport_hint
-method scarlet_ui::Element::text_edit_state
-method scarlet_ui::Element::text_input_state
-method scarlet_ui::Element::text_is_read_only
 method scarlet_ui::Element::type_name
-method scarlet_ui::Element::type_name_debug
-method scarlet_ui::Element::unmount
 method scarlet_ui::Element::view_key
-method scarlet_ui::Element::wants_keyboard_focus
 method scarlet_ui::ElementId::generate
 method scarlet_ui::ElementId::get
 method scarlet_ui::ElementId::new
@@ -1494,8 +1403,6 @@ method scarlet_ui::MenuItemModel::shortcut
 method scarlet_ui::MenuItemModel::shortcut_value
 method scarlet_ui::MenuItemModel::title
 method scarlet_ui::MenuItemModel::to_menu_content
-method scarlet_ui::MountContext::new
-method scarlet_ui::MountContext::pipeline_id
 method scarlet_ui::NavigationHeader::automatic_height
 method scarlet_ui::NavigationHeader::height
 method scarlet_ui::NavigationHeader::hidden
@@ -1582,32 +1489,6 @@ method scarlet_ui::Picker::on_change
 method scarlet_ui::Picker::option
 method scarlet_ui::Picker::options
 method scarlet_ui::Picker::style
-method scarlet_ui::PipelineId::generate
-method scarlet_ui::PipelineId::get
-method scarlet_ui::PipelineId::new
-method scarlet_ui::PipelineOwner::flush
-method scarlet_ui::PipelineOwner::get_state
-method scarlet_ui::PipelineOwner::get_state_ref
-method scarlet_ui::PipelineOwner::has_dirty
-method scarlet_ui::PipelineOwner::has_dirty_build
-method scarlet_ui::PipelineOwner::has_dirty_composite
-method scarlet_ui::PipelineOwner::has_dirty_layout
-method scarlet_ui::PipelineOwner::has_dirty_paint
-method scarlet_ui::PipelineOwner::last_children_ids
-method scarlet_ui::PipelineOwner::last_composite_ids
-method scarlet_ui::PipelineOwner::last_paint_ids
-method scarlet_ui::PipelineOwner::last_self_paint_ids
-method scarlet_ui::PipelineOwner::mark_dirty
-method scarlet_ui::PipelineOwner::mark_needs_build
-method scarlet_ui::PipelineOwner::mark_needs_composite
-method scarlet_ui::PipelineOwner::mark_needs_layout
-method scarlet_ui::PipelineOwner::mark_needs_paint
-method scarlet_ui::PipelineOwner::mark_needs_self_paint
-method scarlet_ui::PipelineOwner::new
-method scarlet_ui::PipelineOwner::register_state
-method scarlet_ui::PipelineOwner::state_registry
-method scarlet_ui::PipelineOwner::state_registry_mut
-method scarlet_ui::PipelineOwner::with_pipeline_id
 method scarlet_ui::PlatformBackend::create_remembered_window
 method scarlet_ui::PlatformBackend::initial_input_environment
 method scarlet_ui::PlatformBackend::run_event_loop
@@ -1775,7 +1656,6 @@ method scarlet_ui::RenderingPipeline::advance_visual_animations
 method scarlet_ui::RenderingPipeline::cancel_animations
 method scarlet_ui::RenderingPipeline::context_menu_is_open
 method scarlet_ui::RenderingPipeline::element_tree
-method scarlet_ui::RenderingPipeline::element_tree_mut
 method scarlet_ui::RenderingPipeline::focused_text_input_state
 method scarlet_ui::RenderingPipeline::handle_event
 method scarlet_ui::RenderingPipeline::handle_file_drag
@@ -1787,9 +1667,6 @@ method scarlet_ui::RenderingPipeline::layout_initial
 method scarlet_ui::RenderingPipeline::new
 method scarlet_ui::RenderingPipeline::open_context_menu_at
 method scarlet_ui::RenderingPipeline::perform_accessibility_action
-method scarlet_ui::RenderingPipeline::pipeline_id
-method scarlet_ui::RenderingPipeline::pipeline_owner
-method scarlet_ui::RenderingPipeline::pipeline_owner_mut
 method scarlet_ui::RenderingPipeline::poll_text_clipboard
 method scarlet_ui::RenderingPipeline::render
 method scarlet_ui::RenderingPipeline::render_for_present
@@ -1803,13 +1680,10 @@ method scarlet_ui::RenderingPipeline::set_root
 method scarlet_ui::RenderingPipeline::set_safe_area_insets
 method scarlet_ui::RenderingPipeline::set_scale_milli
 method scarlet_ui::RenderingPipeline::set_text_clipboard
-method scarlet_ui::RenderingPipeline::state_registry
-method scarlet_ui::RenderingPipeline::state_registry_mut
 method scarlet_ui::RenderingPipeline::take_emitted_events
 method scarlet_ui::RenderingPipeline::take_text_clipboard_error
 method scarlet_ui::RenderingPipeline::teardown
 method scarlet_ui::RenderingPipeline::window_size
-method scarlet_ui::RenderingPipeline::with_pipeline_id
 method scarlet_ui::RichText::alignment
 method scarlet_ui::RichText::color
 method scarlet_ui::RichText::content
@@ -1995,14 +1869,6 @@ method scarlet_ui::State::update
 method scarlet_ui::State::with_id
 method scarlet_ui::StateId::get
 method scarlet_ui::StateId::new
-method scarlet_ui::StateRegistry::contains
-method scarlet_ui::StateRegistry::get
-method scarlet_ui::StateRegistry::get_ref
-method scarlet_ui::StateRegistry::is_empty
-method scarlet_ui::StateRegistry::len
-method scarlet_ui::StateRegistry::new
-method scarlet_ui::StateRegistry::register
-method scarlet_ui::StateRegistry::remove
 method scarlet_ui::Stepper::enabled
 method scarlet_ui::Stepper::label
 method scarlet_ui::Stepper::new
@@ -2518,6 +2384,7 @@ method scarlet_ui::ZStack::new
 method scarlet_ui::accessibility::AccessibilityId::from_raw
 method scarlet_ui::accessibility::AccessibilityId::get
 method scarlet_ui::accessibility::AccessibilityId::new
+method scarlet_ui::accessibility::AccessibilityNode::new
 method scarlet_ui::accessibility::AccessibilityRange::new
 method scarlet_ui::accessibility::AccessibilityScroll::new
 method scarlet_ui::accessibility::AccessibilityText::new
@@ -2561,26 +2428,15 @@ method scarlet_ui::drawing::Path::circle
 method scarlet_ui::drawing::Path::rect
 method scarlet_ui::drawing::Path::rounded_rect
 method scarlet_ui::drawing::Path::triangle
-method scarlet_ui::element::HStackElement::alignment
-method scarlet_ui::element::HStackElement::new
-method scarlet_ui::element::HStackElement::spacing
 method scarlet_ui::element::TextInputElementState::new
-method scarlet_ui::element::VStackElement::alignment
-method scarlet_ui::element::VStackElement::new
-method scarlet_ui::element::VStackElement::spacing
 method scarlet_ui::element::WindowSizeLimits::between
 method scarlet_ui::element::WindowSizeLimits::fixed
 method scarlet_ui::element::WindowSizeLimits::is_empty
 method scarlet_ui::element::WindowSizeLimits::to_u32_limits
-method scarlet_ui::event::HitResult::bubble_path
-method scarlet_ui::event::HitResult::capture_path
-method scarlet_ui::event::HitResult::new
 method scarlet_ui::event::KeyModifiers::empty
 method scarlet_ui::event::KeyModifiers::from_flags
 method scarlet_ui::event::KeyModifiers::primary
 method scarlet_ui::event::KeyModifiers::with_primary
-method scarlet_ui::event::TouchArena::process
-method scarlet_ui::event::TouchArena::process_with_drag_axis
 method scarlet_ui::event::TouchChange::new
 method scarlet_ui::event::TouchFrame::new
 method scarlet_ui::event::TouchGesture::primary_id
@@ -2657,103 +2513,14 @@ method scarlet_ui::preview::PreviewHost::window
 method scarlet_ui::preview::PreviewId::as_str
 method scarlet_ui::preview::PreviewId::new
 method scarlet_ui::preview::PreviewSession::has_dirty
-method scarlet_ui::views::AlignmentRenderObject::get_alignment
-method scarlet_ui::views::AlignmentRenderObject::new
-method scarlet_ui::views::BackgroundRenderObject::get_color
-method scarlet_ui::views::BackgroundRenderObject::new
-method scarlet_ui::views::BorderRenderObject::new
-method scarlet_ui::views::ButtonRenderObject::handle_keyboard
-method scarlet_ui::views::ButtonRenderObject::is_mouse_pressed
-method scarlet_ui::views::ButtonRenderObject::is_pressed
-method scarlet_ui::views::ButtonRenderObject::new
-method scarlet_ui::views::ButtonRenderObject::set_hovered
-method scarlet_ui::views::ButtonRenderObject::set_pressed
-method scarlet_ui::views::ButtonRenderObject::set_touch_pressed
-method scarlet_ui::views::CanvasRenderObject::event_handler
 method scarlet_ui::views::ContextMenu::new
-method scarlet_ui::views::DividerRenderObject::get_color
-method scarlet_ui::views::DividerRenderObject::get_orientation
-method scarlet_ui::views::DividerRenderObject::get_thickness
-method scarlet_ui::views::DividerRenderObject::new
-method scarlet_ui::views::FocusableRenderObject::handle_focus
-method scarlet_ui::views::FocusableRenderObject::is_focused
-method scarlet_ui::views::FocusableRenderObject::new
-method scarlet_ui::views::FrameRenderObject::height_value
-method scarlet_ui::views::FrameRenderObject::layout_with_child
-method scarlet_ui::views::FrameRenderObject::new
-method scarlet_ui::views::FrameRenderObject::width_value
-method scarlet_ui::views::HeaderBarRenderObject::new
-method scarlet_ui::views::ImageRenderObject::new
 method scarlet_ui::views::Keyed::content
 method scarlet_ui::views::Keyed::new
-method scarlet_ui::views::OnKeyRenderObject::invoke_on_key
-method scarlet_ui::views::OnKeyRenderObject::new
-method scarlet_ui::views::OnKeyRenderObject::set_callback
-method scarlet_ui::views::PaddingRenderObject::new
-method scarlet_ui::views::ProgressViewRenderObject::get_value
-method scarlet_ui::views::ProgressViewRenderObject::new
-method scarlet_ui::views::ProgressViewRenderObject::set_value
-method scarlet_ui::views::RectangleRenderObject::get_color
-method scarlet_ui::views::RectangleRenderObject::get_corner_radius
-method scarlet_ui::views::RectangleRenderObject::new
 method scarlet_ui::views::RepaintBoundary::cache_nested_boundaries
 method scarlet_ui::views::RepaintBoundary::max_cache_pixels
 method scarlet_ui::views::RepaintBoundary::new
-method scarlet_ui::views::RepaintBoundaryRenderObject::new
-method scarlet_ui::views::ScrollViewRenderObject::content_size
-method scarlet_ui::views::ScrollViewRenderObject::from_view
-method scarlet_ui::views::ScrollViewRenderObject::new
-method scarlet_ui::views::ScrollViewRenderObject::offset
-method scarlet_ui::views::ScrollViewRenderObject::viewport_size
-method scarlet_ui::views::SelectRenderObject::adjust_scroll
-method scarlet_ui::views::SelectRenderObject::hovered_index
-method scarlet_ui::views::SelectRenderObject::is_expanded
-method scarlet_ui::views::SelectRenderObject::new
-method scarlet_ui::views::SelectRenderObject::option_index_at_point
-method scarlet_ui::views::SelectRenderObject::option_index_at_y
-method scarlet_ui::views::SelectRenderObject::paint_height
-method scarlet_ui::views::SelectRenderObject::set_expanded
-method scarlet_ui::views::SelectRenderObject::set_hovered_index
-method scarlet_ui::views::SelectRenderObject::typeahead
 method scarlet_ui::views::SelectionMark::corner_radius
 method scarlet_ui::views::SelectionMark::fill
-method scarlet_ui::views::SizeRenderObject::new
-method scarlet_ui::views::SliderRenderObject::active_touch_id
-method scarlet_ui::views::SliderRenderObject::begin_touch_drag
-method scarlet_ui::views::SliderRenderObject::end_touch_drag
-method scarlet_ui::views::SliderRenderObject::get_max
-method scarlet_ui::views::SliderRenderObject::get_min
-method scarlet_ui::views::SliderRenderObject::get_value
-method scarlet_ui::views::SliderRenderObject::is_dragging
-method scarlet_ui::views::SliderRenderObject::is_focused
-method scarlet_ui::views::SliderRenderObject::is_mouse_dragging
-method scarlet_ui::views::SliderRenderObject::new
-method scarlet_ui::views::SliderRenderObject::set_dragging
-method scarlet_ui::views::SliderRenderObject::set_focused
-method scarlet_ui::views::SliderRenderObject::set_value
-method scarlet_ui::views::SliderRenderObject::value_from_local_x
-method scarlet_ui::views::SplitViewRenderObject::effective_axis
-method scarlet_ui::views::SplitViewRenderObject::first_extent
-method scarlet_ui::views::SplitViewRenderObject::from_view
-method scarlet_ui::views::SplitViewRenderObject::is_dragging
-method scarlet_ui::views::SplitViewRenderObject::is_hovered
-method scarlet_ui::views::TabViewRenderObject::hovered_index
-method scarlet_ui::views::TabViewRenderObject::new
-method scarlet_ui::views::TabViewRenderObject::pressed_index
-method scarlet_ui::views::TabViewRenderObject::tab_bar_position
-method scarlet_ui::views::TabViewRenderObject::with_placement
-method scarlet_ui::views::TextFieldRenderObject::from_view
-method scarlet_ui::views::TextGridRenderObject::new
-method scarlet_ui::views::TextRenderObject::new
-method scarlet_ui::views::ToggleRenderObject::get_is_on
-method scarlet_ui::views::ToggleRenderObject::is_focused
-method scarlet_ui::views::ToggleRenderObject::is_mouse_pressed
-method scarlet_ui::views::ToggleRenderObject::new
-method scarlet_ui::views::ToggleRenderObject::set_focused
-method scarlet_ui::views::ToggleRenderObject::set_hovered
-method scarlet_ui::views::ToggleRenderObject::set_is_on
-method scarlet_ui::views::ToggleRenderObject::set_pressed
-method scarlet_ui::views::ToggleRenderObject::set_touch_pressed
 method scarlet_ui::views::WindowInfo::effective_corner_radius
 method scarlet_ui::views::WindowInfo::new
 method scarlet_ui::views::WindowInfo::platform_surface_is_opaque
@@ -2763,57 +2530,20 @@ method scarlet_ui::views::WindowInfo::with_decoration
 method scarlet_ui::views::WindowInfo::with_output
 method scarlet_ui::views::WindowInfo::with_shadow_elevation
 method scarlet_ui::views::WindowInfo::with_window_geometry_insets
-method scarlet_ui::views::WindowRenderElement::new
-method scarlet_ui::views::WindowRenderElement::render_object
-method scarlet_ui::views::WindowRenderElement::render_object_mut
-method scarlet_ui::views::WindowRenderElement::view
-method scarlet_ui::views::WindowRenderElement::view_mut
-method scarlet_ui::views::WindowRenderObject::background_color
-method scarlet_ui::views::WindowRenderObject::effective_corner_radius
-method scarlet_ui::views::WindowRenderObject::from_window_info
-method scarlet_ui::views::WindowRenderObject::new
-method scarlet_ui::views::WindowRenderObject::set_safe_area_insets
-method scarlet_ui::views::ZStackRenderObject::new
-method scarlet_ui::views::menu::MenuBarElement::children_mut
-method scarlet_ui::views::menu::MenuBarElement::new
-method scarlet_ui::views::menu::MenuRenderObject::hit_test
-method scarlet_ui::views::menu::MenuRenderObject::hovered
-method scarlet_ui::views::menu::MenuRenderObject::invoke_item
-method scarlet_ui::views::menu::MenuRenderObject::item_rect
-method scarlet_ui::views::menu::MenuRenderObject::new
-method scarlet_ui::views::menu::MenuRenderObject::new_adaptive
-method scarlet_ui::views::menu::MenuRenderObject::preferred_width
-method scarlet_ui::views::menu::MenuRenderObject::set_hovered
 method scarlet_ui::views::modifiers::ClipShape::new
 method scarlet_ui::views::modifiers::ClipShape::radius
-method scarlet_ui::views::modifiers::ClipShapeRenderObject::new
-method scarlet_ui::views::modifiers::ClipShapeRenderObject::radius
-method scarlet_ui::views::modifiers::OffsetRenderObject::new
-method scarlet_ui::views::modifiers::OffsetRenderObject::offset
 method scarlet_ui::views::modifiers::OnClick::callback
 method scarlet_ui::views::modifiers::OnClick::inner
 method scarlet_ui::views::modifiers::OnClick::invoke_on_click
 method scarlet_ui::views::modifiers::OnClick::new
-method scarlet_ui::views::modifiers::OnClickRenderObject::invoke_on_click
-method scarlet_ui::views::modifiers::OnClickRenderObject::new
 method scarlet_ui::views::modifiers::OnEvent::new
 method scarlet_ui::views::modifiers::OnEvent::new_capture
 method scarlet_ui::views::modifiers::OnExit::callback
 method scarlet_ui::views::modifiers::OnExit::inner
 method scarlet_ui::views::modifiers::OnExit::new
-method scarlet_ui::views::modifiers::OnExitRenderObject::new
-method scarlet_ui::views::modifiers::OnExitRenderObject::set_callback
 method scarlet_ui::views::modifiers::OnHover::callback
 method scarlet_ui::views::modifiers::OnHover::inner
 method scarlet_ui::views::modifiers::OnHover::new
-method scarlet_ui::views::modifiers::OnHoverRenderObject::new
-method scarlet_ui::views::modifiers::OnMouseMoveRenderObject::new
-method scarlet_ui::views::modifiers::OpacityRenderObject::new
-method scarlet_ui::views::modifiers::OpacityRenderObject::opacity
-method scarlet_ui::views::modifiers::TransitionRenderObject::offset
-method scarlet_ui::views::navigation::NavigationViewRenderObject::new
-method scarlet_ui::views::navigation::NavigationViewRenderObject::new_with_presentation
-method scarlet_ui::views::navigation::NavigationViewRenderObject::new_with_presentation_and_content_size
 method scarlet_ui::window_chrome::ChromeInsets::content
 method scarlet_ui::window_chrome::WindowChrome::clip
 method scarlet_ui::window_chrome::WindowChrome::content
@@ -2837,7 +2567,6 @@ mod scarlet_ui::color::scheme
 mod scarlet_ui::color::semantic
 mod scarlet_ui::color::system
 mod scarlet_ui::command
-mod scarlet_ui::debug
 mod scarlet_ui::drawing
 mod scarlet_ui::element
 mod scarlet_ui::environment
@@ -2924,7 +2653,6 @@ reexport scarlet_ui::color::system::SystemColors = scarlet_ui::SystemColors
 reexport scarlet_ui::color::system::YellowColors = scarlet_ui::YellowColors
 reexport scarlet_ui::dismiss_window = scarlet_ui::command::dismiss_window
 reexport scarlet_ui::element::ComponentElement = scarlet_ui::ComponentElement
-reexport scarlet_ui::element::DirtyFlags = scarlet_ui::DirtyFlags
 reexport scarlet_ui::element::Element = scarlet_ui::Element
 reexport scarlet_ui::element::ElementId = scarlet_ui::ElementId
 reexport scarlet_ui::element::LayoutConstraints = scarlet_ui::LayoutConstraints
@@ -3006,13 +2734,8 @@ reexport scarlet_ui::notification::NotificationResult = scarlet_ui::Notification
 reexport scarlet_ui::open_new_window = scarlet_ui::command::open_new_window
 reexport scarlet_ui::open_url = scarlet_ui::command::open_url
 reexport scarlet_ui::open_window = scarlet_ui::command::open_window
-reexport scarlet_ui::pipeline::DirtyPhase = scarlet_ui::DirtyPhase
-reexport scarlet_ui::pipeline::MountContext = scarlet_ui::MountContext
-reexport scarlet_ui::pipeline::PipelineId = scarlet_ui::PipelineId
-reexport scarlet_ui::pipeline::PipelineOwner = scarlet_ui::PipelineOwner
 reexport scarlet_ui::pipeline::PresentedFrame = scarlet_ui::PresentedFrame
 reexport scarlet_ui::pipeline::RenderingPipeline = scarlet_ui::RenderingPipeline
-reexport scarlet_ui::pipeline::StateRegistry = scarlet_ui::StateRegistry
 reexport scarlet_ui::platform::CompositorBackendKind = scarlet_ui::CompositorBackendKind
 reexport scarlet_ui::platform::PlatformBackend = scarlet_ui::PlatformBackend
 reexport scarlet_ui::platform::PlatformWindow = scarlet_ui::PlatformWindow
@@ -3067,7 +2790,6 @@ reexport scarlet_ui::prelude::Date = scarlet_ui::Date
 reexport scarlet_ui::prelude::DatePicker = scarlet_ui::DatePicker
 reexport scarlet_ui::prelude::DateTime = scarlet_ui::DateTime
 reexport scarlet_ui::prelude::DateTimePicker = scarlet_ui::DateTimePicker
-reexport scarlet_ui::prelude::DirtyFlags = scarlet_ui::DirtyFlags
 reexport scarlet_ui::prelude::DisclosureGroup = scarlet_ui::DisclosureGroup
 reexport scarlet_ui::prelude::Divider = scarlet_ui::Divider
 reexport scarlet_ui::prelude::DividerOrientation = scarlet_ui::DividerOrientation
@@ -3515,7 +3237,6 @@ reexport scarlet_ui::views::containers::LayoutValueKey = scarlet_ui::LayoutValue
 reexport scarlet_ui::views::containers::LayoutView = scarlet_ui::views::LayoutView
 reexport scarlet_ui::views::containers::VStack = scarlet_ui::VStack
 reexport scarlet_ui::views::containers::ZStack = scarlet_ui::ZStack
-reexport scarlet_ui::views::containers::ZStackRenderObject = scarlet_ui::views::ZStackRenderObject
 reexport scarlet_ui::views::menu::Menu = scarlet_ui::prelude::Menu
 reexport scarlet_ui::views::menu::MenuAction = scarlet_ui::prelude::MenuAction
 reexport scarlet_ui::views::menu::MenuBar = scarlet_ui::prelude::MenuBar
@@ -3524,39 +3245,27 @@ reexport scarlet_ui::views::menu::MenuItemContent = scarlet_ui::prelude::MenuIte
 reexport scarlet_ui::views::modifiers::AccessibilityChildren = scarlet_ui::AccessibilityChildren
 reexport scarlet_ui::views::modifiers::AccessibilityView = scarlet_ui::AccessibilityView
 reexport scarlet_ui::views::modifiers::AlignmentFrame = scarlet_ui::AlignmentFrame
-reexport scarlet_ui::views::modifiers::AlignmentRenderObject = scarlet_ui::views::AlignmentRenderObject
 reexport scarlet_ui::views::modifiers::AnimationScope = scarlet_ui::AnimationScope
 reexport scarlet_ui::views::modifiers::AspectRatio = scarlet_ui::AspectRatio
-reexport scarlet_ui::views::modifiers::AspectRatioRenderObject = scarlet_ui::views::AspectRatioRenderObject
 reexport scarlet_ui::views::modifiers::Background = scarlet_ui::Background
-reexport scarlet_ui::views::modifiers::BackgroundRenderObject = scarlet_ui::views::BackgroundRenderObject
 reexport scarlet_ui::views::modifiers::Border = scarlet_ui::Border
-reexport scarlet_ui::views::modifiers::BorderRenderObject = scarlet_ui::views::BorderRenderObject
 reexport scarlet_ui::views::modifiers::Clip = scarlet_ui::Clip
 reexport scarlet_ui::views::modifiers::ContentMode = scarlet_ui::ContentMode
 reexport scarlet_ui::views::modifiers::ContextMenu = scarlet_ui::views::ContextMenu
 reexport scarlet_ui::views::modifiers::Focusable = scarlet_ui::Focusable
-reexport scarlet_ui::views::modifiers::FocusableRenderObject = scarlet_ui::views::FocusableRenderObject
 reexport scarlet_ui::views::modifiers::Focused = scarlet_ui::Focused
 reexport scarlet_ui::views::modifiers::Frame = scarlet_ui::Frame
-reexport scarlet_ui::views::modifiers::FrameRenderObject = scarlet_ui::views::FrameRenderObject
 reexport scarlet_ui::views::modifiers::OffsetView = scarlet_ui::OffsetView
 reexport scarlet_ui::views::modifiers::OnGeometryChange = scarlet_ui::views::OnGeometryChange
-reexport scarlet_ui::views::modifiers::OnGeometryChangeRenderObject = scarlet_ui::views::OnGeometryChangeRenderObject
 reexport scarlet_ui::views::modifiers::OnKey = scarlet_ui::OnKey
-reexport scarlet_ui::views::modifiers::OnKeyRenderObject = scarlet_ui::views::OnKeyRenderObject
 reexport scarlet_ui::views::modifiers::OnMouseButton = scarlet_ui::OnMouseButton
 reexport scarlet_ui::views::modifiers::OnMouseDelta = scarlet_ui::OnMouseDelta
 reexport scarlet_ui::views::modifiers::OnMouseMove = scarlet_ui::prelude::OnMouseMove
 reexport scarlet_ui::views::modifiers::Opacity = scarlet_ui::Opacity
 reexport scarlet_ui::views::modifiers::Padding = scarlet_ui::Padding
-reexport scarlet_ui::views::modifiers::PaddingRenderObject = scarlet_ui::views::PaddingRenderObject
 reexport scarlet_ui::views::modifiers::RepaintBoundary = scarlet_ui::views::RepaintBoundary
-reexport scarlet_ui::views::modifiers::RepaintBoundaryRenderObject = scarlet_ui::views::RepaintBoundaryRenderObject
 reexport scarlet_ui::views::modifiers::SafeArea = scarlet_ui::SafeArea
-reexport scarlet_ui::views::modifiers::SafeAreaRenderObject = scarlet_ui::views::SafeAreaRenderObject
 reexport scarlet_ui::views::modifiers::SetSize = scarlet_ui::SetSize
-reexport scarlet_ui::views::modifiers::SizeRenderObject = scarlet_ui::views::SizeRenderObject
 reexport scarlet_ui::views::modifiers::TransformView = scarlet_ui::TransformView
 reexport scarlet_ui::views::modifiers::TransitionView = scarlet_ui::TransitionView
 reexport scarlet_ui::views::navigation::NavigationHeader = scarlet_ui::NavigationHeader
@@ -3595,8 +3304,6 @@ required-method scarlet_ui::Element::children
 required-method scarlet_ui::Element::children_mut
 required-method scarlet_ui::Element::id
 required-method scarlet_ui::Element::layout
-required-method scarlet_ui::Element::rebuild
-required-method scarlet_ui::Element::update
 required-method scarlet_ui::EnvironmentKey::default_value
 required-method scarlet_ui::Layout::place
 required-method scarlet_ui::Layout::size
@@ -3692,7 +3399,6 @@ struct scarlet_ui::Date
 struct scarlet_ui::DatePicker
 struct scarlet_ui::DateTime
 struct scarlet_ui::DateTimePicker
-struct scarlet_ui::DirtyFlags
 struct scarlet_ui::DisclosureGroup
 struct scarlet_ui::Divider
 struct scarlet_ui::DragEvent
@@ -3708,7 +3414,6 @@ struct scarlet_ui::EditDelta
 struct scarlet_ui::ElementId
 struct scarlet_ui::EnvironmentView
 struct scarlet_ui::ExternalGpuSurface
-struct scarlet_ui::ExternalGpuSurfaceRenderObject
 struct scarlet_ui::FlowStack
 struct scarlet_ui::FocusState
 struct scarlet_ui::Focusable
@@ -3747,7 +3452,6 @@ struct scarlet_ui::Markdown
 struct scarlet_ui::MarkdownView
 struct scarlet_ui::MenuBarModel
 struct scarlet_ui::MenuItemModel
-struct scarlet_ui::MountContext
 struct scarlet_ui::NavigationHeader
 struct scarlet_ui::NavigationLink
 struct scarlet_ui::NavigationView
@@ -3764,8 +3468,6 @@ struct scarlet_ui::OrangeColors
 struct scarlet_ui::Padding
 struct scarlet_ui::Picker
 struct scarlet_ui::PinkColors
-struct scarlet_ui::PipelineId
-struct scarlet_ui::PipelineOwner
 struct scarlet_ui::PlatformWindowDefaults
 struct scarlet_ui::Point
 struct scarlet_ui::PointerHover
@@ -3796,7 +3498,6 @@ struct scarlet_ui::SgfxCanvas
 struct scarlet_ui::SgfxCanvasDraw
 struct scarlet_ui::SgfxCanvasFrame
 struct scarlet_ui::SgfxCanvasHandle
-struct scarlet_ui::SgfxCanvasRenderObject
 struct scarlet_ui::SgfxCanvasVertex
 struct scarlet_ui::SgfxFrameLease
 struct scarlet_ui::SgfxMesh
@@ -3813,7 +3514,6 @@ struct scarlet_ui::StandardButton
 struct scarlet_ui::StandardToggle
 struct scarlet_ui::State
 struct scarlet_ui::StateId
-struct scarlet_ui::StateRegistry
 struct scarlet_ui::Stepper
 struct scarlet_ui::SubscriptionId
 struct scarlet_ui::Surface
@@ -3889,14 +3589,9 @@ struct scarlet_ui::clipboard::TextEditState
 struct scarlet_ui::drawing::Outline
 struct scarlet_ui::drawing::PaintContext
 struct scarlet_ui::drawing::Path
-struct scarlet_ui::element::HStackElement
-struct scarlet_ui::element::ScrollAnchor
 struct scarlet_ui::element::TextInputElementState
-struct scarlet_ui::element::VStackElement
 struct scarlet_ui::element::WindowSizeLimits
-struct scarlet_ui::event::HitResult
 struct scarlet_ui::event::KeyModifiers
-struct scarlet_ui::event::TouchArena
 struct scarlet_ui::event::TouchChange
 struct scarlet_ui::event::TouchFrame
 struct scarlet_ui::file_dialog::FileDialog
@@ -3920,77 +3615,30 @@ struct scarlet_ui::preview::PreviewHost
 struct scarlet_ui::preview::PreviewId
 struct scarlet_ui::preview::PreviewRegistration
 struct scarlet_ui::scene::WindowDeclaration
-struct scarlet_ui::views::AlignmentRenderObject
 struct scarlet_ui::views::AnchorPreference
-struct scarlet_ui::views::AspectRatioRenderObject
-struct scarlet_ui::views::BackgroundRenderObject
-struct scarlet_ui::views::BorderRenderObject
-struct scarlet_ui::views::ButtonRenderObject
-struct scarlet_ui::views::CanvasRenderObject
 struct scarlet_ui::views::ContextMenu
-struct scarlet_ui::views::DividerRenderObject
-struct scarlet_ui::views::FocusableRenderObject
-struct scarlet_ui::views::FrameRenderObject
-struct scarlet_ui::views::HeaderBarRenderObject
-struct scarlet_ui::views::ImageRenderObject
 struct scarlet_ui::views::Keyed
 struct scarlet_ui::views::LayoutView
 struct scarlet_ui::views::OnGeometryChange
-struct scarlet_ui::views::OnGeometryChangeRenderObject
-struct scarlet_ui::views::OnKeyRenderObject
-struct scarlet_ui::views::PaddingRenderObject
 struct scarlet_ui::views::Preference
 struct scarlet_ui::views::PreferenceReader
-struct scarlet_ui::views::ProgressViewRenderObject
-struct scarlet_ui::views::RectangleRenderObject
 struct scarlet_ui::views::RepaintBoundary
-struct scarlet_ui::views::RepaintBoundaryRenderObject
-struct scarlet_ui::views::SafeAreaRenderObject
-struct scarlet_ui::views::ScrollViewRenderObject
-struct scarlet_ui::views::SelectRenderObject
 struct scarlet_ui::views::SelectionItem
 struct scarlet_ui::views::SelectionMark
-struct scarlet_ui::views::SizeRenderObject
-struct scarlet_ui::views::SliderRenderObject
-struct scarlet_ui::views::SpacerRenderObject
-struct scarlet_ui::views::SplitViewRenderObject
-struct scarlet_ui::views::TabViewRenderObject
-struct scarlet_ui::views::TextFieldRenderObject
-struct scarlet_ui::views::TextGridRenderObject
-struct scarlet_ui::views::TextRenderObject
-struct scarlet_ui::views::ToggleRenderObject
 struct scarlet_ui::views::WindowInfo
-struct scarlet_ui::views::WindowRenderElement
-struct scarlet_ui::views::WindowRenderObject
-struct scarlet_ui::views::ZStackRenderObject
-struct scarlet_ui::views::menu::MenuBarElement
-struct scarlet_ui::views::menu::MenuRenderObject
 struct scarlet_ui::views::modifiers::ClipShape
-struct scarlet_ui::views::modifiers::ClipShapeRenderObject
 struct scarlet_ui::views::modifiers::GestureView
 struct scarlet_ui::views::modifiers::KeyboardShortcut
 struct scarlet_ui::views::modifiers::LayoutValue
-struct scarlet_ui::views::modifiers::OffsetRenderObject
 struct scarlet_ui::views::modifiers::OnAppear
 struct scarlet_ui::views::modifiers::OnChangeOf
 struct scarlet_ui::views::modifiers::OnClick
-struct scarlet_ui::views::modifiers::OnClickRenderObject
 struct scarlet_ui::views::modifiers::OnDisappear
 struct scarlet_ui::views::modifiers::OnEvent
-struct scarlet_ui::views::modifiers::OnEventRenderObject
 struct scarlet_ui::views::modifiers::OnExit
-struct scarlet_ui::views::modifiers::OnExitRenderObject
 struct scarlet_ui::views::modifiers::OnHover
-struct scarlet_ui::views::modifiers::OnHoverRenderObject
 struct scarlet_ui::views::modifiers::OnModifiersChanged
-struct scarlet_ui::views::modifiers::OnMouseButtonRenderObject
-struct scarlet_ui::views::modifiers::OnMouseDeltaRenderObject
-struct scarlet_ui::views::modifiers::OnMouseMoveRenderObject
 struct scarlet_ui::views::modifiers::OnPointerHover
-struct scarlet_ui::views::modifiers::OpacityRenderObject
-struct scarlet_ui::views::modifiers::TransformRenderObject
-struct scarlet_ui::views::modifiers::TransitionRenderObject
-struct scarlet_ui::views::navigation::NavigationViewRenderObject
 struct scarlet_ui::window_chrome::ChromeInsets
 struct scarlet_ui::window_chrome::ChromeRect
 struct scarlet_ui::window_chrome::WindowChrome
@@ -4034,7 +3682,6 @@ type scarlet_ui::views::ButtonCallback
 type scarlet_ui::views::CanvasEventHandler
 type scarlet_ui::views::CanvasRenderCallback
 type scarlet_ui::views::SelectChangeCallback
-type scarlet_ui::views::modifiers::ClipRenderObject
 variant scarlet_ui::AccessibilityAction::Activate
 variant scarlet_ui::AccessibilityAction::Collapse
 variant scarlet_ui::AccessibilityAction::Decrement
@@ -4113,9 +3760,6 @@ variant scarlet_ui::CompositorBackendKind::Sgfx
 variant scarlet_ui::CompositorBackendKind::Unknown
 variant scarlet_ui::ContentMode::Fill
 variant scarlet_ui::ContentMode::Fit
-variant scarlet_ui::DirtyPhase::Build
-variant scarlet_ui::DirtyPhase::Layout
-variant scarlet_ui::DirtyPhase::Paint
 variant scarlet_ui::DividerOrientation::Horizontal
 variant scarlet_ui::DividerOrientation::Vertical
 variant scarlet_ui::Edge::Bottom

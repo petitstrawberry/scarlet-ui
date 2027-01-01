@@ -6,9 +6,18 @@ use scarlet_ui_core::{
     event::{Event, FocusEvent, KeyCode, KeyEvent, MouseButton, MouseEvent},
     geometry::{EdgeInsets, Point, Rect, Size},
     menu_model::{MenuBarModel, MenuEntry, MenuItemModel},
+    backend::objects::MenuRenderObject,
     drawing::PaintContext,
-    views::{Menu, MenuBar, MenuItem, MenuItemContent, menu::MenuRenderObject},
+    views::{Menu, MenuBar, MenuItem, MenuItemContent},
 };
+
+fn menu_content(entry: &MenuEntry) -> Option<MenuItemContent> {
+    match entry {
+        MenuEntry::Item(item) => Some(item.to_menu_content()),
+        MenuEntry::Separator => Some(MenuItemContent::separator()),
+        _ => None,
+    }
+}
 
 const BAR_INSET_X: f32 = 8.0;
 const BAR_INSET_Y: f32 = 2.0;
@@ -225,10 +234,7 @@ impl WebMenu {
     fn open_popup(&mut self, entries: Vec<MenuEntry>, preferred: Point, parent_left: Option<f32>) {
         let contents: Vec<_> = entries
             .iter()
-            .map(|entry| match entry {
-                MenuEntry::Item(item) => item.to_menu_content(),
-                MenuEntry::Separator => MenuItemContent::separator(),
-            })
+            .filter_map(menu_content)
             .collect();
         let margin_x = CANVAS_MARGIN.min((self.size.width - 1.0).max(0.0) / 2.0);
         let width = Menu::new(contents.clone())
@@ -935,10 +941,7 @@ mod tests {
                 child
                     .entries
                     .iter()
-                    .map(|entry| match entry {
-                        MenuEntry::Item(item) => item.to_menu_content(),
-                        MenuEntry::Separator => MenuItemContent::separator(),
-                    })
+                    .filter_map(menu_content)
                     .collect()
             )
             .preferred_width()

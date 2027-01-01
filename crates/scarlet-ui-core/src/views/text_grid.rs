@@ -401,6 +401,7 @@ impl Default for TextGridBuffer {
 
 /// Text-grid cursor position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TextGridCursor {
     /// Cursor column.
     pub column: usize,
