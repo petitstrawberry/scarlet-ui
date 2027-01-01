@@ -33,10 +33,13 @@ impl Size {
     }
 
     /// Constrain this size within bounds
+    ///
+    /// A minimum above the maximum wins.
     pub fn constrain(&self, min: Size, max: Size) -> Size {
+        // `clamp` panics if the bounds contradict each other.
         Size {
-            width: self.width.clamp(min.width, max.width),
-            height: self.height.clamp(min.height, max.height),
+            width: self.width.min(max.width).max(min.width),
+            height: self.height.min(max.height).max(min.height),
         }
     }
 }

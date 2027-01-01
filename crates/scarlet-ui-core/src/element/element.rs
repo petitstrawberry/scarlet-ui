@@ -227,11 +227,13 @@ impl LayoutConstraints {
     }
 
     /// Constrain a size to fit within these constraints
+    ///
+    /// A minimum above the maximum wins.
     pub fn constrain(&self, size: Size) -> Size {
-        Size {
-            width: size.width.clamp(self.min_width, self.max_width),
-            height: size.height.clamp(self.min_height, self.max_height),
-        }
+        size.constrain(
+            Size::new(self.min_width, self.min_height),
+            Size::new(self.max_width, self.max_height),
+        )
     }
 }
 
