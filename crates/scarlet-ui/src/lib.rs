@@ -95,7 +95,7 @@ pub trait ApplicationRunExt: Application {
     ))]
     fn run(&mut self) -> Result<()>
     where
-        Self: Sized + View,
+        Self: Sized,
     {
         selected_platform::run(self)
     }
@@ -110,11 +110,11 @@ impl<T: Application> ApplicationRunExt for T {}
 mod selected_platform {
     use alloc::boxed::Box;
 
-    use scarlet_ui_core::{Application, ApplicationRunner, Result, View};
+    use scarlet_ui_core::{Application, ApplicationRunner, Result};
 
     pub(super) fn run<A>(app: &mut A) -> Result<()>
     where
-        A: Application + View,
+        A: Application,
     {
         ApplicationRunner::new(selected_backend()).run(app)
     }

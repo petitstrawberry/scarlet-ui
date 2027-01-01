@@ -195,7 +195,7 @@ impl LayoutLab {
         }
     }
 
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let model = self.state.get();
         let p = Palette::new(model.dark);
         let padding = if self.width < 600.0 { 16.0 } else { 24.0 };
@@ -241,7 +241,7 @@ impl LayoutLab {
 impl View for LayoutLab {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
-            Box::new(view.content())
+            Box::new(view.body())
         }))
     }
     fn listenables(&self) -> Vec<&dyn Listenable> {
@@ -316,7 +316,6 @@ fn card_pose(model: &Model, id: usize, width: f32) -> CardPose {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct MetricCard {
     id: usize,
     model: Model,
@@ -325,7 +324,7 @@ struct MetricCard {
     code: CodeBrowser,
 }
 impl MetricCard {
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let p = Palette::new(self.model.dark);
         let pose = card_pose(&self.model, self.id, self.width);
         let selected = self.model.layout == Layout::Spotlight && self.model.selected == self.id;
@@ -454,7 +453,6 @@ impl MetricCard {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct MiniChart {
     id: usize,
     revision: u32,
@@ -463,7 +461,7 @@ struct MiniChart {
     dark: bool,
 }
 impl MiniChart {
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let gap = (self.width / 40.0).clamp(2.0, 7.0);
         let width = ((self.width - gap * 7.0) / 8.0).max(0.0);
         let bars = (0..8)

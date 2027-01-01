@@ -46,14 +46,13 @@ use scarlet_ui::prelude::*;
 use scarlet_ui_macros::View;
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct SettingRow {
     title: &'static str,
     value: Binding<bool>,
 }
 
 impl SettingRow {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         HStack::new((Text::new(self.title), Toggle::new(self.value.clone())))
     }
 }
@@ -75,7 +74,6 @@ field, except for the ones marked `#[view(untracked)]`:
 
 ```rust
 #[derive(View, Clone)]
-#[view(body = content)]
 struct SettingsForm {
     #[view(untracked)]
     settings: State<Settings>,
@@ -133,7 +131,7 @@ let panel = VStack::new((Badge::new("New"), Badge::new("Hot")))
     .environment::<Accent>(Color::RED);
 
 impl Badge {
-    fn content(&self) -> Text {
+    fn body(&self) -> Text {
         Text::new(self.title.clone()).color(Accent::current())
     }
 }

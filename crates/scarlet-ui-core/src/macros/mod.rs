@@ -114,6 +114,9 @@ macro_rules! zstack {
 /// #     fn main_view(&self) -> impl View + Clone { Text::new("Main") }
 /// #     fn inspector_view(&self) -> impl View + Clone { Text::new("Inspector") }
 /// # }
+/// # impl scarlet_ui_core::ApplicationState for MyApp {
+/// #     fn states(&self) -> Vec<&dyn scarlet_ui_core::state::Listenable> { Vec::new() }
+/// # }
 ///
 /// impl Application for MyApp {
 ///     fn scenes(&self) -> impl Scene {

@@ -6,7 +6,7 @@ use scarlet_ui::element::{Element, LayoutConstraints};
 use scarlet_ui::event::{Event, MouseButton, MouseEvent, Phase};
 use scarlet_ui::backend::objects::SliderRenderObject;
 use scarlet_ui::{
-    Application, ComponentElement, FocusState, Scene, SceneBuilder, Slider, State, Text, TextField,
+    Application, ApplicationState, ComponentElement, FocusState, Scene, SceneBuilder, Slider, State, Text, TextField,
     View, ViewExt, Window, WindowGroup,
 };
 
@@ -68,10 +68,12 @@ fn derived_view_builds_content_and_retains_state() {
     assert_eq!(element.children()[0].id(), child_id);
 }
 
-#[derive(scarlet_ui_macros::View, Clone, Default)]
+#[derive(scarlet_ui_macros::ApplicationState, Clone, Default)]
 struct SceneApp {
     count: State<i32>,
     label: State<String>,
+    #[application(untracked)]
+    hidden: State<bool>,
 }
 
 impl Application for SceneApp {
@@ -84,10 +86,12 @@ impl Application for SceneApp {
 }
 
 #[test]
-fn application_state_does_not_require_a_component_body() {
+fn an_application_is_not_a_view() {
     let app = SceneApp::default();
     assert_ne!(app.count.id(), app.label.id());
-    assert_eq!(app.listenables().len(), 2);
+    // Not what is marked as untracked.
+    assert_eq!(app.states().len(), 2);
+    assert!(!app.hidden.get());
     let mut builder = SceneBuilder::new();
     app.scenes().build(&mut builder);
     let declarations = builder.into_declarations();
@@ -96,31 +100,31 @@ fn application_state_does_not_require_a_component_body() {
     let _element = declarations[0].view.create_element();
 }
 
-#[test]
-fn mounting_bodyless_derive_reports_configuration_error() {
-    const CHILD_ENV: &str = "SCARLET_UI_DERIVE_BODYLESS_TEST_CHILD";
-    if std::env::var_os(CHILD_ENV).is_some() {
-        SceneApp::default().create_element();
-        return;
-    }
+/// A view that has windows as well needs no second derive.
+#[derive(scarlet_ui_macros::View, Clone, Default)]
+struct Both {
+    count: State<i32>,
+}
 
-    // Isolate the expected panic so this also checks aborting host runtimes.
-    let output = std::process::Command::new(std::env::current_exe().expect("test executable path"))
-        .args([
-            "--exact",
-            "mounting_bodyless_derive_reports_configuration_error",
-            "--nocapture",
-        ])
-        .env(CHILD_ENV, "1")
-        .output()
-        .expect("run the body-less derive misuse in a child process");
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("add #[view(body = method_name)]"),
-        "expected a body configuration diagnostic, got: {stderr}"
-    );
-    assert!(!stderr.contains("stack overflow"));
+impl Both {
+    fn body(&self) -> impl View + Clone + 'static {
+        Text::new(self.count.get().to_string())
+    }
+}
+
+impl Application for Both {
+    fn scenes(&self) -> impl Scene {
+        WindowGroup::new("main", Window::new("Both", self.clone()))
+    }
+}
+
+#[test]
+fn a_view_can_be_the_application() {
+    let app = Both::default();
+    assert_eq!(app.states().len(), 1);
+    let mut builder = SceneBuilder::new();
+    app.scenes().build(&mut builder);
+    let _element = builder.into_declarations()[0].view.create_element();
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -131,7 +135,6 @@ enum Field {
 
 /// The form of `docs/FOCUS.md`, which needs no value but its states.
 #[derive(scarlet_ui_macros::View, Clone, Default)]
-#[view(body = body)]
 struct SignIn {
     name: State<String>,
     focus: FocusState<Field>,
@@ -158,12 +161,12 @@ fn a_focus_state_is_a_state_of_the_component() {
     let _element = form.create_element();
 }
 
-#[derive(scarlet_ui_macros::View, Clone, Default)]
+#[derive(Clone, Default)]
 struct Volume {
     level: State<f32>,
 }
 
-#[derive(scarlet_ui_macros::View, Clone, Default)]
+#[derive(Clone, Default)]
 struct Brightness {
     level: State<f32>,
 }

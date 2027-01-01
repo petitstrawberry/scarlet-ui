@@ -39,12 +39,14 @@ SWS windows support native gamepad events and optional menu navigation.
 See [gamepad input](GAMEPAD_INPUT.md) for game controls, reset handling,
 and per-window policy.
 
-`Application::scenes()` is the application UI entry point. `#[derive(View)]`
-collects the application's State dependencies; scene-only applications do not
-need a component body method. Reusable View components select their child
-builder explicitly with `#[view(body = method_name)]`, as the counter in the [root README](../README.md) does
-with `content()`. Mounting a derived View without that attribute is a
-configuration error, not an alternate way to enter the application's scenes.
+`Application::scenes()` says which windows there are. What a window shows is a
+`View`: a struct that derives `View` and describes its content in the method
+`body`, as the timer in the [root README](../README.md) does.
+
+An application derives `ApplicationState` instead. That lists the states that
+`scenes()` reads, such as a title, and the windows are described again when one of
+them changes. Mark a state `#[application(untracked)]` if `scenes()` only hands it
+on to a view.
 
 Each scene declaration produces a top-level `Window`. At runtime, ScarletUI
 creates one `WindowSlot` per opened window:
@@ -201,7 +203,6 @@ use scarlet_ui::{NavigationLink, NavigationView};
 use scarlet_ui_macros::View;
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct LibraryPage {
     albums: State<Vec<String>>,
 }
@@ -215,7 +216,7 @@ impl LibraryPage {
         Text::new(format!("{} albums", albums.len()))
     }
 
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let albums = self.albums.get();
         VStack::new((self.title(), Self::count(&albums)))
     }

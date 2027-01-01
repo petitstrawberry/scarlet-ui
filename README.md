@@ -99,16 +99,15 @@ More of them, and larger, are in the [showcase](https://ui.scarlet-os.org/showca
 
 ```rust
 use scarlet_ui::{prelude::*, vstack};
-use scarlet_ui_macros::View;
+use scarlet_ui_macros::{ApplicationState, View};
 
 #[derive(View, Clone, Default)]
-#[view(body = content)]
 struct TeaTimer {
     minutes: State<f32>,
 }
 
 impl TeaTimer {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let minutes = self.minutes.clone();
         vstack! {
             Text::new(format!("{:.0} min", minutes.get())).font_size(40.0),
@@ -120,15 +119,20 @@ impl TeaTimer {
     }
 }
 
-impl Application for TeaTimer {
+#[derive(ApplicationState, Clone, Default)]
+struct TeaApp {
+    timer: TeaTimer,
+}
+
+impl Application for TeaApp {
     fn scenes(&self) -> impl Scene {
-        let window = Window::new("Tea", self.content()).size(Size::new(360.0, 240.0));
+        let window = Window::new("Tea", self.timer.clone()).size(Size::new(360.0, 240.0));
         WindowGroup::new("main", window)
     }
 }
 
 fn main() -> scarlet_ui::Result<()> {
-    TeaTimer::default().run()
+    TeaApp::default().run()
 }
 ```
 
@@ -137,7 +141,8 @@ fn main() -> scarlet_ui::Result<()> {
   <img src="site/public/assets/readme/tea-timer-light.webp" width="360" alt="The window of the tea timer with the text 3 min, a slider and a button named Green tea">
 </picture>
 
-Moving the slider changes `minutes`, and the text follows. There are no widgets
+A view describes its content in `body`, and the application says which windows there
+are. Moving the slider changes `minutes`, and the text follows. There are no widgets
 to look up and update. Run it from a clone of this repository:
 
 ```sh

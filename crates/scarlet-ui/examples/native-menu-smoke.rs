@@ -146,14 +146,8 @@ impl Probe {
     }
 }
 
-impl View for Probe {
-    fn create_element(&self) -> Box<dyn Element> {
-        Text::new("Menu probe").create_element()
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn listenables(&self) -> Vec<&dyn Listenable> {
+impl ApplicationState for Probe {
+    fn states(&self) -> Vec<&dyn Listenable> {
         vec![
             &self.counts[0],
             &self.counts[1],

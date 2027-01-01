@@ -180,8 +180,10 @@ struct SketchStroke {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-#[derive(Clone)]
+#[derive(View, Clone)]
 pub(crate) struct Specimen {
+    // The canvas follows the strokes and the frame by itself.
+    #[view(untracked)]
     strokes: State<Vec<SketchStroke>>,
     color: State<usize>,
     line_width: State<f32>,
@@ -191,6 +193,7 @@ pub(crate) struct Specimen {
     revision: std::rc::Rc<std::cell::Cell<u64>>,
     canvas: SgfxCanvasHandle,
     mesh: scarlet_ui::SgfxMeshHandle,
+    #[view(untracked)]
     frame: State<Arc<SgfxCanvasFrame>>,
 }
 
@@ -526,18 +529,6 @@ impl Specimen {
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
-impl View for Specimen {
-    fn create_element(&self) -> Box<dyn Element> {
-        self.body().create_element()
-    }
-    fn listenables(&self) -> Vec<&dyn Listenable> {
-        vec![&self.color, &self.line_width, &self.width]
-    }
-    fn as_any(&self) -> &dyn core::any::Any {
-        self
-    }
-}
-#[cfg(any(target_arch = "wasm32", test))]
 impl Application for Specimen {
     fn on_window_created(
         &mut self,
@@ -552,7 +543,7 @@ impl Application for Specimen {
     fn scenes(&self) -> impl Scene {
         WindowGroup::new(
             "specimen",
-            Window::new("Sketch", self.body()).size(Size::new(self.width.get(), 300.0)),
+            Window::new("Sketch", self.clone()).size(Size::new(self.width.get(), 300.0)),
         )
     }
 }
@@ -674,7 +665,6 @@ struct DraggedCard(&'static str);
 
 /// Cards that make room while one of them is dragged over the others.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct Board {
     cards: State<Vec<Card>>,
     dragged: State<Option<&'static str>>,
@@ -729,7 +719,7 @@ impl Board {
         .key(title)
     }
 
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let width = (self.width - 16.0) / 3.0;
         let columns = (0..COLUMNS.len())
             .map(|column| {
@@ -785,7 +775,6 @@ struct Dropped {
 
 /// Takes files from the file manager, also in a browser.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct DropArea {
     dropped: State<Dropped>,
     #[view(untracked)]
@@ -816,7 +805,7 @@ impl DropArea {
         }
     }
 
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let Dropped { targeted, files } = self.dropped.get();
         let text = if files.is_empty() {
             String::from("Drop files here")
@@ -847,7 +836,6 @@ impl DropArea {
 /// A square that is dragged about. Holding it changes its color, and clicking
 /// it twice puts it back.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct MovableSquare {
     at: State<Offset>,
     before: State<Offset>,
@@ -865,7 +853,7 @@ impl MovableSquare {
         with_animation(Animation::spring(Duration::from_millis(350), 0.8), change);
     }
 
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let (at, before) = (self.at.clone(), self.before.clone());
         let (home, marked) = (self.at.clone(), self.marked.clone());
         let most = Offset::new(self.width - Self::SIDE, Self::HEIGHT - Self::SIDE);
@@ -918,7 +906,6 @@ impl MovableSquare {
 
 /// A strip that shows below the pointer where a click with Alt would cut it.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct CutStrip {
     cut: State<Option<f32>>,
     #[view(untracked)]
@@ -928,7 +915,7 @@ struct CutStrip {
 impl CutStrip {
     const HEIGHT: f32 = 58.0;
 
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let cut = self.cut.clone();
         let hint = Text::new("Hold Alt or Option here")
             .text_style(TextStyle::Callout)
@@ -1071,7 +1058,6 @@ impl ToggleStyle for CheckSwitch {
 /// A control of which only the look is written here. A double click brings it
 /// back to 0 dB.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct LevelKnob {
     level: State<f32>,
     #[view(untracked)]
@@ -1079,7 +1065,7 @@ struct LevelKnob {
 }
 
 impl LevelKnob {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let spoken = |level: f32| format!("{level:.0} dB");
         let knob = ValueControl::new(self.level.clone(), -60.0..=6.0)
             .snap(1.0)
@@ -1178,7 +1164,6 @@ impl KnobFace {
 
 /// Words of several sizes with one mark, which can be moved to another word.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct SizePicker {
     chosen: State<usize>,
 }
@@ -1191,7 +1176,7 @@ impl SizePicker {
         ("Extra large", 30.0),
     ];
 
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let words = Self::SIZES.into_iter().enumerate().map(|(index, size)| {
             Text::new(size.0)
                 .font_size(size.1)
@@ -1210,7 +1195,6 @@ impl SizePicker {
 
 /// Asks the desktop or the browser for a notification and for attention.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct SystemServices {
     notified: State<String>,
     #[view(untracked)]
@@ -1218,7 +1202,7 @@ struct SystemServices {
 }
 
 impl SystemServices {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let notified = self.notified.clone();
         vstack![
             hstack![
@@ -1263,14 +1247,13 @@ struct Notifications {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct SettingRow {
     title: &'static str,
     value: Binding<bool>,
 }
 
 impl SettingRow {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         hstack![
             Toggle::new(self.value.clone()).accessibility_label(self.title),
             Text::new(self.title)
@@ -1283,7 +1266,6 @@ impl SettingRow {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct NotificationSettings {
     #[view(untracked)]
     settings: State<Notifications>,
@@ -1298,7 +1280,7 @@ impl NotificationSettings {
         }
     }
 
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let enabled = self.enabled.get();
         vstack![
             SettingRow {
@@ -1336,7 +1318,6 @@ impl NotificationSettings {
 /// What the system or browser tells about the user. Reading it here is enough:
 /// the panel is described again when a setting changes.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct SystemPanel {
     scheme: State<usize>,
     reduces_motion: State<bool>,
@@ -1410,7 +1391,7 @@ impl SystemPanel {
         .join("\n")
     }
 
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let moved = self.moved.clone();
         // It follows the system unless this asks for less.
         let reduces = self.reduces_motion.get() || ReduceMotion::current();
@@ -1460,7 +1441,6 @@ struct Order {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct OrderForm {
     #[view(untracked)]
     order: State<Order>,
@@ -1471,7 +1451,7 @@ struct OrderForm {
 }
 
 impl OrderForm {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let copies = self.order.bind(|order| &mut order.copies);
         let (order, toasts) = (self.order.clone(), self.toasts.clone());
         let field_width = (self.width - 24.0).min(240.0);
@@ -1585,7 +1565,6 @@ struct Appointment {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct AppointmentForm {
     #[view(untracked)]
     appointment: State<Appointment>,
@@ -1594,7 +1573,7 @@ struct AppointmentForm {
 }
 
 impl AppointmentForm {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let appointment = &self.appointment;
         let presets = [
             ("Red", Color::rgb(0xD9u8, 0x3Au8, 0x32u8)),
@@ -2724,13 +2703,12 @@ impl WidgetFactory {
 
 // The application describes its pages again whenever one of its states changes.
 #[derive(View, Clone)]
-#[view(body = content)]
 struct OverviewPage {
     factory: WidgetFactory,
 }
 
 impl OverviewPage {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let factory = &self.factory;
         let content = vstack! {
             Text::new("Native controls and Bubble Glass.").text_style(TextStyle::Callout).tone(TextTone::Secondary),
@@ -2749,13 +2727,12 @@ impl OverviewPage {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct ControlsPage {
     factory: WidgetFactory,
 }
 
 impl ControlsPage {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let factory = &self.factory;
         let content = vstack! {
             factory.control_study(),
@@ -2780,13 +2757,12 @@ impl ControlsPage {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct InputsPage {
     factory: WidgetFactory,
 }
 
 impl InputsPage {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let factory = &self.factory;
         let content = vstack! {
             factory.row("TextField", factory.text_field()),
@@ -2868,13 +2844,12 @@ impl InputsPage {
 }
 
 #[derive(View, Clone)]
-#[view(body = content)]
 struct DisplayPage {
     factory: WidgetFactory,
 }
 
 impl DisplayPage {
-    fn content(&self) -> impl View + Clone {
+    fn body(&self) -> impl View + Clone {
         let factory = &self.factory;
         let content = vstack! {
             factory.row_top(
@@ -2979,12 +2954,8 @@ let view = MarkdownView::new(\"# Hello\"); // Any length
 ```
 ";
 
-impl View for WidgetFactory {
-    fn create_element(&self) -> Box<dyn Element> {
-        Box::new(scarlet_ui::ComponentElement::new(self.clone()))
-    }
-
-    fn listenables(&self) -> Vec<&dyn Listenable> {
+impl ApplicationState for WidgetFactory {
+    fn states(&self) -> Vec<&dyn Listenable> {
         vec![
             &self.viewport,
             &self.page_width,
@@ -3004,10 +2975,6 @@ impl View for WidgetFactory {
             &self.text_document,
             &self.text_selection,
         ]
-    }
-
-    fn as_any(&self) -> &dyn core::any::Any {
-        self
     }
 }
 
@@ -3254,6 +3221,24 @@ mod tests {
     fn is_page(element: &dyn Element) -> bool {
         let layout = core::any::type_name::<FactoryPageLayout>();
         (element.type_name_debug()).ends_with(&format!("LayoutRenderObject<{layout}>>"))
+    }
+
+    /// The states of the application around what a test shows of it.
+    #[derive(Clone)]
+    struct Root(WidgetFactory);
+
+    impl View for Root {
+        fn create_element(&self) -> Box<dyn Element> {
+            unreachable!("a test gives the content")
+        }
+
+        fn listenables(&self) -> Vec<&dyn Listenable> {
+            self.0.states()
+        }
+
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
     }
 
     #[test]
@@ -4381,8 +4366,8 @@ mod tests {
         // Exactly the application's scene builder and listenables, rather than
         // a cached NavigationView. State edits reconstruct the complete Window.
         pipeline.set_root(Box::new(ComponentElement::new_with_builder(
-            app.clone(),
-            |app| {
+            Root(app.clone()),
+            |Root(app)| {
                 let mut builder = SceneBuilder::new();
                 app.scenes().build(&mut builder);
                 builder.into_declarations().remove(0).view
@@ -4610,8 +4595,8 @@ mod tests {
             app.viewport.set(size);
             let mut pipeline = RenderingPipeline::new();
             pipeline.set_root(Box::new(ComponentElement::new_with_builder(
-                app.clone(),
-                |app| {
+                Root(app.clone()),
+                |Root(app)| {
                     let mut builder = SceneBuilder::new();
                     app.scenes().build(&mut builder);
                     builder.into_declarations().remove(0).view
@@ -4703,8 +4688,8 @@ mod tests {
         let lists = Rc::new(RefCell::new(Vec::new()));
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_root(Box::new(ComponentElement::new_with_builder(
-            app.clone(),
-            |app| Box::new(ControlsPage { factory: app.clone() }.frame(500., 800.)),
+            Root(app.clone()),
+            |Root(app)| Box::new(ControlsPage { factory: app.clone() }.frame(500., 800.)),
         )));
         pipeline.set_paint_backend(Box::new(Capture(Rc::clone(&lists))));
         pipeline.set_scale_milli(2000);
@@ -4769,8 +4754,8 @@ mod tests {
             app.navigation().selected_index_state().set(2);
             let mut pipeline = RenderingPipeline::new();
             pipeline.set_root(Box::new(ComponentElement::new_with_builder(
-                app.clone(),
-                |app| {
+                Root(app.clone()),
+                |Root(app)| {
                     let mut builder = SceneBuilder::new();
                     app.scenes().build(&mut builder);
                     builder.into_declarations().remove(0).view
@@ -4851,8 +4836,8 @@ mod tests {
         let damage = Rc::new(RefCell::new(None));
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_root(Box::new(ComponentElement::new_with_builder(
-            app.clone(),
-            |app| {
+            Root(app.clone()),
+            |Root(app)| {
                 // Intentionally keep the broad subscription: recording reuse must
                 // not depend on changing the application's State ownership model.
                 let _ = app.slider_value.get();
@@ -4938,8 +4923,8 @@ mod tests {
             app.navigation().selected_index_state().set(page);
             let mut full = RenderingPipeline::new();
             full.set_root(Box::new(ComponentElement::new_with_builder(
-                app.clone(),
-                |app| {
+                Root(app.clone()),
+                |Root(app)| {
                     let mut builder = scarlet_ui::SceneBuilder::new();
                     app.scenes().build(&mut builder);
                     builder.into_declarations().remove(0).view

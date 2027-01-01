@@ -1,8 +1,9 @@
 #![cfg(target_arch = "wasm32")]
 use scarlet_ui::{hstack, prelude::*, vstack};
+use scarlet_ui_macros::{ApplicationState, View};
 use wasm_bindgen::{JsCast, prelude::*};
 
-#[derive(Clone)]
+#[derive(View, Clone)]
 struct Counter {
     count: State<i32>,
     compact: bool,
@@ -49,22 +50,17 @@ impl Counter {
         }
     }
 }
-impl View for Counter {
-    fn create_element(&self) -> Box<dyn Element> {
-        self.body().create_element()
-    }
-    fn listenables(&self) -> Vec<&dyn Listenable> {
-        vec![&self.count]
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+
+#[derive(ApplicationState, Clone)]
+struct CounterApp {
+    counter: Counter,
 }
-impl Application for Counter {
+
+impl Application for CounterApp {
     fn scenes(&self) -> impl Scene {
         WindowGroup::new(
             "main",
-            Window::new("WebGPU counter", self.body()).size(Size::new(640.0, 480.0)),
+            Window::new("WebGPU counter", self.counter.clone()).size(Size::new(640.0, 480.0)),
         )
     }
 }
@@ -96,9 +92,11 @@ async fn start_on(canvas_id: &str, compact: bool) -> std::result::Result<(), JsV
         .dyn_into()?;
     let app = scarlet_ui::run_web_with_options(
         canvas,
-        Counter {
-            count: State::new(0),
-            compact,
+        CounterApp {
+            counter: Counter {
+                count: State::new(0),
+                compact,
+            },
         },
         scarlet_ui::WebOptions {
             safe_area: if compact {

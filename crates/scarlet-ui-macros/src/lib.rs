@@ -7,7 +7,7 @@ use quote::{format_ident, quote};
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{
-    Data, DataStruct, DeriveInput, Expr, Fields, ItemFn, Lit, LitStr, Meta, Token, TypePath,
+    Data, DataStruct, DeriveInput, Expr, ItemFn, Lit, LitStr, Meta, Token, TypePath,
     parse_macro_input,
 };
 
@@ -20,7 +20,6 @@ use syn::{
 /// use scarlet_ui_macros::View;
 ///
 /// #[derive(View, Clone)]
-/// #[view(body = content)]
 /// struct CounterApp {
 ///     count: State<i32>,
 /// }
@@ -32,7 +31,7 @@ use syn::{
 /// }
 ///
 /// impl CounterApp {
-///     fn content(&self) -> Text {
+///     fn body(&self) -> Text {
 ///         Text::new("Counter")
 ///     }
 /// }
@@ -43,9 +42,10 @@ use syn::{
 /// let element = app.create_element();
 /// ```
 ///
-/// This macro generates `impl View for CounterApp`: it collects listenables and
-/// creates `ComponentElement` when a body is specified. It does not implement
-/// `Default`; write the constructor or `Default` the component needs.
+/// The macro generates `impl View for CounterApp`. The component describes its
+/// content again when one of its `State`, `Binding` or `FocusState` fields
+/// changes. It does not implement `Default`; write the constructor or `Default`
+/// that the component needs.
 ///
 /// A component can also take values from its parent, including a `Binding` to a
 /// state that the parent owns. It rebuilds when a bound value changes:
@@ -55,14 +55,13 @@ use syn::{
 /// use scarlet_ui_macros::View;
 ///
 /// #[derive(View, Clone)]
-/// #[view(body = content)]
 /// struct SettingRow {
 ///     title: &'static str,
 ///     value: Binding<bool>,
 /// }
 ///
 /// impl SettingRow {
-///     fn content(&self) -> HStack<(Text, Toggle)> {
+///     fn body(&self) -> HStack<(Text, Toggle)> {
 ///         HStack::new((Text::new(self.title), Toggle::new(self.value.clone())))
 ///     }
 /// }
@@ -85,14 +84,13 @@ use syn::{
 /// use scarlet_ui_macros::View;
 ///
 /// #[derive(View, Clone)]
-/// #[view(body = content)]
 /// struct Switches {
 ///     #[view(untracked)]
 ///     values: State<(bool, bool)>,
 /// }
 ///
 /// impl Switches {
-///     fn content(&self) -> HStack<(Toggle, Toggle)> {
+///     fn body(&self) -> HStack<(Toggle, Toggle)> {
 ///         HStack::new((
 ///             Toggle::new(self.values.bind(|values| &mut values.0)),
 ///             Toggle::new(self.values.bind(|values| &mut values.1)),
@@ -104,50 +102,12 @@ use syn::{
 /// assert!(switches.listenables().is_empty());
 /// ```
 ///
-/// The type must implement `Clone`. Reusable components select an inherent
-/// method with `#[view(body = method_name)]`. It takes `&self` and returns an
-/// owned `View + Clone + 'static`. The child is built from that method, not
-/// from the derived view itself.
+/// The type must implement `Clone`. `body` takes `&self` and returns an owned
+/// `View + Clone + 'static`. `#[view(body = method_name)]` selects a method of
+/// another name.
 ///
-/// Application state containers can omit the body attribute: the application
-/// runner subscribes to their listenables and builds windows from `scenes()`.
-/// A body-less derive cannot itself be mounted as a child View.
-///
-/// # Panics
-///
-/// Calling the generated `create_element()` without a body attribute panics
-/// with a configuration diagnostic. Application startup does not call it.
-///
-/// Users can implement their own `new()` method and use `Default::default()`:
-/// ```rust
-/// use scarlet_ui::{Application, Scene, State, Text, Window, WindowGroup};
-/// use scarlet_ui_macros::View;
-///
-/// #[derive(View, Clone)]
-/// struct MyApp {
-///     count: State<i32>,
-/// }
-///
-/// impl Default for MyApp {
-///     fn default() -> Self {
-///         Self { count: State::new(0) }
-///     }
-/// }
-///
-/// impl MyApp {
-///     fn new() -> Self {
-///         Self::default()
-///     }
-/// }
-///
-/// impl Application for MyApp {
-///     fn scenes(&self) -> impl Scene {
-///         WindowGroup::new("main", Window::new("My app", Text::new("Hello")))
-///     }
-/// }
-///
-/// assert_eq!(MyApp::new().count.get(), 0);
-/// ```
+/// An application, which has windows instead of a content of its own, derives
+/// [`ApplicationState`](macro@ApplicationState).
 ///
 /// # Note for `#![no_std]` environments
 ///
@@ -162,7 +122,6 @@ use syn::{
 /// use scarlet_ui_macros::View;
 ///
 /// #[derive(View, Clone)]
-/// #[view(body = content)]
 /// struct CounterApp {
 ///     count: State<i32>,
 /// }
@@ -174,7 +133,7 @@ use syn::{
 ///         }
 ///     }
 ///
-///     fn content(&self) -> Text {
+///     fn body(&self) -> Text {
 ///         Text::new("Counter")
 ///     }
 /// }
@@ -192,61 +151,27 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
         Ok(body) => body,
         Err(error) => return error.into_compile_error().into(),
     };
-    let create_element = match body {
-        Some(method) => quote! {
-            ::scarlet_ui::__private::Box::new(
-                ::scarlet_ui::element::ComponentElement::new_with_builder(
-                    self.clone(),
-                    |view| ::scarlet_ui::__private::Box::new(view.#method()),
-                ),
-            )
-        },
-        None => quote! {
-            ::core::panic!(
-                "a body-less #[derive(View)] is application state, not a mountable component; \
-                 add #[view(body = method_name)] to specify its child View"
-            )
-        },
-    };
 
-    // Parse struct fields to find State<T>, Binding<T> and FocusState<T> fields
-    let no_fields = Fields::Unit;
-    let fields = match &input.data {
-        Data::Struct(DataStruct { fields, .. }) => fields,
-        _ => &no_fields,
+    let states = match state_fields(&input, "view") {
+        Ok(states) => states,
+        Err(error) => return error.into_compile_error().into(),
     };
-    let mut listenable_fields = std::vec::Vec::new();
-    for field in fields {
-        match is_untracked(field) {
-            Ok(true) => {}
-            Ok(false) if is_type(&field.ty, &["State", "Binding", "FocusState"]) => {
-                listenable_fields.extend(field.ident.as_ref())
-            }
-            Ok(false) => {}
-            Err(error) => return error.into_compile_error().into(),
-        }
-    }
-    // Generate code to collect State and Binding fields
-    let collect_state_fields: std::vec::Vec<proc_macro2::TokenStream> = listenable_fields
-        .iter()
-        .map(|field_name| {
-            let field_ident = quote::format_ident!("{}", field_name);
-            quote! {
-                vec.push(&self.#field_ident as &dyn ::scarlet_ui::state::Listenable);
-            }
-        })
-        .collect();
 
     let expanded = quote! {
         impl ::scarlet_ui::view::View for #name {
             fn create_element(&self) -> ::scarlet_ui::__private::Box<dyn ::scarlet_ui::element::Element> {
-                #create_element
+                ::scarlet_ui::__private::Box::new(
+                    ::scarlet_ui::element::ComponentElement::new_with_builder(
+                        self.clone(),
+                        |view| ::scarlet_ui::__private::Box::new(view.#body()),
+                    ),
+                )
             }
 
             fn listenables(&self) -> ::scarlet_ui::__private::Vec<&dyn ::scarlet_ui::state::Listenable> {
-                let mut vec = ::scarlet_ui::__private::Vec::new();
-                #(#collect_state_fields)*
-                vec
+                let mut states = ::scarlet_ui::__private::Vec::new();
+                #(states.push(&self.#states as &dyn ::scarlet_ui::state::Listenable);)*
+                states
             }
 
             fn as_any(&self) -> &dyn core::any::Any {
@@ -258,13 +183,79 @@ pub fn derive_view(input: TokenStream) -> TokenStream {
     proc_macro::TokenStream::from(expanded)
 }
 
-/// Whether a field is marked `#[view(untracked)]`.
-fn is_untracked(field: &syn::Field) -> syn::Result<bool> {
+/// Derive macro for `ApplicationState`, which an `Application` needs.
+///
+/// The windows are described again when one of the `State`, `Binding` and
+/// `FocusState` fields changes:
+///
+/// ```rust
+/// use scarlet_ui::{Application, Scene, State, Text, Toggle, VStack, Window, WindowGroup};
+/// use scarlet_ui_macros::ApplicationState;
+///
+/// #[derive(ApplicationState, Clone)]
+/// struct Notes {
+///     title: State<String>,
+///     #[application(untracked)]
+///     pinned: State<bool>,
+/// }
+///
+/// impl Application for Notes {
+///     fn scenes(&self) -> impl Scene {
+///         let content = VStack::new((Text::new("Hello"), Toggle::new(self.pinned.clone())));
+///         WindowGroup::new("main", Window::new(self.title.get(), content))
+///     }
+/// }
+/// ```
+///
+/// Mark a field `#[application(untracked)]` when `scenes` only hands it on to a
+/// view, which then follows it by itself.
+///
+/// An application that is a `View` as well derives only `View`.
+#[proc_macro_derive(ApplicationState, attributes(application))]
+pub fn derive_application_state(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    let name = &input.ident;
+    let states = match state_fields(&input, "application") {
+        Ok(states) => states,
+        Err(error) => return error.into_compile_error().into(),
+    };
+    quote! {
+        impl ::scarlet_ui::ApplicationState for #name {
+            fn states(&self) -> ::scarlet_ui::__private::Vec<&dyn ::scarlet_ui::state::Listenable> {
+                let mut states = ::scarlet_ui::__private::Vec::new();
+                #(states.push(&self.#states as &dyn ::scarlet_ui::state::Listenable);)*
+                states
+            }
+        }
+    }
+    .into()
+}
+
+/// The `State`, `Binding` and `FocusState` fields, except for untracked ones.
+fn state_fields<'a>(
+    input: &'a DeriveInput,
+    attribute: &str,
+) -> syn::Result<std::vec::Vec<&'a syn::Ident>> {
+    let mut states = std::vec::Vec::new();
+    if let Data::Struct(DataStruct { fields, .. }) = &input.data {
+        for field in fields {
+            if !is_untracked(field, attribute)?
+                && is_type(&field.ty, &["State", "Binding", "FocusState"])
+            {
+                states.extend(field.ident.as_ref());
+            }
+        }
+    }
+    Ok(states)
+}
+
+/// Whether a field is marked `untracked` in the attribute of the derive.
+fn is_untracked(field: &syn::Field, attribute: &str) -> syn::Result<bool> {
     let mut untracked = false;
     for attr in field
         .attrs
         .iter()
-        .filter(|attr| attr.path().is_ident("view"))
+        .filter(|attr| attr.path().is_ident(attribute))
     {
         attr.parse_nested_meta(|meta| {
             if !meta.path.is_ident("untracked") {
@@ -277,7 +268,8 @@ fn is_untracked(field: &syn::Field) -> syn::Result<bool> {
     Ok(untracked)
 }
 
-fn view_body(input: &DeriveInput) -> syn::Result<Option<syn::Ident>> {
+/// The method that describes the content, `body` unless the view names another.
+fn view_body(input: &DeriveInput) -> syn::Result<syn::Ident> {
     let mut body = None;
     for attr in input
         .attrs
@@ -295,7 +287,7 @@ fn view_body(input: &DeriveInput) -> syn::Result<Option<syn::Ident>> {
             Ok(())
         })?;
     }
-    Ok(body)
+    Ok(body.unwrap_or_else(|| quote::format_ident!("body")))
 }
 
 /// Register a function as a ScarletUI preview.
@@ -312,20 +304,20 @@ fn view_body(input: &DeriveInput) -> syn::Result<Option<syn::Ident>> {
 /// ```rust
 /// use scarlet_ui::{Text, View};
 /// # #[derive(Default)]
-/// # struct CounterApp;
-/// # impl CounterApp {
-/// #     fn content(&self) -> Text { Text::new("Counter") }
-/// #     fn compact_content(&self) -> Text { Text::new("Compact counter") }
+/// # struct Counter;
+/// # impl Counter {
+/// #     fn body(&self) -> Text { Text::new("Counter") }
+/// #     fn compact(&self) -> Text { Text::new("Compact counter") }
 /// # }
 ///
 /// #[scarlet_ui::preview]
 /// fn counter_preview() -> impl View + Clone {
-///     CounterApp::default().content()
+///     Counter::default().body()
 /// }
 ///
 /// #[scarlet_ui::preview]
 /// fn compact_counter_preview() -> impl View + Clone {
-///     CounterApp::default().compact_content()
+///     Counter::default().compact()
 /// }
 ///
 /// #[scarlet_ui::preview(width = 320.0, height = 180.0)]
@@ -480,20 +472,16 @@ mod tests {
                 unreachable!()
             };
             let field = data.fields.iter().next().expect("one field");
-            assert_eq!(is_untracked(field).ok(), expected, "{attrs}");
+            assert_eq!(is_untracked(field, "view").ok(), expected, "{attrs}");
         }
     }
 
     #[test]
-    fn view_body_is_optional_for_application_state() {
+    fn view_body_is_body_unless_it_is_named() {
         let input = syn::parse_quote!(
-            struct App;
+            struct Counter;
         );
-        assert!(
-            view_body(&input)
-                .expect("valid application derive")
-                .is_none()
-        );
+        assert_eq!(view_body(&input).expect("valid derive"), "body");
     }
 
     #[test]
@@ -503,8 +491,7 @@ mod tests {
             struct Counter;
         );
         let body = view_body(&input)
-            .expect("valid body selector")
-            .expect("body method");
+            .expect("valid body selector");
         assert_eq!(body, "build_counter");
     }
 

@@ -3,14 +3,14 @@
 //! Set SCARLET_TYPOGRAPHY_FONT_DIR to Scarlet's bundled share/fonts directory
 //! for reproducible primary/fallback selection. No documents are written.
 use scarlet_ui::{backend, graphics, prelude::*, vstack};
-use scarlet_ui_macros::View;
+use scarlet_ui_macros::ApplicationState;
 
 const LATIN: &str = "AVATAR WiFi minimum 0123456789";
 const JAPANESE: &str = "日本語の文字幅、句読点。「確認」";
 const MIXED: &str = "Scarlet 日本語 123 — [OK]（保存）";
 const FALLBACK: &str = "Fallback: ☃ ⏻ \u{f120}";
 
-#[derive(Clone, View)]
+#[derive(Clone, ApplicationState)]
 struct TypographyProbe {
     field: State<String>,
     document: State<TextDocument>,

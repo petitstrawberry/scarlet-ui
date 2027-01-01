@@ -39,17 +39,23 @@ id.
 constructor that the component needs, for example:
 
 ```rust
-use scarlet_ui::State;
+use scarlet_ui::{State, Text};
 use scarlet_ui_macros::View;
 
 #[derive(View, Clone)]
-struct CounterApp {
+struct Counter {
     count: State<i32>,
 }
 
-impl Default for CounterApp {
+impl Default for Counter {
     fn default() -> Self {
         Self { count: State::new(0) }
+    }
+}
+
+impl Counter {
+    fn body(&self) -> Text {
+        Text::new(self.count.get().to_string())
     }
 }
 ```
@@ -65,6 +71,34 @@ described anew is neither dragged nor open. `Slider::get_dragging` and
 clones: describe the control once more, and the new description has a state of
 its own. To watch a drag from outside, pass a state that you keep to
 `Slider::dragging_state`.
+
+## Views and applications
+
+`#[derive(View)]` describes the content with the method `body`. A component with
+`#[view(body = content)]` keeps working; without the attribute, rename the method.
+
+An application no longer has to be a `View`. One that derived `View` only for its
+states, without a body, does not compile any more. Derive `ApplicationState`:
+
+```rust
+use scarlet_ui::prelude::*;
+use scarlet_ui_macros::ApplicationState;
+
+#[derive(ApplicationState, Clone)]
+struct Notes {
+    title: State<String>,
+}
+
+impl Application for Notes {
+    fn scenes(&self) -> impl Scene {
+        WindowGroup::new("main", Window::new(self.title.get(), Text::new("Hello")))
+    }
+}
+```
+
+An `impl View` by hand for the same purpose becomes an `impl ApplicationState`, and
+`listenables` its method `states`. An application that is shown as a view too keeps
+its `View` and needs nothing else.
 
 ## Pointer coordinates
 

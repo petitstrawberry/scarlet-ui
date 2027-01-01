@@ -120,7 +120,7 @@ that is being described or drawn. Use them in the body of a component, in the
 builder of a list row or a tab, and in `RenderObject::paint`:
 
 ```rust
-fn content(&self) -> impl View + Clone {
+fn body(&self) -> impl View + Clone {
     let palette = ColorPalette::current();
     Chart::new(self.values.clone()).line_color(palette.primary())
 }

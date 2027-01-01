@@ -363,7 +363,7 @@ impl View for PlayPage {
     fn create_element(&self) -> Box<dyn Element> {
         Box::new(scarlet_ui::ComponentElement::new_with_builder(
             self.clone(),
-            |page| Box::new(page.content()),
+            |page| Box::new(page.body()),
         ))
     }
     fn listenables(&self) -> Vec<&dyn scarlet_ui::state::Listenable> {
@@ -375,7 +375,7 @@ impl View for PlayPage {
 }
 
 impl PlayPage {
-    fn content(&self) -> impl View + Clone + 'static {
+    fn body(&self) -> impl View + Clone + 'static {
         let model = self.state.get();
         let padding = if self.width < 600.0 { 16.0 } else { 24.0 };
         let width = (self.width - padding * 2.0).max(0.0);
