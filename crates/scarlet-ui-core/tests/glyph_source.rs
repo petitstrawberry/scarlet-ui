@@ -1,8 +1,7 @@
 //! Characters that no font has are drawn by the platform. This is a program of
 //! its own because the source is there for the whole process.
-use scarlet_ui_core::graphics::{
-    self, FontStack, FontVariant, GlyphCoverage, GlyphSource, rasterize_text_with_font_stack,
-};
+use scarlet_ui_core::graphics::{self, FontStack, FontVariant, GlyphCoverage, GlyphSource};
+use scarlet_ui_core::backend::rasterize_text_with_font_stack;
 
 /// Squares that are as wide as their text has characters.
 fn advance(text: &str, _: FontVariant) -> Option<f32> {

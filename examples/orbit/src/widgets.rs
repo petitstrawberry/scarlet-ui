@@ -8,7 +8,7 @@ use crate::{
 use scarlet_ui::{
     element::{RenderElement, UpdateResult},
     prelude::*,
-    renderer::PaintContext,
+    drawing::PaintContext,
 };
 use std::{any::Any, sync::Arc, time::Duration};
 

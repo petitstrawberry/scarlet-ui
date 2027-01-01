@@ -1,10 +1,11 @@
 //! CPU/GPU comparison of the same stock TabView and showcase backdrop.
 #![cfg(not(target_arch = "wasm32"))]
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     NavigationLink, NavigationView,
     element::{Element, LayoutConstraints},
     prelude::*,
-    renderer::{CpuPaintRenderer, PaintContext},
+    backend::CpuPaintRenderer, drawing::PaintContext,
 };
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
 use sgfx_core::ir::TextureFormat;
@@ -276,7 +277,7 @@ fn stock_tabs_match_cpu_and_gpu_on_the_same_background() {
                     // Follow the compact bar's geometry; the former fixed samples
                     // now intersect selected rounded corners, not material interiors.
                     let bar = paint.commands().iter().find_map(|command| match command {
-                        scarlet_ui_core::renderer::PaintCommand::BackdropFilterRoundedRect { rect, .. } => Some(*rect),
+                        scarlet_ui_core::backend::PaintCommand::BackdropFilterRoundedRect { rect, .. } => Some(*rect),
                         _ => None,
                     }).unwrap();
                     let mut max_delta = 0u8;

@@ -1,7 +1,8 @@
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     element::LayoutConstraints,
     prelude::*,
-    renderer::{PaintCommand, PaintContext},
+    backend::PaintCommand, drawing::PaintContext,
 };
 
 fn state<T: Clone + 'static>(value: T) -> State<T> {

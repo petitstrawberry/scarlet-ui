@@ -23,13 +23,10 @@ use scarlet_ui_core::buffer::Buffer;
 use scarlet_ui_core::color::Color as UiColor;
 use scarlet_ui_core::platform::DamageRect;
 use scarlet_ui_core::geometry::Affine;
-use scarlet_ui_core::graphics::{
-    GlyphRasterKey, RasterizedGlyph, rasterize_text_cached, rasterize_text_cached_with_font_stack,
-};
-use scarlet_ui_core::icon::{IconMaskKey, rasterize_icon};
-use scarlet_ui_core::renderer::{
-    BufferHandle, PaintBuffer, PaintCommand, PaintContext, PaintExtension,
-};
+use scarlet_ui_core::backend::{GlyphRasterKey, RasterizedGlyph, RecordedPaint, rasterize_text_cached, rasterize_text_cached_with_font_stack};
+use scarlet_ui_core::backend::{IconMaskKey, rasterize_icon};
+use scarlet_ui_core::backend::{BufferHandle, PaintBuffer, PaintCommand, PaintExtension};
+use scarlet_ui_core::drawing::PaintContext;
 use sgfx_core::backend::CommandExecutor;
 use sgfx_core::ir::{
     AddressMode, BlendState, BufferDesc, BufferId, BufferUsage, Color, CommandEncoder,
@@ -1019,7 +1016,7 @@ impl SgfxPaintEncoder {
             && paint
                 .paint_dependencies(scale_milli)
                 .iter()
-                .any(|dep| dep.reads != scarlet_ui_core::renderer::PaintRegion::Empty);
+                .any(|dep| dep.reads != scarlet_ui_core::backend::PaintRegion::Empty);
         self.backdrop_pixels = 0;
         self.backdrop_filters = 0;
         self.optical_vertices = 0;

@@ -8,7 +8,7 @@ use scarlet_ui::{
     element::{Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult},
     graphics::{self, FontStack},
     prelude::*,
-    renderer::PaintContext,
+    drawing::PaintContext,
     state::Listenable,
 };
 use std::{

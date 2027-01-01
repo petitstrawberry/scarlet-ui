@@ -242,8 +242,8 @@ module `backend` has them as a `Vec<Point>`.
 
 ## New paths for drawing and renderers
 
-The modules `drawing` and `backend` are new. For now these are second paths to the
-same items, so nothing has to change yet. The older paths go away before 2.0.
+The module `renderer` is gone. What draws is in `drawing`, and what a renderer is
+made of in `backend`. The modules below keep everything else.
 
 | Items | Older path | New path |
 | --- | --- | --- |
@@ -257,23 +257,20 @@ same items, so nothing has to change yet. The older paths go away before 2.0.
 | `PresentedFrame` | `renderer` | `pipeline` |
 | `RendererBackendKind`, `CompositorBackendKind` | `renderer` | `platform` |
 
-What moves to `backend` also leaves the root and the prelude. `RendererBackendKind`
-and `CompositorBackendKind` leave the prelude only. `PaintContext` stays in it.
+What moved to `backend` also left the root and the prelude. `RendererBackendKind`
+and `CompositorBackendKind` left the prelude only. `PaintContext` stays in it.
 
 `backend` may change in any 2.x release. The [draft of the 2.0
 contract](2.0-contract.md) says what that means.
 
 The methods of `PaintContext` that draw stay as they are. Those that read or join
 recordings, such as `commands`, `buffers` and `append`, and those that draw a
-display list or an extension move to the trait `backend::RecordedPaint`. Import it
+display list or an extension are in the trait `backend::RecordedPaint`. Import it
 where you call them:
 
 ```rust
 use scarlet_ui::backend::RecordedPaint;
 ```
-
-`PaintContext` still has these methods itself, so the compiler may call this
-import unused until they are gone.
 
 ## `focusable` in a disabled view
 

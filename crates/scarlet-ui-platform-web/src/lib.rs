@@ -28,7 +28,7 @@ use scarlet_ui_core::{
         PlatformBackend, PlatformWindow, PlatformWindowDefaults, WindowCreateRequest,
         WindowDecoration,
     },
-    renderer::{PaintBackend, RendererBackendKind},
+    backend::PaintBackend, platform::RendererBackendKind,
 };
 pub use scarlet_ui_renderer_sgfx::{
     ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SgfxCanvas, SgfxCanvasDraw,

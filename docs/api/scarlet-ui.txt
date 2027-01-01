@@ -54,7 +54,6 @@ assoc-const scarlet_ui::event::KeyModifiers::ALT
 assoc-const scarlet_ui::event::KeyModifiers::CONTROL
 assoc-const scarlet_ui::event::KeyModifiers::SHIFT
 assoc-const scarlet_ui::event::KeyModifiers::SUPER
-assoc-const scarlet_ui::renderer::PaintDependencies::UNKNOWN
 const scarlet_ui::ALL_ICONS
 const scarlet_ui::clipboard::MAX_TEXT_BYTES
 const scarlet_ui::preview::PREVIEW_ENTRY_SYMBOL
@@ -68,7 +67,6 @@ enum scarlet_ui::AccessibilityChildren
 enum scarlet_ui::AccessibilityLive
 enum scarlet_ui::AccessibilityRole
 enum scarlet_ui::Alignment
-enum scarlet_ui::BackendFrame
 enum scarlet_ui::ChromeStyle
 enum scarlet_ui::ColorScheme
 enum scarlet_ui::CompositorBackendKind
@@ -159,9 +157,6 @@ enum scarlet_ui::prelude::Either4
 enum scarlet_ui::prelude::Either5
 enum scarlet_ui::prelude::Either6
 enum scarlet_ui::prelude::MenuAction
-enum scarlet_ui::renderer::PaintBuffer
-enum scarlet_ui::renderer::PaintCommand
-enum scarlet_ui::renderer::PaintRegion
 enum scarlet_ui::views::Truncation
 field scarlet_ui::AccessibilityAction::ReplaceSelection.0
 field scarlet_ui::AccessibilityAction::ScrollPages.0
@@ -203,7 +198,6 @@ field scarlet_ui::Affine.xx
 field scarlet_ui::Affine.xy
 field scarlet_ui::Affine.yx
 field scarlet_ui::Affine.yy
-field scarlet_ui::BackendFrame::Cpu.buffer
 field scarlet_ui::BlueColors.base
 field scarlet_ui::BlueColors.dark
 field scarlet_ui::BlueColors.light
@@ -306,20 +300,12 @@ field scarlet_ui::GamepadEvent.right_y
 field scarlet_ui::GamepadEvent.time_ns
 field scarlet_ui::GlassMaterial.blur_radius
 field scarlet_ui::GlassMaterial.tint
-field scarlet_ui::GlyphRasterKey.font_slot
-field scarlet_ui::GlyphRasterKey.font_stack_id
-field scarlet_ui::GlyphRasterKey.glyph_id
-field scarlet_ui::GlyphRasterKey.scale_bits
-field scarlet_ui::GlyphRasterKey.subpixel_x
 field scarlet_ui::GrayColors.base
 field scarlet_ui::GrayColors.dark
 field scarlet_ui::GrayColors.light
 field scarlet_ui::GreenColors.base
 field scarlet_ui::GreenColors.dark
 field scarlet_ui::GreenColors.light
-field scarlet_ui::IconMaskKey.icon
-field scarlet_ui::IconMaskKey.pixel_size
-field scarlet_ui::IconMaskKey.style
 field scarlet_ui::IconSize::Pixels.0
 field scarlet_ui::ImagePhase::Failed.0
 field scarlet_ui::ImagePhase::Ready.0
@@ -404,16 +390,6 @@ field scarlet_ui::PresentedFrame::Cpu.damage
 field scarlet_ui::PurpleColors.base
 field scarlet_ui::PurpleColors.dark
 field scarlet_ui::PurpleColors.light
-field scarlet_ui::RasterizedGlyph.height
-field scarlet_ui::RasterizedGlyph.key
-field scarlet_ui::RasterizedGlyph.mask
-field scarlet_ui::RasterizedGlyph.width
-field scarlet_ui::RasterizedGlyph.x
-field scarlet_ui::RasterizedGlyph.y
-field scarlet_ui::RasterizedIcon.height
-field scarlet_ui::RasterizedIcon.key
-field scarlet_ui::RasterizedIcon.mask
-field scarlet_ui::RasterizedIcon.width
 field scarlet_ui::Rect.origin
 field scarlet_ui::Rect.size
 field scarlet_ui::RedColors.base
@@ -702,70 +678,6 @@ field scarlet_ui::preview::PreviewRegistration.create
 field scarlet_ui::preview::PreviewRegistration.id
 field scarlet_ui::preview::PreviewRegistration.name
 field scarlet_ui::preview::PreviewRegistration.preferred_size
-field scarlet_ui::renderer::BufferHandle.0
-field scarlet_ui::renderer::ClipRegion.corner_radius
-field scarlet_ui::renderer::ClipRegion.rect
-field scarlet_ui::renderer::PaintBuffer::Borrowed.0
-field scarlet_ui::renderer::PaintBuffer::Shared.0
-field scarlet_ui::renderer::PaintBuffer::Temporary.0
-field scarlet_ui::renderer::PaintCommand::BackdropFilterRoundedRect.blur_radius
-field scarlet_ui::renderer::PaintCommand::BackdropFilterRoundedRect.corner_radius
-field scarlet_ui::renderer::PaintCommand::BackdropFilterRoundedRect.rect
-field scarlet_ui::renderer::PaintCommand::BackdropFilterRoundedRect.refraction
-field scarlet_ui::renderer::PaintCommand::BackdropFilterRoundedRect.tint
-field scarlet_ui::renderer::PaintCommand::DrawBuffer.buffer_idx
-field scarlet_ui::renderer::PaintCommand::DrawBuffer.dst
-field scarlet_ui::renderer::PaintCommand::DrawBufferRect.buffer_idx
-field scarlet_ui::renderer::PaintCommand::DrawBufferRect.dst
-field scarlet_ui::renderer::PaintCommand::DrawBufferRect.opacity
-field scarlet_ui::renderer::PaintCommand::DrawBufferRect.src
-field scarlet_ui::renderer::PaintCommand::DrawDisplayList.list
-field scarlet_ui::renderer::PaintCommand::DrawDisplayList.origin
-field scarlet_ui::renderer::PaintCommand::DrawIcon.color
-field scarlet_ui::renderer::PaintCommand::DrawIcon.icon
-field scarlet_ui::renderer::PaintCommand::DrawIcon.rect
-field scarlet_ui::renderer::PaintCommand::DrawIcon.style
-field scarlet_ui::renderer::PaintCommand::DrawRoundedRectShadow.blur_radius
-field scarlet_ui::renderer::PaintCommand::DrawRoundedRectShadow.color
-field scarlet_ui::renderer::PaintCommand::DrawRoundedRectShadow.corner_radius
-field scarlet_ui::renderer::PaintCommand::DrawRoundedRectShadow.offset
-field scarlet_ui::renderer::PaintCommand::DrawRoundedRectShadow.rect
-field scarlet_ui::renderer::PaintCommand::DrawRoundedRectShadow.spread_radius
-field scarlet_ui::renderer::PaintCommand::DrawText.color
-field scarlet_ui::renderer::PaintCommand::DrawText.font_size_px
-field scarlet_ui::renderer::PaintCommand::DrawText.font_stack
-field scarlet_ui::renderer::PaintCommand::DrawText.position
-field scarlet_ui::renderer::PaintCommand::DrawText.text
-field scarlet_ui::renderer::PaintCommand::DrawTransformed.list
-field scarlet_ui::renderer::PaintCommand::DrawTransformed.transform
-field scarlet_ui::renderer::PaintCommand::Extension.dependencies
-field scarlet_ui::renderer::PaintCommand::Extension.payload
-field scarlet_ui::renderer::PaintCommand::Extension.rect
-field scarlet_ui::renderer::PaintCommand::FillPath.color
-field scarlet_ui::renderer::PaintCommand::FillPath.path
-field scarlet_ui::renderer::PaintCommand::FillRoundedRect.color
-field scarlet_ui::renderer::PaintCommand::FillRoundedRect.corner_radius
-field scarlet_ui::renderer::PaintCommand::FillRoundedRect.rect
-field scarlet_ui::renderer::PaintCommand::FillVerticalGradientRoundedRect.bottom_color
-field scarlet_ui::renderer::PaintCommand::FillVerticalGradientRoundedRect.corner_radius
-field scarlet_ui::renderer::PaintCommand::FillVerticalGradientRoundedRect.rect
-field scarlet_ui::renderer::PaintCommand::FillVerticalGradientRoundedRect.top_color
-field scarlet_ui::renderer::PaintCommand::PushClip.corner_radius
-field scarlet_ui::renderer::PaintCommand::PushClip.rect
-field scarlet_ui::renderer::PaintCommand::SetOpacity.opacity
-field scarlet_ui::renderer::PaintCommand::StrokePath.color
-field scarlet_ui::renderer::PaintCommand::StrokePath.path
-field scarlet_ui::renderer::PaintCommand::StrokePath.stroke_width
-field scarlet_ui::renderer::PaintCommand::StrokeRect.color
-field scarlet_ui::renderer::PaintCommand::StrokeRect.rect
-field scarlet_ui::renderer::PaintCommand::StrokeRect.stroke_width
-field scarlet_ui::renderer::PaintCommand::StrokeRoundedRect.color
-field scarlet_ui::renderer::PaintCommand::StrokeRoundedRect.corner_radius
-field scarlet_ui::renderer::PaintCommand::StrokeRoundedRect.rect
-field scarlet_ui::renderer::PaintCommand::StrokeRoundedRect.stroke_width
-field scarlet_ui::renderer::PaintDependencies.reads
-field scarlet_ui::renderer::PaintDependencies.writes
-field scarlet_ui::renderer::PaintRegion::Rect.0
 field scarlet_ui::scene::WindowDeclaration.key
 field scarlet_ui::scene::WindowDeclaration.opens_at_launch
 field scarlet_ui::scene::WindowDeclaration.view
@@ -785,18 +697,6 @@ field scarlet_ui::views::WindowInfo.size
 field scarlet_ui::views::WindowInfo.title
 field scarlet_ui::views::WindowInfo.window_geometry_insets
 field scarlet_ui::views::WindowInfo.window_type
-field scarlet_ui::views::text_view::TextViewLayout.content_height
-field scarlet_ui::views::text_view::TextViewLayout.content_width
-field scarlet_ui::views::text_view::TextViewLayout.gutter_width
-field scarlet_ui::views::text_view::TextViewLayout.line_height
-field scarlet_ui::views::text_view::TextViewLayout.max_line_width
-field scarlet_ui::views::text_view::TextViewLayout.visible_lines
-field scarlet_ui::views::text_view::TextViewLayout.visual_lines
-field scarlet_ui::views::text_view::VisualLine.logical_line
-field scarlet_ui::views::text_view::VisualLine.text_range
-field scarlet_ui::views::text_view::VisualLine.width
-field scarlet_ui::views::text_view::VisualLine.x
-field scarlet_ui::views::text_view::VisualLine.y
 field scarlet_ui::window_chrome::ChromeInsets.bottom
 field scarlet_ui::window_chrome::ChromeInsets.left
 field scarlet_ui::window_chrome::ChromeInsets.right
@@ -841,16 +741,11 @@ fn scarlet_ui::graphics::line_height_sized
 fn scarlet_ui::graphics::line_height_sized_with_font_stack
 fn scarlet_ui::graphics::measure_text_sized
 fn scarlet_ui::graphics::measure_text_sized_with_font_stack
-fn scarlet_ui::graphics::rasterize_text
-fn scarlet_ui::graphics::rasterize_text_cached
-fn scarlet_ui::graphics::rasterize_text_cached_with_font_stack
-fn scarlet_ui::graphics::rasterize_text_with_font_stack
 fn scarlet_ui::graphics::set_current_scale_milli
 fn scarlet_ui::graphics::set_default_font
 fn scarlet_ui::graphics::set_default_font_stack
 fn scarlet_ui::graphics::set_default_font_variant
 fn scarlet_ui::graphics::set_glyph_source
-fn scarlet_ui::icon::rasterize_icon
 fn scarlet_ui::menu_model::invoke_menu_callback
 fn scarlet_ui::menu_model::register_menu_callbacks
 fn scarlet_ui::menu_model::unregister_menu_callbacks
@@ -1196,7 +1091,6 @@ method scarlet_ui::ContentShell::new
 method scarlet_ui::ContentShell::scrolling
 method scarlet_ui::ContentShell::sidebar
 method scarlet_ui::ContentShell::underlap
-method scarlet_ui::CpuPaintBackend::new
 method scarlet_ui::Date::add_days
 method scarlet_ui::Date::add_months
 method scarlet_ui::Date::day
@@ -1357,40 +1251,8 @@ method scarlet_ui::Element::wants_keyboard_focus
 method scarlet_ui::ElementId::generate
 method scarlet_ui::ElementId::get
 method scarlet_ui::ElementId::new
-method scarlet_ui::ElementTree::clear_root
-method scarlet_ui::ElementTree::dump
-method scarlet_ui::ElementTree::element_wants_keyboard_focus
-method scarlet_ui::ElementTree::find_element
-method scarlet_ui::ElementTree::find_element_mut
-method scarlet_ui::ElementTree::find_keyboard_focus_path_ids
-method scarlet_ui::ElementTree::find_nearest_repaint_boundary_ancestor_into
-method scarlet_ui::ElementTree::find_nearest_repaint_boundary_in_path
-method scarlet_ui::ElementTree::find_path_ids
-method scarlet_ui::ElementTree::find_path_ids_into
-method scarlet_ui::ElementTree::focused_text_input_state
-method scarlet_ui::ElementTree::hit_test
-method scarlet_ui::ElementTree::layout
-method scarlet_ui::ElementTree::nearest_focusable_in_path
-method scarlet_ui::ElementTree::new
-method scarlet_ui::ElementTree::pipeline_id
-method scarlet_ui::ElementTree::root
-method scarlet_ui::ElementTree::root_mut
-method scarlet_ui::ElementTree::safe_area_insets
-method scarlet_ui::ElementTree::set_root
-method scarlet_ui::ElementTree::with_pipeline_id
 method scarlet_ui::ElevationRole::paint_outsets
 method scarlet_ui::EnvironmentKey::current
-method scarlet_ui::EventDispatcher::advance_animations
-method scarlet_ui::EventDispatcher::cancel_animations
-method scarlet_ui::EventDispatcher::dispatch
-method scarlet_ui::EventDispatcher::emit
-method scarlet_ui::EventDispatcher::has_active_animation
-method scarlet_ui::EventDispatcher::hit_test
-method scarlet_ui::EventDispatcher::hit_test_with_path
-method scarlet_ui::EventDispatcher::hit_test_with_path_ids
-method scarlet_ui::EventDispatcher::new
-method scarlet_ui::EventDispatcher::set_root
-method scarlet_ui::EventDispatcher::take_emitted_events
 method scarlet_ui::ExternalGpuSurface::damage
 method scarlet_ui::ExternalGpuSurface::from_state
 method scarlet_ui::ExternalGpuSurface::lease
@@ -1701,9 +1563,6 @@ method scarlet_ui::Padding::inner
 method scarlet_ui::Padding::insets
 method scarlet_ui::Padding::new
 method scarlet_ui::Padding::with_insets
-method scarlet_ui::PaintBackend::repairs_backdrops_locally
-method scarlet_ui::PaintBackend::supports_retained_display_lists
-method scarlet_ui::PaintBackend::uses_cpu_picture_cache
 method scarlet_ui::Picker::enabled
 method scarlet_ui::Picker::label
 method scarlet_ui::Picker::new
@@ -2635,22 +2494,11 @@ method scarlet_ui::clipboard::ClipboardHandle::try_take
 method scarlet_ui::clipboard::TextClipboard::new
 method scarlet_ui::clipboard::TextClipboard::read_text
 method scarlet_ui::clipboard::TextClipboard::write_text
-method scarlet_ui::drawing::PaintContext::append
-method scarlet_ui::drawing::PaintContext::append_at
-method scarlet_ui::drawing::PaintContext::append_retained_at
 method scarlet_ui::drawing::PaintContext::backdrop_filter_rounded_rect
-method scarlet_ui::drawing::PaintContext::buffer
-method scarlet_ui::drawing::PaintContext::buffers
 method scarlet_ui::drawing::PaintContext::clear
-method scarlet_ui::drawing::PaintContext::command_context
-method scarlet_ui::drawing::PaintContext::commands
-method scarlet_ui::drawing::PaintContext::dependent_damage
 method scarlet_ui::drawing::PaintContext::draw_buffer_rect_ref
 method scarlet_ui::drawing::PaintContext::draw_buffer_rect_shared
 method scarlet_ui::drawing::PaintContext::draw_buffer_ref
-method scarlet_ui::drawing::PaintContext::draw_display_list
-method scarlet_ui::drawing::PaintContext::draw_extension
-method scarlet_ui::drawing::PaintContext::draw_extension_with_dependencies
 method scarlet_ui::drawing::PaintContext::draw_icon
 method scarlet_ui::drawing::PaintContext::draw_line
 method scarlet_ui::drawing::PaintContext::draw_rounded_rect_shadow
@@ -2658,35 +2506,24 @@ method scarlet_ui::drawing::PaintContext::draw_temporary_buffer
 method scarlet_ui::drawing::PaintContext::draw_temporary_buffer_rect
 method scarlet_ui::drawing::PaintContext::draw_text
 method scarlet_ui::drawing::PaintContext::draw_text_with_font_stack
-method scarlet_ui::drawing::PaintContext::draw_transformed
 method scarlet_ui::drawing::PaintContext::fill_circle
 method scarlet_ui::drawing::PaintContext::fill_path
 method scarlet_ui::drawing::PaintContext::fill_rect
 method scarlet_ui::drawing::PaintContext::fill_rounded_rect
 method scarlet_ui::drawing::PaintContext::fill_triangle
 method scarlet_ui::drawing::PaintContext::fill_vertical_gradient_rounded_rect
-method scarlet_ui::drawing::PaintContext::flattened
-method scarlet_ui::drawing::PaintContext::into_cached_layer
-method scarlet_ui::drawing::PaintContext::into_cached_layer_revision
-method scarlet_ui::drawing::PaintContext::into_display_list
 method scarlet_ui::drawing::PaintContext::is_empty
-method scarlet_ui::drawing::PaintContext::local_reconstruction_region
 method scarlet_ui::drawing::PaintContext::new
-method scarlet_ui::drawing::PaintContext::paint_dependencies
-method scarlet_ui::drawing::PaintContext::part
 method scarlet_ui::drawing::PaintContext::pop_clip
 method scarlet_ui::drawing::PaintContext::push_clip
 method scarlet_ui::drawing::PaintContext::push_rounded_clip
-method scarlet_ui::drawing::PaintContext::reconstruction_regions
 method scarlet_ui::drawing::PaintContext::refractive_glass_rounded_rect
-method scarlet_ui::drawing::PaintContext::same_recording
 method scarlet_ui::drawing::PaintContext::set_opacity
 method scarlet_ui::drawing::PaintContext::stroke_arc
 method scarlet_ui::drawing::PaintContext::stroke_line
 method scarlet_ui::drawing::PaintContext::stroke_path
 method scarlet_ui::drawing::PaintContext::stroke_rect
 method scarlet_ui::drawing::PaintContext::stroke_rounded_rect
-method scarlet_ui::drawing::PaintContext::visit_commands
 method scarlet_ui::drawing::Path::circle
 method scarlet_ui::drawing::Path::rect
 method scarlet_ui::drawing::Path::rounded_rect
@@ -2786,32 +2623,6 @@ method scarlet_ui::preview::PreviewHost::window
 method scarlet_ui::preview::PreviewId::as_str
 method scarlet_ui::preview::PreviewId::new
 method scarlet_ui::preview::PreviewSession::has_dirty
-method scarlet_ui::renderer::CpuPaintRenderer::backdrop_fallback_count
-method scarlet_ui::renderer::CpuPaintRenderer::buffer
-method scarlet_ui::renderer::CpuPaintRenderer::execute
-method scarlet_ui::renderer::CpuPaintRenderer::execute_into_external_buffer
-method scarlet_ui::renderer::CpuPaintRenderer::execute_with_damage
-method scarlet_ui::renderer::CpuPaintRenderer::into_buffer
-method scarlet_ui::renderer::CpuPaintRenderer::new
-method scarlet_ui::renderer::CpuPaintRenderer::reserve_scratch_for_path
-method scarlet_ui::renderer::CpuPaintRenderer::resize
-method scarlet_ui::renderer::CpuPaintRenderer::set_background_color
-method scarlet_ui::renderer::DisplayList::cache_identity
-method scarlet_ui::renderer::DisplayList::context
-method scarlet_ui::renderer::DisplayList::context_for_region
-method scarlet_ui::renderer::DisplayList::damage_since
-method scarlet_ui::renderer::DisplayList::damage_since_within
-method scarlet_ui::renderer::DisplayList::flat_context
-method scarlet_ui::renderer::DisplayList::has_cached_descendants
-method scarlet_ui::renderer::DisplayList::has_extensions
-method scarlet_ui::renderer::DisplayList::identity
-method scarlet_ui::renderer::DisplayList::is_self_contained
-method scarlet_ui::renderer::DisplayList::paint_dependencies
-method scarlet_ui::renderer::DisplayList::raster_cache_bounds
-method scarlet_ui::renderer::DisplayList::reads_backdrop
-method scarlet_ui::renderer::PaintBuffer::as_buffer
-method scarlet_ui::renderer::PaintBuffer::is_temporary
-method scarlet_ui::renderer::PaintDependencies::new
 method scarlet_ui::views::AlignmentRenderObject::get_alignment
 method scarlet_ui::views::AlignmentRenderObject::new
 method scarlet_ui::views::BackgroundRenderObject::get_color
@@ -2965,16 +2776,6 @@ method scarlet_ui::views::modifiers::TransitionRenderObject::offset
 method scarlet_ui::views::navigation::NavigationViewRenderObject::new
 method scarlet_ui::views::navigation::NavigationViewRenderObject::new_with_presentation
 method scarlet_ui::views::navigation::NavigationViewRenderObject::new_with_presentation_and_content_size
-method scarlet_ui::views::text_view::TextViewLayout::clamp_scroll
-method scarlet_ui::views::text_view::TextViewLayout::compute
-method scarlet_ui::views::text_view::TextViewLayout::compute_with_inlay_hints
-method scarlet_ui::views::text_view::TextViewLayout::cursor_rect
-method scarlet_ui::views::text_view::TextViewLayout::hit_test
-method scarlet_ui::views::text_view::TextViewLayout::line_index_at_byte
-method scarlet_ui::views::text_view::TextViewLayout::viewport_size
-method scarlet_ui::views::text_view::VisualLine::display_advance
-method scarlet_ui::views::text_view::VisualLine::display_text
-method scarlet_ui::views::text_view::VisualLine::source_byte_at_display_byte
 method scarlet_ui::window_chrome::ChromeInsets::content
 method scarlet_ui::window_chrome::WindowChrome::clip
 method scarlet_ui::window_chrome::WindowChrome::content
@@ -3018,7 +2819,6 @@ mod scarlet_ui::pipeline
 mod scarlet_ui::platform
 mod scarlet_ui::prelude
 mod scarlet_ui::preview
-mod scarlet_ui::renderer
 mod scarlet_ui::scene
 mod scarlet_ui::state
 mod scarlet_ui::system_preferences
@@ -3089,7 +2889,6 @@ reexport scarlet_ui::element::ComponentElement = scarlet_ui::ComponentElement
 reexport scarlet_ui::element::DirtyFlags = scarlet_ui::DirtyFlags
 reexport scarlet_ui::element::Element = scarlet_ui::Element
 reexport scarlet_ui::element::ElementId = scarlet_ui::ElementId
-reexport scarlet_ui::element::ElementTree = scarlet_ui::ElementTree
 reexport scarlet_ui::element::LayoutConstraints = scarlet_ui::LayoutConstraints
 reexport scarlet_ui::element::RenderElement = scarlet_ui::RenderElement
 reexport scarlet_ui::element::RenderObject = scarlet_ui::RenderObject
@@ -3103,7 +2902,6 @@ reexport scarlet_ui::error::Result = scarlet_ui::Result
 reexport scarlet_ui::event::DragEvent = scarlet_ui::DragEvent
 reexport scarlet_ui::event::DragGesture = scarlet_ui::DragGesture
 reexport scarlet_ui::event::Event = scarlet_ui::Event
-reexport scarlet_ui::event::EventDispatcher = scarlet_ui::EventDispatcher
 reexport scarlet_ui::event::FocusEvent = scarlet_ui::FocusEvent
 reexport scarlet_ui::event::GamepadButton = scarlet_ui::GamepadButton
 reexport scarlet_ui::event::GamepadEvent = scarlet_ui::GamepadEvent
@@ -3142,19 +2940,15 @@ reexport scarlet_ui::graphics::Canvas = scarlet_ui::Canvas
 reexport scarlet_ui::graphics::FontStack = scarlet_ui::FontStack
 reexport scarlet_ui::graphics::FontVariant = scarlet_ui::FontVariant
 reexport scarlet_ui::graphics::FontWeight = scarlet_ui::FontWeight
-reexport scarlet_ui::graphics::GlyphRasterKey = scarlet_ui::GlyphRasterKey
-reexport scarlet_ui::graphics::RasterizedGlyph = scarlet_ui::RasterizedGlyph
 reexport scarlet_ui::graphics::add_default_font_fallback = scarlet_ui::add_default_font_fallback
 reexport scarlet_ui::graphics::clear_default_font_fallbacks = scarlet_ui::clear_default_font_fallbacks
 reexport scarlet_ui::graphics::default_font_stack = scarlet_ui::default_font_stack
 reexport scarlet_ui::icon::ALL_ICONS = scarlet_ui::ALL_ICONS
 reexport scarlet_ui::icon::Icon = scarlet_ui::Icon
 reexport scarlet_ui::icon::IconFill = scarlet_ui::IconFill
-reexport scarlet_ui::icon::IconMaskKey = scarlet_ui::IconMaskKey
 reexport scarlet_ui::icon::IconSize = scarlet_ui::IconSize
 reexport scarlet_ui::icon::IconStyle = scarlet_ui::IconStyle
 reexport scarlet_ui::icon::IconWeight = scarlet_ui::IconWeight
-reexport scarlet_ui::icon::RasterizedIcon = scarlet_ui::RasterizedIcon
 reexport scarlet_ui::input_environment::InputEnvironment = scarlet_ui::InputEnvironment
 reexport scarlet_ui::input_environment::InteractionMode = scarlet_ui::InteractionMode
 reexport scarlet_ui::input_environment::WindowingMode = scarlet_ui::WindowingMode
@@ -3224,7 +3018,6 @@ reexport scarlet_ui::prelude::Color = scarlet_ui::Color
 reexport scarlet_ui::prelude::ColorPalette = scarlet_ui::ColorPalette
 reexport scarlet_ui::prelude::ColorPicker = scarlet_ui::ColorPicker
 reexport scarlet_ui::prelude::ColorScheme = scarlet_ui::ColorScheme
-reexport scarlet_ui::prelude::CompositorBackendKind = scarlet_ui::CompositorBackendKind
 reexport scarlet_ui::prelude::ContentMode = scarlet_ui::ContentMode
 reexport scarlet_ui::prelude::ContentShell = scarlet_ui::ContentShell
 reexport scarlet_ui::prelude::Date = scarlet_ui::Date
@@ -3270,7 +3063,6 @@ reexport scarlet_ui::prelude::GesturePhase = scarlet_ui::GesturePhase
 reexport scarlet_ui::prelude::GlassLens = scarlet_ui::GlassLens
 reexport scarlet_ui::prelude::GlassMaterial = scarlet_ui::GlassMaterial
 reexport scarlet_ui::prelude::GlassQuality = scarlet_ui::GlassQuality
-reexport scarlet_ui::prelude::GlyphRasterKey = scarlet_ui::GlyphRasterKey
 reexport scarlet_ui::prelude::GridView = scarlet_ui::GridView
 reexport scarlet_ui::prelude::HStack = scarlet_ui::HStack
 reexport scarlet_ui::prelude::HeaderBar = scarlet_ui::HeaderBar
@@ -3330,12 +3122,10 @@ reexport scarlet_ui::prelude::PointerKind = scarlet_ui::PointerKind
 reexport scarlet_ui::prelude::PreferenceKey = scarlet_ui::PreferenceKey
 reexport scarlet_ui::prelude::ProgressView = scarlet_ui::ProgressView
 reexport scarlet_ui::prelude::RangeSlider = scarlet_ui::RangeSlider
-reexport scarlet_ui::prelude::RasterizedGlyph = scarlet_ui::RasterizedGlyph
 reexport scarlet_ui::prelude::Rect = scarlet_ui::Rect
 reexport scarlet_ui::prelude::Rectangle = scarlet_ui::Rectangle
 reexport scarlet_ui::prelude::ReduceMotion = scarlet_ui::ReduceMotion
 reexport scarlet_ui::prelude::RenderObject = scarlet_ui::RenderObject
-reexport scarlet_ui::prelude::RendererBackendKind = scarlet_ui::RendererBackendKind
 reexport scarlet_ui::prelude::Result = scarlet_ui::Result
 reexport scarlet_ui::prelude::RichText = scarlet_ui::RichText
 reexport scarlet_ui::prelude::SafeArea = scarlet_ui::SafeArea
@@ -3461,8 +3251,6 @@ reexport scarlet_ui::prelude::measure_text_sized_with_font_stack = scarlet_ui::g
 reexport scarlet_ui::prelude::open_new_window = scarlet_ui::command::open_new_window
 reexport scarlet_ui::prelude::open_url = scarlet_ui::command::open_url
 reexport scarlet_ui::prelude::open_window = scarlet_ui::command::open_window
-reexport scarlet_ui::prelude::rasterize_text = scarlet_ui::graphics::rasterize_text
-reexport scarlet_ui::prelude::rasterize_text_with_font_stack = scarlet_ui::graphics::rasterize_text_with_font_stack
 reexport scarlet_ui::prelude::request_attention = scarlet_ui::command::request_attention
 reexport scarlet_ui::prelude::set_default_font_stack = scarlet_ui::graphics::set_default_font_stack
 reexport scarlet_ui::prelude::set_default_font_variant = scarlet_ui::graphics::set_default_font_variant
@@ -3471,16 +3259,6 @@ reexport scarlet_ui::prelude::set_glass_quality = scarlet_ui::glass::set_glass_q
 reexport scarlet_ui::prelude::with_animation = scarlet_ui::animation::with_animation
 reexport scarlet_ui::prelude::with_transaction = scarlet_ui::animation::with_transaction
 reexport scarlet_ui::prelude::without_animation = scarlet_ui::animation::without_animation
-reexport scarlet_ui::rasterize_icon = scarlet_ui::icon::rasterize_icon
-reexport scarlet_ui::rasterize_text = scarlet_ui::graphics::rasterize_text
-reexport scarlet_ui::rasterize_text_with_font_stack = scarlet_ui::graphics::rasterize_text_with_font_stack
-reexport scarlet_ui::renderer::BackendFrame = scarlet_ui::BackendFrame
-reexport scarlet_ui::renderer::CompositorBackendKind = scarlet_ui::CompositorBackendKind
-reexport scarlet_ui::renderer::CpuPaintBackend = scarlet_ui::CpuPaintBackend
-reexport scarlet_ui::renderer::PaintBackend = scarlet_ui::PaintBackend
-reexport scarlet_ui::renderer::PaintContext = scarlet_ui::drawing::PaintContext
-reexport scarlet_ui::renderer::PresentedFrame = scarlet_ui::PresentedFrame
-reexport scarlet_ui::renderer::RendererBackendKind = scarlet_ui::RendererBackendKind
 reexport scarlet_ui::request_attention = scarlet_ui::command::request_attention
 reexport scarlet_ui::run_on_ui_thread = scarlet_ui::prelude::run_on_ui_thread
 reexport scarlet_ui::scene::Scene = scarlet_ui::Scene
@@ -3775,8 +3553,6 @@ required-method scarlet_ui::Layout::size
 required-method scarlet_ui::LayoutValueKey::default_value
 required-method scarlet_ui::Listenable::subscribe_any
 required-method scarlet_ui::Listenable::unsubscribe
-required-method scarlet_ui::PaintBackend::render
-required-method scarlet_ui::PaintBackend::resize
 required-method scarlet_ui::PlatformBackend::create_window
 required-method scarlet_ui::PlatformBackend::output_scale_milli
 required-method scarlet_ui::PlatformWindow::as_any_mut
@@ -3828,7 +3604,6 @@ required-method scarlet_ui::preview::PreviewSession::resize
 required-method scarlet_ui::preview::PreviewSession::size
 required-method scarlet_ui::preview::PreviewSession::take_emitted_events
 required-method scarlet_ui::preview::PreviewSession::title
-required-method scarlet_ui::renderer::PaintExtension::as_any
 required-method scarlet_ui::view::ViewClone::clone_view
 required-method scarlet_ui::views::containers::ViewTuple::clone_views
 required-method scarlet_ui::views::containers::ViewTuple::collect_listenables
@@ -3877,7 +3652,6 @@ struct scarlet_ui::ColorPalette
 struct scarlet_ui::ColorPicker
 struct scarlet_ui::ComponentElement
 struct scarlet_ui::ContentShell
-struct scarlet_ui::CpuPaintBackend
 struct scarlet_ui::Date
 struct scarlet_ui::DatePicker
 struct scarlet_ui::DateTime
@@ -3896,9 +3670,7 @@ struct scarlet_ui::DroppedFiles
 struct scarlet_ui::EdgeInsets
 struct scarlet_ui::EditDelta
 struct scarlet_ui::ElementId
-struct scarlet_ui::ElementTree
 struct scarlet_ui::EnvironmentView
-struct scarlet_ui::EventDispatcher
 struct scarlet_ui::ExternalGpuSurface
 struct scarlet_ui::ExternalGpuSurfaceRenderObject
 struct scarlet_ui::FlowStack
@@ -3911,14 +3683,12 @@ struct scarlet_ui::Gauge
 struct scarlet_ui::GeometryProxy
 struct scarlet_ui::GeometryReader
 struct scarlet_ui::GlassMaterial
-struct scarlet_ui::GlyphRasterKey
 struct scarlet_ui::GrayColors
 struct scarlet_ui::GreenColors
 struct scarlet_ui::GridView
 struct scarlet_ui::HStack
 struct scarlet_ui::HeaderBar
 struct scarlet_ui::HelpView
-struct scarlet_ui::IconMaskKey
 struct scarlet_ui::IconStyle
 struct scarlet_ui::IconView
 struct scarlet_ui::Image
@@ -3963,8 +3733,6 @@ struct scarlet_ui::PresentationView
 struct scarlet_ui::ProgressView
 struct scarlet_ui::PurpleColors
 struct scarlet_ui::RangeSlider
-struct scarlet_ui::RasterizedGlyph
-struct scarlet_ui::RasterizedIcon
 struct scarlet_ui::Rect
 struct scarlet_ui::Rectangle
 struct scarlet_ui::RedColors
@@ -4109,11 +3877,6 @@ struct scarlet_ui::preview::PreviewFrame
 struct scarlet_ui::preview::PreviewHost
 struct scarlet_ui::preview::PreviewId
 struct scarlet_ui::preview::PreviewRegistration
-struct scarlet_ui::renderer::BufferHandle
-struct scarlet_ui::renderer::ClipRegion
-struct scarlet_ui::renderer::CpuPaintRenderer
-struct scarlet_ui::renderer::DisplayList
-struct scarlet_ui::renderer::PaintDependencies
 struct scarlet_ui::scene::WindowDeclaration
 struct scarlet_ui::views::AlignmentRenderObject
 struct scarlet_ui::views::AnchorPreference
@@ -4181,8 +3944,6 @@ struct scarlet_ui::views::modifiers::OpacityRenderObject
 struct scarlet_ui::views::modifiers::TransformRenderObject
 struct scarlet_ui::views::modifiers::TransitionRenderObject
 struct scarlet_ui::views::navigation::NavigationViewRenderObject
-struct scarlet_ui::views::text_view::TextViewLayout
-struct scarlet_ui::views::text_view::VisualLine
 struct scarlet_ui::window_chrome::ChromeInsets
 struct scarlet_ui::window_chrome::ChromeRect
 struct scarlet_ui::window_chrome::WindowChrome
@@ -4195,7 +3956,6 @@ trait scarlet_ui::EnvironmentKey
 trait scarlet_ui::Layout
 trait scarlet_ui::LayoutValueKey
 trait scarlet_ui::Listenable
-trait scarlet_ui::PaintBackend
 trait scarlet_ui::PlatformBackend
 trait scarlet_ui::PlatformWindow
 trait scarlet_ui::PreferenceKey
@@ -4211,7 +3971,6 @@ trait scarlet_ui::file_dialog::FileDialogSession
 trait scarlet_ui::file_drop::FileContents
 trait scarlet_ui::preview::PreviewLibrary
 trait scarlet_ui::preview::PreviewSession
-trait scarlet_ui::renderer::PaintExtension
 trait scarlet_ui::view::ViewClone
 trait scarlet_ui::views::containers::ViewTuple
 type scarlet_ui::NotificationResult
@@ -4295,8 +4054,6 @@ variant scarlet_ui::Alignment::Top
 variant scarlet_ui::Alignment::TopLeading
 variant scarlet_ui::Alignment::TopTrailing
 variant scarlet_ui::Alignment::Trailing
-variant scarlet_ui::BackendFrame::Cpu
-variant scarlet_ui::BackendFrame::External
 variant scarlet_ui::ChromeStyle::BubbleGlass
 variant scarlet_ui::ChromeStyle::Simple
 variant scarlet_ui::ColorScheme::Dark
@@ -4839,30 +4596,6 @@ variant scarlet_ui::prelude::Either::B
 variant scarlet_ui::prelude::MenuAction::Item
 variant scarlet_ui::prelude::MenuAction::Separator
 variant scarlet_ui::prelude::MenuAction::Submenu
-variant scarlet_ui::renderer::PaintBuffer::Borrowed
-variant scarlet_ui::renderer::PaintBuffer::Shared
-variant scarlet_ui::renderer::PaintBuffer::Temporary
-variant scarlet_ui::renderer::PaintCommand::BackdropFilterRoundedRect
-variant scarlet_ui::renderer::PaintCommand::DrawBuffer
-variant scarlet_ui::renderer::PaintCommand::DrawBufferRect
-variant scarlet_ui::renderer::PaintCommand::DrawDisplayList
-variant scarlet_ui::renderer::PaintCommand::DrawIcon
-variant scarlet_ui::renderer::PaintCommand::DrawRoundedRectShadow
-variant scarlet_ui::renderer::PaintCommand::DrawText
-variant scarlet_ui::renderer::PaintCommand::DrawTransformed
-variant scarlet_ui::renderer::PaintCommand::Extension
-variant scarlet_ui::renderer::PaintCommand::FillPath
-variant scarlet_ui::renderer::PaintCommand::FillRoundedRect
-variant scarlet_ui::renderer::PaintCommand::FillVerticalGradientRoundedRect
-variant scarlet_ui::renderer::PaintCommand::PopClip
-variant scarlet_ui::renderer::PaintCommand::PushClip
-variant scarlet_ui::renderer::PaintCommand::SetOpacity
-variant scarlet_ui::renderer::PaintCommand::StrokePath
-variant scarlet_ui::renderer::PaintCommand::StrokeRect
-variant scarlet_ui::renderer::PaintCommand::StrokeRoundedRect
-variant scarlet_ui::renderer::PaintRegion::Empty
-variant scarlet_ui::renderer::PaintRegion::Rect
-variant scarlet_ui::renderer::PaintRegion::Unknown
 variant scarlet_ui::views::Truncation::Head
 variant scarlet_ui::views::Truncation::Middle
 variant scarlet_ui::views::Truncation::Tail

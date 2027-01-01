@@ -1533,7 +1533,7 @@ impl Tessellator {
         let start = self.vertices.len();
         let width = stroke_width.max(1.0) * self.scale;
         let mut closed = points.len() > 2;
-        if let Some(count) = scarlet_ui_core::renderer::open_line_points(&points) {
+        if let Some(count) = scarlet_ui_core::backend::open_line_points(&points) {
             points.truncate(count);
             closed = false;
         }

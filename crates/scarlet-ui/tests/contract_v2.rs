@@ -40,7 +40,6 @@ fn sample(picture: &Buffer) -> PaintContext<'_> {
     paint
 }
 
-// Everything goes through the trait, as `PaintContext` still has the methods too.
 fn read<'a>(paint: &impl RecordedPaint<'a>, picture: &Buffer) {
     assert!(matches!(
         paint.commands(),

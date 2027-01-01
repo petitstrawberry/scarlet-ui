@@ -6,7 +6,7 @@ use scarlet_ui_core::{
     event::{Event, FocusEvent, KeyCode, KeyEvent, MouseButton, MouseEvent},
     geometry::{EdgeInsets, Point, Rect, Size},
     menu_model::{MenuBarModel, MenuEntry, MenuItemModel},
-    renderer::PaintContext,
+    drawing::PaintContext,
     views::{Menu, MenuBar, MenuItem, MenuItemContent, menu::MenuRenderObject},
 };
 
@@ -622,6 +622,7 @@ impl WebMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use scarlet_ui_core::backend::RecordedPaint;
     use scarlet_ui_core::event::KeyModifiers;
 
     fn menu() -> WebMenu {
@@ -648,7 +649,7 @@ mod tests {
     }
     #[test]
     fn the_menu_has_the_colors_of_the_window() {
-        use scarlet_ui_core::renderer::PaintCommand;
+        use scarlet_ui_core::backend::PaintCommand;
         fn colors(menu: &WebMenu) -> Vec<scarlet_ui_core::color::Color> {
             let mut ctx = PaintContext::new();
             menu.paint(&mut ctx);

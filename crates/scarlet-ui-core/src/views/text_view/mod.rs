@@ -4,7 +4,7 @@ mod decoration;
 mod document;
 mod editing;
 mod inlay;
-mod layout;
+pub(crate) mod layout;
 pub use inlay::TextInlayHint;
 pub(crate) mod paint;
 mod selection;
@@ -27,7 +27,7 @@ pub(crate) use editing::{
     handle_text_view_keyboard, handle_text_view_mouse, handle_text_view_scroll_gesture,
     handle_text_view_text_input, handle_text_view_touch, text_edit_state,
 };
-pub use layout::{TextViewLayout, VisualLine};
+pub(crate) use layout::TextViewLayout;
 pub use selection::{TabMode, TextSelection, TextViewScroll, WrapMode};
 
 use crate::color::{AdaptiveColor, Color, ColorPalette, SystemColor};

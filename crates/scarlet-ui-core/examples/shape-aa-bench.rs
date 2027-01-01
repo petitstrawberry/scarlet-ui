@@ -1,6 +1,6 @@
 use scarlet_ui_core::{
     prelude::*,
-    renderer::{CpuPaintRenderer, PaintContext},
+    backend::CpuPaintRenderer, drawing::PaintContext,
 };
 use std::time::Instant;
 fn main() {

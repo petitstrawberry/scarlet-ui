@@ -2,8 +2,8 @@
 
 use super::tests::{Host, state};
 use super::*;
-use crate::BackendFrame;
-use crate::PaintBackend;
+use crate::backend::BackendFrame;
+use crate::backend::PaintBackend;
 use crate::accessibility::AccessibilityRole::{Button, Group, Meter, RadioButton, Slider};
 use crate::accessibility::{AccessibilityNode, AccessibilityRole};
 use crate::color::SystemColor;

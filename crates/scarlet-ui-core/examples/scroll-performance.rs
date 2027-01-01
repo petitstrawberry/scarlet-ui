@@ -1,10 +1,11 @@
 //! Deterministic release benchmark: input, virtualization, layout and paint.
 //! The command backend excludes GPU execution/presentation; this is not FPS.
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::{
     event::{Event, MouseEvent, ScrollSource, WheelPhase},
     prelude::*,
-    renderer::{BackendFrame, PaintBackend, PaintContext},
+    backend::{BackendFrame, PaintBackend}, drawing::PaintContext,
 };
 use std::{cell::Cell, rc::Rc, time::Instant};
 struct CommandBackend(Rc<Cell<usize>>);

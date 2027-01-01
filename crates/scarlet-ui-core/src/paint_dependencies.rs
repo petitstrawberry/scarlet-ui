@@ -441,7 +441,7 @@ impl DisplayList {
 impl PaintContext<'_> {
     /// Ordered conservative footprints. Backends may use these for invalidation,
     /// cache eligibility and clean-prefix reconstruction without knowing widgets.
-    pub fn paint_dependencies(&self, scale_milli: u32) -> Vec<PaintDependencies> {
+    pub(crate) fn paint_dependencies(&self, scale_milli: u32) -> Vec<PaintDependencies> {
         let footprints = self.footprints(scale_milli).into_iter();
         footprints.map(|f| f.dependencies).collect()
     }
@@ -452,7 +452,7 @@ impl PaintContext<'_> {
     }
     /// Propagate changed pixels to subsequent operations that sample them.
     /// This is output damage; reconstruction may require additional clean input.
-    pub fn dependent_damage(&self, damage: &[Rect], viewport: Rect, scale: u32) -> Vec<Rect> {
+    pub(crate) fn dependent_damage(&self, damage: &[Rect], viewport: Rect, scale: u32) -> Vec<Rect> {
         let mut out = Vec::new();
         for r in damage {
             add_region(&mut out, PaintRegion::Rect(*r), viewport);
@@ -483,7 +483,7 @@ impl PaintContext<'_> {
     ///
     /// Returns `None` if something in `damage` may read pixels from anywhere.
     /// Then only [`reconstruction_regions`](Self::reconstruction_regions) helps.
-    pub fn local_reconstruction_region(
+    pub(crate) fn local_reconstruction_region(
         &self,
         damage: Rect,
         viewport: Rect,
@@ -512,7 +512,7 @@ impl PaintContext<'_> {
     /// Regions that can be cleared and replayed without sampling last frame's
     /// foreground. Close over both input and output of every intersected reader.
     /// Keep disconnected regions separate; never bridge them with one global box.
-    pub fn reconstruction_regions(&self, damage: &[Rect], viewport: Rect, scale: u32) -> Vec<Rect> {
+    pub(crate) fn reconstruction_regions(&self, damage: &[Rect], viewport: Rect, scale: u32) -> Vec<Rect> {
         let factor = scale.max(1) as f32 / 1000.;
         let aligned = |region| match region {
             PaintRegion::Rect(r) if valid(r) => {

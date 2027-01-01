@@ -44,9 +44,9 @@ use scarlet_ui_core::platform::{
     PlatformBackend, PlatformWindow, PlatformWindowDefaults, WindowCreateRequest, WindowDecoration,
     WindowPlacement,
 };
-use scarlet_ui_core::renderer::{
-    BackendFrame, CompositorBackendKind, PaintBackend, PaintContext, RendererBackendKind,
-};
+use scarlet_ui_core::backend::{BackendFrame, PaintBackend};
+use scarlet_ui_core::platform::{CompositorBackendKind, RendererBackendKind};
+use scarlet_ui_core::drawing::PaintContext;
 pub use scarlet_ui_renderer_sgfx::{
     ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SgfxCanvas, SgfxCanvasDraw,
     SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxFrameLease,

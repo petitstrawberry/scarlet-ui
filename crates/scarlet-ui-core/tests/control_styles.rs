@@ -1,11 +1,12 @@
 //! How buttons and toggles look and act, with styles of the application and
 //! without.
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     accessibility::{AccessibilityAction, AccessibilityActionRequest, AccessibilityNode},
     event::*,
     pipeline::RenderingPipeline,
     prelude::*,
-    renderer::{PaintCommand, PresentedFrame},
+    backend::PaintCommand, pipeline::PresentedFrame,
     views::{ButtonRenderObject, ToggleRenderObject},
 };
 use std::cell::{Cell, RefCell};

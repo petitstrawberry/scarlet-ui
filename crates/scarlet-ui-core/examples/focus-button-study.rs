@@ -5,7 +5,7 @@ use scarlet_ui_core::{
     element::{Element, LayoutConstraints},
     event::{Event, FocusEvent, MouseButton, MouseEvent, Phase},
     prelude::*,
-    renderer::{CpuPaintRenderer, PaintContext},
+    backend::CpuPaintRenderer, drawing::PaintContext,
 };
 use std::{fs, io::Write, path::PathBuf};
 

@@ -1,10 +1,11 @@
 //! GPU pixels of scaled and rotated recordings, compared with the CPU renderer.
 #![cfg(not(target_arch = "wasm32"))]
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     buffer::Buffer,
     color::Color,
     geometry::{Affine, Offset, Point, Rect, Size},
-    renderer::{CpuPaintRenderer, DisplayList, PaintContext},
+    backend::{CpuPaintRenderer, DisplayList}, drawing::PaintContext,
 };
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
 use sgfx_core::ir::{TextureFormat, TextureId};

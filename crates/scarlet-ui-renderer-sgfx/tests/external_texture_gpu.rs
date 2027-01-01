@@ -4,7 +4,7 @@ use scarlet_ui_core::{
     color::Color,
     element::LayoutConstraints,
     geometry::{Point, Rect},
-    renderer::PaintContext,
+    drawing::PaintContext,
     view::View,
 };
 use scarlet_ui_renderer_sgfx::{

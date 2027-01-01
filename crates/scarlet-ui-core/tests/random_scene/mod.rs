@@ -5,7 +5,7 @@
 use scarlet_ui_core::element::{ComponentElement, Element, UpdateResult};
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::prelude::*;
-use scarlet_ui_core::renderer::PaintBackend;
+use scarlet_ui_core::backend::PaintBackend;
 use scarlet_ui_core::{RenderObject, RenderElement};
 use std::any::Any;
 use std::rc::Rc;

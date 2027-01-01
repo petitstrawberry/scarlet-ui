@@ -1,6 +1,6 @@
 use scarlet_ui_core::{
     Event, MouseEvent, NavigationLink, NavigationView, ScrollSource, WheelPhase,
-    pipeline::RenderingPipeline, platform::WindowDecoration, prelude::*, renderer::PresentedFrame,
+    pipeline::RenderingPipeline, platform::WindowDecoration, prelude::*, pipeline::PresentedFrame,
 };
 
 fn pipeline(content: impl View + Clone) -> RenderingPipeline {

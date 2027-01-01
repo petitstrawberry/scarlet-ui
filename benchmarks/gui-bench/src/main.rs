@@ -10,10 +10,11 @@ use scarlet_ui::{
     WinitBackend,
     event::{Event, WindowEvent},
     geometry::Size,
-    pipeline::RenderingPipeline,
-    platform::{PlatformBackend, PlatformWindow, WindowCreateRequest, WindowPlacement},
+    pipeline::{PresentedFrame, RenderingPipeline},
+    platform::{
+        PlatformBackend, PlatformWindow, RendererBackendKind, WindowCreateRequest, WindowPlacement,
+    },
     prelude::*,
-    renderer::{PresentedFrame, RendererBackendKind},
 };
 use std::{
     io::BufRead,

@@ -9,7 +9,8 @@ use scarlet_ui_core::__private::IdAllocator;
 use scarlet_ui_core::color::Color;
 use scarlet_ui_core::element::{Element, RenderObject, LayoutConstraints, UpdateResult};
 use scarlet_ui_core::geometry::{Point, Rect, Size};
-use scarlet_ui_core::renderer::{PaintContext, PaintDependencies, PaintExtension, PaintRegion};
+use scarlet_ui_core::drawing::PaintContext;
+use scarlet_ui_core::backend::{PaintDependencies, PaintExtension, PaintRegion, RecordedPaint};
 use scarlet_ui_core::state::{InvalidationKind, Listenable, State, SubscriptionId};
 use scarlet_ui_core::view::View;
 
@@ -232,7 +233,7 @@ impl SgfxTexture {
     /// intermediate canvas target or CPU pixel upload.
     pub fn paint(
         self: &Arc<Self>,
-        ctx: &mut scarlet_ui_core::renderer::PaintContext<'_>,
+        ctx: &mut scarlet_ui_core::drawing::PaintContext<'_>,
         rect: scarlet_ui_core::geometry::Rect,
     ) {
         ctx.draw_extension_with_dependencies(
@@ -780,7 +781,7 @@ mod tests {
 
     #[test]
     fn frame_updates_repaint_existing_canvas_without_resetting_layout() {
-        use scarlet_ui_core::renderer::PaintCommand;
+        use scarlet_ui_core::backend::PaintCommand;
         
 
         let frames = State::new(Arc::new(SgfxCanvasFrame::new(1, Color::BLACK)));

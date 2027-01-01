@@ -5,7 +5,7 @@ use scarlet_ui::{
     animation::AnimatedValue,
     element::{Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult},
     prelude::*,
-    renderer::PaintContext,
+    drawing::PaintContext,
 };
 
 use crate::paint::{self as artwork, Scene};

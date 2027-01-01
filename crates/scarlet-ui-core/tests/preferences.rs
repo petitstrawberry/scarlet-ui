@@ -8,7 +8,7 @@ use scarlet_ui_core::element::{ComponentElement, Element, UpdateResult};
 use scarlet_ui_core::event::{Event, MouseEvent, ScrollSource, WheelPhase};
 use scarlet_ui_core::pipeline::RenderingPipeline;
 use scarlet_ui_core::prelude::*;
-use scarlet_ui_core::renderer::{BackendFrame, CpuPaintRenderer, PaintBackend};
+use scarlet_ui_core::backend::{BackendFrame, CpuPaintRenderer, PaintBackend};
 use scarlet_ui_core::{RenderObject, RenderElement};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -738,7 +738,7 @@ fn the_nearest_value_replaces_and_places_are_added_in_order() {
     fn read(content: impl View + Clone) -> String {
         let seen: Rc<RefCell<Vec<String>>> = Rc::default();
         let calls = seen.clone();
-        let mut element = scarlet_ui_core::ElementTree::new();
+        let mut element = scarlet_ui_core::backend::ElementTree::new();
         let reader = content.on_preference_change::<Name>(move |name| {
             calls.borrow_mut().push(name.clone());
         });

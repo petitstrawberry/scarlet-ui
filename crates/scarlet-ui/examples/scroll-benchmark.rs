@@ -9,7 +9,7 @@ use scarlet_ui::{
     pipeline::RenderingPipeline,
     platform::{PlatformBackend, WindowCreateRequest},
     prelude::*,
-    renderer::{PresentedFrame, RendererBackendKind},
+    pipeline::PresentedFrame, platform::RendererBackendKind,
     views::{BitmapImage, ProgressView},
 };
 use std::{

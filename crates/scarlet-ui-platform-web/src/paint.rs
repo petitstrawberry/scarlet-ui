@@ -1,9 +1,10 @@
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     Error, RenderFailure, RenderFailureKind, Result,
     color::Color,
     platform::DamageRect,
     geometry::{Point, Rect, Size},
-    renderer::{BackendFrame, PaintBackend, PaintContext},
+    backend::{BackendFrame, PaintBackend}, drawing::PaintContext,
 };
 use scarlet_ui_renderer_sgfx::{FrameError, SgfxPaintEncoder};
 use sgfx_backend_wgpu::{MappedTargetSession, WindowContext};

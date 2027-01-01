@@ -1,12 +1,13 @@
 //! Full-resolution retained scroll layers. Cold/changed/exposed exact-phase
 //! tiles are drawn on the GPU; warm interiors only composite their textures.
 //! Viewport-boundary dependencies replay in paint order. No CPU raster upload.
+use scarlet_ui_core::backend::RecordedPaint;
 use super::*;
 use crate::geometry::{ceil_pixel, floor_pixel};
 use scarlet_ui_core::{
     geometry::{Point, Rect},
     graphics::{on_pixel, pixel_grid_origin},
-    renderer::DisplayList,
+    backend::DisplayList,
 };
 use sgfx_core::ir::{BlendComponent, BlendFactor, BlendOp};
 

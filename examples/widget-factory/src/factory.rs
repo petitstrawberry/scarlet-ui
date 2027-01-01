@@ -61,7 +61,7 @@ impl scarlet_ui::RenderObject for MaterialBackdropRender {
     fn paint_outsets(&self) -> scarlet_ui::EdgeInsets {
         scarlet_ui::EdgeInsets::all(12.0)
     }
-    fn paint(&self, ctx: &mut scarlet_ui::renderer::PaintContext<'_>, origin: Point) {
+    fn paint(&self, ctx: &mut scarlet_ui::drawing::PaintContext<'_>, origin: Point) {
         let panel = Rect::from_xywh(
             origin.x - 12.0,
             origin.y,
@@ -3134,6 +3134,7 @@ mod tests {
     static NAVIGATION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     use super::*;
+    use scarlet_ui::backend::RecordedPaint;
     use scarlet_ui::event::Phase;
     use scarlet_ui::views::SplitViewRenderObject;
 
@@ -3285,8 +3286,8 @@ mod tests {
                 }))
             }
         }
-        struct RetainedBackend(scarlet_ui::renderer::CpuPaintBackend);
-        impl scarlet_ui::renderer::PaintBackend for RetainedBackend {
+        struct RetainedBackend(scarlet_ui::backend::CpuPaintBackend);
+        impl scarlet_ui::backend::PaintBackend for RetainedBackend {
             fn supports_retained_display_lists(&self) -> bool {
                 true
             }
@@ -3295,20 +3296,20 @@ mod tests {
             }
             fn render<'a>(
                 &'a mut self,
-                context: &scarlet_ui::renderer::PaintContext<'_>,
+                context: &scarlet_ui::drawing::PaintContext<'_>,
                 color: Color,
                 logical: Option<&[Rect]>,
                 physical: Option<&[scarlet_ui::platform::DamageRect]>,
-            ) -> Result<scarlet_ui::renderer::BackendFrame<'a>> {
+            ) -> Result<scarlet_ui::backend::BackendFrame<'a>> {
                 self.0.render(context, color, logical, physical)
             }
         }
         impl PlatformWindow for WindowMock {
             fn take_paint_backend(
                 &mut self,
-            ) -> Result<Option<Box<dyn scarlet_ui::renderer::PaintBackend>>> {
+            ) -> Result<Option<Box<dyn scarlet_ui::backend::PaintBackend>>> {
                 Ok(Some(Box::new(RetainedBackend(
-                    scarlet_ui::renderer::CpuPaintBackend::new(self.size, 1000, Color::WHITE),
+                    scarlet_ui::backend::CpuPaintBackend::new(self.size, 1000, Color::WHITE),
                 ))))
             }
 
@@ -3564,7 +3565,8 @@ mod tests {
 
     #[test]
     fn layout_gallery_keeps_glass_tabs_without_the_diagnostic_backdrop() {
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         fn inspect(element: &dyn Element, tabs: &mut usize, proofs: &mut usize) {
             if let Some(render) = element.render_object() {
                 if render.as_any().is::<MaterialBackdropRender>() {
@@ -3616,7 +3618,8 @@ mod tests {
 
     #[test]
     fn mixer_content_has_equal_columns_and_is_centered_inside_tab_view() {
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         fn labels(element: &dyn Element, origin: Point, out: &mut Vec<(String, Rect)>) {
             let origin = Point::new(
                 origin.x + element.position().x,
@@ -3673,7 +3676,8 @@ mod tests {
 
     #[test]
     fn nested_scroll_demo_starts_with_readable_leading_heading_and_track_labels() {
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         fn labels(element: &dyn Element, origin: Point, out: &mut Vec<(String, Point)>) {
             let origin = Point::new(
                 origin.x + element.position().x,
@@ -3714,7 +3718,8 @@ mod tests {
     #[test]
     fn factory_pages_fit_responsive_widths_and_align_every_row_label() {
         use scarlet_ui::element::LayoutConstraints;
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         fn inspect(
             element: &dyn Element,
             origin: Point,
@@ -4246,7 +4251,8 @@ mod tests {
     fn factory_navigation_after_text_view_edit_needs_only_one_click() {
         let _navigation = NAVIGATION_TEST_LOCK.lock().unwrap();
         use scarlet_ui::event::{KeyCode, KeyEvent, KeyModifiers};
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         use scarlet_ui::{ComponentElement, RenderingPipeline, SceneBuilder};
 
         fn find_element(
@@ -4456,7 +4462,8 @@ mod tests {
     #[test]
     fn factory_demo_buttons_keep_the_visible_default_glass_material() {
         use scarlet_ui::element::LayoutConstraints;
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         fn inspect(element: &dyn Element) -> usize {
             let mut count = 0;
             if let Some(render) = element.render_object()
@@ -4520,7 +4527,8 @@ mod tests {
     #[ignore = "manual release CPU material performance measurement"]
     fn measure_factory_glass_frame_budget() {
         use scarlet_ui::event::{Event, MouseButton, MouseEvent};
-        use scarlet_ui::renderer::{PaintCommand, PaintContext};
+        use scarlet_ui::backend::PaintCommand;
+        use scarlet_ui::drawing::PaintContext;
         use scarlet_ui::{ComponentElement, RenderingPipeline, SceneBuilder};
         fn label_position(element: &dyn Element, parent: Point) -> Option<(f32, f32)> {
             let origin = Point::new(
@@ -4604,7 +4612,8 @@ mod tests {
     #[test]
     fn static_controls_retains_one_background_backed_scroll_recording() {
         use scarlet_ui::event::{Event, MouseEvent, ScrollSource, WheelPhase};
-        use scarlet_ui::renderer::{BackendFrame, PaintBackend, PaintCommand, PaintContext};
+        use scarlet_ui::backend::{BackendFrame, PaintBackend, PaintCommand};
+        use scarlet_ui::drawing::PaintContext;
         use scarlet_ui::{ComponentElement, RenderingPipeline};
         use std::{cell::RefCell, rc::Rc};
         struct Capture(Rc<RefCell<Vec<(u64, Rect)>>>);
@@ -4748,9 +4757,8 @@ mod tests {
     #[test]
     fn slider_notifications_preserve_unrelated_scroll_recordings_and_cache_lineage() {
         let _navigation_guard = NAVIGATION_TEST_LOCK.lock().unwrap();
-        use scarlet_ui::renderer::{
-            BackendFrame, DisplayList, PaintBackend, PaintCommand, PaintContext,
-        };
+        use scarlet_ui::backend::{BackendFrame, DisplayList, PaintBackend, PaintCommand};
+        use scarlet_ui::drawing::PaintContext;
         use scarlet_ui::{ComponentElement, RenderingPipeline};
         use std::{cell::RefCell, rc::Rc, sync::Arc};
         struct Capture(

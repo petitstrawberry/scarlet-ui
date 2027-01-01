@@ -1,10 +1,11 @@
+use scarlet_ui::backend::RecordedPaint;
 use super::*;
 use crate::source::{ExampleId, SourceFile};
 use scarlet_ui::{
     RenderingPipeline,
     element::RenderElement,
     event::{Event, MouseButton, MouseEvent, ScrollSource, WheelPhase},
-    renderer::{BackendFrame, PaintBackend, PaintCommand, PaintContext},
+    backend::{BackendFrame, PaintBackend, PaintCommand}, drawing::PaintContext,
     views::{
         ButtonRenderObject, HeaderBarRenderObject, TextRenderObject,
         navigation::NavigationViewRenderObject,

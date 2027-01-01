@@ -4,7 +4,7 @@ use crate::input_environment::InputEnvironment;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-mod dispatcher;
+pub(crate) mod dispatcher;
 mod gamepad;
 mod shortcut;
 mod touch;
@@ -14,7 +14,8 @@ pub(crate) use dispatcher::WHEEL_DIRECTION_DISTANCE;
 pub use dispatcher::{
     DragEvent, DragGesture, LongPressEvent, LongPressGesture, PointerKind, TapEvent,
 };
-pub use dispatcher::{EventDispatcher, HitResult, Phase, wheel_gesture_begins};
+pub(crate) use dispatcher::EventDispatcher;
+pub use dispatcher::{HitResult, Phase, wheel_gesture_begins};
 #[doc(hidden)]
 pub use dispatcher::{GestureInput, GestureSpec};
 pub(crate) use shortcut::Registration;

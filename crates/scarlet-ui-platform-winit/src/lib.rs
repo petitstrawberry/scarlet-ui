@@ -27,7 +27,7 @@ use scarlet_ui_core::platform::{
     PlatformBackend, PlatformWindow, PlatformWindowDefaults, WindowCreateRequest, WindowDecoration,
 };
 #[cfg(feature = "sgfx")]
-use scarlet_ui_core::renderer::PaintBackend;
+use scarlet_ui_core::backend::PaintBackend;
 pub use scarlet_ui_renderer_sgfx::{
     ExternalGpuSurface, ExternalGpuSurfaceRenderObject, SgfxCanvas, SgfxCanvasDraw,
     SgfxCanvasFrame, SgfxCanvasHandle, SgfxCanvasRenderObject, SgfxCanvasVertex, SgfxFrameLease,
@@ -2210,12 +2210,12 @@ impl PlatformWindow for WinitPlatformWindow {
         scale_factor_to_milli(self.window.scale_factor())
     }
 
-    fn renderer_backend(&self) -> scarlet_ui_core::renderer::RendererBackendKind {
+    fn renderer_backend(&self) -> scarlet_ui_core::platform::RendererBackendKind {
         #[cfg(feature = "sgfx")]
         if self.using_sgfx {
-            return scarlet_ui_core::renderer::RendererBackendKind::Sgfx;
+            return scarlet_ui_core::platform::RendererBackendKind::Sgfx;
         }
-        scarlet_ui_core::renderer::RendererBackendKind::Cpu
+        scarlet_ui_core::platform::RendererBackendKind::Cpu
     }
 
     #[cfg(feature = "sgfx")]

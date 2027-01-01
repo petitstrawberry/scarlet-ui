@@ -1,10 +1,11 @@
 //! CPU render-command diagnostics using the real Toggle/Slider render objects.
 //! These images are not native window screenshots or event-routing verification.
 //! cargo run -p scarlet-ui-core --example thumb-state-study -- /tmp/thumb-state-study
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
     element::{RenderObject, LayoutConstraints},
     prelude::*,
-    renderer::{CpuPaintRenderer, PaintContext},
+    backend::CpuPaintRenderer, drawing::PaintContext,
     views::{SliderRenderObject, ToggleRenderObject},
 };
 use std::{

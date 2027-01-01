@@ -18,7 +18,7 @@ use scarlet_ui::{
     event::{KeyCode, KeyModifiers, ScrollSource, WheelPhase},
     platform::{PlatformBackend, PlatformWindow, WindowCreateRequest},
     prelude::*,
-    renderer::{BackendFrame, PaintBackend, PaintContext},
+    backend::{BackendFrame, PaintBackend}, drawing::PaintContext,
 };
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
 use sgfx_core::ir::TextureFormat;

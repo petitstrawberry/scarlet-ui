@@ -4,7 +4,7 @@ use scarlet_ui_core::{
     element::{Element, LayoutConstraints},
     event::{Event, MouseButton, MouseEvent, Phase},
     prelude::*,
-    renderer::{CpuPaintRenderer, PaintContext},
+    backend::CpuPaintRenderer, drawing::PaintContext,
 };
 use std::{
     fs,

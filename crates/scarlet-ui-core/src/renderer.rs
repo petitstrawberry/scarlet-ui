@@ -21,9 +21,9 @@ mod replay;
 mod stroke;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ClipRegion {
-    pub rect: Rect,
-    pub corner_radius: f32,
+pub(crate) struct ClipRegion {
+    pub(crate) rect: Rect,
+    pub(crate) corner_radius: f32,
 }
 
 /// The outline of an arc with round ends that is `half * 2` wide.
@@ -158,7 +158,7 @@ pub enum PaintCommand {
     },
     /// Replay an immutable recording through an affine map. Its opacity is
     /// relative to the opacity in effect here, and its clips stay inside it.
-    /// Record it with [`PaintContext::draw_transformed`], which places backdrop
+    /// Record it with [`RecordedPaint::draw_transformed`](crate::backend::RecordedPaint::draw_transformed), which places backdrop
     /// filters outside the recording: backends do not sample through a map.
     DrawTransformed {
         transform: Affine,
@@ -581,7 +581,7 @@ impl<'a> PaintContext<'a> {
     /// Adopt a recording's commands and resources without borrowing its element.
     /// Immutable images share their pixels. Legacy borrowed pixel buffers are
     /// snapshotted once when their paint content changes, never on replay.
-    pub fn into_display_list(self) -> Arc<DisplayList> {
+    pub(crate) fn into_display_list(self) -> Arc<DisplayList> {
         static NEXT_LIST_ID: crate::id::IdAllocator = crate::id::IdAllocator::new();
         let mut depth = 0usize;
         let mut self_contained = true;
@@ -675,7 +675,7 @@ impl<'a> PaintContext<'a> {
     /// `bounds` must include all painting, including shadows and overflowing children.
     /// Backdrop reads must be covered by earlier opaque paint in this recording;
     /// otherwise the result remains a normal display list without a raster hint.
-    pub fn into_cached_layer(self, bounds: Rect) -> Arc<DisplayList> {
+    pub(crate) fn into_cached_layer(self, bounds: Rect) -> Arc<DisplayList> {
         // Without a sampling command there is nothing to prove. Do not flatten
         // every unchanged descendant for each revision of an ordinary picture.
         let mut list = self.into_display_list();
@@ -687,7 +687,7 @@ impl<'a> PaintContext<'a> {
     /// Retain the cache lineage while replacing an immutable picture's children.
     /// Backends compare revisions and redraw only affected regions; earlier
     /// snapshots remain immutable while an in-flight frame still references them.
-    pub fn into_cached_layer_revision(
+    pub(crate) fn into_cached_layer_revision(
         self,
         bounds: Rect,
         previous: &DisplayList,
@@ -699,7 +699,7 @@ impl<'a> PaintContext<'a> {
 
     /// Whether painting again produced the same commands and immutable resources.
     /// This does not suppress state notifications, builds or layout.
-    pub fn same_recording(&self, previous: &DisplayList) -> bool {
+    pub(crate) fn same_recording(&self, previous: &DisplayList) -> bool {
         // Extension payloads may contain interior-mutable GPU resources. Pointer
         // equality is not a content revision, even with known spatial footprints.
         !self.commands.iter().any(PaintCommand::has_live_content)
@@ -836,7 +836,7 @@ impl<'a> PaintContext<'a> {
     }
 
     /// Replay unchanged paint content without cloning strings, paths, or pixels.
-    pub fn draw_display_list(&mut self, origin: Point, list: Arc<DisplayList>) {
+    pub(crate) fn draw_display_list(&mut self, origin: Point, list: Arc<DisplayList>) {
         self.commands
             .push(PaintCommand::DrawDisplayList { origin, list });
     }
@@ -847,7 +847,7 @@ impl<'a> PaintContext<'a> {
     /// Backdrop filters are recorded at their mapped place instead, between the
     /// paint before and after them. One that is no longer upright cannot sample
     /// the scene and becomes its tint, opaque if it would have blurred.
-    pub fn draw_transformed(&mut self, transform: Affine, list: Arc<DisplayList>) {
+    pub(crate) fn draw_transformed(&mut self, transform: Affine, list: Arc<DisplayList>) {
         if transform.inverse().is_none() {
             return;
         }
@@ -901,7 +901,7 @@ impl<'a> PaintContext<'a> {
     }
 
     /// Expand retained recordings for a backend that consumes flat commands.
-    pub fn flattened(&self) -> PaintContext<'_> {
+    pub(crate) fn flattened(&self) -> PaintContext<'_> {
         let mut result = PaintContext::new();
         self.append_flattened(&mut result, Point::ZERO);
         result
@@ -910,7 +910,7 @@ impl<'a> PaintContext<'a> {
     /// Prepare a GPU tile without changing the window-space raster snapping of
     /// text, icons or images. The tile offset is an integral physical translation.
     #[doc(hidden)]
-    pub fn raster_tile_context(
+    pub(crate) fn raster_tile_context(
         &self,
         scene_origin: Point,
         offset: Point,
@@ -922,7 +922,7 @@ impl<'a> PaintContext<'a> {
     /// Prepare a tile while preserving independently cached child pictures.
     /// Backends must retain window-space raster snapping when descending into them.
     #[doc(hidden)]
-    pub fn raster_tile_composite_context(
+    pub(crate) fn raster_tile_composite_context(
         &self,
         scene_origin: Point,
         offset: Point,
@@ -1488,7 +1488,7 @@ impl<'a> PaintContext<'a> {
     ///
     /// * `rect` - Logical destination rectangle occupied by the extension.
     /// * `payload` - Backend payload shared with the synchronous render pass.
-    pub fn draw_extension(&mut self, rect: Rect, payload: Arc<dyn PaintExtension>) {
+    pub(crate) fn draw_extension(&mut self, rect: Rect, payload: Arc<dyn PaintExtension>) {
         self.commands.push(PaintCommand::Extension {
             rect,
             payload,
@@ -1498,7 +1498,7 @@ impl<'a> PaintContext<'a> {
 
     /// Declare a renderer extension's conservative output and preceding-pixel
     /// reads in logical coordinates. Undeclared extensions use full invalidation.
-    pub fn draw_extension_with_dependencies(
+    pub(crate) fn draw_extension_with_dependencies(
         &mut self,
         rect: Rect,
         payload: Arc<dyn PaintExtension>,
@@ -1679,7 +1679,7 @@ impl<'a> PaintContext<'a> {
 
     /// Visit retained commands without cloning their paths, strings or buffers.
     /// Positions supplied here are the accumulated logical replay origin.
-    pub fn visit_commands(&self, visit: &mut impl FnMut(&PaintCommand, Point)) {
+    pub(crate) fn visit_commands(&self, visit: &mut impl FnMut(&PaintCommand, Point)) {
         self.visit_commands_at(Point::ZERO, visit);
     }
     fn visit_commands_at(&self, offset: Point, visit: &mut impl FnMut(&PaintCommand, Point)) {
@@ -1694,7 +1694,7 @@ impl<'a> PaintContext<'a> {
     }
 
     /// Extract one command and its borrowed resource for backend lowering.
-    pub fn command_context(&self, index: usize) -> PaintContext<'_> {
+    pub(crate) fn command_context(&self, index: usize) -> PaintContext<'_> {
         let mut context = PaintContext::new();
         if let Some(command) = self.commands.get(index) {
             let mut command = command.clone();
@@ -1721,7 +1721,7 @@ impl<'a> PaintContext<'a> {
     /// # Panics
     ///
     /// If the range is not within the commands.
-    pub fn part(&self, range: core::ops::Range<usize>) -> PaintContext<'_> {
+    pub(crate) fn part(&self, range: core::ops::Range<usize>) -> PaintContext<'_> {
         let mut clips = Vec::new();
         let mut opacity: Option<&PaintCommand> = None;
         let mut part = PaintContext::new();
@@ -1753,29 +1753,29 @@ impl<'a> PaintContext<'a> {
         part
     }
     /// Append a context, remapping buffer handles and expanding nested lists.
-    pub fn append(&mut self, other: &'a PaintContext<'_>) {
+    pub(crate) fn append(&mut self, other: &'a PaintContext<'_>) {
         other.append_flattened(self, Point::ZERO);
     }
 
     /// Append commands at a logical offset, remapping buffers and retained lists.
-    pub fn append_at(&mut self, other: &'a PaintContext<'_>, origin: Point) {
+    pub(crate) fn append_at(&mut self, other: &'a PaintContext<'_>, origin: Point) {
         other.append_flattened(self, origin);
     }
 
     /// Append at an offset while preserving immutable display-list identities
     /// and raster-cache hints. Ordinary commands and buffer handles are
     /// translated/remapped as with [`Self::append_at`].
-    pub fn append_retained_at(&mut self, other: &'a PaintContext<'_>, origin: Point) {
+    pub(crate) fn append_retained_at(&mut self, other: &'a PaintContext<'_>, origin: Point) {
         other.append_commands_at(self, origin, false, false);
     }
 
-    pub fn commands(&self) -> &[PaintCommand] {
+    pub(crate) fn commands(&self) -> &[PaintCommand] {
         &self.commands
     }
-    pub fn buffers(&self) -> &[PaintBuffer<'a>] {
+    pub(crate) fn buffers(&self) -> &[PaintBuffer<'a>] {
         &self.buffers
     }
-    pub fn buffer(&self, handle: BufferHandle) -> Option<&Buffer> {
+    pub(crate) fn buffer(&self, handle: BufferHandle) -> Option<&Buffer> {
         self.buffers.get(handle.0).map(PaintBuffer::as_buffer)
     }
     pub fn clear(&mut self) {

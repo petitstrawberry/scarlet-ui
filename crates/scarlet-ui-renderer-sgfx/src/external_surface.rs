@@ -1,5 +1,6 @@
 //! External GPU images placed directly in the ScarletUI paint order.
 
+use scarlet_ui_core::backend::RecordedPaint;
 use alloc::boxed::Box;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -8,7 +9,7 @@ use core::any::Any;
 use scarlet_ui_core::color::Color;
 use scarlet_ui_core::element::{Element, RenderObject, LayoutConstraints, UpdateResult};
 use scarlet_ui_core::geometry::{Point, Rect, Size};
-use scarlet_ui_core::renderer::PaintContext;
+use scarlet_ui_core::drawing::PaintContext;
 use scarlet_ui_core::state::{InvalidationKind, Listenable, State, SubscriptionId};
 use scarlet_ui_core::view::View;
 
@@ -327,7 +328,7 @@ impl RenderObject for ExternalGpuSurfaceRenderObject {
 mod tests {
     use super::*;
     use core::sync::atomic::{AtomicUsize, Ordering};
-    use scarlet_ui_core::renderer::PaintCommand;
+    use scarlet_ui_core::backend::PaintCommand;
     
 
     #[test]
@@ -536,7 +537,7 @@ mod tests {
             after
                 .paint_dependencies(1000)
                 .iter()
-                .all(|dep| dep.reads == scarlet_ui_core::renderer::PaintRegion::Empty)
+                .all(|dep| dep.reads == scarlet_ui_core::backend::PaintRegion::Empty)
         );
         assert!(listenables[0].unsubscribe(subscription));
         state.set(next);

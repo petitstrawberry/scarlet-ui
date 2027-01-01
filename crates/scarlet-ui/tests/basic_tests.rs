@@ -4,7 +4,8 @@
 
 use scarlet_ui::buffer::Buffer;
 use scarlet_ui::color::Color;
-use scarlet_ui::element::{ElementTree, LayoutConstraints};
+use scarlet_ui::backend::ElementTree;
+use scarlet_ui::element::LayoutConstraints;
 use scarlet_ui::geometry::{Point, Rect, Size};
 use scarlet_ui::state::State;
 

@@ -3,7 +3,8 @@
 use scarlet_ui_core::element::RenderObject;
 use scarlet_ui_core::graphics::{FontStack, set_current_scale_milli, set_default_font};
 use scarlet_ui_core::prelude::*;
-use scarlet_ui_core::renderer::{CpuPaintRenderer, PaintCommand, PaintContext};
+use scarlet_ui_core::backend::{CpuPaintRenderer, PaintCommand, RecordedPaint};
+use scarlet_ui_core::drawing::PaintContext;
 use scarlet_ui_core::views::TextGridRenderObject;
 use scarlet_ui_core::{LayoutConstraints, TextGridBuffer, TextGridCell};
 

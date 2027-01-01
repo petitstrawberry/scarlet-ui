@@ -3,7 +3,7 @@ use scarlet_ui_core::{
     geometry::{EdgeInsets, Rect, Size},
     pipeline::RenderingPipeline,
     platform::WindowDecoration,
-    renderer::PresentedFrame,
+    pipeline::PresentedFrame,
     view::{View, ViewExt},
     views::{Rectangle, Window},
 };

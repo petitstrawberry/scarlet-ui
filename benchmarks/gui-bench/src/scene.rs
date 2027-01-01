@@ -221,7 +221,7 @@ impl RenderObject for FlowLayout {
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-    fn paint<'a>(&'a self, _: &mut scarlet_ui::renderer::PaintContext<'a>, _: Point) {
+    fn paint<'a>(&'a self, _: &mut scarlet_ui::drawing::PaintContext<'a>, _: Point) {
     }
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.0 = constraints.constrain(Size::ZERO);
@@ -295,7 +295,7 @@ mod tests {
 
     fn pixels(pipeline: &mut RenderingPipeline) -> Vec<u8> {
         match pipeline.render_for_present().unwrap() {
-            scarlet_ui::renderer::PresentedFrame::Cpu { buffer, .. } => buffer.data().to_vec(),
+            scarlet_ui::pipeline::PresentedFrame::Cpu { buffer, .. } => buffer.data().to_vec(),
             _ => panic!("expected a rendered CPU frame"),
         }
     }

@@ -3,7 +3,7 @@
 //! actual backdrop sampling, three separable passes, clipping, and foreground.
 use scarlet_ui_core::{
     prelude::*,
-    renderer::{CpuPaintRenderer, PaintContext},
+    backend::CpuPaintRenderer, drawing::PaintContext,
 };
 use std::time::Instant;
 

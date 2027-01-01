@@ -3,7 +3,7 @@
 use alloc::sync::Arc;
 use core::fmt;
 
-use scarlet_ui_core::renderer::PaintExtension;
+use scarlet_ui_core::backend::PaintExtension;
 use scarlet_ui_renderer_sgfx::SgfxTexture;
 use sgfx::Handle;
 

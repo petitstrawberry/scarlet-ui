@@ -12,7 +12,7 @@ mod offers;
 mod reconcile;
 mod render;
 mod space;
-mod tree;
+pub(crate) mod tree;
 mod vstack;
 
 pub(crate) use element::Sealed;
@@ -31,7 +31,8 @@ pub(crate) use render::ChildViews;
 pub use render::{RenderElement, RenderObject, ScrollOffsetUpdate};
 pub(crate) use space::{Space, children_at, is_hit, point_for_children, subtree_transform};
 pub(crate) use tree::invalidate_layouts_below;
-pub use tree::{ElementTree, generate_element_id};
+pub(crate) use tree::ElementTree;
+pub use tree::generate_element_id;
 pub use vstack::VStackElement;
 
 // What an element remembers about the structure below it. While its last layout

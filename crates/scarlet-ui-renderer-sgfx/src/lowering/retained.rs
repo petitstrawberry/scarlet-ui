@@ -1,12 +1,13 @@
 //! Bounded GPU mesh reuse for immutable local-coordinate recordings.
 //! Rounded outer clips and commands with position-dependent rasterization use
 //! the normal lowering path whenever replay cannot preserve their semantics.
+use scarlet_ui_core::backend::RecordedPaint;
 use super::*;
 use crate::geometry::{ceil_pixel, floor_pixel};
 use scarlet_ui_core::{
     geometry::{Point, Rect},
     graphics::on_pixel,
-    renderer::DisplayList,
+    backend::DisplayList,
 };
 pub(super) const MAX_RETAINED_MESHES: usize = 256;
 // Additional small recordings share the frame buffer instead of allocating GPU buffers.
@@ -720,7 +721,7 @@ fn list_has_visible_output(
     clips: &[(Rect, f32)],
     full: PixelBounds,
 ) -> bool {
-    use scarlet_ui_core::renderer::PaintRegion;
+    use scarlet_ui_core::backend::PaintRegion;
     // Preserve stateful streams, opaque extension semantics, and filters whose
     // input footprint can extend beyond their visible output.
     if !list.is_self_contained() || list.has_extensions() || list.reads_backdrop() {
@@ -1554,7 +1555,8 @@ mod tests {
 
     #[test]
     fn explicit_font_stack_uses_glyph_atlases_and_reuses_retained_meshes() {
-        use scarlet_ui_core::graphics::{FontStack, rasterize_text_with_font_stack};
+        use scarlet_ui_core::graphics::FontStack;
+        use scarlet_ui_core::backend::rasterize_text_with_font_stack;
         let stack = FontStack::new(include_bytes!(
             "../../../scarlet-ui-core/src/testing/fonts/metrics-primary.ttf"
         ))
