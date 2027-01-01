@@ -33,6 +33,10 @@ applications below are real ones.
 [open it in your browser](https://ui.scarlet-os.org/orbit/) or read [its
 code](examples/orbit).
 
+<table>
+<tr>
+<td width="50%" valign="top">
+
 <a href="https://github.com/petitstrawberry/resonara">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="site/public/assets/readme/resonara-dark.webp">
@@ -43,6 +47,9 @@ code](examples/orbit).
 **[Resonara](https://github.com/petitstrawberry/resonara)** is a digital audio
 workstation for macOS, Linux and Scarlet. The faders, the knobs and the timeline are
 controls of its own.
+
+</td>
+<td width="50%" valign="top">
 
 <a href="https://github.com/petitstrawberry/kureha-code">
   <picture>
@@ -55,6 +62,10 @@ controls of its own.
 split editors, language servers, Git, a terminal and extensions. It can be
 [downloaded](https://github.com/petitstrawberry/kureha-code/releases) for macOS and
 Linux.
+
+</td>
+</tr>
+</table>
 
 ## What is in it
 
