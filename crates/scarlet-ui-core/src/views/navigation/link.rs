@@ -151,11 +151,17 @@ impl NavigationLink {
     ///
     /// Use [`SafeAreaEdges::NONE`] when the destination is full-bleed artwork
     /// such as a map or an edge-to-edge image. A page whose root view is a
-    /// `ScrollView`, `ListView`, `GridView`, `Table`, `TreeView`, a
-    /// `Refreshable` around one, or `ContentShell` — including through a
-    /// transparent view wrapper such as `key` or `on_geometry_change` —
+    /// `ScrollView`, `ListView`, `GridView`, `TreeView`, a `Refreshable`
+    /// around one, or `ContentShell` — including through a transparent view
+    /// wrapper such as `key`, `on_geometry_change`, `tint`, or `Either` —
     /// handles its own safe area and keeps its full-bleed viewport; those
-    /// pages are not wrapped again.
+    /// pages are not wrapped again. Application-defined components are treated
+    /// as fixed content even when their body returns a scroll view; opt them
+    /// out with [`SafeAreaEdges::NONE`] to keep a full-bleed viewport while
+    /// their inner scroll view still receives the safe-area insets.
+    ///
+    /// A page that handles its own safe area ignores the edges chosen here;
+    /// configure the scroll view with `ScrollView::content_safe_area` instead.
     pub fn content_safe_area(mut self, edges: SafeAreaEdges) -> Self {
         self.content_safe_area_edges = edges;
         self

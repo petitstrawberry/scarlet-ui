@@ -8,9 +8,7 @@ use super::{LazyVStack, ScrollView, ScrollbarVisibility, motion, style};
 use crate::accessibility::{AccessibilityAction, AccessibilityActions, AccessibilityRole};
 use crate::animation::AnimatedValue;
 use crate::color::ColorPalette;
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase, TouchGesture,
@@ -805,9 +803,7 @@ struct ContentRenderObject<T: 'static, K> {
     size: Size,
 }
 
-impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject
-    for ContentRenderObject<T, K>
-{
+impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for ContentRenderObject<T, K> {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let width = if self.deepest == 0 {
             0.0

@@ -66,6 +66,12 @@ macro_rules! define_either {
                 Vec::new()
             }
 
+            fn content_consumes_safe_area(&self) -> bool {
+                match self {
+                    $(Self::$t(value) => value.content_consumes_safe_area(),)+
+                }
+            }
+
             fn as_any(&self) -> &dyn Any {
                 self
             }

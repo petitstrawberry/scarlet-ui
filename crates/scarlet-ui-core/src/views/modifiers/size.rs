@@ -3,7 +3,7 @@
 //! Constrains a child view to minimum/maximum dimensions.
 
 use crate::element::LayoutConstraints;
-use crate::element::{ChildViews, Element, RenderObject, RenderElement};
+use crate::element::{ChildViews, Element, RenderElement, RenderObject};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -80,11 +80,6 @@ impl<V: View + Clone> View for SetSize<V> {
 
     fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
         self.inner.listenables()
-    }
-
-
-    fn content_consumes_safe_area(&self) -> bool {
-        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {

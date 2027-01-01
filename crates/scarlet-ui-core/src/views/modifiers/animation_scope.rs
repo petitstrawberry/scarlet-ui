@@ -1,9 +1,7 @@
 //! Value-triggered animation policy for updates to a child subtree.
 
 use crate::animation::{Animation, Transaction};
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -48,7 +46,6 @@ impl<V: View + Clone, K: Clone + PartialEq + 'static> View for AnimationScope<V,
             |view| &view.inner,
         ))
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

@@ -5,7 +5,7 @@
 use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::animation::{Animated, Animation, current_transaction};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, RenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderElement, RenderObject, UpdateResult};
 use crate::environment::EnvironmentKey;
 use crate::geometry::{Alignment, Point, Size};
 use crate::system_preferences::ReduceMotion;
@@ -206,8 +206,13 @@ impl<V: View + Clone> View for Frame<V> {
             })
     }
 
-
     fn content_consumes_safe_area(&self) -> bool {
+        // A frame with a finite maximum on either axis does not fill the page,
+        // so letting its inner scroll view consume the page insets would leave
+        // them reserved for edges it no longer touches.
+        if self.max_width.is_finite() || self.max_height.is_finite() {
+            return false;
+        }
         self.inner.content_consumes_safe_area()
     }
 

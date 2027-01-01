@@ -4,7 +4,7 @@
 //! an offscreen buffer. Ancestor-only repaints can then composite that buffer
 //! instead of walking and rasterizing the subtree again.
 
-use crate::element::{Element, RenderObject, LayoutConstraints, RenderElement};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -76,7 +76,6 @@ impl<V: View + Clone> View for RepaintBoundary<V> {
                     && self.inner.is_unchanged_from(&previous.inner)
             })
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

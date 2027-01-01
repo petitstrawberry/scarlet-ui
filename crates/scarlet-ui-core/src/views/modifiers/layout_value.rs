@@ -1,8 +1,6 @@
 //! A value that a view gives to the layout around it.
 
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use crate::views::containers::LayoutValueKey;
@@ -63,7 +61,6 @@ impl<V: View + Clone, K: LayoutValueKey> View for LayoutValue<V, K> {
                 self.value == previous.value && self.inner.is_unchanged_from(&previous.inner)
             })
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

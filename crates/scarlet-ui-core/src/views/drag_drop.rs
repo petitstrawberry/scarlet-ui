@@ -10,7 +10,7 @@ use alloc::vec;
 use core::any::Any;
 
 use crate::element::{
-    Element, ElementId, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, ElementId, LayoutConstraints, RenderElement, RenderObject, UpdateResult,
 };
 use crate::environment::{self, EnvironmentKey, IsEnabled, Values};
 use crate::geometry::{Point, Size};
@@ -79,6 +79,10 @@ impl<V: View + Clone, T: Clone + 'static> View for DraggableView<V, T> {
             },
             |view| vec![Box::new(view.inner.clone())],
         ))
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -272,6 +276,10 @@ impl<V: View + Clone, T: Clone + 'static> View for DropDestinationView<V, T> {
             },
             |view| vec![Box::new(view.inner.clone())],
         ))
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {

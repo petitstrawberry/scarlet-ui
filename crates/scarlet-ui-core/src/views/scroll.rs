@@ -9,9 +9,7 @@ use crate::accessibility::{
     AccessibilityRole, AccessibilityScroll,
 };
 use crate::color::{AdaptiveColor, Color, ColorPalette};
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, ScrollOffsetUpdate};
 use crate::environment::{EnvironmentKey, EnvironmentView};
 use crate::event::{
     Event, KeyCode, KeyEvent, MouseEvent, Phase, ScrollSource, TouchChange, TouchPhase,
@@ -2242,7 +2240,7 @@ fn default_scrollbar_opacity() -> f32 {
 mod tests {
     use super::*;
     use crate::event::{ScrollSource, WheelPhase};
-    
+
     use crate::view::View;
     use crate::views::Text;
 

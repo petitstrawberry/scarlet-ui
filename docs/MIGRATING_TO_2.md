@@ -249,11 +249,27 @@ Fixed and mixed content of a `NavigationView` destination now stays inside the
 safe area by default, clear of system edges and floating navigation chrome. A
 destination that should paint edge to edge, such as a map or full-width image,
 opts out with `NavigationLink::content_safe_area(SafeAreaEdges::NONE)`. Pages
-whose root is a `ScrollView`, `ListView`, `GridView`, `Table`, `TreeView`, a
+whose root is a `ScrollView`, `ListView`, `GridView`, `TreeView`, a
 `Refreshable` around one, or `ContentShell` — including through transparent
-wrappers such as `key` or `on_geometry_change` — keep their full-bleed viewport
-and consume safe-area reservations as content insets, as before; fixed content
-no longer needs an outer `.safe_area_padding(SafeAreaEdges::ALL)`.
+wrappers such as `key`, `on_geometry_change`, `tint`, or `Either` — keep their
+full-bleed viewport and consume safe-area reservations as content insets, as
+before; fixed content no longer needs an outer
+`.safe_area_padding(SafeAreaEdges::ALL)`.
+
+An application-defined page component is treated as fixed content even when
+its body returns a `ScrollView`. Use
+`NavigationLink::content_safe_area(SafeAreaEdges::NONE)` on that destination to
+restore the full-bleed viewport; the inner scroll view still consumes the
+safe-area reservations. A page that handles its own safe area ignores the
+link's edges; configure partial edges with `ScrollView::content_safe_area` or
+`safe_area_padding` instead, and note that `GeometryProxy::safe_area_insets()`
+reports zero for handled edges inside that page.
+
+Because fixed content is now laid out inside the safe rectangle, a page
+background such as `VStack { .. }.background(color)` covers only that rectangle
+instead of the canvas behind floating chrome. Put the background on the
+`NavigationView` itself, or use a link with `SafeAreaEdges::NONE` and give the
+page `content.safe_area_padding(SafeAreaEdges::ALL).background(color)`.
 
 ## Pages of tabs and navigation
 

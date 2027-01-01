@@ -1,6 +1,6 @@
 //! Content and optional window chrome on separate layout planes.
 use crate::{
-    element::{Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult},
+    element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult},
     geometry::{EdgeInsets, Point, Rect, Size},
     view::View,
 };

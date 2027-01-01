@@ -1,8 +1,6 @@
 //! What happens and what is shown at the end of a list or grid.
 
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{Point, Rect, Size};
 use crate::state::Listenable;
 use crate::view::{View, ViewKey};
@@ -96,7 +94,6 @@ impl<V: View + Clone + 'static> View for WithFooter<V> {
     fn listenables(&self) -> Vec<&dyn Listenable> {
         self.items.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.items.content_consumes_safe_area()

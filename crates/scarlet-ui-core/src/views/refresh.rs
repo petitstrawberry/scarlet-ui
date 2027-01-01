@@ -9,8 +9,7 @@ use crate::accessibility::{
 use crate::animation::{AnimatedValue, Animation};
 use crate::color::ColorPalette;
 use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
-    UpdateResult,
+    Element, LayoutConstraints, RenderElement, RenderObject, ScrollOffsetUpdate, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{

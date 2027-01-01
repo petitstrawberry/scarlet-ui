@@ -563,7 +563,10 @@ impl NavigationLinkTuple
     }
 
     fn get_content_safe_area_edges(&self, index: usize) -> SafeAreaEdges {
-        [&self.0, &self.1, &self.2, &self.3, &self.4, &self.5, &self.6][index].content_safe_area_edges()
+        [
+            &self.0, &self.1, &self.2, &self.3, &self.4, &self.5, &self.6,
+        ][index]
+            .content_safe_area_edges()
     }
 
     fn get_header(&self, index: usize) -> Option<NavigationHeader> {

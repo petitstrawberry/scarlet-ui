@@ -5,7 +5,7 @@
 //! It is suitable for file managers, launchers, galleries, and media views.
 
 use crate::element::{
-    ComponentElement, Element, ElementId, RenderObject, LayoutConstraints, RenderElement,
+    ComponentElement, Element, ElementId, LayoutConstraints, RenderElement, RenderObject,
     UpdateResult,
 };
 use crate::geometry::{Point, Rect, Size};
@@ -1154,17 +1154,11 @@ mod tests {
             })
         }
         let items = State::new(Vec::<usize>::new());
-        let grid = GridView::new(
-            items.clone(),
-            State::new(None),
-            4,
-            100.,
-            |_, item, _| {
-                crate::views::Rectangle::new()
-                    .fill(Color::rgb(item as u8, 20, 50))
-                    .frame(f32::INFINITY, 100.)
-            },
-        )
+        let grid = GridView::new(items.clone(), State::new(None), 4, 100., |_, item, _| {
+            crate::views::Rectangle::new()
+                .fill(Color::rgb(item as u8, 20, 50))
+                .frame(f32::INFINITY, 100.)
+        })
         .row_spacing(10.)
         .frame(400., 200.);
         let mut pipeline = RenderingPipeline::new();
@@ -1232,17 +1226,11 @@ mod tests {
                 })
         }
         let items = State::new((0usize..100).collect::<Vec<_>>());
-        let grid = GridView::new(
-            items.clone(),
-            State::new(None),
-            3,
-            40.,
-            |_, item, _| {
-                crate::views::Rectangle::new()
-                    .fill(Color::rgb(item as u8, 20, 50))
-                    .frame(f32::INFINITY, 40.)
-            },
-        )
+        let grid = GridView::new(items.clone(), State::new(None), 3, 40., |_, item, _| {
+            crate::views::Rectangle::new()
+                .fill(Color::rgb(item as u8, 20, 50))
+                .frame(f32::INFINITY, 40.)
+        })
         .row_spacing(4.)
         .content_bottom_inset(60.)
         .frame(240., 180.);
@@ -1561,13 +1549,9 @@ mod performance_tests {
         let calls = Rc::new(Cell::new(0));
         let layouts = calls.clone();
         let items = State::new((0..50_000).collect::<Vec<usize>>());
-        let grid = GridView::new(
-            items,
-            State::new(None),
-            4,
-            100.,
-            move |_, _, _| LayoutProbe(layouts.clone()),
-        )
+        let grid = GridView::new(items, State::new(None), 4, 100., move |_, _, _| {
+            LayoutProbe(layouts.clone())
+        })
         .spacing(0.)
         .minimum_cell_width(100.);
         let mut element = GridContentElement::new(grid);

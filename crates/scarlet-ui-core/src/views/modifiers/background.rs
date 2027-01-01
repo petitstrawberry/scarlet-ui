@@ -5,7 +5,7 @@
 use crate::animation::{Animated, Animation, current_transaction};
 use crate::color::{AdaptiveColor, Color};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, RenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderElement, RenderObject, UpdateResult};
 use crate::event::{Event, MouseEvent, Phase};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -86,7 +86,6 @@ impl<V: View + Clone> View for Background<V> {
                     && self.inner.is_unchanged_from(&previous.inner)
             })
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

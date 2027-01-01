@@ -609,16 +609,11 @@ mod tests {
     #[test]
     fn shrinking_items_clamps_scroll_extent_and_offset_to_the_new_content() {
         let items = State::new((0usize..100).collect::<Vec<_>>());
-        let list = ListView::new(
-            items.clone(),
-            State::new(None),
-            20.,
-            |_, item, _| {
-                crate::views::Rectangle::new()
-                    .fill(crate::color::Color::rgb(item as u8, 20, 50))
-                    .frame(f32::INFINITY, 20.)
-            },
-        );
+        let list = ListView::new(items.clone(), State::new(None), 20., |_, item, _| {
+            crate::views::Rectangle::new()
+                .fill(crate::color::Color::rgb(item as u8, 20, 50))
+                .frame(f32::INFINITY, 20.)
+        });
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_root(
             Window::new("List", list.frame(200., 100.))
@@ -738,18 +733,17 @@ mod tests {
             }
         }
         let clones = Arc::new(AtomicUsize::new(0));
-        let items = State::new((0..1000)
+        let items = State::new(
+            (0..1000)
                 .map(|index| Item {
                     index,
                     clones: clones.clone(),
                 })
-                .collect::<Vec<_>>());
-        let list = ListView::new(
-            items,
-            State::new(None),
-            20.,
-            |_, item, _| Text::new(format!("Row {}", item.index)),
+                .collect::<Vec<_>>(),
         );
+        let list = ListView::new(items, State::new(None), 20., |_, item, _| {
+            Text::new(format!("Row {}", item.index))
+        });
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_root(
             Window::new("List", list.frame(200., 100.))
@@ -1011,16 +1005,11 @@ mod anchor_tests {
     #[test]
     fn stable_keys_preserve_visible_item_through_prepend_and_removal() {
         let items = State::new((0..100usize).collect::<Vec<_>>());
-        let list = ListView::new(
-            items.clone(),
-            State::new(None),
-            20.,
-            |_, id, _| {
-                Rectangle::new()
-                    .fill(Color::rgb(id as u8, 20, 50))
-                    .frame(200., 20.)
-            },
-        )
+        let list = ListView::new(items.clone(), State::new(None), 20., |_, id, _| {
+            Rectangle::new()
+                .fill(Color::rgb(id as u8, 20, 50))
+                .frame(200., 20.)
+        })
         .item_key(|id| (*id).into());
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_root(

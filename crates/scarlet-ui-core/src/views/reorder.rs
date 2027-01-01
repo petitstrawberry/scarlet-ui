@@ -10,9 +10,7 @@ use alloc::vec::Vec;
 use core::any::Any;
 use core::cell::Cell;
 
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::Size;
 use crate::os::Mutex;
 use crate::state::{Listenable, State, StateId};
@@ -265,7 +263,6 @@ impl<V: View + Clone> View for WholeRow<V> {
     fn listenables(&self) -> Vec<&dyn Listenable> {
         self.0.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.0.content_consumes_safe_area()

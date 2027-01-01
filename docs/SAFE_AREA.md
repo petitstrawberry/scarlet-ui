@@ -35,12 +35,23 @@ usable area instead of beneath the system edges or floating navigation chrome.
 Floating bottom navigation leaves a scrolling page's viewport full-height and
 combines the bar's overlap clearance with the platform bottom reservation;
 switching to a sidebar removes the previous bar clearance. A page whose root is
-`ScrollView` (including `ListView`, `GridView`, `Table`, `TreeView`, a
-`Refreshable` around one, `ContentShell`, and transparent wrappers such as
-`key` or `on_geometry_change` around one) consumes safe-area reservations
-itself and keeps its full-bleed viewport, with scroll content kept clear by its
-own content insets. Use `NavigationLink::content_safe_area(SafeAreaEdges::NONE)`
-for full-bleed fixed content such as a map or an edge-to-edge image.
+`ScrollView` (including `ListView`, `GridView`, `TreeView`, a `Refreshable`
+around one, `ContentShell`, and transparent wrappers such as `key`,
+`on_geometry_change`, `tint`, or `Either` around one) consumes safe-area
+reservations itself and keeps its full-bleed viewport, with scroll content kept
+clear by its own content insets. Use
+`NavigationLink::content_safe_area(SafeAreaEdges::NONE)` for full-bleed fixed
+content such as a map or an edge-to-edge image.
+
+An application-defined page component (`impl View for SettingsPage`) is treated
+as fixed content even when its body returns a `ScrollView`. To keep a
+full-bleed viewport for it, opt out with
+`NavigationLink::content_safe_area(SafeAreaEdges::NONE)`; its inner scroll view
+still receives and consumes the safe-area reservations. A page that handles
+its own safe area ignores the link's edges, so configure partial edges with
+`ScrollView::content_safe_area` or `safe_area_padding` instead. Because handled
+edges are removed from the inherited value, `GeometryProxy::safe_area_insets()`
+reports zero for them inside that page.
 
 The floating bottom capsule shares its 8px outer bottom margin with the platform
 bottom reservation: the visible capsule ends `max(8px, bottom inset)` above the

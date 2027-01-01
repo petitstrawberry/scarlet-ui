@@ -1,7 +1,5 @@
 //! A layout-transparent context menu provider.
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::Size;
 use crate::view::View;
 use crate::views::Menu;

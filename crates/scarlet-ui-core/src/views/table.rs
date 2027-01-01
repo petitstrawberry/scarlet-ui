@@ -9,9 +9,7 @@ use crate::accessibility::{
     AccessibilityProperties, AccessibilityRole, ListItems,
 };
 use crate::color::ColorPalette;
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
     Event, GesturePhase, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, Phase,
@@ -610,10 +608,6 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> View for Table<T, K> {
         ]
     }
 
-    fn content_consumes_safe_area(&self) -> bool {
-        true
-    }
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -1168,9 +1162,7 @@ struct ContentRenderObject<T, K> {
     size: Size,
 }
 
-impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject
-    for ContentRenderObject<T, K>
-{
+impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for ContentRenderObject<T, K> {
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(
             self.shared.total_width().max(constraints.min_width),

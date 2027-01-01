@@ -3,7 +3,7 @@
 //! Clips child content to a rounded rectangle.
 
 use crate::element::LayoutConstraints;
-use crate::element::{Element, RenderObject, RenderElement};
+use crate::element::{Element, RenderElement, RenderObject};
 use crate::geometry::{Point, Rect, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -54,7 +54,6 @@ impl<V: View + Clone> View for Clip<V> {
                 self.radius == previous.radius && self.inner.is_unchanged_from(&previous.inner)
             })
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

@@ -4,7 +4,7 @@
 
 use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, RenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{Alignment, Point, Rect, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -87,11 +87,6 @@ impl<V: View + Clone> View for AspectRatio<V> {
                     && self.mode == previous.mode
                     && self.inner.is_unchanged_from(&previous.inner)
             })
-    }
-
-
-    fn content_consumes_safe_area(&self) -> bool {
-        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {

@@ -1,9 +1,7 @@
 //! Small marks that say that something is new, or how much of it.
 
 use crate::color::{AdaptiveColor, Color, SystemColor};
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{EdgeInsets, Point, Rect, Size};
 use crate::icon::IconStyle;
 use crate::renderer::PaintContext;
@@ -259,7 +257,6 @@ impl<V: View + Clone> View for BadgeView<V> {
             self.badge == previous.badge && self.inner.is_unchanged_from(&previous.inner)
         })
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

@@ -5,9 +5,7 @@ use super::selection::Notify;
 use super::several::Several;
 use super::style;
 use crate::color::ColorPalette;
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
@@ -201,7 +199,6 @@ impl<V: View + Clone + 'static> View for SelectionKeys<V> {
     fn listenables(&self) -> Vec<&dyn Listenable> {
         vec![&self.focused]
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.scroll.content_consumes_safe_area()

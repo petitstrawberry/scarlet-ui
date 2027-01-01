@@ -5,8 +5,7 @@ use super::{Menu, MenuItemContent, motion, style};
 use crate::animation::{AnimatedValue, Animation};
 use crate::color::{Color, ColorPalette};
 use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
-    UpdateResult,
+    Element, LayoutConstraints, RenderElement, RenderObject, ScrollOffsetUpdate, UpdateResult,
 };
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{
@@ -174,7 +173,6 @@ impl<V: View + Clone> View for SwipeActionsView<V> {
             |view| &view.inner,
         ))
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

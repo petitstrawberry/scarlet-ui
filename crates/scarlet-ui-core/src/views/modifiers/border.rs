@@ -6,7 +6,7 @@
 //! (same radius) for a rounded view with a matching border.
 
 use crate::color::{AdaptiveColor, Color};
-use crate::element::{Element, RenderObject, LayoutConstraints, RenderElement};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject};
 use crate::geometry::{Point, Rect, Size};
 use crate::renderer::PaintContext;
 use crate::view::View;
@@ -105,7 +105,6 @@ impl<V: View + Clone> View for Border<V> {
                     && self.inner.is_unchanged_from(&previous.inner)
             })
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

@@ -2,8 +2,7 @@
 
 use crate::animation::{Animated, Animation, current_transaction};
 use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, ScrollOffsetUpdate,
-    UpdateResult,
+    Element, LayoutConstraints, RenderElement, RenderObject, ScrollOffsetUpdate, UpdateResult,
 };
 use crate::geometry::{Affine, Alignment, Point, Size};
 use crate::view::View;
@@ -80,11 +79,6 @@ impl<V: View + Clone> View for OffsetView<V> {
 
     fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
         self.inner.listenables()
-    }
-
-
-    fn content_consumes_safe_area(&self) -> bool {
-        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -256,7 +250,6 @@ impl<V: View + Clone> View for Opacity<V> {
     fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
         self.inner.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
@@ -444,11 +437,6 @@ impl<V: View + Clone> View for TransformView<V> {
 
     fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
         self.inner.listenables()
-    }
-
-
-    fn content_consumes_safe_area(&self) -> bool {
-        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {

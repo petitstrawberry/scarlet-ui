@@ -1,7 +1,7 @@
 //! Scoped consumption of platform safe-area layout reservations.
 use super::PaddingRenderObject;
 use crate::{
-    element::{Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult},
+    element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult},
     geometry::{EdgeInsets, SafeAreaEdges, Size},
     view::View,
 };

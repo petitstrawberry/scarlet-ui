@@ -18,7 +18,7 @@ use crate::accessibility::{AccessibilityInfo, AccessibilityProperties, Accessibi
 use crate::animation::{Animation, Edge, Transition};
 use crate::color::{Color, ColorPalette, SystemColor};
 use crate::element::{
-    Element, ElementId, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
+    Element, ElementId, LayoutConstraints, RenderElement, RenderObject, UpdateResult,
 };
 use crate::environment::{self, Transplanted, Values};
 use crate::event::{Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Phase, TouchGesture};
@@ -569,7 +569,6 @@ impl<V: View + Clone> View for PresentationView<V> {
         self.source.state().into_iter().collect()
     }
 
-
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
     }
@@ -614,7 +613,6 @@ impl<V: View + Clone> View for HelpView<V> {
             |view| vec![Box::new(view.inner.clone())],
         ))
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

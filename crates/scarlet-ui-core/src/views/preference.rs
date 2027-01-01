@@ -155,7 +155,6 @@ impl<V: View + Clone, K: PreferenceKey> View for Preference<V, K> {
             })
     }
 
-
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
     }
@@ -226,7 +225,6 @@ impl<V: View + Clone, K: PreferenceKey> View for AnchorPreference<V, K> {
     fn listenables(&self) -> Vec<&dyn Listenable> {
         self.inner.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
@@ -453,7 +451,6 @@ impl<V: View + Clone> View for PreferenceReader<V> {
     fn listenables(&self) -> Vec<&dyn Listenable> {
         self.inner.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

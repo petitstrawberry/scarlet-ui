@@ -3,9 +3,7 @@
 //! Provides event modifiers for any view.
 
 use crate::after_update::after_update;
-use crate::element::{
-    Element, RenderObject, RenderElement, TextInputElementState, UpdateResult,
-};
+use crate::element::{Element, RenderElement, RenderObject, TextInputElementState, UpdateResult};
 use crate::environment::{EnvironmentKey, IsEnabled};
 use crate::event::{Event, FocusEvent, KeyEvent, MouseEvent, Phase};
 use crate::geometry::Size;
@@ -98,7 +96,6 @@ impl<V: View + Clone> View for Focusable<V> {
         }
         listenables
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
@@ -290,7 +287,6 @@ impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnClick<V, F> {
         self.inner.listenables()
     }
 
-
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
     }
@@ -478,7 +474,6 @@ impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnHover<V, F> {
         self.inner.listenables()
     }
 
-
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
     }
@@ -636,7 +631,6 @@ impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnExit<V, F> {
         self.inner.listenables()
     }
 
-
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
     }
@@ -699,7 +693,6 @@ impl<V: View + Clone, F: Fn(f32, f32) + Clone + 'static> View for OnMouseDelta<V
     fn listenables(&self) -> alloc::vec::Vec<&dyn Listenable> {
         self.inner.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
@@ -822,7 +815,6 @@ where
         self.inner.listenables()
     }
 
-
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
     }
@@ -924,7 +916,6 @@ impl<V: View + Clone, F: Fn(f32, f32) + Clone + 'static> View for OnMouseMove<V,
     fn listenables(&self) -> alloc::vec::Vec<&dyn Listenable> {
         self.inner.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
@@ -1194,7 +1185,6 @@ impl<V: View + Clone, F: Fn(&Event) -> bool + Clone + 'static> View for OnEvent<
         self.inner.listenables()
     }
 
-
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
     }
@@ -1322,7 +1312,6 @@ impl<V: View + Clone, F: Fn(KeyEvent) -> bool + Clone + 'static> View for OnKey<
     fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
         self.inner.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
@@ -2048,20 +2037,20 @@ mod tests {
     fn embedded_text_input_state_tracks_focus_and_editor_updates() {
         let focused = State::new(true);
         let input = State::new(Some(TextInputElementState {
-                editor_id: None,
-                input_rect: crate::geometry::Rect::new(
-                    crate::geometry::Point::ZERO,
-                    Size::new(100.0, 20.0),
-                ),
-                cursor_rect: crate::geometry::Rect::new(
-                    crate::geometry::Point::ZERO,
-                    Size::new(1.0, 20.0),
-                ),
-                automatic_software_keyboard: true,
-                surrounding_text: "日本語".into(),
-                cursor_byte: 9,
-                anchor_byte: 0,
-            }));
+            editor_id: None,
+            input_rect: crate::geometry::Rect::new(
+                crate::geometry::Point::ZERO,
+                Size::new(100.0, 20.0),
+            ),
+            cursor_rect: crate::geometry::Rect::new(
+                crate::geometry::Point::ZERO,
+                Size::new(1.0, 20.0),
+            ),
+            automatic_software_keyboard: true,
+            surrounding_text: "日本語".into(),
+            cursor_byte: 9,
+            anchor_byte: 0,
+        }));
         let mut element = Text::new("editor")
             .focusable(focused.clone())
             .text_input(input.clone())

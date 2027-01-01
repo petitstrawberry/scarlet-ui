@@ -4,11 +4,11 @@ use crate::element::{ComponentElement, Element, RenderElement};
 use crate::geometry::SafeAreaEdges;
 use crate::state::Listenable;
 use crate::view::View;
+use crate::views::AnyView;
+use crate::views::modifiers::SafeArea;
 use crate::views::navigation::render::{NavigationSidebar, NavigationViewRenderObject};
 use crate::views::navigation::tuple::NavigationLinkTuple;
 use crate::views::navigation::view::NavigationView;
-use crate::views::modifiers::SafeArea;
-use crate::views::AnyView;
 use alloc::boxed::Box;
 use alloc::string::ToString;
 use alloc::vec::Vec;
@@ -169,6 +169,10 @@ where
         let mut v = Vec::new();
         v.push(self.selected_index_state() as &dyn Listenable);
         v
+    }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        true
     }
 
     fn as_any(&self) -> &dyn Any {

@@ -1,9 +1,7 @@
 //! What a view means to assistive technology.
 
 use crate::accessibility::{AccessibilityAction, AccessibilityLive, AccessibilityRole};
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{Point, Size};
 use crate::view::View;
 use alloc::boxed::Box;
@@ -133,7 +131,6 @@ impl<V: View + Clone> View for AccessibilityView<V> {
             |view| &view.inner,
         ))
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

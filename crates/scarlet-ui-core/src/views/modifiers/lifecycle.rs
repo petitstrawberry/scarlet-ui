@@ -7,9 +7,7 @@ use core::any::Any;
 use core::cell::{Cell, RefCell};
 
 use crate::after_update::after_update;
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{Point, Size};
 use crate::state::Listenable;
 use crate::view::View;
@@ -57,7 +55,6 @@ impl<V: View + Clone> View for OnAppear<V> {
     fn listenables(&self) -> Vec<&dyn Listenable> {
         self.inner.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
@@ -107,7 +104,6 @@ impl<V: View + Clone> View for OnDisappear<V> {
     fn listenables(&self) -> Vec<&dyn Listenable> {
         self.inner.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
@@ -159,7 +155,6 @@ impl<V: View + Clone, T: PartialEq + Clone + 'static> View for OnChangeOf<V, T> 
     fn listenables(&self) -> Vec<&dyn Listenable> {
         self.inner.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

@@ -4,9 +4,7 @@ use alloc::boxed::Box;
 use core::any::Any;
 use core::marker::PhantomData;
 
-use crate::element::{
-    Element, RenderObject, LayoutConstraints, RenderElement, UpdateResult,
-};
+use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::{EdgeInsets, GeometryProxy, Size};
 use crate::state::Listenable;
 use crate::view::View;
@@ -54,7 +52,6 @@ where
     fn listenables(&self) -> alloc::vec::Vec<&dyn Listenable> {
         self.inner.listenables()
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()

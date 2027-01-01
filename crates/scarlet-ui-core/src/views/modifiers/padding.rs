@@ -4,7 +4,7 @@
 
 use super::chain::{self, Content, LayoutModifier, LayoutStep};
 use crate::element::LayoutConstraints;
-use crate::element::{Element, RenderObject, RenderElement, UpdateResult};
+use crate::element::{Element, RenderElement, RenderObject, UpdateResult};
 use crate::geometry::EdgeInsets;
 use crate::geometry::{Point, Size};
 use crate::view::View;
@@ -68,7 +68,6 @@ impl<V: View + Clone> View for Padding<V> {
                 self.insets == previous.insets && self.inner.is_unchanged_from(&previous.inner)
             })
     }
-
 
     fn content_consumes_safe_area(&self) -> bool {
         self.inner.content_consumes_safe_area()
