@@ -266,6 +266,11 @@ impl<V: View + Clone> View for WholeRow<V> {
         self.0.listenables()
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.0.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

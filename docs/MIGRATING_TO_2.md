@@ -250,9 +250,10 @@ safe area by default, clear of system edges and floating navigation chrome. A
 destination that should paint edge to edge, such as a map or full-width image,
 opts out with `NavigationLink::content_safe_area(SafeAreaEdges::NONE)`. Pages
 whose root is a `ScrollView`, `ListView`, `GridView`, `Table`, `TreeView`, a
-`Refreshable` around one, or `ContentShell` keep their full-bleed viewport and
-consume safe-area reservations as content insets, as before; fixed content no
-longer needs an outer `.safe_area_padding(SafeAreaEdges::ALL)`.
+`Refreshable` around one, or `ContentShell` — including through transparent
+wrappers such as `key` or `on_geometry_change` — keep their full-bleed viewport
+and consume safe-area reservations as content insets, as before; fixed content
+no longer needs an outer `.safe_area_padding(SafeAreaEdges::ALL)`.
 
 ## Pages of tabs and navigation
 

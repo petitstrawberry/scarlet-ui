@@ -82,6 +82,11 @@ impl<V: View + Clone> View for OffsetView<V> {
         self.inner.listenables()
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -250,6 +255,11 @@ impl<V: View + Clone> View for Opacity<V> {
 
     fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
         self.inner.listenables()
+    }
+
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -434,6 +444,11 @@ impl<V: View + Clone> View for TransformView<V> {
 
     fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
         self.inner.listenables()
+    }
+
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {

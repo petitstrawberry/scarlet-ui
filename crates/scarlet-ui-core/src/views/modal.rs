@@ -569,6 +569,11 @@ impl<V: View + Clone> View for PresentationView<V> {
         self.source.state().into_iter().collect()
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -608,6 +613,11 @@ impl<V: View + Clone> View for HelpView<V> {
             },
             |view| vec![Box::new(view.inner.clone())],
         ))
+    }
+
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {

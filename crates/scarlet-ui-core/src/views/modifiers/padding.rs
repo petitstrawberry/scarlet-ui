@@ -69,6 +69,11 @@ impl<V: View + Clone> View for Padding<V> {
             })
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

@@ -97,6 +97,11 @@ impl<V: View + Clone + 'static> View for WithFooter<V> {
         self.items.listenables()
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.items.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

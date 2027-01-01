@@ -36,7 +36,8 @@ Floating bottom navigation leaves a scrolling page's viewport full-height and
 combines the bar's overlap clearance with the platform bottom reservation;
 switching to a sidebar removes the previous bar clearance. A page whose root is
 `ScrollView` (including `ListView`, `GridView`, `Table`, `TreeView`, a
-`Refreshable` around one, or `ContentShell`) consumes safe-area reservations
+`Refreshable` around one, `ContentShell`, and transparent wrappers such as
+`key` or `on_geometry_change` around one) consumes safe-area reservations
 itself and keeps its full-bleed viewport, with scroll content kept clear by its
 own content insets. Use `NavigationLink::content_safe_area(SafeAreaEdges::NONE)`
 for full-bleed fixed content such as a map or an edge-to-edge image.

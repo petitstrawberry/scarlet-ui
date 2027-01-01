@@ -51,6 +51,11 @@ impl<V: View + Clone> View for SafeArea<V> {
     fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
         self.inner.listenables()
     }
+
+    fn content_consumes_safe_area(&self) -> bool {
+        true
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

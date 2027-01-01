@@ -202,6 +202,11 @@ impl<V: View + Clone + 'static> View for SelectionKeys<V> {
         vec![&self.focused]
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.scroll.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

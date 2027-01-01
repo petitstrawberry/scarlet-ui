@@ -151,9 +151,11 @@ impl NavigationLink {
     ///
     /// Use [`SafeAreaEdges::NONE`] when the destination is full-bleed artwork
     /// such as a map or an edge-to-edge image. A page whose root view is a
-    /// `ScrollView`, `ListView`, `GridView`, `Table`, `TreeView`, `Refreshable`
-    /// around one, or `ContentShell` handles its own safe area and keeps its
-    /// full-bleed viewport; those pages are not wrapped again.
+    /// `ScrollView`, `ListView`, `GridView`, `Table`, `TreeView`, a
+    /// `Refreshable` around one, or `ContentShell` — including through a
+    /// transparent view wrapper such as `key` or `on_geometry_change` —
+    /// handles its own safe area and keeps its full-bleed viewport; those
+    /// pages are not wrapped again.
     pub fn content_safe_area(mut self, edges: SafeAreaEdges) -> Self {
         self.content_safe_area_edges = edges;
         self

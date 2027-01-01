@@ -99,6 +99,11 @@ impl<V: View + Clone> View for Focusable<V> {
         listenables
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -285,6 +290,11 @@ impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnClick<V, F> {
         self.inner.listenables()
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -468,6 +478,11 @@ impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnHover<V, F> {
         self.inner.listenables()
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -621,6 +636,11 @@ impl<V: View + Clone, F: Fn() + Clone + 'static> View for OnExit<V, F> {
         self.inner.listenables()
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -678,6 +698,11 @@ impl<V: View + Clone, F: Fn(f32, f32) + Clone + 'static> View for OnMouseDelta<V
 
     fn listenables(&self) -> alloc::vec::Vec<&dyn Listenable> {
         self.inner.listenables()
+    }
+
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -797,6 +822,11 @@ where
         self.inner.listenables()
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -893,6 +923,11 @@ impl<V: View + Clone, F: Fn(f32, f32) + Clone + 'static> View for OnMouseMove<V,
 
     fn listenables(&self) -> alloc::vec::Vec<&dyn Listenable> {
         self.inner.listenables()
+    }
+
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -1159,6 +1194,11 @@ impl<V: View + Clone, F: Fn(&Event) -> bool + Clone + 'static> View for OnEvent<
         self.inner.listenables()
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -1281,6 +1321,11 @@ impl<V: View + Clone, F: Fn(KeyEvent) -> bool + Clone + 'static> View for OnKey<
 
     fn listenables(&self) -> alloc::vec::Vec<&dyn crate::state::Listenable> {
         self.inner.listenables()
+    }
+
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
     }
 
     fn as_any(&self) -> &dyn Any {

@@ -64,6 +64,11 @@ impl<V: View + Clone, K: LayoutValueKey> View for LayoutValue<V, K> {
             })
     }
 
+
+    fn content_consumes_safe_area(&self) -> bool {
+        self.inner.content_consumes_safe_area()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }
