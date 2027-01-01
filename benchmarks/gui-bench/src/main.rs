@@ -230,7 +230,7 @@ fn measure(
                 && match pipeline.render_for_present().map_err(ui_error)? {
                     PresentedFrame::External => true,
                     PresentedFrame::Cpu { .. } => bail!("unexpected CPU presentation"),
-                    PresentedFrame::Idle => false,
+                    _ => false,
                 };
             if accepted || Instant::now() >= deadline {
                 break accepted;

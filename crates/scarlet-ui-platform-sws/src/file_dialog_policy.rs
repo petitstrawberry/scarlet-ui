@@ -67,14 +67,8 @@ mod tests {
         for mode in [FileDialogMode::Open, FileDialogMode::Save] {
             let mut options = FileDialog::new(mode);
             options.filters = vec![
-                FileDialogFilter {
-                    name: "Audio".into(),
-                    extensions: vec!["WAV".into(), "flac".into()],
-                },
-                FileDialogFilter {
-                    name: "Project and audio".into(),
-                    extensions: vec!["json".into(), "wav".into()],
-                },
+                FileDialogFilter::new("Audio", ["WAV", "flac"]),
+                FileDialogFilter::new("Project and audio", ["json", "wav"]),
             ];
             assert_eq!(
                 native_filter(&options, true),
@@ -107,10 +101,7 @@ mod tests {
             Err(FileDialogError::InvalidOptions(_))
         ));
         options.default_name = None;
-        options.filters = vec![FileDialogFilter {
-            name: "Invalid".into(),
-            extensions: vec!["wav,txt".into()],
-        }];
+        options.filters = vec![FileDialogFilter::new("Invalid", ["wav,txt"])];
         assert!(matches!(
             native_filter(&options, true),
             Err(FileDialogError::InvalidOptions(_))
