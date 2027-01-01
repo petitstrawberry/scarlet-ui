@@ -1,6 +1,6 @@
 [package]
 name = "scarlet-ui-renderer-sgfx"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 edition = "2024"
 description = "GPU renderer of ScarletUI on SGFX"
 license.workspace = true

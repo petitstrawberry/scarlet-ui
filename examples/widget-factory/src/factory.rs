@@ -4170,22 +4170,22 @@ mod tests {
         let mut serial = 0;
         let mut send = |id, phase, x, y| {
             serial += 1;
-            pipeline.handle_event(&Event::TouchFrame(TouchFrame {
-                seat_id: 0,
+            pipeline.handle_event(&Event::TouchFrame(TouchFrame::new(
+                0,
                 serial,
-                time_ns: serial * 16_000_000,
-                changes: vec![TouchChange {
-                    seat_id: 0,
+                serial * 16_000_000,
+                vec![TouchChange::new(
+                    0,
                     serial,
-                    time_ns: serial * 16_000_000,
+                    serial * 16_000_000,
                     id,
                     phase,
                     x,
                     y,
-                    pressure: None,
-                    touch_major: None,
-                }],
-            }));
+                    None,
+                    None,
+                )],
+            )));
             pipeline.render_with_damage();
         };
         send(1, TouchPhase::Down, start.0, start.1);

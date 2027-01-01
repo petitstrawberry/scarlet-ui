@@ -278,7 +278,9 @@ fn grid(rows: &[&str], change: impl Fn(TextGridCell) -> TextGridCell) -> TextGri
     let mut grid = TextGridBuffer::new(rows[0].chars().count(), rows.len(), blank);
     for (row, text) in rows.iter().enumerate() {
         for (column, ch) in text.chars().enumerate() {
-            grid.set_cell(column, row, change(TextGridCell { ch, ..blank }));
+            let mut cell = blank;
+            cell.ch = ch;
+            grid.set_cell(column, row, change(cell));
         }
     }
     grid

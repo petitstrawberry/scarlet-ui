@@ -25,6 +25,7 @@ mod tests;
 
 /// A single fixed-cell text grid cell.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TextGridCell {
     /// Character drawn in the cell.
     pub ch: char,

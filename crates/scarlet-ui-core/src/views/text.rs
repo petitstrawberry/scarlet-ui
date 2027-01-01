@@ -27,6 +27,7 @@ use core::ops::Range;
 /// weight, rasterization, or the current text color. [`Text::font_size`] remains
 /// available for custom sizes, and the last size-setting modifier wins.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextStyle {
     /// Page or section title, 24 logical pixels.
     Title,
@@ -67,6 +68,7 @@ impl TextStyle {
 /// Use secondary text for supporting explanations. Tertiary text is intended
 /// only for disabled or nonessential content, not primary reading text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextTone {
     /// The strongest foreground color for essential content.
     #[default]

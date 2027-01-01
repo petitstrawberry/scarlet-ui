@@ -156,6 +156,14 @@ Its legacy `render` method now has an empty default. An implementation that
 paints with `paint` no longer needs to write `fn render(&mut self) {}`. The
 legacy buffer path still calls `render` for objects that implement it.
 
+## Types that can grow
+
+Enums and structs that may gain variants or fields in 2.x are marked
+`#[non_exhaustive]`. A `match` over such an enum needs a `_` arm, and a struct
+is created through its constructor, `Default` or a builder instead of a struct
+literal. The exhaustive enums without the attribute are complete on purpose,
+such as axis choices, gesture phases and light and dark.
+
 ## New paths for drawing and renderers
 
 The modules `drawing` and `backend` are new. For now these are second paths to the

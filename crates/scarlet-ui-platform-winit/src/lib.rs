@@ -591,16 +591,17 @@ impl WinitEventState {
         };
         let serial = self.next_native_touch_serial;
         self.next_native_touch_serial = self.next_native_touch_serial.wrapping_add(1);
-        let change = UiTouchChange {
-            seat_id: 0,
+        let time_ns = self
+            .native_touch_clock
+            .elapsed()
+            .as_nanos()
+            .min(u64::MAX as u128) as u64;
+        let change = UiTouchChange::new(
+            0,
             serial,
-            time_ns: self
-                .native_touch_clock
-                .elapsed()
-                .as_nanos()
-                .min(u64::MAX as u128) as u64,
+            time_ns,
             id,
-            phase: match phase {
+            match phase {
                 TouchPhase::Started => UiTouchPhase::Down,
                 TouchPhase::Moved => UiTouchPhase::Move,
                 TouchPhase::Ended => UiTouchPhase::Up,
@@ -608,15 +609,15 @@ impl WinitEventState {
             },
             x,
             y,
-            pressure: None,
-            touch_major: None,
-        };
-        self.push(Event::TouchFrame(UiTouchFrame {
-            seat_id: 0,
+            None,
+            None,
+        );
+        self.push(Event::TouchFrame(UiTouchFrame::new(
+            0,
             serial,
-            time_ns: change.time_ns,
-            changes: alloc::vec![change],
-        }));
+            time_ns,
+            alloc::vec![change],
+        )));
         if matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled) {
             self.native_touch_contacts
                 .retain(|(device, raw_id, _, _, _)| *device != device_id || *raw_id != touch_id);
@@ -637,24 +638,9 @@ impl WinitEventState {
         let changes = self
             .native_touch_contacts
             .drain(..)
-            .map(|(_, _, id, x, y)| UiTouchChange {
-                seat_id: 0,
-                serial,
-                time_ns,
-                id,
-                phase: UiTouchPhase::Cancel,
-                x,
-                y,
-                pressure: None,
-                touch_major: None,
-            })
+            .map(|(_, _, id, x, y)| UiTouchChange::new(0, serial, time_ns, id, UiTouchPhase::Cancel, x, y, None, None))
             .collect();
-        self.push(Event::TouchFrame(UiTouchFrame {
-            seat_id: 0,
-            serial,
-            time_ns,
-            changes,
-        }));
+        self.push(Event::TouchFrame(UiTouchFrame::new(0, serial, time_ns, changes)));
     }
 
     fn push_modifiers(&mut self, modifiers: KeyModifiers) {
@@ -765,6 +751,7 @@ impl WinitEventState {
             MouseButton::Left => 1,
             MouseButton::Right => 2,
             MouseButton::Middle => 4,
+            _ => return,
         };
         if pressed_buttons & mask != 0 {
             return;
@@ -2123,21 +2110,7 @@ impl PlatformWindow for WinitPlatformWindow {
         let backend = WinitBackend::new();
         Self::create(
             backend.shared.clone(),
-            WindowCreateRequest {
-                output_id: None,
-                app_id: alloc::string::String::from(app_id),
-                title: alloc::string::String::from(title),
-                size,
-                size_limits: scarlet_ui_core::element::WindowSizeLimits::default(),
-                window_type: 0,
-                menu_titles: alloc::string::String::new(),
-                focus_on_create: true,
-                active_on_focus: true,
-                opaque: true,
-                decoration: WindowDecoration::SYSTEM,
-                placement: scarlet_ui_core::platform::WindowPlacement::Default,
-                window_geometry_insets: scarlet_ui_core::geometry::EdgeInsets::ZERO,
-            },
+            WindowCreateRequest::new(app_id, title, size),
         )
     }
 
@@ -2443,25 +2416,10 @@ impl PlatformWindow for WinitPlatformWindow {
     where
         Self: Sized,
     {
-        let _ = app_id;
-        Self::create(
-            self.shared.clone(),
-            WindowCreateRequest {
-                output_id: None,
-                app_id: alloc::string::String::from(app_id),
-                title: alloc::string::String::from(title),
-                size,
-                size_limits: scarlet_ui_core::element::WindowSizeLimits::default(),
-                window_type,
-                menu_titles: alloc::string::String::new(),
-                focus_on_create: true,
-                active_on_focus: true,
-                opaque: true,
-                decoration: WindowDecoration::CUSTOM,
-                placement: scarlet_ui_core::platform::WindowPlacement::Default,
-                window_geometry_insets: scarlet_ui_core::geometry::EdgeInsets::ZERO,
-            },
-        )
+        let mut request = WindowCreateRequest::new(app_id, title, size);
+        request.window_type = window_type;
+        request.decoration = WindowDecoration::CUSTOM;
+        Self::create(self.shared.clone(), request)
     }
 
     fn move_window(&mut self, x: i32, y: i32) -> Result<()> {
@@ -2871,25 +2829,13 @@ mod tests {
     #[test]
     fn platform_defaults_and_window_limits_reach_native_attributes() {
         assert_eq!(WINIT_WINDOW_DEFAULTS.decoration, WindowDecoration::SYSTEM);
-        let mut request = WindowCreateRequest {
-            output_id: None,
-            app_id: "test.window".into(),
-            title: "Native".into(),
-            size: Size::new(800., 600.),
-            size_limits: scarlet_ui_core::element::WindowSizeLimits {
-                min: Some(Size::new(300., 200.)),
-                max: Some(Size::new(1200., 900.)),
-                resizable: false,
-            },
-            window_type: 0,
-            menu_titles: String::new(),
-            focus_on_create: true,
-            active_on_focus: true,
-            opaque: true,
-            decoration: WindowDecoration::DEFAULT,
-            placement: scarlet_ui_core::platform::WindowPlacement::Default,
-            window_geometry_insets: scarlet_ui_core::geometry::EdgeInsets::ZERO,
+        let mut request = WindowCreateRequest::new("test.window", "Native", Size::new(800., 600.));
+        request.size_limits = scarlet_ui_core::element::WindowSizeLimits {
+            min: Some(Size::new(300., 200.)),
+            max: Some(Size::new(1200., 900.)),
+            resizable: false,
         };
+        request.decoration = WindowDecoration::DEFAULT;
         let attributes = window_attributes(&request).unwrap();
         assert!(attributes.decorations);
         assert!(!attributes.resizable);

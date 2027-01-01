@@ -25,6 +25,7 @@ pub use touch::{
 
 /// UI Events
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum Event {
     /// Quit event - application should exit
     Quit,
@@ -221,6 +222,7 @@ impl Event {
 /// that the dispatcher clears hover after both activated and cancelled touch
 /// contacts.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum MouseEvent {
     /// Mouse moved
     Moved { x: f32, y: f32 },
@@ -289,6 +291,7 @@ pub enum WheelPhase {
 
 /// Physical source of a scroll event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ScrollSource {
     /// A discrete mouse wheel or wheel-like device. One notch is 60 logical pixels,
     /// and parts of one are parts of that.
@@ -323,6 +326,7 @@ impl ScrollSource {
 
 /// Mouse button
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MouseButton {
     Left,
     Middle,
@@ -469,6 +473,7 @@ pub enum KeyCode {
 
 /// Input event (from SWS input system)
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct InputEvent {
     pub timestamp: u64,
     pub event_type: u16,
@@ -476,10 +481,23 @@ pub struct InputEvent {
     pub value: i32,
 }
 
+impl InputEvent {
+    /// One raw input event from the platform.
+    pub const fn new(timestamp: u64, event_type: u16, code: u16, value: i32) -> Self {
+        Self {
+            timestamp,
+            event_type,
+            code,
+            value,
+        }
+    }
+}
+
 /// Window control events
 ///
 /// Fired when user interacts with window titlebar controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WindowEvent {
     /// Close button was clicked
     CloseRequested,

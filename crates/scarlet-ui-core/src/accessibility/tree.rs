@@ -59,6 +59,7 @@ impl AccessibilityId {
 
 /// One node of a tree.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct AccessibilityNode {
     pub id: AccessibilityId,
     /// Bounds in window coordinates. Content scrolled out of view keeps the

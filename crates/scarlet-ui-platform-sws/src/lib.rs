@@ -2882,20 +2882,20 @@ impl SWSPlatformWindow {
                 }
             }
             SwsEvent::GamepadInput { surface_id, state } if surface_id == self.surface_id => {
-                self.push_event(Event::Gamepad(scarlet_ui_core::event::GamepadEvent {
-                    device_id: state.device_id,
-                    time_ns: state.time_ns,
-                    buttons: state.buttons,
-                    left_x: state.left_x,
-                    left_y: state.left_y,
-                    right_x: state.right_x,
-                    right_y: state.right_y,
-                    left_trigger: state.left_trigger,
-                    right_trigger: state.right_trigger,
-                    hat_x: state.hat_x,
-                    hat_y: state.hat_y,
-                    reset: state.flags & sws_protocol::gamepad::RESET != 0,
-                }));
+                self.push_event(Event::Gamepad(scarlet_ui_core::event::GamepadEvent::new(
+                    state.device_id,
+                    state.time_ns,
+                    state.buttons,
+                    state.left_x,
+                    state.left_y,
+                    state.right_x,
+                    state.right_y,
+                    state.left_trigger,
+                    state.right_trigger,
+                    state.hat_x,
+                    state.hat_y,
+                    state.flags & sws_protocol::gamepad::RESET != 0,
+                )));
             }
             SwsEvent::TouchFrame { surface_id, frame } if surface_id == self.surface_id => {
                 if frame
@@ -2909,29 +2909,29 @@ impl SWSPlatformWindow {
                 let changes = frame
                     .changes
                     .into_iter()
-                    .map(|change| TouchChange {
-                        seat_id: frame.seat_id,
-                        serial: frame.serial,
-                        time_ns: frame.time_ns,
-                        id: change.id,
-                        phase: match change.phase {
+                    .map(|change| TouchChange::new(
+                        frame.seat_id,
+                        frame.serial,
+                        frame.time_ns,
+                        change.id,
+                        match change.phase {
                             sws_protocol::touch::Phase::Down => TouchPhase::Down,
                             sws_protocol::touch::Phase::Move => TouchPhase::Move,
                             sws_protocol::touch::Phase::Up => TouchPhase::Up,
                             sws_protocol::touch::Phase::Cancel => TouchPhase::Cancel,
                         },
-                        x: self.physical_to_logical_pos(change.x),
-                        y: self.physical_to_logical_pos(change.y),
-                        pressure: change.pressure,
-                        touch_major: change.touch_major,
-                    })
+                        self.physical_to_logical_pos(change.x),
+                        self.physical_to_logical_pos(change.y),
+                        change.pressure,
+                        change.touch_major,
+                    ))
                     .collect();
-                self.push_event(Event::TouchFrame(TouchFrame {
-                    seat_id: frame.seat_id,
-                    serial: frame.serial,
-                    time_ns: frame.time_ns,
+                self.push_event(Event::TouchFrame(TouchFrame::new(
+                    frame.seat_id,
+                    frame.serial,
+                    frame.time_ns,
                     changes,
-                }));
+                )));
             }
             // Output-aware servers follow with the authoritative logical
             // configure; decoding this legacy extent would round it twice.

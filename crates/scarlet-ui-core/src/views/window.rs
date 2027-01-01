@@ -46,6 +46,7 @@ pub mod window_type {
 
 /// Window information
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct WindowInfo {
     pub output_id: Option<u32>,
     pub app_id: String,

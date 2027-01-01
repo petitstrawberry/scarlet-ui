@@ -24,6 +24,7 @@ pub enum RenderFailureKind {
 /// They do not imply rollback of offscreen caches or permission to replay a raw
 /// command stream. The next attempt must encode a new, complete frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RenderFailure {
     /// Stable recovery classification.
     pub kind: RenderFailureKind,
@@ -54,6 +55,7 @@ impl fmt::Display for RenderFailure {
 
 /// ScarletUI error types
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Error {
     /// Invalid window size
     InvalidSize { width: u32, height: u32 },

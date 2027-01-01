@@ -476,10 +476,10 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
         let trace_input = (physical_damage, self.full_redraw_required);
         let profile_started = timing_enabled.then(Instant::now);
         if self.render_failed {
-            return Err(Error::FrameNotPresented(RenderFailure {
-                kind: RenderFailureKind::RecoveryRequired,
-                reason: "an earlier GPU failure requires backend recreation".into(),
-            }));
+            return Err(Error::FrameNotPresented(RenderFailure::new(
+                RenderFailureKind::RecoveryRequired,
+                "an earlier GPU failure requires backend recreation",
+            )));
         }
         let physical_damage = if self.full_redraw_required {
             None
@@ -558,21 +558,21 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
                         self.render_failed = true;
                         RenderFailureKind::RecoveryRequired
                     };
-                    return Err(Error::FrameNotPresented(RenderFailure {
+                    return Err(Error::FrameNotPresented(RenderFailure::new(
                         kind,
-                        reason: format!(
+                        format!(
                             "{}; discarded-prefix retirement: {retirement:?}",
                             encoder.failure_reason(&error),
                         ),
-                    }));
+                    )));
                 }
                 profile_encoded = timing_enabled.then(Instant::now);
                 submissions = executor.into_submissions().map_err(|error| {
                     self.render_failed = true;
-                    Error::FrameNotPresented(RenderFailure {
-                        kind: RenderFailureKind::RecoveryRequired,
-                        reason: format!("SGFX frame receipt transfer failed: {error:?}"),
-                    })
+                    Error::FrameNotPresented(RenderFailure::new(
+                        RenderFailureKind::RecoveryRequired,
+                        format!("SGFX frame receipt transfer failed: {error:?}"),
+                    ))
                 })?;
             } else {
                 // Older kernels can expose synchronous queues. Select that
@@ -590,10 +590,10 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
                     )
                     .map_err(|error| {
                         self.render_failed = true;
-                        Error::FrameNotPresented(RenderFailure {
-                            kind: RenderFailureKind::RecoveryRequired,
-                            reason: format!("untracked frame failed: {error}"),
-                        })
+                        Error::FrameNotPresented(RenderFailure::new(
+                            RenderFailureKind::RecoveryRequired,
+                            format!("untracked frame failed: {error}"),
+                        ))
                     })?;
                 // Synchronous backends include GPU completion in encoding.
                 profile_encoded = timing_enabled.then(Instant::now);
@@ -1002,10 +1002,10 @@ impl<S: SgfxFrameSink> SgfxPaintBackend<S> {
                 Ok(true)
             })
             .map_err(|source| match source {
-                SgfxSinkError::BufferBusy => Error::FrameNotPresented(RenderFailure {
-                    kind: RenderFailureKind::Busy,
-                    reason: "SWS rejected a queued frame; a full repaint is required".into(),
-                }),
+                SgfxSinkError::BufferBusy => Error::FrameNotPresented(RenderFailure::new(
+                    RenderFailureKind::Busy,
+                    "SWS rejected a queued frame; a full repaint is required",
+                )),
                 source => Error::Sink {
                     stage: Stage::WaitForRelease,
                     source,

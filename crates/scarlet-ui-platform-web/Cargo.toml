@@ -1,6 +1,6 @@
 [package]
 name = "scarlet-ui-platform-web"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 edition = "2024"
 description = "ScarletUI in the browser, on one canvas with WebGPU"
 license.workspace = true

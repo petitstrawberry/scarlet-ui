@@ -1,6 +1,6 @@
 [package]
 name = "scarlet-ui-platform-winit"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 edition = "2024"
 description = "ScarletUI on macOS, Windows and Linux desktops"
 license.workspace = true

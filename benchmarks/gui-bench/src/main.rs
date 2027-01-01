@@ -132,25 +132,19 @@ fn run() -> Result<()> {
     );
     let info = pipeline.layout_initial();
     let mut backend = WinitBackend::new();
+    let mut request = WindowCreateRequest::new(
+        "org.scarlet-ui.gui-bench",
+        info.title,
+        info.size,
+    );
+    request.size_limits = scarlet_ui::element::WindowSizeLimits {
+        resizable: true,
+        ..Default::default()
+    };
+    request.window_type = info.window_type;
+    request.placement = placement;
     let mut window = backend
-        .create_window(WindowCreateRequest {
-                output_id: None,
-            app_id: "org.scarlet-ui.gui-bench".into(),
-            title: info.title,
-            size: info.size,
-            size_limits: scarlet_ui::element::WindowSizeLimits {
-                resizable: true,
-                ..Default::default()
-            },
-            window_type: info.window_type,
-            menu_titles: String::new(),
-            focus_on_create: true,
-            active_on_focus: true,
-            opaque: true,
-            decoration: scarlet_ui::platform::WindowDecoration::SYSTEM,
-            placement,
-            window_geometry_insets: scarlet_ui::geometry::EdgeInsets::ZERO,
-        })
+        .create_window(request)
         .map_err(ui_error)?;
     ensure!(
         window.renderer_backend() == RendererBackendKind::Sgfx,

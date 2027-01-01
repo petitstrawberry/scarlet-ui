@@ -126,10 +126,10 @@ impl PaintBackend for WebPaint {
             if matches!(error, FrameError::Lowering(_)) && submitted.is_ok() {
                 // Nothing was presented, so the page keeps its picture.
                 self.encoder.discard_frame();
-                return Err(Error::RenderFailure(RenderFailure {
-                    kind: RenderFailureKind::Rejected,
+                return Err(Error::RenderFailure(RenderFailure::new(
+                    RenderFailureKind::Rejected,
                     reason,
-                }));
+                )));
             }
             web_sys::console::error_1(&format!("ScarletUI WebGPU encode_frame: {reason}").into());
             return Err(Error::RenderError);

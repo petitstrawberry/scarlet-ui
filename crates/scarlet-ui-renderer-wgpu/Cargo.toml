@@ -1,6 +1,6 @@
 [package]
 name = "scarlet-ui-renderer-wgpu"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 edition = "2024"
 description = "Presents pictures of ScarletUI through wgpu"
 license.workspace = true

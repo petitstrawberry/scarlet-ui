@@ -25,6 +25,7 @@ pub type SelectChangeCallback = Box<dyn Fn(usize) + 'static>;
 
 /// Visual presentation of a single-choice picker.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SelectStyle {
     /// A full-width form field. This is the default.
     #[default]

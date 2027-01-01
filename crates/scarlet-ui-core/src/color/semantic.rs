@@ -7,6 +7,7 @@ use crate::color::Color;
 /// Provides semantic color names that automatically adapt to the current color scheme.
 /// This follows the design pattern from macOS, iOS, and modern web frameworks.
 #[derive(Clone, Copy, PartialEq, Debug)]
+#[non_exhaustive]
 pub struct SemanticColor {
     // Base Colors
     /// Main background color

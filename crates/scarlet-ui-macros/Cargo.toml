@@ -1,6 +1,6 @@
 [package]
 name = "scarlet-ui-macros"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 edition = "2024"
 description = "Derive and attribute macros of ScarletUI"
 license.workspace = true

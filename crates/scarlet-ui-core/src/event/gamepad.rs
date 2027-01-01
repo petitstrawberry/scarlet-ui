@@ -3,6 +3,7 @@
 /// Standard gamepad button positions. Values are stable bits in a snapshot.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum GamepadButton {
     South = 0,
     East = 1,
@@ -29,6 +30,7 @@ pub enum GamepadButton {
 /// One coherent gamepad state. Sticks are -32767..32767 with positive Y down;
 /// triggers are 0..32767 and hats -1..1. A reset invalidates cached input state.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct GamepadEvent {
     pub device_id: u32,
     pub time_ns: u64,

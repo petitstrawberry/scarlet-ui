@@ -2553,7 +2553,7 @@ dependencies = [
 
 [[package]]
 name = "scarlet-ui"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2579,7 +2579,7 @@ dependencies = [
 
 [[package]]
 name = "scarlet-ui-core"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 dependencies = [
  "ab_glyph",
  "bitflags 2.13.1",
@@ -2611,14 +2611,14 @@ dependencies = [
 
 [[package]]
 name = "scarlet-ui-icons-tabler"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 dependencies = [
  "svgtypes 0.15.3",
 ]
 
 [[package]]
 name = "scarlet-ui-macros"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2649,7 +2649,7 @@ dependencies = [
 
 [[package]]
 name = "scarlet-ui-platform-sws"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 dependencies = [
  "sbus-client",
  "scarlet-desktop-config",
@@ -2662,7 +2662,7 @@ dependencies = [
 
 [[package]]
 name = "scarlet-ui-platform-web"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 dependencies = [
  "gloo-render",
  "js-sys",
@@ -2677,7 +2677,7 @@ dependencies = [
 
 [[package]]
 name = "scarlet-ui-platform-winit"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -2726,7 +2726,7 @@ dependencies = [
 
 [[package]]
 name = "scarlet-ui-renderer-sgfx"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 dependencies = [
  "hashbrown 0.15.5",
  "libm",
@@ -2740,7 +2740,7 @@ dependencies = [
 
 [[package]]
 name = "scarlet-ui-renderer-wgpu"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 dependencies = [
  "bytemuck",
  "pollster",
@@ -2775,7 +2775,7 @@ dependencies = [
 
 [[package]]
 name = "scarlet-ui-window-c"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 dependencies = [
  "scarlet-ui-core",
 ]

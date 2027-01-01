@@ -1,6 +1,6 @@
 [package]
 name = "scarlet-ui"
-version = "1.0.0"
+version = "2.0.0-alpha.1"
 edition = "2024"
 description = "Declarative UI framework for native desktop, web and Scarlet applications"
 license.workspace = true

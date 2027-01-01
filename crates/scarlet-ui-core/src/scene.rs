@@ -55,6 +55,7 @@ impl WindowId {
 
 /// Context passed to application window lifecycle hooks.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct WindowContext {
     pub window_id: WindowId,
     pub scene_key: SceneWindowKey,

@@ -170,6 +170,7 @@ impl TabItem {
 /// being described, see [`ColorPalette::current`]. Tabs without a style of
 /// their own follow the palette around them.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TabStyle {
     /// Background of the full tab bar.
     pub background_color: Color,

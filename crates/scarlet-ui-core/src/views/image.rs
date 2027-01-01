@@ -46,6 +46,7 @@ impl core::error::Error for ImageError {}
 
 /// Image source
 #[derive(Clone)]
+#[non_exhaustive]
 pub enum ImageSource {
     /// From decoded bitmap image data
     Bitmap(BitmapImage),

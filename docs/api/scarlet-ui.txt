@@ -1561,6 +1561,7 @@ method scarlet_ui::InputEnvironment::windowing_mode
 method scarlet_ui::InputEnvironment::windowing_mode_override_active
 method scarlet_ui::InputEnvironment::with_gamepad
 method scarlet_ui::InputEnvironment::with_system_mode
+method scarlet_ui::InputEvent::new
 method scarlet_ui::Layout::begin
 method scarlet_ui::Layout::children
 method scarlet_ui::Layout::fills
