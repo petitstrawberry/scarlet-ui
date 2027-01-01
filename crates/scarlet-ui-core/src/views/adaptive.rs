@@ -29,6 +29,7 @@ pub enum VerticalSizeClass {
 
 /// Stable adaptive traits derived from one logical layout size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct WindowSizeClass {
     /// Horizontal size class.
     pub horizontal: HorizontalSizeClass,

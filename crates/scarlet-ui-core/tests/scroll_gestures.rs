@@ -1,6 +1,6 @@
 //! Which view a turn of the wheel or a touchpad gesture scrolls, and how far.
 use core::time::Duration;
-use scarlet_ui_core::views::ScrollViewRenderObject;
+use scarlet_ui_core::backend::objects::ScrollViewRenderObject;
 use scarlet_ui_core::vstack;
 use scarlet_ui_core::{event::*, pipeline::RenderingPipeline, prelude::*};
 

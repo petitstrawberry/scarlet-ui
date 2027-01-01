@@ -1380,7 +1380,6 @@ impl SWSPlatformWindow {
             max_height: scale_limit(max_height),
         };
         let placement = match placement {
-            WindowPlacement::Default => sws_protocol::WindowPlacement::Default,
             WindowPlacement::Centered => sws_protocol::WindowPlacement::Centered,
             WindowPlacement::At { x, y } => {
                 let mut x = Self::logical_to_physical_pos_with_scale(x, scale_milli);
@@ -1391,6 +1390,7 @@ impl SWSPlatformWindow {
                 }
                 sws_protocol::WindowPlacement::Absolute { x, y }
             }
+            _ => sws_protocol::WindowPlacement::Default,
         };
         let (surface_id, actual_width, actual_height) = if configured_creation_supported {
             let created = conn

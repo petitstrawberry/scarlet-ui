@@ -1,5 +1,6 @@
 //! Deterministic native-touch traces, independent of platform input and GPU cost.
-use scarlet_ui_core::views::ScrollViewRenderObject;
+use scarlet_ui_core::backend::TouchArena;
+use scarlet_ui_core::backend::objects::ScrollViewRenderObject;
 use scarlet_ui_core::{event::*, pipeline::RenderingPipeline, prelude::*};
 
 fn touch(serial: u64, phase: TouchPhase, x: f32, y: f32) -> Event {

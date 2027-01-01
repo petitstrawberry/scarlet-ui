@@ -1,5 +1,5 @@
 //! Several fingers on several views, through the whole pipeline.
-use scarlet_ui_core::views::ScrollViewRenderObject;
+use scarlet_ui_core::backend::objects::ScrollViewRenderObject;
 use scarlet_ui_core::{event::*, pipeline::RenderingPipeline, prelude::*};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

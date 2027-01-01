@@ -9,7 +9,14 @@ mod menu;
 mod menu_bar;
 mod menu_item;
 
-pub use menu::{Menu, MenuAction, MenuItemContent, MenuRenderObject};
-pub use menu_bar::{MenuBar, MenuBarElement};
+pub use menu::{Menu, MenuAction, MenuItemContent};
+pub use menu_bar::MenuBar;
 pub use menu_item::MenuItem;
 pub(crate) use menu_item::MenuItemRenderObject;
+
+/// What the views here are in the tree, for `backend::objects`.
+pub(crate) mod objects {
+    pub use super::menu::{MenuRenderObject};
+    pub use super::menu_bar::{MenuBarElement};
+}
+pub(crate) use objects::*;

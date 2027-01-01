@@ -1,5 +1,6 @@
 //! Pages of a `TabView` or a `NavigationView` are different views.
-use scarlet_ui_core::views::{NavigationLink, NavigationView, ScrollViewRenderObject};
+use scarlet_ui_core::backend::objects::ScrollViewRenderObject;
+use scarlet_ui_core::views::{NavigationLink, NavigationView};
 use scarlet_ui_core::{
     event::*, pipeline::RenderingPipeline, prelude::*, vstack,
 };

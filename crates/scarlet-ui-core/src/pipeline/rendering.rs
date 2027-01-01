@@ -150,6 +150,7 @@ impl RenderingPipeline {
     }
 
     /// Create a new RenderingPipeline with a stable owner ID.
+    #[doc(hidden)]
     pub fn with_pipeline_id(pipeline_id: PipelineId) -> Self {
         Self {
             element_tree: ElementTree::with_pipeline_id(pipeline_id),
@@ -228,6 +229,7 @@ impl RenderingPipeline {
     }
 
     /// Return this pipeline's owner ID.
+    #[doc(hidden)]
     pub const fn pipeline_id(&self) -> PipelineId {
         self.element_tree.pipeline_id()
     }
@@ -353,6 +355,7 @@ impl RenderingPipeline {
     }
 
     /// Get mutable reference to the ElementTree
+    #[doc(hidden)]
     pub fn element_tree_mut(&mut self) -> &mut ElementTree {
         self.select_popup_input_synced = false;
         self.scene_metadata.clear();
@@ -360,21 +363,25 @@ impl RenderingPipeline {
     }
 
     /// Get the PipelineOwner
+    #[doc(hidden)]
     pub fn pipeline_owner(&self) -> &PipelineOwner {
         &self.pipeline_owner
     }
 
     /// Get mutable reference to the PipelineOwner
+    #[doc(hidden)]
     pub fn pipeline_owner_mut(&mut self) -> &mut PipelineOwner {
         &mut self.pipeline_owner
     }
 
     /// Get the StateRegistry
+    #[doc(hidden)]
     pub fn state_registry(&self) -> &crate::pipeline::StateRegistry {
         self.pipeline_owner.state_registry()
     }
 
     /// Get mutable reference to the StateRegistry
+    #[doc(hidden)]
     pub fn state_registry_mut(&mut self) -> &mut crate::pipeline::StateRegistry {
         self.pipeline_owner.state_registry_mut()
     }

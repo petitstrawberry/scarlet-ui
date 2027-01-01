@@ -1790,6 +1790,7 @@ impl<'a> PaintContext<'a> {
 
 /// Renderer selected for a platform window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RendererBackendKind {
     /// CPU rasterization into a platform pixel buffer.
     Cpu,
@@ -1799,6 +1800,7 @@ pub enum RendererBackendKind {
 
 /// Compositor selected by the platform window server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CompositorBackendKind {
     /// CPU window composition.
     Cpu,
@@ -1931,6 +1933,7 @@ impl PaintBackend for CpuPaintBackend {
 }
 
 /// Result of preparing a frame for platform presentation.
+#[non_exhaustive]
 pub enum PresentedFrame<'a> {
     /// CPU-rendered frame that still needs platform presentation.
     Cpu {

@@ -127,10 +127,10 @@ impl Published {
     fn take_tree(&mut self) -> Option<AccessibilityTree> {
         let focus = self.focus.take()?;
         self.texts.clear();
-        Some(AccessibilityTree {
-            nodes: core::mem::take(&mut self.nodes).into_values().collect(),
+        Some(AccessibilityTree::new(
+            core::mem::take(&mut self.nodes).into_values().collect(),
             focus,
-        })
+        ))
     }
 }
 

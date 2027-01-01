@@ -142,6 +142,7 @@ impl<T> TableColumn<T> {
 
 /// The column that orders a [`Table`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TableSort {
     pub column: usize,
     pub descending: bool,

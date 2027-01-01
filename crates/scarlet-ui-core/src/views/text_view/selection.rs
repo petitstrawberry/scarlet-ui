@@ -101,6 +101,7 @@ pub struct TextViewScroll {
 
 /// Line wrapping behavior for a text view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum WrapMode {
     /// Do not wrap lines; horizontal scrolling is used instead.
     #[default]
@@ -115,6 +116,7 @@ pub enum WrapMode {
 
 /// Tab insertion behavior for a text view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum TabMode {
     /// Insert a tab character.
     #[default]

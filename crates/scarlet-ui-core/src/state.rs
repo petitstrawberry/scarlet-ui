@@ -71,6 +71,7 @@ pub fn generate_subscription_id() -> SubscriptionId {
 
 /// Rendering pipeline invalidation requested by a Listenable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
 pub enum InvalidationKind {
     /// The subscribed element must rebuild its View tree.
     Build,

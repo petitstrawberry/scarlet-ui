@@ -12,6 +12,7 @@ use core::any::Any;
 
 /// How a view with a given ratio of width to height uses the space it is offered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ContentMode {
     /// As large as fits in the offer.
     Fit,

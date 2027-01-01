@@ -16,6 +16,7 @@ const CONTOUR_NEAR_STRENGTH: f32 = 0.06;
 /// Application-wide quality ceiling for built-in glass materials.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
+#[non_exhaustive]
 pub enum GlassQuality {
     /// Translucent tint only: no backdrop copy, blur, or refraction.
     TintOnly = 0,

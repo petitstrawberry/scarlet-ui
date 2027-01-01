@@ -6,9 +6,8 @@ use scarlet_ui::{
     element::RenderElement,
     event::{Event, MouseButton, MouseEvent, ScrollSource, WheelPhase},
     backend::{BackendFrame, PaintBackend, PaintCommand}, drawing::PaintContext,
-    views::{
-        ButtonRenderObject, HeaderBarRenderObject, TextRenderObject,
-        navigation::NavigationViewRenderObject,
+    backend::objects::{
+        ButtonRenderObject, HeaderBarRenderObject, NavigationViewRenderObject, TextRenderObject,
     },
 };
 use std::{cell::RefCell, rc::Rc};

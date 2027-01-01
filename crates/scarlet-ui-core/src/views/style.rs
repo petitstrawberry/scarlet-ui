@@ -112,6 +112,7 @@ const DESKTOP_VISUAL_METRICS: VisualMetrics = VisualMetrics {
 /// Raised and floating effects are applied separately so selected navigation
 /// rows and tabs never accidentally acquire depth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SurfaceRole {
     /// The application's base content plane.
     Canvas,
@@ -131,6 +132,7 @@ pub enum SurfaceRole {
 /// opt into depth only where the interaction model requires it: raised cards,
 /// transient floating content, or modal overlays.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ElevationRole {
     /// No shadow. Used by canvas, structural, and ordinary section surfaces.
     #[default]
@@ -148,6 +150,7 @@ pub enum ElevationRole {
 /// Shared appearance policy for navigation, tab bars and application headers.
 /// Geometry and content-safe-area reservations remain owned by each component.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ChromeStyle {
     /// Shared glass material and inset navigation/selection treatment.
     #[default]
@@ -163,6 +166,7 @@ pub enum ChromeStyle {
 /// samples near curved edges and adds a directional rim reflection. Foreground
 /// content remains sharp. This does not sample the operating-system desktop.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct GlassMaterial {
     /// Logical blur kernel support radius, not Gaussian sigma.
     pub blur_radius: f32,

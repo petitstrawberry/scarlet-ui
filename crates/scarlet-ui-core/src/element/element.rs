@@ -57,6 +57,7 @@ pub struct WindowSizeLimits {
 
 /// Text-input state exposed by focused editable elements.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct TextInputElementState {
     /// Retained editor identity, assigned by the element tree at the platform boundary.
     pub editor_id: Option<ElementId>,
@@ -255,11 +256,13 @@ impl LayoutConstraints {
 /// ```
 pub trait Element: Sealed {
     /// Advance a registered visual property animation without rebuilding Views.
+    #[doc(hidden)]
     fn advance_visual_animation(&mut self, _elapsed: core::time::Duration) -> bool {
         false
     }
 
     /// Resolve a visual animation to its model target when motion is cancelled.
+    #[doc(hidden)]
     fn finish_visual_animation(&mut self) -> bool {
         false
     }
@@ -297,6 +300,7 @@ pub trait Element: Sealed {
     /// Returns a String with detailed type information.
     /// Default implementation calls type_name(), but concrete types
     /// can override to provide more detailed information.
+    #[doc(hidden)]
     fn type_name_debug(&self) -> alloc::string::String {
         alloc::string::String::from(self.type_name())
     }
@@ -308,6 +312,7 @@ pub trait Element: Sealed {
     fn as_any_mut(&mut self) -> &mut dyn Any;
 
     /// Whether children are independently retained virtual items.
+    #[doc(hidden)]
     fn retains_virtual_items(&self) -> bool {
         false
     }
@@ -315,18 +320,21 @@ pub trait Element: Sealed {
     /// Whether scrolling can affect virtual children or keyed anchors. Custom
     /// elements conservatively participate; ordinary retained controls cache
     /// this structural property and need no per-scroll viewport traversal.
+    #[doc(hidden)]
     fn has_scroll_dependencies(&self) -> bool {
         true
     }
 
     /// Whether this or anything below it takes viewport hints. Those with none
     /// are passed over when their surroundings scroll.
+    #[doc(hidden)]
     fn takes_viewport_hint(&self) -> bool {
         self.has_scroll_dependencies()
     }
 
     /// Whether a select, whose open list lies over everything else, can be this
     /// or below it.
+    #[doc(hidden)]
     fn holds_select(&self) -> bool {
         true
     }
@@ -366,6 +374,7 @@ pub trait Element: Sealed {
     }
 
     /// Select a keyed visible item. Nested scrolling viewports are isolated.
+    #[doc(hidden)]
     fn scroll_anchor(&self, viewport: Rect) -> Option<ScrollAnchor> {
         if !self.has_scroll_dependencies() {
             return None;
@@ -409,6 +418,7 @@ pub trait Element: Sealed {
     }
     /// Resolve a key after the model/layout changed. Virtual collections can
     /// override this to find an offscreen item without building its view.
+    #[doc(hidden)]
     fn resolve_scroll_anchor(&self, key: &ViewKey) -> Option<Point> {
         if self
             .render_object()
@@ -500,46 +510,55 @@ pub trait Element: Sealed {
 
     /// Whether this child takes part in its parent's layout. Children that are
     /// animating out and optional views without content do not.
+    #[doc(hidden)]
     fn occupies_layout(&self) -> bool {
         true
     }
 
     /// Whether a layout has already given this child a position worth animating
     /// from.
+    #[doc(hidden)]
     fn has_layout_position(&self) -> bool {
         self.last_layout_constraints().is_some()
     }
 
     /// Whether this child was removed and only finishes its exit transition. It
     /// is painted but receives no input or focus.
+    #[doc(hidden)]
     fn is_leaving(&self) -> bool {
         false
     }
 
     /// Whether the exit of a leaving child has ended.
+    #[doc(hidden)]
     fn removal_finished(&self) -> bool {
         false
     }
 
     /// Start an insertion transition after being mounted as a new child.
+    #[doc(hidden)]
     fn begin_insertion(&mut self) {}
 
     /// Start an exit transition instead of being unmounted. Returning false asks
     /// the parent to unmount immediately.
+    #[doc(hidden)]
     fn begin_removal(&mut self) -> bool {
         false
     }
 
     /// Return from an unfinished exit because the view was inserted again.
+    #[doc(hidden)]
     fn cancel_removal(&mut self) {}
 
     /// Unmount children whose exit has ended; returns whether any was released.
+    #[doc(hidden)]
     fn release_removed_children(&mut self) -> bool {
         false
     }
 
     /// Whether descendants can currently draw outside this element's bounds
     /// because of a presentation property.
+    #[doc(hidden)]
     fn presentation_affects_subtree_bounds(&self) -> bool {
         self.render_object()
             .is_some_and(|object| object.presentation_affects_subtree_bounds())
@@ -570,6 +589,7 @@ pub trait Element: Sealed {
     /// Called when a View changes due to State updates.
     /// Returns UpdateResult indicating whether the Element was updated,
     /// replaced, or unchanged.
+    #[doc(hidden)]
     fn update(&mut self, new_view: &dyn View) -> UpdateResult;
 
     /// Rebuild this Element from its stored View
@@ -581,18 +601,21 @@ pub trait Element: Sealed {
     ///
     /// Returns UpdateResult indicating whether the Element was rebuilt,
     /// replaced, or unchanged.
+    #[doc(hidden)]
     fn rebuild(&mut self) -> UpdateResult;
 
     /// Mount the Element into the tree
     ///
     /// Called when the Element is first added to the tree.
     /// Subscribers should be set up here.
+    #[doc(hidden)]
     fn mount(&mut self, _ctx: &MountContext) {}
 
     /// Unmount the Element from the tree
     ///
     /// Called when the Element is removed from the tree.
     /// Clean up resources here.
+    #[doc(hidden)]
     fn unmount(&mut self) {}
 
     /// Layout the Element and return its size
@@ -681,11 +704,13 @@ pub trait Element: Sealed {
     }
 
     /// Return the last layout constraints used for this element, if tracked.
+    #[doc(hidden)]
     fn last_layout_constraints(&self) -> Option<LayoutConstraints> {
         None
     }
 
     /// Set the last layout constraints for this element.
+    #[doc(hidden)]
     fn set_last_layout_constraints(&mut self, _constraints: LayoutConstraints) {}
 
     /// Get the current position of this Element
@@ -700,6 +725,7 @@ pub trait Element: Sealed {
     ///
     /// Scroll containers call this when the visible content rect changes so
     /// lazy containers can materialize only the children near the viewport.
+    #[doc(hidden)]
     fn set_viewport_hint(&mut self, _viewport: Rect) -> bool {
         false
     }
@@ -745,6 +771,7 @@ pub trait Element: Sealed {
     /// - Capture: Event is traveling from root to target
     /// - Target: Event is at the target element
     /// - Bubble: Event is traveling from target back to root
+    #[doc(hidden)]
     fn handle_event(&mut self, _event: &crate::event::Event, _phase: crate::event::Phase) -> bool {
         false
     }
@@ -756,11 +783,13 @@ pub trait Element: Sealed {
     }
 
     /// Timing requested by a press-activated repeating control.
+    #[doc(hidden)]
     fn press_repeat_timing(&self) -> Option<(core::time::Duration, core::time::Duration)> {
         None
     }
 
     /// Invoke the action owned by a press-activated repeating control.
+    #[doc(hidden)]
     fn invoke_press_repeat(&self) -> bool {
         false
     }
@@ -770,6 +799,7 @@ pub trait Element: Sealed {
     /// Called after handle_event if it returned true.
     /// Returns Some(WindowEvent) if the element wants to request a window action.
     /// Default implementation returns None.
+    #[doc(hidden)]
     fn take_window_action(&mut self) -> Option<crate::event::WindowEvent> {
         None
     }
@@ -784,11 +814,13 @@ pub trait Element: Sealed {
 
     /// Whether a captured pointer drag needs timed updates (for example, text
     /// selection scrolling while the pointer is held outside the viewport).
+    #[doc(hidden)]
     fn pointer_drag_needs_animation(&self) -> bool {
         false
     }
 
     /// Advance a captured pointer drag; return whether visible state changed.
+    #[doc(hidden)]
     fn advance_pointer_drag(&mut self, _elapsed: core::time::Duration) -> bool {
         false
     }
@@ -796,6 +828,7 @@ pub trait Element: Sealed {
     /// Get window information if this Element represents a Window
     ///
     /// Returns window information if this element is a window.
+    #[doc(hidden)]
     fn get_window_info(&self) -> Option<crate::views::WindowInfo> {
         None
     }
@@ -808,11 +841,13 @@ pub trait Element: Sealed {
 
     /// Replace the layers this window presents above its content, in order from
     /// back to front. Returns false, leaving `views` alone, for other elements.
+    #[doc(hidden)]
     fn set_modal_views(&mut self, _views: &mut Vec<Box<dyn View>>) -> bool {
         false
     }
 
     /// The layers last set with [`Self::set_modal_views`], and leaving ones.
+    #[doc(hidden)]
     fn modal_layers_mut(&mut self) -> &mut [Box<dyn Element>] {
         &mut []
     }
@@ -820,21 +855,25 @@ pub trait Element: Sealed {
     /// Children before this index are covered by a modal: they stay visible but
     /// take no keyboard focus or popup input and are hidden from assistive
     /// technology. Zero unless this is a window presenting a modal.
+    #[doc(hidden)]
     fn modal_start(&self) -> usize {
         0
     }
 
     /// Get per-window size limits if this element represents a Window.
+    #[doc(hidden)]
     fn get_window_size_limits(&self) -> Option<WindowSizeLimits> {
         None
     }
 
     /// The key under which this window keeps its size and position.
+    #[doc(hidden)]
     fn remembered_frame(&self) -> Option<String> {
         None
     }
 
     /// Reveal a caret inside a visible local viewport, or restore with `None`.
+    #[doc(hidden)]
     fn reveal_text_input(&mut self, _request: Option<(Rect, Rect)>) -> bool {
         false
     }
@@ -848,6 +887,7 @@ pub trait Element: Sealed {
 
     /// Carry out an action offered by [`Self::accessibility`], for the element
     /// (part zero) or one of its parts. Return whether anything was done.
+    #[doc(hidden)]
     fn perform_accessibility_action(
         &mut self,
         part: u32,
@@ -859,18 +899,21 @@ pub trait Element: Sealed {
 
     /// Get text-input state if this element is the focused editable control.
     /// Editable snapshot for standard clipboard actions, including unfocused editors.
+    #[doc(hidden)]
     fn text_edit_state(&self) -> Option<crate::clipboard::TextEditState> {
         None
     }
 
     /// Whether the text of [`Self::text_edit_state`] can only be selected and
     /// copied.
+    #[doc(hidden)]
     fn text_is_read_only(&self) -> bool {
         false
     }
 
     /// Apply an already authorized edit. `text` is present only after a platform
     /// clipboard operation succeeds; `None` permits a custom callback.
+    #[doc(hidden)]
     fn apply_text_edit(
         &mut self,
         _action: crate::clipboard::TextEditAction,
@@ -879,6 +922,7 @@ pub trait Element: Sealed {
         false
     }
 
+    #[doc(hidden)]
     fn text_input_state(&self) -> Option<TextInputElementState> {
         None
     }
@@ -886,6 +930,7 @@ pub trait Element: Sealed {
     /// Adjust scrolling for a keyboard overlay without changing layout size.
     /// Both rectangles use this element's local coordinates. `reveal` is false
     /// during manual scrolling, so the keyboard never pulls the caret back.
+    #[doc(hidden)]
     fn avoid_input_occlusion(
         &mut self,
         _occlusion: Option<Rect>,
@@ -906,23 +951,27 @@ pub trait Element: Sealed {
     }
 
     /// Whether this element currently wants keyboard focus.
+    #[doc(hidden)]
     fn wants_keyboard_focus(&self) -> bool {
         false
     }
 
     /// Mark this element as the one that the keyboard has gone to, or no longer.
     /// Focus from a click is not marked. Return whether it looks different.
+    #[doc(hidden)]
     fn show_focus_ring(&mut self, _shown: bool) -> bool {
         false
     }
 
     /// Move keyboard focus to another part of this element, for Tab. Return
     /// false if there is none in this direction, so that it goes elsewhere.
+    #[doc(hidden)]
     fn move_focus_within(&mut self, _backwards: bool) -> bool {
         false
     }
 
     /// Whether this element can receive keyboard focus.
+    #[doc(hidden)]
     fn accepts_keyboard_focus(&self) -> bool {
         false
     }

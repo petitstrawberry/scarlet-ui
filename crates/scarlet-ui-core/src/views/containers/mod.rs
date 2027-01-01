@@ -27,7 +27,12 @@ pub use custom::{Layout, LayoutChild, LayoutChildren, LayoutValueKey, LayoutView
 pub use flow::FlowStack;
 pub use hstack::HStack;
 pub use vstack::VStack;
-pub use zstack::{ZStack, ZStackRenderObject};
+pub use zstack::ZStack;
+
+/// What the views here are in the tree, for `backend::objects`.
+pub(crate) mod objects {
+    pub use super::zstack::{ZStackRenderObject};
+}
 
 /// Whether no child of a stack takes all the width or height there is. With
 /// spacers a stack does so by itself.

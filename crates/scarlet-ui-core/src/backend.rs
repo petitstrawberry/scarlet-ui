@@ -11,9 +11,13 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 #[doc(inline)]
+pub use crate::element::parts::{DirtyFlags, ScrollAnchor};
+#[doc(inline)]
 pub use crate::element::tree::ElementTree;
 #[doc(inline)]
-pub use crate::event::dispatcher::EventDispatcher;
+pub use crate::event::dispatcher::{EventDispatcher, HitResult};
+#[doc(inline)]
+pub use crate::event::touch::TouchArena;
 #[doc(inline)]
 pub use crate::graphics::glyphs::{
     GlyphRasterKey, RasterizedGlyph, rasterize_text, rasterize_text_cached,
@@ -21,6 +25,10 @@ pub use crate::graphics::glyphs::{
 };
 #[doc(inline)]
 pub use crate::icon::raster::{IconMaskKey, RasterizedIcon, rasterize_icon};
+#[doc(inline)]
+pub use crate::pipeline::parts::{
+    DirtyPhase, MountContext, PipelineId, PipelineOwner, StateRegistry,
+};
 #[doc(inline)]
 pub use crate::renderer::{
     BackendFrame, BufferHandle, CpuPaintBackend, CpuPaintRenderer, DisplayList, PaintBackend,
@@ -39,6 +47,16 @@ use crate::drawing::PaintContext;
 pub mod text {
     #[doc(inline)]
     pub use crate::views::text_view::layout::{TextViewLayout, VisualLine};
+}
+
+/// What the views of this library are in the tree: their render objects and
+/// elements, for tests that look for one with
+/// [`Element::render_object`](crate::Element::render_object) and `as_any`.
+pub mod objects {
+    #[doc(inline)]
+    pub use crate::element::objects::*;
+    #[doc(inline)]
+    pub use crate::views::objects::*;
 }
 
 /// The optics of glass that the renderers of this project share.

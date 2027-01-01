@@ -5,7 +5,7 @@ use scarlet_ui_core::graphics::{FontStack, set_current_scale_milli, set_default_
 use scarlet_ui_core::prelude::*;
 use scarlet_ui_core::backend::{CpuPaintRenderer, PaintCommand, RecordedPaint};
 use scarlet_ui_core::drawing::PaintContext;
-use scarlet_ui_core::views::TextGridRenderObject;
+use scarlet_ui_core::backend::objects::TextGridRenderObject;
 use scarlet_ui_core::{LayoutConstraints, TextGridBuffer, TextGridCell};
 
 /// The Unicode names of U+2500 to U+257F, without "BOX DRAWINGS".

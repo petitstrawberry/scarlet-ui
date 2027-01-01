@@ -115,6 +115,7 @@ impl ScrollWheelDirection {
 
 /// Visibility policy for [`ScrollView`] scrollbars.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ScrollbarVisibility {
     /// Use the platform-style policy.
     ///

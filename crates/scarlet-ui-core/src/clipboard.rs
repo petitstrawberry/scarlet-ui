@@ -38,6 +38,7 @@ pub trait ClipboardProvider: Send + Sync + 'static {
 
 /// Standard editing commands shared by text widgets and their context menus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextEditAction {
     Copy,
     Cut,

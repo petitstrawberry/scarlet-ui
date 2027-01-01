@@ -312,7 +312,7 @@ fn safe_area_context_is_retained_through_components_and_child_reconciliation() {
     ) -> Option<&dyn scarlet_ui_core::Element> {
         if element.render_object().is_some_and(|r| {
             r.as_any()
-                .is::<scarlet_ui_core::views::modifiers::SafeAreaRenderObject>()
+                .is::<scarlet_ui_core::backend::objects::SafeAreaRenderObject>()
         }) {
             return Some(element);
         }

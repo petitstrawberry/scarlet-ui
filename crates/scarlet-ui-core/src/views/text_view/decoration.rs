@@ -13,6 +13,7 @@ use crate::color::Color;
 /// UTF-8 character expand outward to include that character. Newlines have no
 /// painted width; tabs color all their expanded spaces.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TextStyleSpan {
     /// Half-open byte range in the current document.
     pub range: Range<usize>,
@@ -44,6 +45,7 @@ impl TextStyleSpan {
 /// Range handling matches [`TextStyleSpan`]. Later spans paint over earlier
 /// underlines. These marks do not change text color or reserve layout space.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TextDiagnosticSpan {
     /// Half-open byte range in the current document.
     pub range: Range<usize>,

@@ -15,6 +15,7 @@ use alloc::vec::Vec;
 pub type MenuCallback = Arc<dyn Fn() + Send + Sync + 'static>;
 
 #[derive(Clone)]
+#[non_exhaustive]
 pub enum MenuEntry {
     Item(MenuItemModel),
     Separator,

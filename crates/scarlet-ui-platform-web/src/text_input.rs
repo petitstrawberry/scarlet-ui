@@ -1169,15 +1169,11 @@ mod tests {
         // This test supplies synthetic layout states rather than pipeline states.
         field._runner.borrow_mut().tick = None;
         let _ = field.bridge.element.blur();
-        let mut state = TextInputElementState {
-            editor_id: None,
-            automatic_software_keyboard: true,
-            input_rect: Rect::new(Point::new(10.0, 20.0), Size::new(100.0, 30.0)),
-            cursor_rect: Rect::new(Point::new(40.0, 22.0), Size::new(1.0, 20.0)),
-            surrounding_text: "日本😀".into(),
-            cursor_byte: 6,
-            anchor_byte: 0,
-        };
+        let bounds = Rect::new(Point::new(10.0, 20.0), Size::new(100.0, 30.0));
+        let mut state = TextInputElementState::new(bounds);
+        state.cursor_rect = Rect::new(Point::new(40.0, 22.0), Size::new(1.0, 20.0));
+        state.surrounding_text = "日本😀".into();
+        state.cursor_byte = 6;
         field.bridge.sync(Some(&state), 25.0);
         field.bridge.focus_at(250.0, 150.0); // ordinary non-editor tap
         assert!(!field.bridge.focused());

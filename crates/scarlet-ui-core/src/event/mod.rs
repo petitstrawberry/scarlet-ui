@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 pub(crate) mod dispatcher;
 mod gamepad;
 mod shortcut;
-mod touch;
+pub(crate) mod touch;
 pub use gamepad::{GamepadButton, GamepadEvent};
 
 pub(crate) use dispatcher::WHEEL_DIRECTION_DISTANCE;
@@ -16,13 +16,14 @@ pub use dispatcher::{
     PointerKind, TapEvent,
 };
 pub(crate) use dispatcher::EventDispatcher;
-pub use dispatcher::{HitResult, Phase, wheel_gesture_begins};
+pub use dispatcher::{Phase, wheel_gesture_begins};
 #[doc(hidden)]
 pub use dispatcher::{GestureInput, GestureSpec, InputObserver, ObserverAction};
 pub(crate) use shortcut::Registration;
 pub use shortcut::{Shortcut, shortcut_is_registered};
+pub(crate) use touch::TouchArena;
 pub use touch::{
-    GesturePhase, TouchArena, TouchChange, TouchDragAxis, TouchFrame, TouchGesture, TouchPhase,
+    GesturePhase, TouchChange, TouchDragAxis, TouchFrame, TouchGesture, TouchPhase,
 };
 
 /// UI Events
@@ -435,6 +436,7 @@ impl core::ops::BitOr for KeyModifiers {
 
 /// Keyboard events
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum KeyEvent {
     /// Key pressed
     Pressed {
@@ -454,6 +456,7 @@ pub enum KeyEvent {
 
 /// Key codes
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KeyCode {
     Unknown,
     Escape,
@@ -530,6 +533,7 @@ pub enum FocusEvent {
 ///
 /// Fired during element lifecycle: mount, unmount, appear, disappear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LifecycleEvent {
     /// Element was mounted to the tree
     Mount,
