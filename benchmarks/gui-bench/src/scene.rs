@@ -1,7 +1,7 @@
 //! Native declarative components. Each logical node owns its State subscription.
 use bench_core::{Scenario, StyleComplexity, Topology, Workload};
 use scarlet_ui::{
-    element::{ComponentElement, Element, ElementRenderObject, LayoutConstraints, RenderElement},
+    element::{ComponentElement, Element, LayoutConstraints, RenderElement, RenderObject},
     geometry::{Alignment, EdgeInsets, Point, Size},
     prelude::*,
     state::Listenable,
@@ -214,14 +214,13 @@ impl View for Flow {
 
 struct FlowLayout(Size);
 
-impl ElementRenderObject for FlowLayout {
+impl RenderObject for FlowLayout {
     fn as_any(&self) -> &dyn Any {
         self
     }
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
-    fn render(&mut self) {}
     fn paint<'a>(&'a self, _: &mut scarlet_ui::renderer::PaintContext<'a>, _: Point) -> bool {
         true
     }

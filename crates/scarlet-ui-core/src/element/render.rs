@@ -390,7 +390,8 @@ pub trait RenderObject: Any {
     ///
     /// Legacy buffer rendering is kept during the PaintCommand migration. New
     /// render objects should implement [`RenderObject::paint`] instead. The
-    /// default does nothing.
+    /// default does nothing; an object that overrides neither this nor `paint`
+    /// draws nothing.
     #[deprecated(
         since = "0.1.0",
         note = "legacy buffer rendering path; implement RenderObject::paint() and emit PaintCommand instead"

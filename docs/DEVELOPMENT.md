@@ -21,7 +21,8 @@ Run core tests and doctests:
 cargo test -p scarlet-ui-core
 ```
 
-Check the public API item list (needs a nightly toolchain for rustdoc JSON):
+Check the public API item list (needs the `nightly-2025-12-31` toolchain for
+rustdoc JSON):
 
 ```bash
 python3 tools/api-lists.py --check

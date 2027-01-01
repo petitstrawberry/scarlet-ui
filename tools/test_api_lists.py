@@ -59,7 +59,7 @@ class ApiLists(unittest.TestCase):
             1: item(1, 'scarlet_ui', 'module', {'items': [2, 3]}),
             2: item(2, None, 'use', {'source': 'scarlet_ui_core', 'name': 'scarlet_ui_core', 'id': 9, 'is_glob': True}),
             3: item(3, 'ApplicationRunExt', 'trait', {'items': [4]}),
-            4: item(4, 'run', 'function', {}, 'default'),
+            4: item(4, 'run', 'function', {'has_body': True}, 'default'),
         }
         facade_paths = {
             1: {'crate_id': 0, 'path': ['scarlet_ui'], 'kind': 'module'},
@@ -95,6 +95,46 @@ class ApiLists(unittest.TestCase):
         messages = '\n'.join(api.compare(expected, actual))
         self.assertIn('  - struct scarlet_ui::gone', messages)
         self.assertIn('  + fn scarlet_ui::added', messages)
+        self.assertNotIn('moved', messages)
+
+    def test_compare_reports_a_move_without_repeating_members(self):
+        expected = (
+            '# header\n'
+            'struct scarlet_ui::Old\n'
+            'method scarlet_ui::Old::new\n'
+            'field scarlet_ui::Old.value\n'
+            'reexport scarlet_ui::old::Old = scarlet_ui::Old\n'
+        )
+        actual = (
+            '# header\n'
+            'struct scarlet_ui::module::Old\n'
+            'method scarlet_ui::module::Old::new\n'
+            'field scarlet_ui::module::Old.value\n'
+            'reexport scarlet_ui::old::Old = scarlet_ui::module::Old\n'
+        )
+        messages = api.compare(expected, actual)
+        self.assertEqual(messages, [
+            'Public items that moved:',
+            '  ~ struct scarlet_ui::Old -> struct scarlet_ui::module::Old',
+        ])
+
+    def test_trait_members_keep_defaults_apart(self):
+        self.assertEqual(api.trait_member_label('function', {'has_body': False}), 'required-method')
+        self.assertEqual(api.trait_member_label('function', {'has_body': True}), 'method')
+        self.assertEqual(
+            api.trait_member_label('assoc_type', {'type': None}), 'required-assoc-type')
+        self.assertEqual(
+            api.trait_member_label('assoc_type', {'type': {'primitive': 'u32'}}), 'assoc-type')
+        self.assertEqual(
+            api.trait_member_label('assoc_const', {'value': None}), 'required-assoc-const')
+        self.assertEqual(
+            api.trait_member_label('assoc_const', {'value': '1'}), 'assoc-const')
+
+    def test_rustdoc_format_version_is_checked(self):
+        api.check_format('scarlet_ui', {'format_version': 57})
+        with self.assertRaises(SystemExit) as error:
+            api.check_format('scarlet_ui', {'format_version': 56})
+        self.assertIn('nightly-2025-12-31', str(error.exception))
 
     def test_committed_list_is_sorted_and_unique(self):
         lines = api.OUTPUT.read_text().splitlines()

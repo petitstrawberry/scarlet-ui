@@ -8,8 +8,9 @@ variants, trait items and public inherent methods) are listed below their
 owner. Other public paths to the same item are listed as re-exports.
 
 Run `python3 tools/api-lists.py --write` after an intentional API change, and
-`python3 tools/api-lists.py --check` in CI. Building the lists needs a nightly
-toolchain for rustdoc JSON.
+`python3 tools/api-lists.py --check` in CI. Building the lists needs the
+`nightly-2025-12-31` toolchain for rustdoc JSON, matching the format version
+checked below.
 """
 from __future__ import annotations
 
@@ -17,7 +18,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 from collections import defaultdict
@@ -25,14 +25,17 @@ from collections import defaultdict
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'docs/api/scarlet-ui.txt'
 LIST_CRATE = 'scarlet_ui'
+# Rustdoc JSON format emitted by nightly-2025-12-31. A new format must be
+# reviewed before the list is regenerated with it.
+EXPECTED_JSON_FORMAT = 57
 
-# Package, features and resulting rustdoc JSON crate name. The feature set
-# matches the native API reference built by tools/build-web-samples.py.
+# Package, features and resulting rustdoc JSON crate name. The feature set is
+# the native application and extension surface with preview and svg enabled.
 # The derive macros stay in their own crate and are imported by name from
 # applications, so that crate is listed as well.
 CRATES = (
-    ('scarlet-ui-core', ('--no-default-features', '--features', 'preview'), 'scarlet_ui_core'),
-    ('scarlet-ui', ('--no-default-features', '--features', 'std,platform-winit,preview'), 'scarlet_ui'),
+    ('scarlet-ui-core', ('--no-default-features', '--features', 'preview,svg'), 'scarlet_ui_core'),
+    ('scarlet-ui', ('--no-default-features', '--features', 'std,platform-winit,preview,svg'), 'scarlet_ui'),
     ('scarlet-ui-platform-winit', (), 'scarlet_ui_platform_winit'),
     ('scarlet-ui-renderer-sgfx', (), 'scarlet_ui_renderer_sgfx'),
     ('scarlet-ui-icons-tabler', (), 'scarlet_ui_icons_tabler'),
@@ -74,14 +77,14 @@ class Store:
         self._by_path = {}
         for item_id, path in self.paths.items():
             if path['crate_id'] == 0:
-                self._by_path[tuple(path['path'])] = item_id
+                self._by_path[(tuple(path['path']), path['kind'])] = item_id
         self._inherent = self._collect_inherent_impls()
 
     def item(self, item_id: str) -> dict:
         return self.index[str(item_id)]
 
-    def lookup(self, path: list[str]) -> str | None:
-        return self._by_path.get(tuple(path))
+    def lookup(self, path: list[str], kind: str) -> str | None:
+        return self._by_path.get((tuple(path), kind))
 
     def _collect_inherent_impls(self) -> dict[str, list[tuple[str, str]]]:
         members = defaultdict(list)
@@ -126,7 +129,7 @@ def resolve_target(stores: dict[str, Store], store: Store, item_id: str):
     other = stores.get(crate)
     if other is None:
         return None
-    target = other.lookup(path['path'])
+    target = other.lookup(path['path'], path['kind'])
     if target is None:
         return None
     return other, target
@@ -165,11 +168,15 @@ def collect_paths(stores: dict[str, Store], store: Store, module_id: str,
             target_store, target_id = resolved
             target = target_store.index.get(str(target_id))
             if target is None:
-                continue
+                raise ValueError(
+                    f'Public re-export target {use["source"]} of {store.crate} is missing from the list')
             target_kind = only_kind(target)
             if use.get('is_glob'):
                 if target_kind == 'module':
                     collect_paths(stores, target_store, target_id, base, paths, items, stack)
+                else:
+                    raise ValueError(
+                        f'Glob re-export {use["source"]} of {store.crate} is not a module ({target_kind})')
                 continue
             path = [*base, name]
             if excluded(path):
@@ -280,14 +287,33 @@ def add_members(lines: set, store: Store, item_id: str, kind: str, path: str, it
             if member is None:
                 continue
             member_kind = only_kind(member)
-            label = {'function': 'method', 'assoc_const': 'assoc-const',
-                     'assoc_type': 'assoc-type'}.get(member_kind)
+            label = trait_member_label(member_kind, member['inner'][member_kind])
             if label is not None and member.get('name'):
                 lines.add(f'{label} {path}::{member.get("name")}')
     if kind in ('struct', 'enum', 'union'):
         for label, name in store.inherent(item_id):
             if name:
                 lines.add(f'{label} {path}::{name}')
+
+
+def trait_member_label(kind: str, data: dict) -> str | None:
+    """Keep required trait items apart from those with a default body."""
+    if kind == 'function':
+        return 'method' if data.get('has_body') else 'required-method'
+    if kind == 'assoc_const':
+        return 'assoc-const' if data.get('value') is not None else 'required-assoc-const'
+    if kind == 'assoc_type':
+        return 'assoc-type' if data.get('type') is not None else 'required-assoc-type'
+    return None
+
+
+def check_format(crate: str, data: dict) -> None:
+    version = data.get('format_version')
+    if version != EXPECTED_JSON_FORMAT:
+        raise SystemExit(
+            f'{crate}: rustdoc JSON format {version} is not the expected '
+            f'{EXPECTED_JSON_FORMAT} from nightly-2025-12-31; review the schema '
+            'and update tools/api-lists.py before regenerating the list.')
 
 
 def build_json(target: Path) -> dict[str, Store]:
@@ -306,7 +332,9 @@ def build_json(target: Path) -> dict[str, Store]:
         file = target / 'doc' / f'{crate}.json'
         if not file.is_file():
             raise SystemExit(f'Missing rustdoc JSON: {file}')
-        stores[crate] = Store(crate, json.loads(file.read_text()))
+        data = json.loads(file.read_text())
+        check_format(crate, data)
+        stores[crate] = Store(crate, data)
     return stores
 
 
@@ -315,19 +343,94 @@ def generated() -> str:
     return render(build_json(target))
 
 
+ITEM_KINDS = set(KIND_LABELS.values())
+
+
+def split_line(line: str) -> tuple[str, str] | None:
+    kind, separator, rest = line.partition(' ')
+    if not separator:
+        return None
+    return kind, rest
+
+
+def rewrite_path(line: str, old_path: str, new_path: str) -> str | None:
+    """Rewrite a line that names or belongs to an item whose main path moved."""
+    parsed = split_line(line)
+    if parsed is None:
+        return None
+    kind, rest = parsed
+    if rest == old_path:
+        return f'{kind} {new_path}'
+    if rest.startswith((old_path + '::', old_path + '.')):
+        return f'{kind} {new_path}{rest[len(old_path):]}'
+    if kind == 'reexport' and rest.endswith(' = ' + old_path):
+        return f'{kind} {rest[:-len(old_path)]}{new_path}'
+    return None
+
+
 def compare(expected: str, actual: str) -> list[str]:
     want = set(expected.splitlines())
     have = set(actual.splitlines())
     messages = []
-    removed = sorted(line for line in want - have if not line.startswith('#'))
-    added = sorted(line for line in have - want if not line.startswith('#'))
+    removed = {line for line in want - have if not line.startswith('#')}
+    added = {line for line in have - want if not line.startswith('#')}
+
+    # An item whose main path changed (for example because an old alias was
+    # removed) moves its members with it. Recognize those moves so the real
+    # removed and added items stay visible in the report.
+    removed_items = []
+    added_by_key = defaultdict(list)
+    for line in added:
+        parsed = split_line(line)
+        if parsed is None or parsed[0] not in ITEM_KINDS:
+            continue
+        kind, path = parsed
+        added_by_key[(kind, path.rsplit('::', 1)[-1])].append(line)
+    for line in sorted(removed):
+        parsed = split_line(line)
+        if parsed is None or parsed[0] not in ITEM_KINDS:
+            continue
+        kind, path = parsed
+        removed_items.append((line, kind, path))
+
+    moves = []
+    used_added = set()
+    for old_line, kind, old_path in removed_items:
+        key = (kind, old_path.rsplit('::', 1)[-1])
+        candidates = [line for line in added_by_key[key] if line not in used_added]
+        if len(candidates) != 1:
+            continue
+        new_line = candidates[0]
+        _, new_path = split_line(new_line)
+        if new_path == old_path:
+            continue
+        used_added.add(new_line)
+        moves.append((old_line, old_path, new_line, new_path))
+
+    for old_line, old_path, new_line, new_path in moves:
+        removed.discard(old_line)
+        added.discard(new_line)
+        for line in list(removed):
+            rewritten = rewrite_path(line, old_path, new_path)
+            if rewritten is None:
+                continue
+            removed.remove(line)
+            if rewritten in added:
+                added.remove(rewritten)
+            else:
+                removed.add(rewritten)
+
+    if moves:
+        messages.append('Public items that moved:')
+        for old_line, _, new_line, _ in sorted(moves):
+            messages.append(f'  ~ {old_line} -> {new_line}')
     if removed:
-        messages.append('Public items that disappeared (or moved):')
-        messages.extend(f'  - {line}' for line in removed)
+        messages.append('Public items that disappeared:')
+        messages.extend(f'  - {line}' for line in sorted(removed))
     if added:
-        messages.append('Public items that are new (or moved):')
-        messages.extend(f'  + {line}' for line in added)
-    if not removed and not added and want != have:
+        messages.append('Public items that are new:')
+        messages.extend(f'  + {line}' for line in sorted(added))
+    if not moves and not removed and not added and want != have:
         messages.append('The list header or order changed.')
     return messages
 
