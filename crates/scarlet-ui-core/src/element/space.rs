@@ -113,6 +113,12 @@ impl Space {
         self.outer.map_or(rect, |outer| outer.map_rect(rect))
     }
 
+    /// Window bounds of a rectangle in the coordinates of the element itself.
+    pub fn rect_to_window(self, rect: Rect) -> Rect {
+        let origin = Point::new(self.origin.x + rect.left(), self.origin.y + rect.top());
+        self.to_window(Rect::new(origin, rect.size))
+    }
+
     /// Window bounds of paint given in the flat space.
     pub fn paint_to_window(self, rect: Rect) -> Rect {
         let rect = Rect::from_xywh(

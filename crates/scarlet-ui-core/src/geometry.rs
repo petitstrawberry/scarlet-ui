@@ -613,7 +613,11 @@ impl Affine {
 }
 
 /// Alignment for positioning children in containers
+///
+/// Leading is the side where a line of text starts, and trailing the other one:
+/// left and right for languages that are written from left to right.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
+#[non_exhaustive]
 pub enum Alignment {
     #[default]
     Center,

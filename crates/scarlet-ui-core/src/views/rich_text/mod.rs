@@ -33,13 +33,15 @@ use link::{LinkAction, LinkArea};
 
 /// Which side the lines of a [`RichText`] line up on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextAlignment {
-    /// The left side.
+    /// The side where a line starts: the left one for text that is written from
+    /// left to right.
     #[default]
     Leading,
     /// Every line is centered.
     Center,
-    /// The right side.
+    /// The side where a line ends.
     Trailing,
 }
 

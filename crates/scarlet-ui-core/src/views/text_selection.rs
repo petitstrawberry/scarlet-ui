@@ -35,11 +35,11 @@ pub(crate) struct SelectionLine {
 }
 
 impl SelectionLine {
-    fn range(&self) -> Range<usize> {
+    pub fn range(&self) -> Range<usize> {
         self.stops[0].0..self.stops[self.stops.len() - 1].0
     }
 
-    fn x_of(&self, byte: usize) -> f32 {
+    pub fn x_of(&self, byte: usize) -> f32 {
         let index = self.stops.partition_point(|(at, _)| *at < byte);
         self.stops[index.min(self.stops.len() - 1)].1
     }

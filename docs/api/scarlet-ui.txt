@@ -824,7 +824,9 @@ method scarlet_ui::AlignmentFrame::get_alignment
 method scarlet_ui::AlignmentFrame::inner
 method scarlet_ui::AlignmentFrame::new
 method scarlet_ui::Anchor::bounds
+method scarlet_ui::Anchor::caret
 method scarlet_ui::Anchor::rect
+method scarlet_ui::Anchor::text
 method scarlet_ui::AnimatedValue::advance
 method scarlet_ui::AnimatedValue::finish
 method scarlet_ui::AnimatedValue::is_active
@@ -2575,6 +2577,7 @@ method scarlet_ui::file_dialog::FileDialogPath::is_absolute
 method scarlet_ui::file_dialog::FileDialogPath::to_str
 method scarlet_ui::graphics::FontMetrics::centered_baseline
 method scarlet_ui::graphics::FontMetrics::height
+method scarlet_ui::graphics::GlyphSource::new
 method scarlet_ui::platform::SurfaceRegion::accepts_input
 method scarlet_ui::platform::SurfaceRegion::blur_radius
 method scarlet_ui::platform::SurfaceRegion::new

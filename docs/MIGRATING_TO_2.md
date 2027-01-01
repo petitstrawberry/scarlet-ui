@@ -224,6 +224,10 @@ is created through its constructor, `Default` or a builder instead of a struct
 literal. The exhaustive enums without the attribute are complete on purpose,
 such as axis choices, gesture phases and light and dark.
 
+`Alignment` and `TextAlignment` are among them, and so are `GlyphSource`, which
+is now made with `GlyphSource::new(advance, rasterize)`, and `GlyphCoverage`, whose
+fields are set on a `GlyphCoverage::default()`.
+
 ## Paths are a type of their own
 
 `Path` is a struct and no longer another name for `Vec<Point>`. `fill_path`,

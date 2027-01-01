@@ -54,7 +54,8 @@ let picker = words(1);
 
 - `anchor_preference::<Key>(anchor, value)` makes a value from where the view is.
   The rectangle is in the coordinates of the view that reads it. `Anchor::bounds()`
-  is the whole view, and `Anchor::rect(|size| ..)` a part of it.
+  is the whole view, and `Anchor::rect(|size| ..)` a part of it. There are also
+  [places in a text](#the-caret-and-places-in-a-text).
 - `background_preference::<Key, _>(content)` shows a view below the one it is
   called on, and `overlay_preference` one above. `content` gets the value and a
   `GeometryProxy` with the size and safe area of that view. An empty `Option`
@@ -65,6 +66,47 @@ let picker = words(1);
 What is shown is in the right place in every frame, also in the first one, while
 the content scrolls, and in each step of an animation. A `State` that you set
 from a layout would be one frame late.
+
+## The caret and places in a text
+
+`Anchor::caret()` is the caret of the text input that has the focus, and
+`Anchor::text(bytes)` a part of a text. Both work on the text itself and on a view
+around it, such as a field with a frame. This shows a suggestion below the caret:
+
+```rust
+use scarlet_ui::prelude::*;
+
+struct Caret;
+
+impl PreferenceKey for Caret {
+    type Value = Option<Rect>;
+
+    fn default_value() -> Option<Rect> {
+        None
+    }
+
+    fn reduce(caret: &mut Option<Rect>, next: Option<Rect>) {
+        *caret = caret.or(next);
+    }
+}
+
+let text = State::new(String::new());
+let field = TextField::new(text)
+    .frame_width(240.0)
+    .anchor_preference::<Caret>(Anchor::caret(), Some)
+    .overlay_preference::<Caret, _>(|caret, _| {
+        caret.map(|caret| Text::new("println!").offset(caret.left(), caret.bottom()))
+    });
+```
+
+- Nothing is given while no text input in the view has the focus, or if there is
+  no text in it. The reader then gets the default value.
+- A range of bytes is one in the text that you wrote or bound, also where it is
+  shown with an ellipsis or as dots. `Anchor::text` takes the first text in the view.
+- A range on several lines gives one rectangle around all of them. Give one
+  anchor for each word to mark them one by one.
+- The place can be outside of the view if the text is scrolled. Compare it with
+  the size in the `GeometryProxy` before you show something there.
 
 ## Values without a place
 

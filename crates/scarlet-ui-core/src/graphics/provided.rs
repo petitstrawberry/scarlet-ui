@@ -12,8 +12,10 @@ pub(super) const SLOT: u8 = u8::MAX;
 /// Longer words are cut, so that a glyph always fits a texture atlas.
 const LONGEST_WORD: usize = 24;
 
-/// The ink of a text that a [`GlyphSource`] drew.
+/// The ink of a text that a [`GlyphSource`] drew. Start with the default, which
+/// is empty, and set the fields.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GlyphCoverage {
     /// Physical pixels from the text origin to the left edge of the mask.
     pub left: i32,
@@ -33,6 +35,7 @@ pub struct GlyphCoverage {
 /// It is asked for one character or, in scripts whose letters join, one word at
 /// a time. The answers are kept, so they have to stay the same.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct GlyphSource {
     /// The width of a text for a font size of 1, or `None` if it cannot be shown.
     pub advance: fn(text: &str, variant: FontVariant) -> Option<f32>,
@@ -40,6 +43,21 @@ pub struct GlyphSource {
     /// right of its origin. `None` if it has no ink.
     pub rasterize:
         fn(text: &str, variant: FontVariant, em: f32, phase: f32) -> Option<GlyphCoverage>,
+}
+
+impl GlyphSource {
+    /// A source from its two functions. See the fields for what they do.
+    pub const fn new(
+        advance: fn(text: &str, variant: FontVariant) -> Option<f32>,
+        rasterize: fn(
+            text: &str,
+            variant: FontVariant,
+            em: f32,
+            phase: f32,
+        ) -> Option<GlyphCoverage>,
+    ) -> Self {
+        Self { advance, rasterize }
+    }
 }
 
 struct Unit {

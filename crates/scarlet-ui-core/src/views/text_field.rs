@@ -8,6 +8,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::sync::Arc;
 use core::any::Any;
+use core::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -456,6 +457,16 @@ impl TextFieldRenderObject {
         let text = self.text_document.as_str();
         let before = clamp_byte_boundary_usize(&text, position.byte);
         TextPosition::new(text[..before].graphemes(true).count() * DOT.len())
+    }
+
+    pub(crate) fn text_layout(&self) -> &TextViewLayout {
+        &self.layout
+    }
+
+    /// Where a part of the text is in what is shown.
+    pub(crate) fn shown_range(&self, bytes: &Range<usize>) -> Range<usize> {
+        let shown = |byte| self.to_shown(TextPosition::new(byte)).byte;
+        shown(bytes.start)..shown(bytes.end)
     }
 
     /// The position in the text that a position in what is shown stands for.

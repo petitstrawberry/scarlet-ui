@@ -130,7 +130,7 @@ This lets the user select every `Text` and `RichText` in a view, as
 - Ctrl or Cmd with C copies, and so does the context menu. The copy is plain
   text. It includes what an ellipsis hides.
 - A finger selects a word by resting on it.
-- A selection stays within one text, and ends when something else gets the focus.
+- A selection stays within one text for now, and ends when something else gets the focus.
 - Text that selects takes the press of the pointer. Do not turn this on for the
   labels of rows and other clickable things.
 - In a browser, copying needs a page with a secure connection, or `localhost`.

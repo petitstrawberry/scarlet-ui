@@ -14,13 +14,12 @@ fn rasterize(text: &str, _: FontVariant, em: f32, phase: f32) -> Option<GlyphCov
     }
     assert!((0.0..1.0).contains(&phase));
     let (width, height) = (text.chars().count() as u32 * em as u32, em as u32);
-    Some(GlyphCoverage {
-        left: 1,
-        top: -(em as i32),
-        width,
-        height,
-        mask: vec![255; (width * height) as usize],
-    })
+    let mut glyph = GlyphCoverage::default();
+    glyph.left = 1;
+    glyph.top = -(em as i32);
+    (glyph.width, glyph.height) = (width, height);
+    glyph.mask = vec![255; (width * height) as usize];
+    Some(glyph)
 }
 
 #[test]
@@ -29,7 +28,7 @@ fn a_glyph_source_draws_what_the_fonts_do_not_have() {
     let width = |text| graphics::measure_text_sized_with_font_stack(text, 20.0, &stack).0;
     let missing = width("Ω");
     let letters = width("AA");
-    graphics::set_glyph_source(GlyphSource { advance, rasterize });
+    graphics::set_glyph_source(GlyphSource::new(advance, rasterize));
     assert!(graphics::has_glyph_source());
     // A new stack, as a program sets the source before it measures anything.
     let stack = FontStack::new(include_bytes!("../src/testing/fonts/metrics-primary.ttf")).unwrap();
