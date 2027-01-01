@@ -819,7 +819,8 @@ impl DropArea {
                 .text_style(TextStyle::Callout)
                 .tone(TextTone::Secondary)
                 .padding(12.0)
-                .frame_width(self.width),
+                .frame_width(self.width)
+                .content_alignment(Alignment::Leading),
             SurfaceRole::Section,
         )
         .corner_radius(10.0)

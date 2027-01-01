@@ -440,3 +440,18 @@ view that already showed the press in its own way no longer has to. A clip close
 around the view cuts off what reaches beyond its bounds, so leave a few points of
 padding there. The rows of a `ListView` with `reorderable` only swell once they
 are lifted. See [Drag and drop](DRAG_AND_DROP.md#what-the-user-sees).
+
+## Text with modifiers in a fixed frame
+
+A `frame` of a given width or height now places a `Text` or `RichText` with
+`padding`, `background` or the like around it as it places the text alone: in the
+center. The text was at the top left, and its background filled the frame. Say
+where it belongs, and put a background that fills the frame around the frame:
+
+```rust,ignore
+Text::new(name)
+    .padding(8.0)
+    .frame(200.0, 40.0)
+    .content_alignment(Alignment::Leading)
+    .background(SystemColor::Surface)
+```

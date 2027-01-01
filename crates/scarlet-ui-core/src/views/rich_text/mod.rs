@@ -471,6 +471,11 @@ impl RenderObject for RichTextRenderObject {
         true
     }
 
+    // It is never larger than its words, whatever it is offered.
+    fn hugs_content(&self, _: &[Box<dyn Element>]) -> (bool, bool) {
+        (true, true)
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         let size = self.layout.fit(&self.text, constraints.max_width.max(0.0));
         if let Some(selecting) = &mut self.selecting {

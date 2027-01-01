@@ -482,6 +482,11 @@ impl RenderObject for TextRenderObject {
         true
     }
 
+    // It is never larger than its words, whatever it is offered.
+    fn hugs_content(&self, _: &[Box<dyn Element>]) -> (bool, bool) {
+        (true, true)
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         if crate::debug::is_enabled() {
             crate::logln!(
