@@ -385,9 +385,15 @@ pub trait RenderObject: Any {
 
     /// Draw this object, without its children.
     ///
-    /// `origin` is where it is in the coordinates of `ctx`. The default draws
-    /// nothing. What is recorded is kept, so this runs only when the object was
-    /// marked as changed.
+    /// `origin` is where it begins in the coordinates of `ctx`. Draw relative to
+    /// it. It is not the place in the window: what an object draws is recorded
+    /// on its own and moved into place later. To learn where a view is, use
+    /// [`anchor_preference`](crate::ViewExt::anchor_preference). It tells the
+    /// place in the view that reads it, so read it around the whole content for
+    /// the place in the window.
+    ///
+    /// The default draws nothing. What is recorded is kept, so this runs only
+    /// when the object was marked as changed.
     fn paint<'a>(&'a self, _ctx: &mut PaintContext<'a>, _origin: Point) {
     }
 
