@@ -45,7 +45,10 @@ workstation for macOS, Linux and Scarlet. The faders, the knobs and the timeline
 controls of its own.
 
 <a href="https://github.com/petitstrawberry/kureha-code">
-  <img src="site/public/assets/readme/kureha-code.webp" alt="Kureha Code with a file tree, split editors and a Markdown preview, one half in its light and one in its dark theme">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/public/assets/readme/kureha-code-dark.webp">
+    <img src="site/public/assets/readme/kureha-code-light.webp" alt="Kureha Code with its file tree, a Rust file and a Markdown preview side by side">
+  </picture>
 </a>
 
 **[Kureha Code](https://github.com/petitstrawberry/kureha-code)** is a code editor with
