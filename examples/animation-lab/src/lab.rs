@@ -5,6 +5,7 @@ use scarlet_ui::{
     NavigationLink, NavigationView, PlatformWindow, WindowContext, element::Element,
     platform::WindowPlacement, prelude::*, views::containers::ViewTuple,
 };
+use scarlet_ui_macros::View;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -89,22 +90,6 @@ impl AnimationLab {
             .spacing(10.0)
         })
     }
-    fn page(&self, index: usize) -> impl View + Clone + 'static {
-        let code = self.code[index].clone();
-        let width = self.width.get();
-        let body: Box<dyn View> = if code.is_open() {
-            Box::new(code.page(width))
-        } else {
-            match index {
-                0 => Box::new(self.play.page(width, code.clone())),
-                1 => Box::new(self.basics.page(width, code.clone())),
-                _ => Box::new(self.layout.page(width, code.clone())),
-            }
-        };
-        // Source locations start at their heading; resizing/wrapping keeps the location.
-        self.scroll_page(VStack::new(Views(vec![body])).alignment(Alignment::Leading))
-            .key(code.location_key())
-    }
     fn surface(&self) -> Color {
         let selected = self.selected.get().min(2);
         if self.code[selected].is_open() {
@@ -120,11 +105,11 @@ impl AnimationLab {
         let basics = self.clone();
         let layout = self.clone();
         scarlet_ui::navigation! {
-            NavigationLink::new("Play", move || AnyView::new(play.page(0)))
+            NavigationLink::new("Play", move || LabPage { app: play.clone(), index: 0 })
                 .icon(Icon::Heart).custom_header(Self::header(Icon::Heart, self.code[0].clone())),
-            NavigationLink::new("Basics", move || AnyView::new(basics.page(1)))
+            NavigationLink::new("Basics", move || LabPage { app: basics.clone(), index: 1 })
                 .icon(Icon::Adjustments).custom_header(Self::header(Icon::Adjustments, self.code[1].clone())),
-            NavigationLink::new("Layout", move || AnyView::new(layout.page(2)))
+            NavigationLink::new("Layout", move || LabPage { app: layout.clone(), index: 2 })
                 .icon(Icon::LayoutGrid).custom_header(Self::header(Icon::LayoutGrid, self.code[2].clone())),
         }.presentation(NavigationPresentation::Automatic)
             .floating_bar_bottom_overlap(if cfg!(target_arch = "wasm32") { 12.0 } else { 0.0 })
@@ -162,6 +147,36 @@ impl AnimationLab {
             );
             dismiss_window(SCENE);
         }
+    }
+}
+
+/// One of the three pages, or its source code.
+///
+/// The application describes it again whenever one of its states changes.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct LabPage {
+    app: AnimationLab,
+    index: usize,
+}
+
+impl LabPage {
+    fn content(&self) -> impl View + Clone {
+        let (app, index) = (&self.app, self.index);
+        let code = app.code[index].clone();
+        let width = app.width.get();
+        let body: Box<dyn View> = if code.is_open() {
+            Box::new(code.page(width))
+        } else {
+            match index {
+                0 => Box::new(app.play.page(width, code.clone())),
+                1 => Box::new(app.basics.page(width, code.clone())),
+                _ => Box::new(app.layout.page(width, code.clone())),
+            }
+        };
+        // Source locations start at their heading; resizing/wrapping keeps the location.
+        app.scroll_page(VStack::new(Views(vec![body])).alignment(Alignment::Leading))
+            .key(code.location_key())
     }
 }
 

@@ -2379,16 +2379,16 @@ impl WidgetFactory {
         let inputs = self.clone();
         let display = self.clone();
         scarlet_ui::navigation! {
-            NavigationLink::new("Overview", move || AnyView::new(overview.overview_page()))
+            NavigationLink::new("Overview", move || OverviewPage { factory: overview.clone() })
                 .icon(Icon::Home)
                 .custom_header(Self::page_header("Widget Factory", Icon::Home)),
-            NavigationLink::new("Controls", move || AnyView::new(controls.controls_page()))
+            NavigationLink::new("Controls", move || ControlsPage { factory: controls.clone() })
                 .icon(Icon::Adjustments)
                 .custom_header(Self::page_header("Controls", Icon::Adjustments)),
-            NavigationLink::new("Inputs", move || AnyView::new(inputs.inputs_page()))
+            NavigationLink::new("Inputs", move || InputsPage { factory: inputs.clone() })
                 .icon(Icon::FileText)
                 .custom_header(Self::page_header("Inputs", Icon::FileText)),
-            NavigationLink::new("Display", move || AnyView::new(display.display_page()))
+            NavigationLink::new("Display", move || DisplayPage { factory: display.clone() })
                 .icon(Icon::Photo)
                 .custom_header(Self::page_header("Display", Icon::Photo)),
         }
@@ -2402,22 +2402,6 @@ impl WidgetFactory {
         .sidebar_width(Self::SIDEBAR_WIDTH)
         .minimum_content_size(Size::new(Self::MIN_CONTENT_WIDTH, 0.0))
         // ScrollView consumes this reservation once; do not add page top insets.
-    }
-
-    fn overview_page(&self) -> impl View + Clone {
-        let content = vstack! {
-            Text::new("Native controls and Bubble Glass.").text_style(TextStyle::Callout).tone(TextTone::Secondary),
-            self.row_top("System", self.system.clone()),
-            self.row("ProgressView", self.progress()),
-            self.row("Rectangle", self.rectangle()),
-            self.row("Divider", self.divider()),
-            self.row_top("ScrollView both", self.scroll_view()),
-            self.configurable_layouts(),
-        }
-        .spacing(16.0)
-        .alignment(Alignment::Leading)
-        .padding(self.page_padding());
-        self.scroll_page(content)
     }
 
     // Trial surface: real stock controls, not a separate skin or HTML specimen.
@@ -2551,107 +2535,6 @@ impl WidgetFactory {
         ]
         .spacing(24.0)
         .alignment(Alignment::Leading)
-    }
-
-    fn controls_page(&self) -> impl View + Clone {
-        let content = vstack! {
-            self.control_study(),
-            Divider::new().frame(self.row_width(), 1.0),
-            Text::new("Other controls").text_style(TextStyle::Headline),
-            self.row("Button", self.button()),
-            self.more_controls(),
-            self.row("Toggle", self.toggle()),
-            self.row("Slider", self.slider()),
-            self.row("ProgressView", self.progress()),
-            self.row_top("Gauge", self.gauges()),
-            self.row("Badge", self.badges()),
-            self.row("Custom knob", self.knobs()),
-            self.row("Custom button", self.styled_buttons()),
-            self.row("Custom toggle", self.styled_toggles()),
-        }
-        .spacing(16.0)
-        .alignment(Alignment::Leading)
-        .padding(self.page_padding());
-        self.scroll_page(content)
-    }
-
-    fn inputs_page(&self) -> impl View + Clone {
-        let content = vstack! {
-            self.row("TextField", self.text_field()),
-            self.row("Select", self.select()),
-            self.row("Slider", self.slider()),
-            self.row_top("TextView", self.text_view()),
-            self.row_top("Table", self.table()),
-            self.row(
-                "SearchField",
-                SearchField::new(self.query.clone())
-                    .placeholder("Search")
-                    .frame_width(self.demo_width(320.0)),
-            ),
-            self.row_top(
-                "Form",
-                OrderForm {
-                    order: self.order.clone(),
-                    toasts: self.toasts.clone(),
-                    width: self.demo_width(320.0),
-                },
-            ),
-            self.row_top("Focus", self.sign_in.form(self.demo_width(240.0))),
-            self.row_top(
-                "Times, colors, ranges",
-                AppointmentForm {
-                    appointment: self.appointment.clone(),
-                    width: self.demo_width(320.0),
-                },
-            ),
-            self.row_top("List", self.song_list()),
-            self.row_top("Tree", self.tree()),
-            self.row("Sheet, alert, popover", self.modals()),
-            self.row_top(
-                "Drag and drop",
-                Board {
-                    cards: self.cards.clone(),
-                    dragged: self.dragged_card.clone(),
-                    width: self.demo_width(480.0),
-                },
-            ),
-            self.row_top(
-                "Gestures",
-                MovableSquare {
-                    at: self.square_at.clone(),
-                    before: self.square_before.clone(),
-                    marked: self.square_marked.clone(),
-                    width: self.demo_width(320.0),
-                },
-            ),
-            self.row(
-                "Pointer and keys",
-                CutStrip {
-                    cut: self.cut.clone(),
-                    width: self.demo_width(320.0),
-                },
-            ),
-            self.row_top(
-                "Files from outside",
-                DropArea {
-                    dropped: self.dropped.clone(),
-                    width: self.demo_width(320.0),
-                },
-            ),
-            self.row_top(
-                "System",
-                SystemServices {
-                    notified: self.notified.clone(),
-                    width: self.demo_width(320.0),
-                },
-            ),
-            self.row_top("Settings", NotificationSettings::new(&self.notifications)),
-            self.more_inputs(),
-        }
-        .spacing(16.0)
-        .alignment(Alignment::Leading)
-        .padding(self.page_padding());
-        self.scroll_page(content)
     }
 
     // These come before the other controls of the page: the browser test looks
@@ -2837,10 +2720,164 @@ impl WidgetFactory {
             .spacing(8.0)
             .alignment(Alignment::Center)
     }
+}
 
-    fn display_page(&self) -> impl View + Clone {
+// The application describes its pages again whenever one of its states changes.
+#[derive(View, Clone)]
+#[view(body = content)]
+struct OverviewPage {
+    factory: WidgetFactory,
+}
+
+impl OverviewPage {
+    fn content(&self) -> impl View + Clone {
+        let factory = &self.factory;
         let content = vstack! {
-            self.row_top(
+            Text::new("Native controls and Bubble Glass.").text_style(TextStyle::Callout).tone(TextTone::Secondary),
+            factory.row_top("System", factory.system.clone()),
+            factory.row("ProgressView", factory.progress()),
+            factory.row("Rectangle", factory.rectangle()),
+            factory.row("Divider", factory.divider()),
+            factory.row_top("ScrollView both", factory.scroll_view()),
+            factory.configurable_layouts(),
+        }
+        .spacing(16.0)
+        .alignment(Alignment::Leading)
+        .padding(factory.page_padding());
+        factory.scroll_page(content)
+    }
+}
+
+#[derive(View, Clone)]
+#[view(body = content)]
+struct ControlsPage {
+    factory: WidgetFactory,
+}
+
+impl ControlsPage {
+    fn content(&self) -> impl View + Clone {
+        let factory = &self.factory;
+        let content = vstack! {
+            factory.control_study(),
+            Divider::new().frame(factory.row_width(), 1.0),
+            Text::new("Other controls").text_style(TextStyle::Headline),
+            factory.row("Button", factory.button()),
+            factory.more_controls(),
+            factory.row("Toggle", factory.toggle()),
+            factory.row("Slider", factory.slider()),
+            factory.row("ProgressView", factory.progress()),
+            factory.row_top("Gauge", factory.gauges()),
+            factory.row("Badge", factory.badges()),
+            factory.row("Custom knob", factory.knobs()),
+            factory.row("Custom button", factory.styled_buttons()),
+            factory.row("Custom toggle", factory.styled_toggles()),
+        }
+        .spacing(16.0)
+        .alignment(Alignment::Leading)
+        .padding(factory.page_padding());
+        factory.scroll_page(content)
+    }
+}
+
+#[derive(View, Clone)]
+#[view(body = content)]
+struct InputsPage {
+    factory: WidgetFactory,
+}
+
+impl InputsPage {
+    fn content(&self) -> impl View + Clone {
+        let factory = &self.factory;
+        let content = vstack! {
+            factory.row("TextField", factory.text_field()),
+            factory.row("Select", factory.select()),
+            factory.row("Slider", factory.slider()),
+            factory.row_top("TextView", factory.text_view()),
+            factory.row_top("Table", factory.table()),
+            factory.row(
+                "SearchField",
+                SearchField::new(factory.query.clone())
+                    .placeholder("Search")
+                    .frame_width(factory.demo_width(320.0)),
+            ),
+            factory.row_top(
+                "Form",
+                OrderForm {
+                    order: factory.order.clone(),
+                    toasts: factory.toasts.clone(),
+                    width: factory.demo_width(320.0),
+                },
+            ),
+            factory.row_top("Focus", factory.sign_in.form(factory.demo_width(240.0))),
+            factory.row_top(
+                "Times, colors, ranges",
+                AppointmentForm {
+                    appointment: factory.appointment.clone(),
+                    width: factory.demo_width(320.0),
+                },
+            ),
+            factory.row_top("List", factory.song_list()),
+            factory.row_top("Tree", factory.tree()),
+            factory.row("Sheet, alert, popover", factory.modals()),
+            factory.row_top(
+                "Drag and drop",
+                Board {
+                    cards: factory.cards.clone(),
+                    dragged: factory.dragged_card.clone(),
+                    width: factory.demo_width(480.0),
+                },
+            ),
+            factory.row_top(
+                "Gestures",
+                MovableSquare {
+                    at: factory.square_at.clone(),
+                    before: factory.square_before.clone(),
+                    marked: factory.square_marked.clone(),
+                    width: factory.demo_width(320.0),
+                },
+            ),
+            factory.row(
+                "Pointer and keys",
+                CutStrip {
+                    cut: factory.cut.clone(),
+                    width: factory.demo_width(320.0),
+                },
+            ),
+            factory.row_top(
+                "Files from outside",
+                DropArea {
+                    dropped: factory.dropped.clone(),
+                    width: factory.demo_width(320.0),
+                },
+            ),
+            factory.row_top(
+                "System",
+                SystemServices {
+                    notified: factory.notified.clone(),
+                    width: factory.demo_width(320.0),
+                },
+            ),
+            factory.row_top("Settings", NotificationSettings::new(&factory.notifications)),
+            factory.more_inputs(),
+        }
+        .spacing(16.0)
+        .alignment(Alignment::Leading)
+        .padding(factory.page_padding());
+        factory.scroll_page(content)
+    }
+}
+
+#[derive(View, Clone)]
+#[view(body = content)]
+struct DisplayPage {
+    factory: WidgetFactory,
+}
+
+impl DisplayPage {
+    fn content(&self) -> impl View + Clone {
+        let factory = &self.factory;
+        let content = vstack! {
+            factory.row_top(
                 "Text",
                 vstack![
                     Text::new("Text hierarchy").text_style(TextStyle::Headline),
@@ -2852,36 +2889,36 @@ impl WidgetFactory {
                 .spacing(8.0)
                 .alignment(Alignment::Leading),
             ),
-            self.row_top("RichText", Self::rich_text()),
-            self.row_top("MarkdownView", MarkdownView::new(NOTES).frame_width(self.demo_width(420.0))),
+            factory.row_top("RichText", WidgetFactory::rich_text()),
+            factory.row_top("MarkdownView", MarkdownView::new(NOTES).frame_width(factory.demo_width(420.0))),
             vstack![
-                self.row("Images", Self::pictures()),
-                self.row("Aspect ratio", Self::aspect_ratio()),
-                self.row("Rectangle", self.rectangle()),
-                self.row("Drawing", self.drawings()),
-                self.row(
+                factory.row("Images", WidgetFactory::pictures()),
+                factory.row("Aspect ratio", WidgetFactory::aspect_ratio()),
+                factory.row("Rectangle", factory.rectangle()),
+                factory.row("Drawing", factory.drawings()),
+                factory.row(
                     "Anchors",
                     SizePicker {
-                        chosen: self.text_size.clone(),
+                        chosen: factory.text_size.clone(),
                     },
                 ),
-                self.row_top("SgfxCanvas", self.sgfx_cube()),
+                factory.row_top("SgfxCanvas", factory.sgfx_cube()),
             ]
             .spacing(16.0)
             .alignment(Alignment::Leading),
-            self.row("Divider", self.divider()),
-            self.row_top("Tabler Icons", self.icons()),
-            self.row_top("Surface styles", self.surface_styles()),
-            self.row_top("ScrollView both", self.scroll_view()),
-            self.row_top("ScrollView x", self.horizontal_scroll_view()),
-            self.row_top("ScrollView y", self.vertical_scroll_view()),
-            self.configurable_layouts(),
-            self.more_display(),
+            factory.row("Divider", factory.divider()),
+            factory.row_top("Tabler Icons", factory.icons()),
+            factory.row_top("Surface styles", factory.surface_styles()),
+            factory.row_top("ScrollView both", factory.scroll_view()),
+            factory.row_top("ScrollView x", factory.horizontal_scroll_view()),
+            factory.row_top("ScrollView y", factory.vertical_scroll_view()),
+            factory.configurable_layouts(),
+            factory.more_display(),
         }
         .spacing(16.0)
         .alignment(Alignment::Leading)
-        .padding(self.page_padding());
-        self.scroll_page(content)
+        .padding(factory.page_padding());
+        factory.scroll_page(content)
     }
 }
 
@@ -3622,7 +3659,7 @@ mod tests {
             "diagnostic color card must not look like part of TabView"
         );
 
-        let mut controls = app.controls_page().create_element();
+        let mut controls = ControlsPage { factory: app.clone() }.create_element();
         controls.layout(LayoutConstraints::tight(800.0, 600.0));
         inspect(controls.as_ref(), &mut tabs, &mut proofs);
         assert!(
@@ -3794,7 +3831,7 @@ mod tests {
             let pages: Vec<(&str, Box<dyn View>, &[&str])> = vec![
                 (
                     "Overview",
-                    Box::new(app.overview_page()),
+                    Box::new(OverviewPage { factory: app.clone() }),
                     &[
                         "ProgressView",
                         "Rectangle",
@@ -3808,7 +3845,7 @@ mod tests {
                 ),
                 (
                     "Controls",
-                    Box::new(app.controls_page()),
+                    Box::new(ControlsPage { factory: app.clone() }),
                     &[
                         "Button",
                         "Spinner",
@@ -3828,7 +3865,7 @@ mod tests {
                 ),
                 (
                     "Inputs",
-                    Box::new(app.inputs_page()),
+                    Box::new(InputsPage { factory: app.clone() }),
                     &[
                         "TextField",
                         "Select",
@@ -3848,7 +3885,7 @@ mod tests {
                 ),
                 (
                     "Display",
-                    Box::new(app.display_page()),
+                    Box::new(DisplayPage { factory: app.clone() }),
                     &[
                         "Text",
                         "Rectangle",
@@ -3934,7 +3971,9 @@ mod tests {
                 );
                 assert!((after - extent).abs() < 0.5);
                 root.layout(LayoutConstraints::tight(app.content_width(), 180.0));
-                root.children_mut()[0].handle_event(
+                // The page is a component around its scroll view.
+                let scroll = &mut root.children_mut()[0].children_mut()[0];
+                scroll.handle_event(
                     &Event::Mouse(MouseEvent::Wheel {
                         delta_x: 0.0,
                         delta_y: -10_000.0,
@@ -3945,7 +3984,7 @@ mod tests {
                     }),
                     Phase::Target,
                 );
-                let content_bottom = root.children()[0].children()[0].position().y + extent;
+                let content_bottom = scroll.children()[0].position().y + extent;
                 assert!(
                     (content_bottom - 180.0).abs() < 0.5,
                     "{name} at {width}: final content must be reachable, bottom={content_bottom}"
@@ -4665,7 +4704,7 @@ mod tests {
         let mut pipeline = RenderingPipeline::new();
         pipeline.set_root(Box::new(ComponentElement::new_with_builder(
             app.clone(),
-            |app| Box::new(app.controls_page().frame(500., 800.)),
+            |app| Box::new(ControlsPage { factory: app.clone() }.frame(500., 800.)),
         )));
         pipeline.set_paint_backend(Box::new(Capture(Rc::clone(&lists))));
         pipeline.set_scale_milli(2000);
@@ -4817,7 +4856,7 @@ mod tests {
                 // Intentionally keep the broad subscription: recording reuse must
                 // not depend on changing the application's State ownership model.
                 let _ = app.slider_value.get();
-                Box::new(app.controls_page().frame(500., 800.))
+                Box::new(ControlsPage { factory: app.clone() }.frame(500., 800.))
             },
         )));
         pipeline.set_paint_backend(Box::new(Capture(capture.clone(), damage.clone())));

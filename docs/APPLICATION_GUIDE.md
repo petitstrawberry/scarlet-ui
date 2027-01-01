@@ -188,21 +188,25 @@ So a `Spacer` is of use between views with a size of their own. For a gap next t
 a view that fills the space, use `spacing`, `padding`, or
 `Spacer::new().frame_height(12.0)`.
 
-### Parts of a view in functions of their own
+### Parts of a view
 
-A function or method that describes a part of a view returns
-`impl View + Clone`. `Clone` lets the caller use modifiers on the result.
+A part with states of its own, or one that is built later, such as the page of a
+`NavigationLink`, is a struct that derives `View`. A smaller part can be a function
+or a method that returns `impl View + Clone`. `Clone` lets the caller use modifiers
+on the result.
 
 ```rust
-use scarlet_ui_core::prelude::*;
-use scarlet_ui_core::{NavigationLink, NavigationView};
+use scarlet_ui::prelude::*;
+use scarlet_ui::{NavigationLink, NavigationView};
+use scarlet_ui_macros::View;
 
-#[derive(Clone)]
-struct Library {
+#[derive(View, Clone)]
+#[view(body = content)]
+struct LibraryPage {
     albums: State<Vec<String>>,
 }
 
-impl Library {
+impl LibraryPage {
     fn title(&self) -> impl View + Clone {
         Text::new("Library").text_style(TextStyle::Headline)
     }
@@ -211,31 +215,23 @@ impl Library {
         Text::new(format!("{} albums", albums.len()))
     }
 
-    fn page(&self) -> impl View + Clone {
+    fn content(&self) -> impl View + Clone {
         let albums = self.albums.get();
         VStack::new((self.title(), Self::count(&albums)))
     }
-
-    fn content(&self) -> impl View + Clone {
-        let library = self.clone();
-        NavigationView::new([NavigationLink::new("Library", move || {
-            AnyView::new(library.page())
-        })])
-    }
 }
+
+let albums = State::new(vec![String::from("Overture")]);
+let navigation = NavigationView::new([NavigationLink::new("Library", move || {
+    LibraryPage { albums: albums.clone() }
+})]);
 ```
 
-Rust assumes that the returned view borrows from every reference among the
-arguments, `self` included. That matters where the view outlives what was
-borrowed. The compiler then reports that `albums` does not live long enough, or
-that a lifetime may not. There are two ways out:
-
-- `count` gets a reference to `albums`, which ends with `page`. `+ use<>` says
-  that the view borrows nothing. A function with a type parameter names it:
-  `+ use<V>`.
-- `library` belongs to the closure of the link, and the page leaves the closure.
-  `AnyView::new` makes a view that borrows nothing, so that `page` and the methods
-  it calls need no `use<>`.
+Rust assumes that a view which a function returns borrows from every reference
+among the arguments. `count` gets a reference to `albums`, which ends with
+`content`, so the compiler would report that `albums` does not live long enough.
+`+ use<>` says that the view borrows nothing. A function with a type parameter
+names it: `+ use<V>`. `title` needs none of this.
 
 ### Different views in one place
 
