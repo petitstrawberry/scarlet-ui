@@ -219,10 +219,7 @@ impl RenderObject for HeaderBarRenderObject {
         } else {
             constraints.min_width
         };
-        let height = self
-            .height
-            .clamp(constraints.min_height, constraints.max_height);
-        self.size = Size::new(width, height);
+        self.size = constraints.constrain(Size::new(width, self.height));
         self.size
     }
 

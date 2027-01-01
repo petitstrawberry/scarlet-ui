@@ -116,12 +116,22 @@ impl<V: View> Frame<V> {
     }
 
     /// Set maximum width
+    ///
+    /// The content is offered no more than that. With an infinite width the
+    /// frame fills what it is offered up to the maximum, as a column of text
+    /// that stays readable in a wide window:
+    ///
+    /// ```rust
+    /// use scarlet_ui_core::{Text, ViewExt};
+    ///
+    /// let article = Text::new("A long text").frame_width(f32::INFINITY).max_width(600.0);
+    /// ```
     pub fn max_width(mut self, max_width: f32) -> Self {
         self.max_width = max_width;
         self
     }
 
-    /// Set maximum height
+    /// Set maximum height, which works like [`max_width`](Self::max_width)
     pub fn max_height(mut self, max_height: f32) -> Self {
         self.max_height = max_height;
         self
@@ -517,19 +527,16 @@ impl FrameRenderObject {
         constraints: LayoutConstraints,
         content: &mut dyn Content,
     ) -> Size {
+        let most = self.most(constraints);
         let (min_width, max_width) = match self.width_value() {
             Some(w) if w.is_finite() => (w, w),
-            Some(_) if constraints.max_width.is_finite() => {
-                (constraints.max_width, constraints.max_width)
-            }
-            _ => (constraints.min_width, constraints.max_width),
+            Some(_) if most.width.is_finite() => (most.width, most.width),
+            _ => (constraints.min_width.min(most.width), most.width),
         };
         let (min_height, max_height) = match self.height_value() {
             Some(h) if h.is_finite() => (h, h),
-            Some(_) if constraints.max_height.is_finite() => {
-                (constraints.max_height, constraints.max_height)
-            }
-            _ => (constraints.min_height, constraints.max_height),
+            Some(_) if most.height.is_finite() => (most.height, most.height),
+            _ => (constraints.min_height.min(most.height), most.height),
         };
         // A stack without anything to fill the space is placed in it.
         let fixed = self.decides_size();
@@ -554,6 +561,15 @@ impl FrameRenderObject {
         size
     }
 
+    /// The offer, within the limits of the frame: what an infinite size fills.
+    fn most(&self, constraints: LayoutConstraints) -> Size {
+        let values = &self.values;
+        Size::new(constraints.max_width, constraints.max_height).constrain(
+            Size::new(values.min_width, values.min_height),
+            Size::new(values.max_width, values.max_height),
+        )
+    }
+
     /// Layout the frame using a child size
     pub fn layout_with_child(&mut self, child_size: Size, constraints: LayoutConstraints) -> Size {
         let min_w = self.values.min_width.max(constraints.min_width);
@@ -568,11 +584,12 @@ impl FrameRenderObject {
             max_h = min_h;
         }
 
+        let most = self.most(constraints);
         let width = if let Some(w) = self.width_value() {
             if w.is_finite() {
                 w
-            } else if constraints.max_width.is_finite() {
-                constraints.max_width
+            } else if most.width.is_finite() {
+                most.width.max(constraints.min_width)
             } else {
                 child_size.width.clamp(min_w, max_w)
             }
@@ -583,8 +600,8 @@ impl FrameRenderObject {
         let height = if let Some(h) = self.height_value() {
             if h.is_finite() {
                 h
-            } else if constraints.max_height.is_finite() {
-                constraints.max_height
+            } else if most.height.is_finite() {
+                most.height.max(constraints.min_height)
             } else {
                 child_size.height.clamp(min_h, max_h)
             }
@@ -744,7 +761,7 @@ impl RenderObject for FrameRenderObject {
 mod tests {
     use super::*;
     use crate::animation::{Transaction, with_animation, with_transaction};
-    use crate::views::Spacer;
+    use crate::views::{Rectangle, Spacer, Text};
 
     fn render_for(view: &Frame<Spacer>) -> FrameRenderObject {
         FrameRenderObject::new(
@@ -755,6 +772,63 @@ mod tests {
             view.max_width,
             view.max_height,
         )
+    }
+
+    #[test]
+    fn an_infinite_size_fills_up_to_the_maximum() {
+        let fill = || Frame::new(Rectangle::new(), f32::INFINITY, f32::INFINITY);
+        let offer = LayoutConstraints::loose(400.0, 300.0);
+        let layout = |frame: Frame<Rectangle>, offer| {
+            let mut element = frame.create_element();
+            (element.layout(offer), element.children()[0].bounds().size)
+        };
+        let same = |width, height| (Size::new(width, height), Size::new(width, height));
+
+        assert_eq!(layout(fill(), offer), same(400.0, 300.0));
+        assert_eq!(layout(fill().max_width(120.0), offer), same(120.0, 300.0));
+        assert_eq!(layout(fill().max_height(90.0), offer), same(400.0, 90.0));
+        // In a scroll view only the maximum limits it.
+        assert_eq!(
+            layout(
+                fill().max_width(120.0).max_height(90.0),
+                LayoutConstraints::unconstrained()
+            ),
+            same(120.0, 90.0)
+        );
+        // A parent that insists on more gets it, and the content stays limited.
+        assert_eq!(
+            layout(fill().max_width(120.0), LayoutConstraints::tight(400.0, 300.0)),
+            (Size::new(400.0, 300.0), Size::new(120.0, 300.0))
+        );
+    }
+
+    #[test]
+    fn content_is_offered_no_more_than_the_maximum() {
+        let text = Text::new("one two three four five six seven eight nine ten");
+        let offer = LayoutConstraints::loose(1000.0, 1000.0);
+        let mut free = Frame::height(text.clone(), f32::INFINITY).create_element();
+        let mut limited = Frame::height(text, f32::INFINITY)
+            .max_width(100.0)
+            .create_element();
+        free.layout(offer);
+        limited.layout(offer);
+        assert!(free.children()[0].bounds().size.width > 100.0);
+        assert!(limited.children()[0].bounds().size.width <= 100.0);
+    }
+
+    #[test]
+    fn contradicting_constraints_do_not_panic() {
+        use crate::view::ViewExt;
+        let offer = LayoutConstraints::new(50.0, 20.0, 60.0, 30.0);
+        for mut element in [
+            Text::new("a").padding(4.0).create_element(),
+            Text::new("a").frame(10.0, 10.0).padding(40.0).create_element(),
+            crate::views::ZStack::new((Text::new("a"),)).create_element(),
+            Frame::width(Text::new("a"), f32::INFINITY).create_element(),
+        ] {
+            let size = element.layout(offer);
+            assert!(size.width >= 50.0 && size.height >= 60.0, "{size:?}");
+        }
     }
 
     #[test]

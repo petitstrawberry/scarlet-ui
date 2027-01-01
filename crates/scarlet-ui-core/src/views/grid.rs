@@ -465,10 +465,7 @@ impl RenderObject for GridRowRenderObject {
         } else {
             constraints.min_width
         };
-        let height = self
-            .row_height
-            .clamp(constraints.min_height, constraints.max_height);
-        self.size = Size::new(width, height);
+        self.size = constraints.constrain(Size::new(width, self.row_height));
         self.size
     }
 

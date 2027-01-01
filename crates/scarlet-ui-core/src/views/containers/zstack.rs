@@ -178,13 +178,14 @@ impl RenderObject for ZStackRenderObject {
             max_height = max_height.max(child_size.height);
         }
 
+        let constrained = constraints.constrain(Size::new(max_width, max_height));
         let final_width = if constraints.is_tight_width()
             && constraints.min_width.is_finite()
             && constraints.min_width > 0.0
         {
             constraints.max_width
         } else {
-            max_width.clamp(constraints.min_width, constraints.max_width)
+            constrained.width
         };
         let final_height = if constraints.is_tight_height()
             && constraints.min_height.is_finite()
@@ -192,7 +193,7 @@ impl RenderObject for ZStackRenderObject {
         {
             constraints.max_height
         } else {
-            max_height.clamp(constraints.min_height, constraints.max_height)
+            constrained.height
         };
 
         self.size = Size {
