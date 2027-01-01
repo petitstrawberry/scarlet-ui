@@ -958,6 +958,12 @@ pub trait Element: Sealed {
         false
     }
 
+    /// Whether this element is a control that is disabled now.
+    #[doc(hidden)]
+    fn is_control_disabled(&self) -> bool {
+        false
+    }
+
     /// Mark this element as the one that the keyboard has gone to, or no longer.
     /// Focus from a click is not marked. Return whether it looks different.
     #[doc(hidden)]

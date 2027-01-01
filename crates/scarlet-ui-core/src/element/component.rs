@@ -259,6 +259,12 @@ impl<V: View + Clone> Element for ComponentElement<V> {
         self.child.current().is_some_and(|child| child.is_leaving())
     }
 
+    fn is_control_disabled(&self) -> bool {
+        self.child
+            .current()
+            .is_some_and(|child| child.is_control_disabled())
+    }
+
     fn removal_finished(&self) -> bool {
         self.child
             .current()

@@ -121,7 +121,8 @@ around it. See [Lists and grids](LISTS.md#selecting-several-items) and
 
 `Table` and `TreeView` do this by themselves. Views that take keys in another way can use
 `focusable` with `on_key`. While something around them is `disabled`, they do not
-take the focus, and one that had it sets its state to `false`.
+take the focus, and one that had it sets its state to `false`. An `on_key` around
+it rests as well while it is disabled, even for keys it does not use.
 
 ## Keys for a render object
 
