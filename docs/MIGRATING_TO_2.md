@@ -375,6 +375,14 @@ focus on a view, disable only what is inside it:
 content.disabled(true).focusable(focused)
 ```
 
+## `on_key` around a disabled view
+
+An `on_key` around a disabled control, or inside a `.disabled(true)` view, is
+no longer called. Before, keys the control did not use reached it anyway, so a
+disabled control could still act on keys through the handler around it. To keep
+receiving keys while a control is disabled, put `on_key` around a wider view
+that contains an enabled control with the focus.
+
 ## `focused` and `initial_focus` on views
 
 Every view has the methods `focused` and `initial_focus`, see [Focus](FOCUS.md). If

@@ -1749,8 +1749,9 @@ pub trait ViewExt: View {
         self.environment::<crate::views::TextSelectionEnabled>(enabled)
     }
 
-    /// Disable the buttons, toggles, sliders, text fields, selects and
-    /// `on_click` actions in this view, and the focus of `focusable` views.
+    /// Disable the buttons, toggles, sliders, text fields, selects, the
+    /// `on_click` and `on_key` actions in this view, and the focus of
+    /// `focusable` views.
     ///
     /// A control is enabled only if nothing around it is disabled, and it is
     /// not disabled by itself. A sheet that is presented from inside stays

@@ -270,3 +270,81 @@ fn tab_reaches_through_nested_scroll_views() {
         "{bounds:?}"
     );
 }
+
+fn on_key_rests_while_disabled<V: View + Clone + 'static>(
+    make: impl Fn(bool, State<bool>, Arc<AtomicUsize>) -> V + 'static,
+) {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let enabled = state(true);
+    let focused = state(false);
+    let hits_in_build = hits.clone();
+    let focused_in_build = focused.clone();
+    let root = crate::views::rebuilt::Rebuilt::new(enabled.clone(), move |on: bool| {
+        make(on, focused_in_build.clone(), hits_in_build.clone())
+    });
+    let mut pipeline = window(root);
+    let x = KeyCode::Char('x');
+    press(&mut pipeline, KeyCode::Tab, NONE);
+    let before = hits.load(Ordering::Relaxed);
+    press(&mut pipeline, x, NONE);
+    assert!(
+        hits.load(Ordering::Relaxed) > before,
+        "an unused key reaches on_key while the view is enabled"
+    );
+
+    enabled.set(false);
+    pipeline.render_for_present().unwrap();
+    let before = hits.load(Ordering::Relaxed);
+    press(&mut pipeline, x, NONE);
+    assert_eq!(
+        hits.load(Ordering::Relaxed),
+        before,
+        "no key reaches on_key while the view it wraps is disabled"
+    );
+
+    // Asking for the focus meanwhile does not bring the keys back.
+    focused.set(true);
+    pipeline.render_for_present().unwrap();
+    press(&mut pipeline, x, NONE);
+    assert_eq!(
+        hits.load(Ordering::Relaxed),
+        before,
+        "no key reaches on_key while the view it wraps is disabled"
+    );
+}
+
+#[test]
+fn an_on_key_around_a_disabled_view_rests() {
+    use crate::event::KeyEvent;
+    on_key_rests_while_disabled(|on, focused, hits| {
+        let seen = hits.clone();
+        Text::new("Label")
+            .frame(200.0, 100.0)
+            .focusable(focused)
+            .on_key(move |_event: KeyEvent| {
+                seen.fetch_add(1, Ordering::Relaxed);
+                false
+            })
+            .disabled(!on)
+    });
+    on_key_rests_while_disabled(|on, focused, hits| {
+        let seen = hits.clone();
+        Text::new("Label")
+            .frame(200.0, 100.0)
+            .focusable(focused)
+            .disabled(!on)
+            .on_key(move |_event: KeyEvent| {
+                seen.fetch_add(1, Ordering::Relaxed);
+                false
+            })
+    });
+    on_key_rests_while_disabled(|on, _focused, hits| {
+        let seen = hits.clone();
+        Button::new("B")
+            .enabled(on)
+            .on_key(move |_event: KeyEvent| {
+                seen.fetch_add(1, Ordering::Relaxed);
+                false
+            })
+    });
+}

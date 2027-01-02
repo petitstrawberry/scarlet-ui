@@ -1280,6 +1280,7 @@ impl<V: View + Clone, F: Fn(KeyEvent) -> bool + Clone + 'static> View for OnKey<
             |view| {
                 let mut render_object = OnKeyRenderObject::new();
                 render_object.set_callback(Box::new(view.callback.clone()));
+                render_object.enabled = IsEnabled::current();
                 render_object
             },
             update_on_key_render_object::<V, F>,
@@ -1309,12 +1310,14 @@ where
     F: Fn(KeyEvent) -> bool + Clone + 'static,
 {
     render_object.set_callback(Box::new(view.callback.clone()));
+    render_object.enabled = IsEnabled::current();
     UpdateResult::NoChange
 }
 
 /// Render object for [`OnKey`].
 pub struct OnKeyRenderObject {
     callback: Option<Box<dyn Fn(KeyEvent) -> bool>>,
+    enabled: bool,
     size: Size,
 }
 
@@ -1323,6 +1326,7 @@ impl OnKeyRenderObject {
     pub fn new() -> Self {
         Self {
             callback: None,
+            enabled: true,
             size: Size::ZERO,
         }
     }
@@ -1346,6 +1350,9 @@ impl OnKeyRenderObject {
     ///
     /// `true` when the event was consumed.
     pub fn invoke_on_key(&self, event: KeyEvent) -> bool {
+        if !self.enabled {
+            return false;
+        }
         if crate::debug::is_enabled() {
             crate::logln!(
                 "[OnKeyRenderObject] invoke: event={:?} has_callback={}",

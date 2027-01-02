@@ -2188,6 +2188,15 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             .is_some_and(|focusable| focusable.is_focused())
     }
 
+    fn is_control_disabled(&self) -> bool {
+        self.control_is_disabled()
+            || self
+                .render_object
+                .as_any()
+                .downcast_ref::<crate::views::modifiers::FocusableRenderObject>()
+                .is_some_and(|focusable| !focusable.is_enabled())
+    }
+
     fn show_focus_ring(&mut self, shown: bool) -> bool {
         let object = self.render_object.as_any_mut();
         let ring = if let Some(button) = object.downcast_mut::<crate::views::ButtonRenderObject>() {
@@ -2981,6 +2990,15 @@ impl<V: View + Clone, R: RenderObject> RenderElement<V, R> {
                         .as_any_mut()
                         .downcast_mut::<crate::views::modifiers::OnKeyRenderObject>()
             {
+                // A disabled control does not use keys, so none go on to the
+                // handler around it either.
+                if self
+                    .children
+                    .first()
+                    .is_some_and(|child| child.is_control_disabled())
+                {
+                    return false;
+                }
                 return render_object.invoke_on_key(*key_event);
             }
             if _phase == Phase::Target

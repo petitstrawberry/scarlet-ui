@@ -188,9 +188,9 @@ drawing forever.
 form.disabled(saving.get())
 ```
 
-This disables the buttons, toggles, sliders, text fields, selects and `on_click`
-actions inside: they do not react, they look disabled, and assistive technology
-says so. A control is enabled only if it and everything around it is.
+This disables the buttons, toggles, sliders, text fields, selects, `on_click`
+and `on_key` actions inside: they do not react, they look disabled, and assistive
+technology says so. A control is enabled only if it and everything around it is.
 
 - What a disabled view presents, such as an alert, stays usable.
 - Text views, lists, tables, tabs, menus and other event modifiers do not follow
