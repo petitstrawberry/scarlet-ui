@@ -247,6 +247,9 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> Shared<T, K> {
 
     /// Go on where the previous description of the same tree was.
     fn adopt(&self, old: &Self) {
+        // Item numbers must mean the same rows as before, or the scroll
+        // anchor and exiting rows would point at other items.
+        self.options.key_ids.set(old.options.key_ids.get());
         self.own.set(old.own.get());
         self.focused.0.set(old.focused.0.get());
         self.reveal.set(old.reveal.get());
@@ -764,6 +767,8 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Content<T, K> {
                     let (shared, nodes) = (shared.clone(), nodes.clone());
                     move |row| {
                         let node = nodes.list[row].clone();
+                        // The whole row (highlight and arrow included) fades
+                        // out when it is removed; appearing is unchanged.
                         Row {
                             selected: RowSelection::new(
                                 &shared.selector.selection,
@@ -774,6 +779,10 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Content<T, K> {
                             shared: shared.clone(),
                             node,
                         }
+                        .transition(crate::animation::Transition::asymmetric(
+                            crate::animation::Transition::identity(),
+                            crate::animation::Transition::opacity(),
+                        ))
                     }
                 })
                 .item_key({
@@ -985,15 +994,7 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Row<T, K> {
                     UpdateResult::NoChange
                 }
             },
-            |view| {
-                vec![Box::new(
-                    crate::views::AnyView::from((view.shared.source.row)(&view.node.entry.item))
-                        .transition(crate::animation::Transition::asymmetric(
-                            crate::animation::Transition::identity(),
-                            crate::animation::Transition::opacity(),
-                        )),
-                )]
-            },
+            |view| vec![(view.shared.source.row)(&view.node.entry.item)],
         ))
     }
 
@@ -1017,10 +1018,6 @@ struct RowRenderObject<T: 'static, K> {
 }
 
 impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for RowRenderObject<T, K> {
-    fn forwards_transitions(&self) -> bool {
-        true
-    }
-
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(constraints.max_width, constraints.max_height);
         self.size

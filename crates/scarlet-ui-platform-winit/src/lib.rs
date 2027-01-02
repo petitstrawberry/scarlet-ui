@@ -554,7 +554,10 @@ impl WinitEventState {
     /// The system exposed the window and may have forgotten its contents
     /// (on X11 without a compositor they are gone).
     fn exposed(&mut self) {
-        self.suspended = false;
+        // An expose also ends any suspension; report that first, or a
+        // following Occluded(false) would be dropped as a duplicate and
+        // the application would stay suspended.
+        self.set_suspended(false);
         self.push(Event::Exposed);
     }
 
@@ -2808,7 +2811,15 @@ mod tests {
         ));
         assert!(state.pop().is_none());
         state.exposed();
+        // The expose ends the suspension first, so a following
+        // Occluded(false) is not dropped as a duplicate.
+        assert!(matches!(
+            state.pop(),
+            Some(Event::WindowSuspendedChanged { suspended: false })
+        ));
         assert!(matches!(state.pop(), Some(Event::Exposed)));
+        state.set_suspended(false);
+        assert!(state.pop().is_none());
         // An expose after no suspension still says to paint again, because
         // the surface may have lost the old contents.
         state.exposed();

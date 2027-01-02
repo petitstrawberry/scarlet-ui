@@ -1595,9 +1595,9 @@ fn handle_window_event<A: Application>(
             }
         }
         Event::Exposed => {
+            // The pipeline requests the repaint itself for this event.
             slot.pipeline.handle_event(&Event::Exposed);
             sync_text_input(slot.window.as_mut(), &mut slot.pipeline);
-            slot.pipeline.request_redraw();
         }
         Event::PointerLockChanged { locked } => {
             let _ = slot
