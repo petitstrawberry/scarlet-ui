@@ -278,6 +278,9 @@ struct LazyVStackElement {
     tops: Vec<f64>,
     /// The keys of the children, if they have different heights.
     child_keys: Vec<crate::view::ViewKey>,
+    /// Keys of the removed rows that are still finishing their exit, in the
+    /// same order as the elements after the real children in `children`.
+    leaving_keys: Vec<crate::view::ViewKey>,
     end: super::list_end::EndWatch,
     /// Where the headers are shown, if they stay in view.
     header_place: Option<Rc<HeaderPlace>>,
@@ -300,6 +303,7 @@ impl LazyVStackElement {
             children_needing_layout: Vec::new(),
             tops: Vec::new(),
             child_keys: Vec::new(),
+            leaving_keys: Vec::new(),
             end: Default::default(),
             header_place: None,
         }
@@ -576,6 +580,118 @@ impl LazyVStackElement {
         );
     }
 
+    /// Match rows by item key. Rows whose key is gone stay after the real
+    /// children while their exit transition finishes.
+    fn materialize_keyed(
+        &mut self,
+        range: core::ops::Range<usize>,
+        with_header: bool,
+        update_existing: bool,
+    ) -> bool {
+        let key_for = self.view.item_key.as_ref().expect("keyed stack");
+        let old_children = core::mem::take(&mut self.children);
+        let old_indices = core::mem::take(&mut self.child_indices);
+        let old_keys = core::mem::take(&mut self.child_keys);
+        let leaving_keys = core::mem::take(&mut self.leaving_keys);
+        let mut rest = old_children.into_iter();
+        let real: Vec<_> = rest.by_ref().take(old_indices.len()).collect();
+        let mut leaving_old: Vec<(crate::view::ViewKey, Box<dyn Element>)> =
+            leaving_keys.into_iter().zip(rest).collect();
+        let mut old_by_key: BTreeMap<crate::view::ViewKey, (usize, Box<dyn Element>)> =
+            BTreeMap::new();
+        for ((key, old_index), child) in
+            old_keys.into_iter().zip(old_indices.iter().copied()).zip(real)
+        {
+            old_by_key.insert(key, (old_index, child));
+        }
+        self.children_needing_layout.clear();
+        let mut new_children = Vec::with_capacity(range.len());
+        let mut new_indices = Vec::with_capacity(range.len());
+        let mut changed = false;
+        for index in range {
+            let key = key_for(index);
+            let mut moved = None;
+            let mut child = old_by_key.remove(&key).map(|(old_index, child)| {
+                moved = Some(old_index != index);
+                child
+            });
+            let mut revived = false;
+            if child.is_none()
+                && let Some(at) = leaving_old.iter().position(|(old_key, _)| *old_key == key)
+            {
+                child = Some(leaving_old.remove(at).1);
+                revived = true;
+            }
+            match child {
+                Some(old_child) => {
+                    // The same row at a new place must repaint there and where it was.
+                    if moved == Some(true)
+                        && let Some(ctx) = self.mount_context
+                    {
+                        crate::pipeline::mark_element_needs_paint(ctx.pipeline_id(), old_child.id());
+                    }
+                    if update_existing {
+                        self.children_needing_layout.push(index);
+                        let item_view = self.view.build_item(index, with_header);
+                        let mut slot = Some(old_child);
+                        let result = crate::element::update_child(
+                            &mut slot,
+                            Some(item_view.as_ref()),
+                            self.mount_context,
+                        );
+                        if revived && !matches!(result, UpdateResult::Replaced) {
+                            if let Some(child) = slot.as_mut() {
+                                child.cancel_removal();
+                            }
+                        }
+                        if !matches!(result, UpdateResult::NoChange) {
+                            changed = true;
+                        }
+                        if let Some(child) = slot {
+                            new_children.push(child);
+                        }
+                    } else {
+                        new_children.push(old_child);
+                    }
+                }
+                None => {
+                    self.children_needing_layout.push(index);
+                    let item_view = self.view.build_item(index, with_header);
+                    let mut child = item_view.create_element();
+                    if let Some(ctx) = self.mount_context {
+                        child.mount(&ctx);
+                    }
+                    new_children.push(child);
+                    changed = true;
+                }
+            }
+            new_indices.push(index);
+        }
+        for (key, (_, mut child)) in old_by_key {
+            changed = true;
+            if child.begin_removal() {
+                leaving_old.push((key, child));
+            } else {
+                child.unmount();
+            }
+        }
+        let mut keys = Vec::with_capacity(leaving_old.len());
+        for (key, child) in leaving_old {
+            keys.push(key);
+            new_children.push(child);
+        }
+        self.leaving_keys = keys;
+        self.children = new_children;
+        self.child_indices = new_indices;
+        self.child_keys = self
+            .child_indices
+            .iter()
+            .map(|index| key_for(*index))
+            .collect();
+        self.children_need_update = false;
+        changed
+    }
+
     fn materialize_visible_children(&mut self) -> bool {
         self.settle_headers();
         let range = self.visible_range();
@@ -589,6 +705,16 @@ impl LazyVStackElement {
         let _environment = self.environment.enter();
         let with_header = self.header_place.is_none();
         let update_existing = self.children_need_update;
+        // Fixed-height stacks with item keys match rows by key, so a removed
+        // row can finish its exit instead of being reused for the next item.
+        if !self.view.fits
+            && self.view.headers.is_none()
+            && self.header_place.is_none()
+            && self.view.item_key.is_some()
+            && self.child_keys.len() == self.child_indices.len()
+        {
+            return self.materialize_keyed(range, with_header, update_existing);
+        }
         let old_children = core::mem::take(&mut self.children);
         let old_indices = core::mem::take(&mut self.child_indices);
         let mut old = old_indices.into_iter().zip(old_children).peekable();
@@ -680,7 +806,8 @@ impl LazyVStackElement {
     }
 
     fn place_children(&mut self) {
-        for position in 0..self.children.len() {
+        // Leaving rows after the real children keep the place they had.
+        for position in 0..self.child_indices.len() {
             let index = self.child_indices[position];
             let top = self.top(index) + self.room_for_header(index);
             self.children[position].set_position(Point::new(0.0, top));
@@ -922,6 +1049,29 @@ impl Element for LazyVStackElement {
 
     fn hit_test(&self, point: Point) -> bool {
         self.bounds().contains(point)
+    }
+
+    fn release_removed_children(&mut self) -> bool {
+        let real = self.child_indices.len();
+        let mut changed = false;
+        let mut at = real;
+        while at < self.children.len() {
+            if self.children[at].removal_finished() {
+                let mut child = self.children.remove(at);
+                child.unmount();
+                self.leaving_keys.remove(at - real);
+                changed = true;
+            } else {
+                at += 1;
+            }
+        }
+        changed
+    }
+
+    fn presentation_affects_subtree_bounds(&self) -> bool {
+        self.render_object()
+            .is_some_and(|object| object.presentation_affects_subtree_bounds())
+            || !self.leaving_keys.is_empty()
     }
 }
 

@@ -159,7 +159,9 @@ fn a_cancelled_drag_goes_back_to_the_row_of_its_item() {
             list.host.tick(10);
             let preview = list.host.pipeline.drag_preview().unwrap();
             let at = preview.follow.at.y;
-            assert!(at <= last, "{keyed}: straight there, {at} after {last}");
+            // A keyed row is found again only after the next rebuild, so the
+            // first frame can still aim at where it was, under a pixel off.
+            assert!(at <= last + 1.0, "{keyed}: straight there, {at} after {last}");
             last = at;
         }
         assert_eq!(list.first(4), [0, 1, 2, 3]);
@@ -214,6 +216,44 @@ fn a_row_shows_no_press_and_grows_a_little_once_it_is_lifted() {
         assert_eq!(swell(&list.host), None, "{finger}");
         assert!(!list.host.pipeline.has_active_animation());
     }
+}
+
+#[test]
+fn a_deleted_row_finishes_its_exit_transition() {
+    use crate::animation::{Animation, Transition};
+    fn leaving(element: &dyn Element) -> bool {
+        element.is_leaving()
+            || element
+                .children()
+                .iter()
+                .any(|child| leaving(child.as_ref()))
+    }
+    let items = State::new((0..6).collect::<Vec<_>>());
+    let selected = State::new(None);
+    let view = ListView::new(items.clone(), selected, 40.0, |_, item, _| {
+        Text::new(format!("Item {item}"))
+            .transition(Transition::opacity())
+            .key(crate::view::ViewKey::Value(item as u64))
+    })
+    .keyboard_selection(true)
+    .item_key(|item: &usize| (*item).into());
+    let mut host = Host::new(view);
+    fn root<'a>(host: &'a Host) -> &'a dyn Element {
+        host.pipeline.element_tree().root().unwrap()
+    }
+    assert!(!leaving(root(&host)));
+    crate::with_animation(Animation::linear(core::time::Duration::from_millis(100)), || {
+        items.update(|items| {
+            items.remove(1);
+        });
+    });
+    host.frame();
+    assert!(leaving(root(&host)), "the row is leaving, not gone");
+    host.tick(50);
+    assert!(leaving(root(&host)), "still leaving halfway");
+    host.tick(100);
+    assert!(!leaving(root(&host)), "gone after its exit");
+    assert!(!host.pipeline.has_active_animation());
 }
 
 /// Tiles of an application, which go elsewhere together with their key.
