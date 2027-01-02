@@ -244,6 +244,12 @@ impl SgfxPaintEncoder {
                 first_vertex: entry.first as u32,
                 vertex_count: entry.count as u32,
                 scissor,
+                clip_bounds: FloatRect::new(
+                    scissor.x as f32,
+                    scissor.y as f32,
+                    scissor.width as f32,
+                    scissor.height as f32,
+                ),
             },
             source: DrawSource::Solid,
             vertex_buffer: self.optical_cache.buffer,

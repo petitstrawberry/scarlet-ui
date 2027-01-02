@@ -1,13 +1,12 @@
 //! Bounded GPU mesh reuse for immutable local-coordinate recordings.
 //! Rounded outer clips and commands with position-dependent rasterization use
 //! the normal lowering path whenever replay cannot preserve their semantics.
-use scarlet_ui_core::backend::RecordedPaint;
 use super::*;
-use crate::geometry::{ceil_pixel, floor_pixel};
+use crate::geometry::{NO_CLIP_BOUNDS, ceil_pixel, floor_pixel};
+use scarlet_ui_core::backend::RecordedPaint;
 use scarlet_ui_core::{
-    geometry::{Point, Rect},
-    graphics::on_pixel,
     backend::DisplayList,
+    geometry::{Point, Rect},
 };
 pub(super) const MAX_RETAINED_MESHES: usize = 256;
 // Additional small recordings share the frame buffer instead of allocating GPU buffers.
@@ -331,13 +330,19 @@ impl SgfxPaintEncoder {
                                 self.protect_mesh(slot);
                                 for draw in &self.retained_meshes[slot].draws {
                                     let mut draw = *draw;
-                                    if draw.geometry.scissor != full {
-                                        let local = draw.geometry.scissor;
+                                    if draw.geometry.clip_bounds != NO_CLIP_BOUNDS
+                                        || draw.geometry.scissor != full
+                                    {
+                                        // The exact clip edges, moved by the origin,
+                                        // rounded to pixels here. Shifting the pixels
+                                        // they were recorded at could widen them by
+                                        // one at a fractional scale.
+                                        let local = draw.geometry.clip_bounds;
                                         let rect = FloatRect::new(
-                                            local.x as f32 + offsets.shapes[0],
-                                            local.y as f32 + offsets.shapes[1],
-                                            local.width as f32,
-                                            local.height as f32,
+                                            local.x + offsets.shapes[0],
+                                            local.y + offsets.shapes[1],
+                                            local.width,
+                                            local.height,
                                         );
                                         let limit = FloatRect::new(
                                             scissor.x as f32,
@@ -368,15 +373,18 @@ impl SgfxPaintEncoder {
                                         | DrawSource::Texture(_)
                                         | DrawSource::PixelTexture(_) => {
                                             let factor = scale.max(1) as f32 / 1000.;
+                                            // The phase is how far the picture is past
+                                            // its pixel, so this lands every quad on
+                                            // the pixel it would be drawn at here.
                                             [
                                                 truncated_scaled(
                                                     origin.x + draw.snap_phase[0],
                                                     factor,
-                                                ) - truncated_scaled(draw.snap_phase[0], factor),
+                                                ),
                                                 truncated_scaled(
                                                     origin.y + draw.snap_phase[1],
                                                     factor,
-                                                ) - truncated_scaled(draw.snap_phase[1], factor),
+                                                ),
                                             ]
                                         }
                                         DrawSource::Solid
@@ -789,24 +797,17 @@ fn replay_offset(list: &DisplayList, origin: Point, scale_milli: u32) -> Option<
             | PaintCommand::StrokeRoundedRect { .. }
             | PaintCommand::DrawRoundedRectShadow { .. } => {}
             PaintCommand::DrawText { .. } => {}
-            // A local rectangular scissor is translation invariant at integral
-            // physical offsets. Fractional shifts must rerun clipping/rounding.
-            PaintCommand::PushClip { corner_radius, .. }
-                if *corner_radius == 0.
-                    && on_pixel(origin.x * scale).is_some()
-                    && on_pixel(origin.y * scale).is_some() => {}
-            PaintCommand::PopClip
-                if on_pixel(origin.x * scale).is_some() && on_pixel(origin.y * scale).is_some() => {
-            }
+            // A local rectangular clip keeps its exact edges in the mesh, so
+            // it can be clipped exactly wherever the recording is placed.
+            // A rounded clip cuts the geometry it was recorded with, and
+            // stays on the ordinary path.
+            PaintCommand::PushClip { corner_radius, .. } if *corner_radius == 0. => {}
+            PaintCommand::PopClip => {}
             PaintCommand::DrawBuffer { dst, .. } | PaintCommand::DrawBufferRect { dst, .. }
-                if scale_milli % 1000 == 0
-                    && origin.x >= 0.
-                    && origin.y >= 0.
-                    && dst.origin.x >= 0.
-                    && dst.origin.y >= 0. => {}
+                if origin.x >= 0. && origin.y >= 0. && dst.origin.x >= 0. && dst.origin.y >= 0. => {
+            }
             PaintCommand::DrawIcon { rect, .. }
-                if scale_milli % 1000 == 0
-                    && origin.x >= 0.
+                if origin.x >= 0.
                     && origin.y >= 0.
                     && rect.origin.x >= 0.
                     && rect.origin.y >= 0. => {}
@@ -1506,7 +1507,7 @@ mod tests {
         assert!(executor.passes > passes);
     }
     #[test]
-    fn clipped_text_mesh_reuses_integral_offsets_and_rejects_unsafe_clip_translation() {
+    fn clipped_text_mesh_reuses_offsets_at_any_scale() {
         let mut encoder = encoder();
         let mut executor = Executor::default();
         let mut text = PaintContext::new();
@@ -1515,8 +1516,18 @@ mod tests {
         text.pop_clip();
         let list = text.into_display_list();
         assert!(replay_offset(&list, Point::new(2., 4.), 1000).is_some());
-        assert!(replay_offset(&list, Point::new(2.25, 4.), 1000).is_none());
+        assert!(replay_offset(&list, Point::new(2.25, 4.), 1000).is_some());
         assert!(replay_offset(&list, Point::new(2.5, 4.), 2000).is_some());
+        assert!(replay_offset(&list, Point::new(2.25, 4.), 1250).is_some());
+        // A rounded clip cuts the geometry it was recorded with, so it stays
+        // on the ordinary path at every scale.
+        let mut rounded = PaintContext::new();
+        rounded.push_rounded_clip(Rect::from_xywh(0., 0., 40., 14.), 4.);
+        rounded.draw_text(Point::new(0.5, 0.25), "clipped label", UiColor::BLACK, 13.);
+        rounded.pop_clip();
+        let rounded = rounded.into_display_list();
+        assert!(replay_offset(&rounded, Point::new(2., 4.), 1000).is_none());
+        assert!(replay_offset(&rounded, Point::new(2., 4.), 1250).is_none());
         let frame = paint(list.clone(), Point::new(20., 20.));
         encode(&mut encoder, &mut executor, &frame).unwrap();
         assert!(encoder.cached_mesh(&list, 1000).is_some());
@@ -1666,21 +1677,35 @@ mod tests {
     }
     #[test]
     fn fractional_scroll_replay_matches_flat_shape_text_and_image_vertices() {
-        for scale in [1000, 1250, 2000] {
+        for scale in [1000, 1250, 1500, 1750, 2000] {
             let mut encoder = encoder();
             let mut executor = Executor::default();
             let mut recording = PaintContext::new();
             recording.fill_rounded_rect(Rect::from_xywh(0., 0., 100., 40.), 4., UiColor::WHITE);
             recording.draw_text(Point::new(0.5, 12.5), "Hello", UiColor::BLACK, 13.);
             recording.draw_text(Point::new(60., 13.), "World", UiColor::BLACK, 12.);
-            if scale % 1000 == 0 {
-                recording.draw_buffer_rect_shared(
-                    Rect::from_xywh(4.5, 2.5, 8., 8.),
-                    Rect::from_xywh(0., 0., 8., 8.),
-                    Arc::new(Buffer::new(Size::new(8., 8.))),
-                    1.,
-                );
-            }
+            recording.stroke_rect(Rect::from_xywh(2., 30.3, 60., 1.), 1., UiColor::RED);
+            recording.push_clip(Rect::from_xywh(8.5, 4.25, 54., 20.));
+            recording.fill_rect(Rect::from_xywh(0., 0., 100., 40.), UiColor::BLUE);
+            recording.pop_clip();
+            recording.draw_buffer_rect_shared(
+                Rect::from_xywh(4.5, 2.5, 8., 8.),
+                Rect::from_xywh(0., 0., 8., 8.),
+                Arc::new(Buffer::from_logical_dimensions_with_scale(8, 8, scale)),
+                1.,
+            );
+            recording.draw_buffer_rect_shared(
+                Rect::from_xywh(20.25, 28.75, 8., 8.),
+                Rect::from_xywh(0., 0., 8., 8.),
+                Arc::new(Buffer::from_logical_dimensions_with_scale(8, 8, scale)),
+                1.,
+            );
+            recording.draw_icon(
+                Rect::from_xywh(40.5, 24.5, 16., 16.),
+                scarlet_ui_core::icon::ALL_ICONS[20],
+                scarlet_ui_core::icon::IconStyle::default(),
+                UiColor::RED,
+            );
             let font = Arc::new(
                 scarlet_ui_core::graphics::FontStack::new(include_bytes!(
                     "../../../scarlet-ui-core/src/testing/fonts/metrics-primary.ttf"
@@ -1706,6 +1731,12 @@ mod tests {
             encoder
                 .lower_retained(&mut executor, &warm, scale, area)
                 .unwrap();
+            assert_eq!(
+                encoder.retained_meshes.len(),
+                1,
+                "the recording must be kept as a mesh at {scale}"
+            );
+            let writes = executor.writes;
             let bytes = executor.buffer_data[0].clone();
             for origin in [
                 Point::new(10.25, 20.25),
@@ -1717,36 +1748,64 @@ mod tests {
                 let replay = encoder
                     .lower_retained(&mut executor, &context, scale, area)
                     .unwrap();
+                assert_eq!(
+                    executor.writes, writes,
+                    "replay must reuse the mesh at {scale}, origin {origin:?}"
+                );
                 let flat = context.flattened();
                 let reference = encoder.lower_once(&flat, scale, area).unwrap();
                 let mut positions = Vec::new();
-                for draw in replay.draws {
+                for draw in &replay.draws {
+                    if matches!(draw.source, DrawSource::ClearOnly) {
+                        continue;
+                    }
                     let start = draw.geometry.first_vertex as usize * PAINT_VERTEX_STRIDE as usize;
                     let end =
                         start + draw.geometry.vertex_count as usize * PAINT_VERTEX_STRIDE as usize;
                     for vertex in bytes[start..end].chunks_exact(PAINT_VERTEX_STRIDE as usize) {
-                        positions.push([
-                            f32::from_le_bytes(vertex[0..4].try_into().unwrap()) + draw.offset[0],
-                            f32::from_le_bytes(vertex[4..8].try_into().unwrap()) + draw.offset[1],
-                        ]);
+                        positions.push((
+                            [
+                                f32::from_le_bytes(vertex[0..4].try_into().unwrap())
+                                    + draw.offset[0],
+                                f32::from_le_bytes(vertex[4..8].try_into().unwrap())
+                                    + draw.offset[1],
+                            ],
+                            draw.geometry.scissor,
+                        ));
                     }
                 }
-                let expected: Vec<_> = reference.vertex_bytes
-                    [..reference.vertex_bytes.len() - 3 * PAINT_VERTEX_STRIDE as usize]
-                    .chunks_exact(PAINT_VERTEX_STRIDE as usize)
-                    .map(|vertex| {
-                        [
-                            f32::from_le_bytes(vertex[0..4].try_into().unwrap()),
-                            f32::from_le_bytes(vertex[4..8].try_into().unwrap()),
-                        ]
-                    })
-                    .collect();
-                assert_eq!(positions.len(), expected.len());
+                let mut expected = Vec::new();
+                for draw in &reference.draws {
+                    if matches!(draw.source, DrawSource::ClearOnly) {
+                        continue;
+                    }
+                    let start = draw.geometry.first_vertex as usize * PAINT_VERTEX_STRIDE as usize;
+                    let end =
+                        start + draw.geometry.vertex_count as usize * PAINT_VERTEX_STRIDE as usize;
+                    for vertex in reference.vertex_bytes[start..end]
+                        .chunks_exact(PAINT_VERTEX_STRIDE as usize)
+                    {
+                        expected.push((
+                            [
+                                f32::from_le_bytes(vertex[0..4].try_into().unwrap())
+                                    + draw.offset[0],
+                                f32::from_le_bytes(vertex[4..8].try_into().unwrap())
+                                    + draw.offset[1],
+                            ],
+                            draw.geometry.scissor,
+                        ));
+                    }
+                }
+                assert_eq!(positions.len(), expected.len(), "at {scale}, {origin:?}");
                 for (actual, expected) in positions.iter().zip(expected) {
                     assert!(
-                        (actual[0] - expected[0]).abs() < 0.001
-                            && (actual[1] - expected[1]).abs() < 0.001,
-                        "{actual:?} != {expected:?}"
+                        (actual.0[0] - expected.0[0]).abs() < 0.001
+                            && (actual.0[1] - expected.0[1]).abs() < 0.001,
+                        "{actual:?} != {expected:?} at {scale}, {origin:?}"
+                    );
+                    assert_eq!(
+                        actual.1, expected.1,
+                        "scissor at {scale}, {origin:?}: {actual:?} != {expected:?}"
                     );
                 }
             }

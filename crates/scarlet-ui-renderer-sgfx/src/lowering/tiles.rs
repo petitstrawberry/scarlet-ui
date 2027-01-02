@@ -771,7 +771,18 @@ impl SgfxPaintEncoder {
         // same tiles.
         let (base, phase) = pixel_grid_origin(origin, scale);
         let phase_values = [phase.x, phase.y];
-        let phase = phase_values.map(f32::to_bits);
+        // Bucket the phase to the nearest 1/128 of a pixel, the same slack
+        // that pixel snapping already allows. An origin summed through
+        // parents at a fractional scale lands a few ulps either side of the
+        // place it moves to by whole pixels; exact bits would treat each as
+        // a new phase and draw a fresh set of tiles for it. Bucket edges
+        // fall halfway between the places where text and images change
+        // pixel, so a place on a whole number of logical pixels at a common
+        // scale sits in the middle of its bucket and stays there.
+        let phase = phase_values.map(|phase| {
+            let bucket = libm::floorf(phase * factor * 128.0 + 0.5) as i64;
+            bucket.rem_euclid(128) as u32
+        });
         // A tile covers whole logical pixels, if the scale has whole pixels for one.
         let unit = if scale % 1000 == 0 { scale / 1000 } else { 1 };
         let padding = if let Some(tile) = self
@@ -2128,6 +2139,170 @@ mod tests {
                 drawn += trace.targets.iter().filter(|t| **t != target).count();
             }
             assert_eq!(drawn, 1, "the only tile that is visible, at {scale}");
+        }
+    }
+
+    #[test]
+    fn a_page_with_text_hairlines_images_and_clips_keeps_its_tiles_at_each_scale() {
+        scarlet_ui_core::graphics::set_default_font(include_bytes!(
+            "../../../../examples/web-counter/assets/DejaVuSans.ttf"
+        ))
+        .unwrap();
+        let image = Arc::new(Buffer::from_logical_dimensions_with_scale(4, 4, 1000));
+        let mut paint = PaintContext::new();
+        paint.fill_rect(Rect::from_xywh(0., 0., 480., 2000.), UiColor::WHITE);
+        for row in 0..40 {
+            let y = row as f32 * 44.;
+            paint.fill_rounded_rect(Rect::from_xywh(4., y + 1., 472., 40.), 6., UiColor::RED);
+            paint.push_clip(Rect::from_xywh(8., y + 4., 300., 24.));
+            paint.draw_text(
+                Point::new(12.5, y + 9.5),
+                "Row text 42",
+                UiColor::BLACK,
+                13.,
+            );
+            paint.pop_clip();
+            paint.stroke_rect(Rect::from_xywh(0., y + 43.3, 480., 1.), 1., UiColor::BLACK);
+            paint.draw_buffer_rect_shared(
+                Rect::from_xywh(430.5, y + 10.3, 24., 24.),
+                Rect::from_xywh(0., 0., 4., 4.),
+                image.clone(),
+                1.,
+            );
+            paint.draw_icon(
+                Rect::from_xywh(400.5, y + 10.3, 24., 24.),
+                scarlet_ui_core::icon::ALL_ICONS[20],
+                Default::default(),
+                UiColor::BLUE,
+            );
+        }
+        let list = paint.into_cached_layer(Rect::from_xywh(0., 0., 480., 2000.));
+        for scale in [1000, 1250, 1500, 1750, 2000] {
+            let mut renderer = SgfxPaintEncoder::new(480, 300, false).unwrap();
+            let target = renderer.target_texture(0).unwrap();
+            let mut drawn = 0;
+            for pixels in 0..200 {
+                let mut trace = Trace {
+                    allow_glyph_uploads: true,
+                    ..Default::default()
+                };
+                let mut paint = PaintContext::new();
+                let y = -(pixels as f32) * 1000. / scale as f32;
+                paint.draw_display_list(Point::new(0., y), list.clone());
+                let (background, damage) = (UiColor::WHITE, [(0, 0, 480, 300)]);
+                renderer
+                    .encode_frame(&mut trace, 0, None, &paint, background, scale, &damage)
+                    .unwrap();
+                drawn += trace.targets.iter().filter(|t| **t != target).count();
+            }
+            assert_eq!(drawn, 1, "the only tile that is visible, at {scale}");
+        }
+    }
+
+    #[test]
+    fn nested_scroll_reuses_child_tiles_at_fractional_scales() {
+        scarlet_ui_core::graphics::set_default_font(include_bytes!(
+            "../../../../examples/web-counter/assets/DejaVuSans.ttf"
+        ))
+        .unwrap();
+        for scale in [1250, 1500, 1750] {
+            let factor = scale as f32 / 1000.;
+            let mut renderer =
+                SgfxPaintEncoder::new((200. * factor) as u32, (220. * factor) as u32, false)
+                    .unwrap();
+            let target = renderer.target_texture(0).unwrap();
+            let mut inner = PaintContext::new();
+            inner.fill_rect(Rect::from_xywh(0., 0., 180., 700.), UiColor::WHITE);
+            for row in 0..60 {
+                let y = row as f32 * 10.;
+                inner.fill_rounded_rect(Rect::from_xywh(10., y + 1., 80., 3.), 1., UiColor::RED);
+                inner.draw_text(Point::new(100.5, y + 1.5), "in", UiColor::BLACK, 10.);
+                inner.stroke_rect(Rect::from_xywh(10., y + 8.3, 80., 1.), 1., UiColor::BLACK);
+            }
+            let inner = inner.into_cached_layer(Rect::from_xywh(0., 0., 180., 700.));
+            let make = |pixels: f32, previous: Option<&DisplayList>| {
+                let mut outer = PaintContext::new();
+                outer.fill_rect(Rect::from_xywh(0., 0., 200., 800.), UiColor::WHITE);
+                outer.push_clip(Rect::from_xywh(10.5, 20.25, 160., 120.));
+                outer.draw_display_list(Point::new(10.5, 20.25 - pixels / factor), inner.clone());
+                outer.pop_clip();
+                outer.fill_rect(Rect::from_xywh(10., 180., 140., 10.), UiColor::BLUE);
+                if let Some(old) = previous {
+                    outer.into_cached_layer_revision(Rect::from_xywh(0., 0., 200., 800.), old)
+                } else {
+                    outer.into_cached_layer(Rect::from_xywh(0., 0., 200., 800.))
+                }
+            };
+            let mut outer = make(0., None);
+            let mut trace = Trace {
+                allow_glyph_uploads: true,
+                ..Default::default()
+            };
+            let mut scene = PaintContext::new();
+            scene.draw_display_list(Point::ZERO, outer.clone());
+            renderer
+                .encode_frame(
+                    &mut trace,
+                    0,
+                    None,
+                    &scene,
+                    UiColor::WHITE,
+                    scale,
+                    &[(0, 0, (200. * factor) as u32, (220. * factor) as u32)],
+                )
+                .unwrap();
+            let child_tiles = renderer
+                .raster_tiles
+                .iter()
+                .filter(|t| t.list == inner.identity())
+                .map(|t| t.texture)
+                .collect::<Vec<_>>();
+            assert!(
+                !child_tiles.is_empty(),
+                "child picture must have tiles at {scale}"
+            );
+            for pixels in [4., 12., 4., 0.] {
+                outer = make(pixels, Some(&outer));
+                trace.targets.clear();
+                trace.sampled.clear();
+                let mut scene = PaintContext::new();
+                scene.draw_display_list(Point::ZERO, outer.clone());
+                renderer
+                    .encode_frame(
+                        &mut trace,
+                        0,
+                        None,
+                        &scene,
+                        UiColor::WHITE,
+                        scale,
+                        &[(0, 0, (200. * factor) as u32, (220. * factor) as u32)],
+                    )
+                    .unwrap();
+                assert!(
+                    child_tiles.iter().all(|t| !trace.targets.contains(t)),
+                    "inner motion must composite cached pixels at {scale}"
+                );
+                assert!(child_tiles.iter().any(|t| trace.sampled.contains(t)));
+            }
+            trace.targets.clear();
+            let mut scene = PaintContext::new();
+            scene.draw_display_list(Point::new(0., -4. / factor), outer.clone());
+            renderer
+                .encode_frame(
+                    &mut trace,
+                    0,
+                    None,
+                    &scene,
+                    UiColor::WHITE,
+                    scale,
+                    &[(0, 0, (200. * factor) as u32, (220. * factor) as u32)],
+                )
+                .unwrap();
+            assert_eq!(
+                trace.targets,
+                [target],
+                "moving the outer viewport must reuse its picture at {scale}"
+            );
         }
     }
 

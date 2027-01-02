@@ -1939,7 +1939,10 @@ impl SgfxPaintEncoder {
                                 DrawSource::Glyph(texture)
                             },
                             if self.recording_mesh {
-                                [fractional(rect.origin.x), fractional(rect.origin.y)]
+                                [
+                                    physical_phase(rect.origin.x, scale),
+                                    physical_phase(rect.origin.y, scale),
+                                ]
                             } else {
                                 [0., 0.]
                             },
@@ -1971,7 +1974,10 @@ impl SgfxPaintEncoder {
                             [1.0, 1.0, 1.0, opacity],
                             DrawSource::Texture(texture),
                             if self.recording_mesh {
-                                [fractional(dst.origin.x), fractional(dst.origin.y)]
+                                [
+                                    physical_phase(dst.origin.x, scale),
+                                    physical_phase(dst.origin.y, scale),
+                                ]
                             } else {
                                 [0., 0.]
                             },
@@ -2018,7 +2024,10 @@ impl SgfxPaintEncoder {
                             [1.0, 1.0, 1.0, combined_opacity],
                             DrawSource::Texture(texture),
                             if self.recording_mesh {
-                                [fractional(dst.origin.x), fractional(dst.origin.y)]
+                                [
+                                    physical_phase(dst.origin.x, scale),
+                                    physical_phase(dst.origin.y, scale),
+                                ]
                             } else {
                                 [0., 0.]
                             },
@@ -3992,6 +4001,7 @@ fn merge_draw(
             && previous.source == source
             && previous.snap_phase == snap_phase
             && previous.geometry.scissor == geometry.scissor
+            && previous.geometry.clip_bounds == geometry.clip_bounds
             && previous_end == Some(geometry.first_vertex)
             && tessellator.is_near(previous.geometry, geometry)
         {
@@ -4218,14 +4228,17 @@ fn scale_text_origin(value: f32, scale_milli: u32) -> i32 {
     scarlet_ui_core::graphics::text_origin_physical(value, scale_milli)
 }
 
-fn fractional(value: f32) -> f32 {
-    value - libm::truncf(value)
-}
-
 /// The pixel that an image or an icon begins at. The fraction is cut off the same
 /// way outside of the window, so that it moves with what is around it.
 fn truncated_scaled(value: f32, scale: f32) -> f32 {
     scarlet_ui_core::graphics::pixel_below(value * scale)
+}
+
+/// How far a logical coordinate is past the pixel it begins at, in logical
+/// pixels. At any scale, placing it whole pixels from there lands on the same
+/// pixel as placing the coordinate itself.
+fn physical_phase(value: f32, scale: f32) -> f32 {
+    value - truncated_scaled(value, scale) / scale
 }
 
 fn truncated(value: f32) -> f32 {
