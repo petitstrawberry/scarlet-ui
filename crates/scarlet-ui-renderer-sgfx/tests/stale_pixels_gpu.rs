@@ -84,6 +84,8 @@ struct Backend {
     target: Rc<RefCell<Target>>,
     /// Whether recordings, their tiles and the last picture are kept.
     keeps: bool,
+    /// The damage of every frame it was asked to draw.
+    damages: Rc<RefCell<Vec<Option<Vec<DamageRect>>>>>,
 }
 
 impl PaintBackend for Backend {
@@ -104,6 +106,7 @@ impl PaintBackend for Backend {
         _: Option<&[Rect]>,
         damage: Option<&[DamageRect]>,
     ) -> Result<BackendFrame<'a>> {
+        self.damages.borrow_mut().push(damage.map(<[DamageRect]>::to_vec));
         let target = &mut *self.target.borrow_mut();
         let all = [(0, 0, target.size.0, target.size.1)];
         let areas = damage.filter(|_| self.keeps).unwrap_or(&all);
@@ -133,6 +136,7 @@ fn wrong(context: &Context, script: &Script, scale: u32) -> Option<String> {
         let backend = Backend {
             target: target.clone(),
             keeps,
+            damages: Rc::default(),
         };
         (Host::new(&script.parts, scale, Box::new(backend)), target)
     };
@@ -287,6 +291,7 @@ fn clip_shapes_leave_no_pixels_and_look_as_on_the_cpu() {
             let backend = Backend {
                 target: target.clone(),
                 keeps,
+                damages: Rc::default(),
             };
             (new(Box::new(backend)), target)
         };
@@ -378,6 +383,7 @@ fn turned_fractional_clips_match_when_repainted_partly() {
             let backend = Backend {
                 target: target.clone(),
                 keeps,
+                damages: Rc::default(),
             };
             let view = TurnedClip {
                 offset: State::new(10.3),
@@ -485,6 +491,7 @@ fn selection_mark_repainted_partly_at_double_scale() {
             let backend = Backend {
                 target: target.clone(),
                 keeps,
+                damages: Rc::default(),
             };
             (
                 Host::with(view(), scale, Box::new(backend)),
@@ -508,6 +515,134 @@ fn selection_mark_repainted_partly_at_double_scale() {
                 // texture in the kept backend, which rounds by one step on
                 // the first frame (197 values, worst 1, in CI). Guard the
                 // suite tolerance like the other tile tests above.
+                if diff > TOLERANCE {
+                    count += 1;
+                    worst = worst.max(diff);
+                    if first.is_none() {
+                        first = Some((at / 4 % width, at / 4 / width));
+                    }
+                }
+            }
+            if count > 0 {
+                wrongs.push(format!(
+                    "scale {scale} frame {frame}: {count} values, first at {first:?}, worst {worst}"
+                ));
+            }
+        }
+    }
+    assert!(wrongs.is_empty(), "{wrongs:#?}");
+}
+
+/// The first frame of grabbing a selection mark, a held frame and the frames
+/// in which its lens melts away damage only the mark, never the whole
+/// target. A scroll right after the release leaves no pixels of the lens
+/// behind. The scene has no other glass.
+#[test]
+fn selection_mark_glass_changes_damage_only_the_mark() {
+    use scarlet_ui_core::event::{MouseButton, MouseEvent, ScrollSource, WheelPhase};
+    use std::time::Duration;
+    let Some(context) = context() else {
+        return;
+    };
+    fn view() -> AnyView {
+        let selected = State::new(2);
+        let cell = |w: f32, h: f32, value: i32, label: &str| {
+            Text::new(label.to_owned()).frame(w, h).selection_item(value)
+        };
+        let mark_row = HStack::new((
+            cell(40.0, 24.0, 1, "One"),
+            cell(60.0, 34.0, 2, "Two"),
+            cell(100.0, 44.0, 3, "Three"),
+        ))
+        .spacing(6.0)
+        .selection_mark(selected);
+        let mut rows: Vec<Box<dyn View>> = Vec::new();
+        for i in 0..10 {
+            rows.push(Box::new(Text::new(format!("Row {i}")).frame(200.0, 30.0)));
+        }
+        let page = VStack::new((
+            mark_row,
+            ScrollView::new(VStack::new(rows).spacing(4.0)).frame(220.0, 120.0),
+        ))
+        .spacing(4.0);
+        AnyView::new(page)
+    }
+    fn send(host: &mut Host, event: MouseEvent) {
+        host.pipeline.handle_event(&Event::Mouse(event));
+    }
+    fn step(host: &mut Host, index: usize) {
+        match index {
+            0 => {}
+            1 => {
+                send(host, MouseEvent::Moved { x: 76.0, y: 17.0 });
+                send(host, MouseEvent::ButtonPressed { button: MouseButton::Left, x: 76.0, y: 17.0, click_count: 1 });
+            }
+            4 => send(host, MouseEvent::Moved { x: 150.0, y: 17.0 }),
+            5 => send(host, MouseEvent::ButtonReleased { button: MouseButton::Left, x: 150.0, y: 17.0, click_count: 1 }),
+            6 => {
+                send(host, MouseEvent::Wheel { x: 110.0, y: 90.0, delta_x: 0.0, delta_y: 0.0, phase: WheelPhase::Started, source: ScrollSource::Trackpad });
+                send(host, MouseEvent::Wheel { x: 110.0, y: 90.0, delta_x: 0.0, delta_y: -12.0, phase: WheelPhase::Moved, source: ScrollSource::Trackpad });
+            }
+            _ => {}
+        }
+        host.pipeline.advance_animations(Duration::from_millis(16));
+    }
+    let mut wrongs = Vec::new();
+    for scale in [1000u32, 2000] {
+        let make = |keeps: bool| {
+            let mut target = Target::new(&context, scale);
+            target.encoder.set_analytic_glass(true);
+            let target = Rc::new(RefCell::new(target));
+            let damages = Rc::new(RefCell::new(Vec::new()));
+            let backend = Backend {
+                target: target.clone(),
+                keeps,
+                damages: damages.clone(),
+            };
+            (
+                Host::with(view(), scale, Box::new(backend)),
+                target,
+                damages,
+            )
+        };
+        let (mut partial, shown, damages) = make(true);
+        let (mut whole, expected, _) = make(false);
+        let width = (SIZE.width as u32 * scale).div_ceil(1000) as usize;
+        let window_area = (SIZE.width as u64 * u64::from(scale) / 1000)
+            * (SIZE.height as u64 * u64::from(scale) / 1000);
+        for frame in 0..11 {
+            step(&mut partial, frame);
+            step(&mut whole, frame);
+            partial.pipeline.render_for_present().unwrap();
+            whole.pipeline.request_redraw();
+            whole.pipeline.render_for_present().unwrap();
+            let damage = damages
+                .borrow()
+                .last()
+                .cloned()
+                .flatten()
+                .unwrap_or_default();
+            let area: u64 = damage
+                .iter()
+                .map(|r| u64::from(r.2) * u64::from(r.3))
+                .sum();
+            match frame {
+                // The first frame of the grab gains the glass, the third is
+                // held, and the frames after the scroll lose it again.
+                1 | 3 | 8 | 9 | 10 => {
+                    if area == 0 || area * 3 > window_area {
+                        wrongs.push(format!(
+                            "scale {scale} frame {frame}: damage {damage:?} is not only the mark"
+                        ));
+                    }
+                }
+                _ => {}
+            }
+            let (shown, expected) =
+                (shown.borrow_mut().pixels(), expected.borrow_mut().pixels());
+            let (mut count, mut worst, mut first) = (0, 0u8, None);
+            for (at, (a, b)) in shown.iter().zip(&expected).enumerate() {
+                let diff = a.abs_diff(*b);
                 if diff > TOLERANCE {
                     count += 1;
                     worst = worst.max(diff);

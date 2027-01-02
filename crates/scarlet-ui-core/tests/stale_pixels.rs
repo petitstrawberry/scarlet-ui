@@ -160,7 +160,9 @@ fn wrong(script: &Script, mode: Mode, scale: u32, painted: &mut u64) -> Option<S
 }
 
 fn check(seed: u32, frames: usize, mode: Mode, scale: u32, painted: &mut u64) -> Option<String> {
-    let script = Script::random(seed, frames, mode == Mode::Pictures);
+    // Windows with no other glass for the modes that can have it, too.
+    let plain = mode == Mode::Pictures || seed / 8 % 2 == 1;
+    let script = Script::random(seed, frames, plain);
     wrong(&script, mode, scale, painted)?;
     let fails = |script: &Script| wrong(script, mode, scale, &mut 0).is_some();
     let script = script.reduce(&fails);
@@ -275,6 +277,23 @@ fn what_left_wrong_pixels_before() {
     let frames = vec![vec![Row(11, 3, true)], vec![Advance(48)]];
     run(
         "a move inside of a picture",
+        &parts,
+        frames,
+        Mode::Pictures,
+        1000,
+    );
+    let parts = [Part::Nested, Part::Plain, Part::Glimpse];
+    run(
+        "pictures between two pixels when glass comes",
+        &parts,
+        vec![vec![Popover], vec![Popover]],
+        Mode::Pictures,
+        1500,
+    );
+    let frames = vec![vec![Row(11, 2, true)], vec![Move(30.5)], vec![Popover]];
+    let parts = [Part::Plain, Part::Glimpse];
+    run(
+        "content outside of a picture when glass comes",
         &parts,
         frames,
         Mode::Pictures,

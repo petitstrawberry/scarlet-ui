@@ -171,7 +171,8 @@ paint can update damage history. Built-in material controls provide the query.
 Backdrop-dependent scenes bypass isolated raster picture caches. Changed frames,
 including composite-only scrolling, replay the full scene from a clean target.
 Idle scenes do not redraw perpetually. Ordinary cache routing returns when no
-object reads a backdrop. This is conservative correctness, not the final damage
+object reads a backdrop. Only a backend with these caches redraws the whole window
+when the first reader comes or the last one goes. This is conservative correctness, not the final damage
 optimization. A future dependency graph must propagate dirty source regions to
 later filters in paint order; previous final-frame pixels are not valid sources.
 
