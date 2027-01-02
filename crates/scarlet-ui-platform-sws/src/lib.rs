@@ -772,6 +772,24 @@ impl PendingWheelDelta {
     }
 }
 
+/// Whether the pointer is over this window, so leaving it is told once.
+#[derive(Default)]
+struct PointerPresence {
+    inside: bool,
+}
+
+impl PointerPresence {
+    /// Note the pointer over this window. Returns whether it just entered.
+    fn enter(&mut self) -> bool {
+        !core::mem::replace(&mut self.inside, true)
+    }
+
+    /// Note the pointer elsewhere. Returns whether it just left.
+    fn exit(&mut self) -> bool {
+        core::mem::replace(&mut self.inside, false)
+    }
+}
+
 /// SWS platform window implementation
 pub struct SWSPlatformWindow {
     conn: sws::Connection,
@@ -804,6 +822,7 @@ pub struct SWSPlatformWindow {
     pending_head: usize,
     pointer_x: f32,
     pointer_y: f32,
+    pointer_presence: PointerPresence,
     pending_move: bool,
     left_shift_pressed: bool,
     right_shift_pressed: bool,
@@ -1517,6 +1536,7 @@ impl SWSPlatformWindow {
             pending_head: 0,
             pointer_x: 0.0,
             pointer_y: 0.0,
+            pointer_presence: PointerPresence::default(),
             pending_move: false,
             left_shift_pressed: false,
             right_shift_pressed: false,
@@ -2737,12 +2757,19 @@ impl SWSPlatformWindow {
                             self.surface_id
                         );
                     }
+                    // The pointer is over another surface now, so it has
+                    // left this window. No event of this window will say so.
+                    if input.type_ == event_type::EV_ABS && self.pointer_presence.exit() {
+                        let (x, y) = (self.pointer_x, self.pointer_y);
+                        self.push_event(Event::Mouse(MouseEvent::Exited { x, y }));
+                    }
                     return;
                 }
 
                 match (input.type_, input.code) {
                     (event_type::EV_ABS, abs_code::ABS_X) if !self.pointer_locked => {
                         self.pointer_x = self.physical_to_logical_pos(input.value);
+                        self.pointer_presence.enter();
                         self.pending_move = true;
                         if debug {
                             logln!("[SWSPlatformWindow] ABS_X: {}", input.value);
@@ -2750,6 +2777,7 @@ impl SWSPlatformWindow {
                     }
                     (event_type::EV_ABS, abs_code::ABS_Y) if !self.pointer_locked => {
                         self.pointer_y = self.physical_to_logical_pos(input.value);
+                        self.pointer_presence.enter();
                         self.pending_move = true;
                         if debug {
                             logln!("[SWSPlatformWindow] ABS_Y: {}", input.value);
@@ -3380,6 +3408,17 @@ mod tests {
                 ],
             );
         }
+    }
+
+    #[test]
+    fn pointer_presence_tells_enter_and_exit_once() {
+        let mut presence = PointerPresence::default();
+        assert!(!presence.exit(), "not inside yet");
+        assert!(presence.enter());
+        assert!(!presence.enter(), "already inside");
+        assert!(presence.exit());
+        assert!(!presence.exit(), "already outside");
+        assert!(presence.enter(), "and again");
     }
 
     #[test]
