@@ -216,6 +216,71 @@ fn a_row_shows_no_press_and_grows_a_little_once_it_is_lifted() {
     }
 }
 
+#[test]
+fn a_lifted_row_preview_is_opaque_and_casts_a_shadow() {
+    fn find_swollen(element: &dyn Element) -> Option<&dyn Element> {
+        if element
+            .render_object()
+            .is_some_and(|object| object.as_any().is::<crate::views::drag_drop::SwollenRenderObject>())
+        {
+            return Some(element);
+        }
+        element
+            .children()
+            .iter()
+            .find_map(|child| find_swollen(child.as_ref()))
+    }
+
+    fn any_translucent(element: &dyn Element) -> bool {
+        let own = element
+            .render_object()
+            .is_some_and(|object| object.subtree_opacity() < 0.99);
+        own || element
+            .children()
+            .iter()
+            .any(|child| any_translucent(child.as_ref()))
+    }
+
+    let mut list = list(4);
+    list.host.move_to(299.0, 199.0);
+    list.host.frame();
+    let rest = list.host.screen.clone();
+    list.host.press(50.0, 20.0);
+    list.host.move_to(50.0, 60.0);
+    for _ in 0..30 {
+        list.host.tick(16);
+    }
+    assert!(list.host.is_dragging());
+    let preview = list.host.pipeline.drag_preview().expect("a preview");
+    assert!(preview.is_row);
+    let root = list.host.pipeline.element_tree().root().unwrap();
+    let swollen = find_swollen(root).expect("the preview element");
+    assert!(!any_translucent(swollen), "the preview must not let rows below show through");
+    // The shadow falls just below the lifted row, over the row under it.
+    let grab = preview.follow.grab.expect("grabbed");
+    let bottom = (preview.follow.at.y - grab.y + preview.size.height) as i32;
+    let luminance = |screen: &[u32], x: usize, y: usize| -> u32 {
+        let pixel = screen[y * WIDTH + x].to_be_bytes();
+        u32::from(pixel[1]) + u32::from(pixel[2]) + u32::from(pixel[3])
+    };
+    let darkest = |screen: &[u32]| {
+        ((bottom + 2) as usize..(bottom + 7) as usize)
+            .flat_map(|y| (120..200).map(move |x| luminance(screen, x, y)))
+            .min()
+            .unwrap()
+    };
+    assert!(
+        darkest(&list.host.screen) < darkest(&rest),
+        "shadow below={} rest={} bottom={bottom} at={:?} grab={grab:?}",
+        darkest(&list.host.screen),
+        darkest(&rest),
+        preview.follow.at,
+    );
+    list.host.release(50.0, 60.0);
+    list.host.tick(500);
+    assert!(!list.host.is_dragging());
+}
+
 /// Tiles of an application, which go elsewhere together with their key.
 #[derive(Clone)]
 struct Tiles(State<Vec<u32>>);
