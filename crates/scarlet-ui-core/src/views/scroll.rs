@@ -165,6 +165,8 @@ pub struct ScrollView<V: View> {
     selection_item_extent: Option<f32>,
     selection_target: Option<SelectionScrollTarget>,
     selection_range_resolver: Option<SelectionRangeResolver>,
+    /// The offset bound to an application's state, if any.
+    offset_state: Option<State<Point>>,
     /// Where section headers stay in view. Each mounted view has its own.
     header_place: RefCell<Option<Rc<HeaderPlace>>>,
     headers_of_list: Option<HeadersOfList>,
@@ -203,6 +205,7 @@ impl<V: View> ScrollView<V> {
             selection_item_extent: None,
             selection_target: None,
             selection_range_resolver: None,
+            offset_state: None,
             header_place: RefCell::new(None),
             headers_of_list: None,
         }
@@ -459,6 +462,7 @@ impl<V: View> ScrollView<V> {
         self.selection_range_state = None;
         self.selection_index_state = None;
         self.selection_item_extent = None;
+        self.offset_state = None;
         self.selection_target = index.map(|index| SelectionScrollTarget {
             axis: ScrollAxis::Vertical,
             identity: index,
@@ -495,6 +499,7 @@ impl<V: View> ScrollView<V> {
         self.selection_range_state = None;
         self.selection_index_state = None;
         self.selection_item_extent = None;
+        self.offset_state = None;
         self.selection_target = if start.is_finite() && end.is_finite() && end > start.max(0.0) {
             Some(SelectionScrollTarget {
                 axis,
@@ -527,6 +532,7 @@ impl<V: View> ScrollView<V> {
         let item_extent = item_extent.max(1.0);
         self.selection_range_resolver = None;
         self.selection_range_state = None;
+        self.offset_state = None;
         self.selection_index_state = Some(index.clone());
         self.selection_item_extent = Some(item_extent);
         self.selection_target = index.get().map(|index| SelectionScrollTarget {
@@ -616,7 +622,29 @@ impl<V: View> ScrollView<V> {
         self.selection_item_extent = None;
         self.selection_target = None;
         self.selection_range_resolver = None;
+        self.offset_state = None;
         self.selection_range_state = Some(range);
+        self
+    }
+
+    /// Bind the scroll offset to a state, in both directions.
+    ///
+    /// The state always holds where the content is scrolled to, in logical
+    /// points from the top-left of the content. Scrolling with a wheel, a
+    /// finger or a scrollbar writes it; setting it from the application
+    /// moves the content there (clamped to the scrollable range, and back
+    /// to the state if clamping changed it). This replaces any
+    /// `scroll_to_*` request configured earlier, and those replace it.
+    ///
+    /// The viewport size is the scroll view's own size, which
+    /// [`on_geometry_change`](crate::ViewExt::on_geometry_change) reports.
+    pub fn scroll_offset_state(mut self, offset: State<Point>) -> Self {
+        self.selection_range_resolver = None;
+        self.selection_range_state = None;
+        self.selection_index_state = None;
+        self.selection_item_extent = None;
+        self.selection_target = None;
+        self.offset_state = Some(offset);
         self
     }
 
@@ -801,9 +829,11 @@ impl<V: View + Clone + 'static> View for ScrollView<V> {
     fn own_listenables(&self) -> Option<Vec<&dyn Listenable>> {
         let index = self.selection_index_state.iter();
         let range = self.selection_range_state.iter();
+        let offset = self.offset_state.iter();
         Some(
             (index.map(|state| state as &dyn Listenable))
                 .chain(range.map(|state| state as &dyn Listenable))
+                .chain(offset.map(|state| state as &dyn Listenable))
                 .collect(),
         )
     }
@@ -852,6 +882,9 @@ pub struct ScrollViewRenderObject<V: View> {
     /// What stays in place when something above it changes, and what holds it.
     anchor: Option<(crate::element::ElementId, crate::element::ScrollAnchor)>,
     movable_items: Option<StateId>,
+    offset_state: Option<State<Point>>,
+    /// The offset last known to agree with `offset_state`.
+    reported_offset: Point,
     scrolled: Option<(Scrolled, Rc<Cell<f32>>)>,
     /// How often people had moved the items when the anchor was taken.
     anchor_moves: usize,
@@ -945,6 +978,8 @@ impl<V: View> ScrollViewRenderObject<V> {
             selection_scroll_pending: false,
             anchor: None,
             movable_items: None,
+            offset_state: None,
+            reported_offset: Point::ZERO,
             scrolled: None,
             anchor_moves: 0,
             header_place: None,
@@ -988,6 +1023,17 @@ impl<V: View> ScrollViewRenderObject<V> {
         render_object.selection_target = view.current_selection_target(Size::ZERO);
         render_object.selection_scroll_pending = render_object.selection_target.is_some();
         render_object.movable_items = view.movable_items;
+        render_object.offset_state = view.offset_state.clone();
+        if let Some(state) = &render_object.offset_state {
+            let requested = state.get();
+            render_object.reported_offset = requested;
+            if requested.x.is_finite() && render_object.axes.allows_x() {
+                render_object.offset_x = requested.x;
+            }
+            if requested.y.is_finite() && render_object.axes.allows_y() {
+                render_object.offset_y = requested.y;
+            }
+        }
         render_object.report_to(view.scrolled.as_ref());
         if let Some(place) = view.header_place.borrow_mut().as_mut() {
             // A copy of the view can be mounted somewhere else.
@@ -1112,6 +1158,39 @@ impl<V: View> ScrollViewRenderObject<V> {
         if let Some((_, scrolled)) = &self.scrolled {
             scrolled.set(self.offset_y);
         }
+        self.report_offset();
+    }
+
+    /// Write the offset to the bound state, if it moved since it was last known.
+    fn report_offset(&mut self) {
+        if let Some(state) = &self.offset_state {
+            let offset = Point::new(self.offset_x, self.offset_y);
+            if (offset.x - self.reported_offset.x).abs() > 0.001
+                || (offset.y - self.reported_offset.y).abs() > 0.001
+            {
+                self.reported_offset = offset;
+                state.set(offset);
+            }
+        }
+    }
+
+    /// Move to the bound state's offset, if the application changed it.
+    fn sync_offset_from_state(&mut self) {
+        let Some(state) = &self.offset_state else {
+            return;
+        };
+        let requested = state.get();
+        if !requested.x.is_finite() || !requested.y.is_finite() {
+            return;
+        }
+        if (requested.x - self.reported_offset.x).abs() <= 0.001
+            && (requested.y - self.reported_offset.y).abs() <= 0.001
+        {
+            return;
+        }
+        let x = if self.axes.allows_x() { requested.x } else { 0.0 };
+        let y = if self.axes.allows_y() { requested.y } else { 0.0 };
+        self.jump_to(x, y);
     }
 
     fn set_offset(&mut self, x: f32, y: f32) -> bool {
@@ -1792,6 +1871,8 @@ impl<V: View + Clone + 'static> RenderObject for ScrollViewRenderObject<V> {
         self.selection_range_resolver = scroll_view.selection_range_resolver.clone();
         self.selection_target = scroll_view.current_selection_target(self.viewport_size);
         self.movable_items = scroll_view.movable_items;
+        self.offset_state = scroll_view.offset_state.clone();
+        self.sync_offset_from_state();
         self.report_to(scroll_view.scrolled.as_ref());
         self.headers_of_list = scroll_view.headers_of_list.clone();
         let mut place = scroll_view.header_place.borrow_mut();
@@ -2686,6 +2767,59 @@ mod tests {
             Phase::Target,
         ));
         assert_eq!(render_object.offset(), (0.0, 100.0));
+    }
+
+    #[test]
+    fn a_bound_offset_state_reads_wheel_scrolls_and_moves_the_content() {
+        let offset = State::new(Point::ZERO);
+        let view = ScrollView::new(Text::new("content"))
+            .vertical()
+            .wheel_sensitivity(1.0)
+            .content_size(100.0, 200.0)
+            .scroll_offset_state(offset.clone());
+        let mut render_object = ScrollViewRenderObject::<Text>::from_view(&view);
+        render_object.layout(LayoutConstraints::tight(100.0, 100.0));
+        assert_eq!(offset.get(), Point::ZERO);
+
+        // Scrolling writes the state.
+        assert!(render_object.handle_event(
+            &Event::Mouse(MouseEvent::Wheel {
+                delta_x: 0.0,
+                delta_y: -40.0,
+                x: 10.0,
+                y: 10.0,
+                phase: WheelPhase::Moved,
+                source: ScrollSource::Trackpad,
+            }),
+            Phase::Target,
+        ));
+        assert_eq!(render_object.offset(), (0.0, 40.0));
+        assert_eq!(offset.get(), Point::new(0.0, 40.0));
+
+        // Setting the state moves the content.
+        offset.set(Point::new(0.0, 70.0));
+        render_object.update(&view.clone());
+        assert_eq!(render_object.offset(), (0.0, 70.0));
+
+        // Past the end clamps, and the clamped value comes back.
+        offset.set(Point::new(0.0, 1000.0));
+        render_object.update(&view.clone());
+        assert_eq!(render_object.offset(), (0.0, 100.0));
+        assert_eq!(offset.get(), Point::new(0.0, 100.0));
+
+        // And scrolling from there keeps writing it.
+        assert!(render_object.handle_event(
+            &Event::Mouse(MouseEvent::Wheel {
+                delta_x: 0.0,
+                delta_y: 25.0,
+                x: 10.0,
+                y: 10.0,
+                phase: WheelPhase::Moved,
+                source: ScrollSource::Trackpad,
+            }),
+            Phase::Target,
+        ));
+        assert_eq!(offset.get(), Point::new(0.0, 75.0));
     }
 
     #[test]
