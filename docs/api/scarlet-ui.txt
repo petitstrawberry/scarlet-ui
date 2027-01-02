@@ -1727,6 +1727,7 @@ method scarlet_ui::ScrollView::horizontal_wheel_direction
 method scarlet_ui::ScrollView::new
 method scarlet_ui::ScrollView::refreshable
 method scarlet_ui::ScrollView::scroll_axes
+method scarlet_ui::ScrollView::scroll_offset_state
 method scarlet_ui::ScrollView::scroll_to_horizontal_range
 method scarlet_ui::ScrollView::scroll_to_index
 method scarlet_ui::ScrollView::scroll_to_index_state
