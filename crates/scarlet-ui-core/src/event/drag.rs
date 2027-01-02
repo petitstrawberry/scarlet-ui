@@ -554,6 +554,7 @@ impl EventDispatcher {
             preview: Some(DragPreview {
                 serial: self.drags.serial,
                 source: armed.source,
+                is_row,
                 item: item.clone(),
                 environment,
                 size,
