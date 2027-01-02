@@ -64,6 +64,8 @@ pub enum Part {
     Narrow,
     /// A row that scrolls sideways.
     Nested,
+    /// The only glass of a plain window, which comes and goes with the popover.
+    Glimpse,
 }
 
 const PARTS: [Part; 10] = [
@@ -112,6 +114,9 @@ impl Script {
             .collect();
         if plain {
             parts.push(Part::Plain);
+            if seed / 4 % 2 == 0 {
+                parts.push(Part::Glimpse);
+            }
         }
         let frames = (0..frames)
             .map(|_| {
@@ -499,6 +504,16 @@ impl Model {
             let opener = Leaf::new(6, 16.0, 16.0)
                 .popover(self.popover.clone(), move || content.clone().padding(6.0));
             layers.push(AnyView::new(opener.offset(180.0, 40.0)));
+        }
+        if has(Part::Glimpse) {
+            layers.push(described(&self.popover, |is_glass| {
+                let panel = Leaf::new(3, 20.0, 10.0).padding(8.0);
+                let panel = match is_glass {
+                    true => AnyView::new(panel.glass(GlassMaterial::regular()).corner_radius(9.0)),
+                    false => AnyView::new(panel),
+                };
+                panel.offset(70.5, 60.0)
+            }));
         }
         if has(Part::Select) {
             let select = self.select();

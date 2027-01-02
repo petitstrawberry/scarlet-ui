@@ -1048,7 +1048,13 @@ impl RenderingPipeline {
     fn refresh_backdrop_dependency(&mut self) {
         let (reads_backdrop, has_extensions, has_opacity) = self.scene_metadata.dependencies();
         self.scene_has_extensions = has_extensions;
-        if reads_backdrop != self.scene_reads_backdrop || has_opacity != self.scene_has_opacity {
+        // The first backdrop reader that comes, or the last one that goes, damages
+        // only its own place. But a backend with kept pictures draws without them
+        // meanwhile. Pictures are on whole pixels and cut off what reaches beyond
+        // them, so the rest of the window does not look quite the same.
+        let changes_route = reads_backdrop != self.scene_reads_backdrop
+            && self.paint_backend.uses_cpu_picture_cache();
+        if changes_route || has_opacity != self.scene_has_opacity {
             self.layer_store.clear();
             self.paint_needs_full = true;
             self.only_resized = false;
