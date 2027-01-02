@@ -2,7 +2,9 @@ use super::*;
 use crate::event::{KeyCode, KeyModifiers, Shortcut};
 use crate::state::State;
 use crate::view::{View, ViewExt};
-use crate::views::{Button, ScrollView, Text, TextField, Toggle, VStack, Window};
+use crate::views::{
+    AnyView, Button, Rectangle, ScrollView, Text, TextField, Toggle, VStack, Window,
+};
 use alloc::string::String;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -347,4 +349,98 @@ fn an_on_key_around_a_disabled_view_rests() {
                 false
             })
     });
+}
+
+/// Elements looked at to find the focus while a modifier changes and while its key
+/// goes down or up, and how often the field was told. The field is above `rows` rows.
+fn modifier_visits(rows: usize, focused: bool) -> (usize, usize, usize) {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let told = hits.clone();
+    let field = TextField::new(state(String::new()))
+        .frame(100.0, 40.0)
+        .on_modifiers_changed(move |_| {
+            told.fetch_add(1, Ordering::Relaxed);
+        });
+    let mut lines = alloc::vec![AnyView::new(field)];
+    lines.extend((0..rows).map(|_| {
+        AnyView::new(
+            Rectangle::new()
+                .fill(crate::color::Color::RED)
+                .frame(100.0, 10.0),
+        )
+    }));
+    let mut pipeline = window(VStack::new(lines).spacing(0.0));
+    if focused {
+        // The field is the only tab stop.
+        assert!(press(&mut pipeline, KeyCode::Tab, NONE));
+    }
+    for _ in 0..4 {
+        pipeline.render_for_present().unwrap();
+        if !pipeline.has_dirty() {
+            break;
+        }
+    }
+    let shift = KeyModifiers {
+        shift: true,
+        ..NONE
+    };
+    // The press before may have moved the focus: the first event after it looks at
+    // the whole tree once.
+    pipeline.handle_event(&Event::ModifiersChanged(NONE));
+    crate::element::tree::reset_tree_visits();
+    pipeline.handle_event(&Event::ModifiersChanged(shift));
+    let on_modifiers = crate::element::tree::take_tree_visits();
+    let mut on_key = 0;
+    for event in [
+        KeyEvent::Pressed {
+            keycode: KeyCode::Unknown,
+            modifiers: shift,
+        },
+        KeyEvent::Released {
+            keycode: KeyCode::Unknown,
+            modifiers: NONE,
+        },
+        KeyEvent::Pressed {
+            keycode: KeyCode::Unknown,
+            modifiers: shift,
+        },
+        KeyEvent::Released {
+            keycode: KeyCode::Unknown,
+            modifiers: NONE,
+        },
+    ] {
+        crate::element::tree::reset_tree_visits();
+        pipeline.handle_event(&Event::Keyboard(event));
+        on_key = on_key.max(crate::element::tree::take_tree_visits());
+    }
+    (on_modifiers, on_key, hits.load(Ordering::Relaxed))
+}
+
+#[test]
+fn a_modifier_change_does_not_walk_the_tree() {
+    let (small_modifiers, small_key, _) = modifier_visits(5, true);
+    let (large_modifiers, large_key, told) = modifier_visits(3000, true);
+    let (large_unfocused, _, _) = modifier_visits(3000, false);
+    eprintln!(
+        "modifier visits: small modifiers={small_modifiers} key={small_key}; \
+         large modifiers={large_modifiers} key={large_key} unfocused={large_unfocused}; told={told}"
+    );
+    assert_eq!(
+        told, 4,
+        "the focused field is told of each held shift and release"
+    );
+    assert!(
+        large_modifiers <= small_modifiers + 64,
+        "a modifier change visits a few elements however many rows there are: \
+         small={small_modifiers} large={large_modifiers}"
+    );
+    assert!(
+        large_key <= small_key + 64,
+        "a shift key press looks for the focus on its path only: \
+         small={small_key} large={large_key}"
+    );
+    assert!(
+        large_unfocused <= small_modifiers + 64,
+        "a modifier change with nothing focused visits no rows: {large_unfocused}"
+    );
 }

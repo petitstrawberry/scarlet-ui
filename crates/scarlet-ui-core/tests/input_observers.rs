@@ -921,6 +921,119 @@ fn a_disabled_view_is_told_like_on_hover() {
     );
 }
 
+#[test]
+fn a_field_disabled_by_an_update_hears_no_key() {
+    let keys = Log::new();
+    let enabled = state(true);
+    let told = keys.clone();
+    let host = &mut Host::new(live(&enabled, move |on| {
+        TextField::new(state(String::new()))
+            .enabled(on)
+            .frame(100.0, 40.0)
+            .on_modifiers_changed(named(&told, "field"))
+    }));
+    host.click(20.0, 20.0);
+    host.rest();
+    host.hold(ALT);
+    assert_eq!(keys.take(), [("field", ALT)]);
+
+    enabled.set(false);
+    host.rest();
+    assert_eq!(keys.take(), [("field", NONE)], "disabling gives the focus up");
+    host.hold(ALT);
+    host.rest();
+    assert_eq!(keys.take(), [], "a disabled field is told of no key");
+
+    enabled.set(true);
+    host.rest();
+    assert_eq!(keys.take(), [], "enabling alone does not focus it");
+    host.click(20.0, 20.0);
+    host.rest();
+    host.hold(ALT);
+    assert_eq!(keys.take(), [("field", ALT)]);
+}
+
+#[test]
+fn a_field_moved_by_a_layout_is_told_at_its_new_place() {
+    let keys = Log::new();
+    let moved = state(false);
+    let told = keys.clone();
+    let host = &mut Host::new(live(&moved, move |moved| {
+        lines(vec![
+            AnyView::new(block(100.0, if moved { 100.0 } else { 0.0 })),
+            AnyView::new(
+                TextField::new(state(String::new()))
+                    .frame(100.0, 40.0)
+                    .on_modifiers_changed(named(&told, "field")),
+            ),
+        ])
+    }));
+    host.click(20.0, 20.0);
+    host.rest();
+    host.hold(ALT);
+    assert_eq!(keys.take(), [("field", ALT)]);
+
+    moved.set(true);
+    host.rest();
+    host.hold(ALT);
+    assert_eq!(keys.take(), [], "still held, and still focused at its new place");
+    host.hold(NONE);
+    assert_eq!(keys.take(), [("field", NONE)]);
+    host.click(20.0, 120.0);
+    host.rest();
+    host.hold(ALT);
+    assert_eq!(keys.take(), [("field", ALT)]);
+}
+
+#[test]
+fn a_sheet_takes_the_keys_from_behind() {
+    let keys = Log::new();
+    let shown = state(false);
+    let behind = keys.clone();
+    let inside = keys.clone();
+    let host = &mut Host::new(
+        lines(vec![AnyView::new(
+            TextField::new(state(String::new()))
+                .frame(100.0, 40.0)
+                .on_modifiers_changed(named(&behind, "behind")),
+        )])
+        .sheet(shown.clone(), move || {
+            TextField::new(state(String::new()))
+                .frame(100.0, 40.0)
+                .on_modifiers_changed(named(&inside, "sheet"))
+        }),
+    );
+    host.click(20.0, 20.0);
+    host.rest();
+    host.hold(ALT);
+    assert_eq!(keys.take(), [("behind", ALT)]);
+
+    shown.set(true);
+    host.rest();
+    assert_eq!(keys.take(), [("behind", NONE)], "the sheet takes the focus");
+    host.hold(ALT);
+    host.rest();
+    assert_eq!(keys.take(), []);
+
+    let tab = Event::Keyboard(KeyEvent::Pressed {
+        keycode: KeyCode::Tab,
+        modifiers: NONE,
+    });
+    assert!(host.send(tab));
+    host.hold(ALT);
+    assert_eq!(keys.take(), [("sheet", ALT)]);
+    host.hold(NONE);
+    assert_eq!(keys.take(), [("sheet", NONE)]);
+
+    shown.set(false);
+    host.rest();
+    host.pipeline
+        .advance_visual_animations(std::time::Duration::from_secs(2));
+    host.rest();
+    host.hold(ALT);
+    assert_eq!(keys.take(), [("behind", ALT)], "the focus goes back behind");
+}
+
 /// The allocations of ten rounds of events and idle frames.
 fn allocations(view: impl View + Clone + 'static) -> usize {
     let host = &mut Host::new(view);

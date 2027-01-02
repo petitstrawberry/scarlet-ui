@@ -263,6 +263,7 @@ impl RenderingPipeline {
         self.visual_animations.clear(self.pipeline_id());
         self.element_tree.clear_root();
         self.scene_metadata.clear();
+        self.event_dispatcher.forget_focus_settled();
         crate::pipeline::clear_global_dirty(self.pipeline_id());
         self.paint_renderer = None;
         self.last_paint_bounds.clear();
@@ -359,6 +360,7 @@ impl RenderingPipeline {
     pub fn element_tree_mut(&mut self) -> &mut ElementTree {
         self.select_popup_input_synced = false;
         self.scene_metadata.clear();
+        self.event_dispatcher.forget_focus_settled();
         &mut self.element_tree
     }
 
@@ -3891,6 +3893,22 @@ impl RenderingPipeline {
     /// EventDispatcher to the target elements.
     pub fn handle_event(&mut self, event: &crate::event::Event) -> bool {
         let handled = self.route_event(event);
+        // Most events can move the focus, also without anything to draw again. A
+        // modifier key is an unknown key as well.
+        use crate::event::{Event, KeyCode, KeyEvent, MouseEvent};
+        let leaves_focus = match event {
+            Event::ModifiersChanged(_)
+            | Event::Mouse(MouseEvent::Moved { .. } | MouseEvent::Wheel { .. }) => true,
+            Event::Keyboard(
+                KeyEvent::Pressed { keycode, .. } | KeyEvent::Released { keycode, .. },
+            ) => *keycode == KeyCode::Unknown && !handled,
+            _ => false,
+        };
+        if leaves_focus {
+            self.event_dispatcher.note_focus_may_be_stale(true);
+        } else {
+            self.event_dispatcher.forget_focus_settled();
+        }
         let covered = self.context_menu.is_some();
         self.event_dispatcher
             .observe_event(&self.element_tree, event, covered);
@@ -3898,6 +3916,8 @@ impl RenderingPipeline {
     }
 
     fn route_event(&mut self, _event: &crate::event::Event) -> bool {
+        self.event_dispatcher
+            .note_focus_may_be_stale(self.pipeline_owner.has_dirty());
         crate::graphics::set_current_scale_milli(self.scale_milli);
         self.invalidate_text_clipboard_for_event(_event);
         if matches!(_event, crate::event::Event::Exposed) {

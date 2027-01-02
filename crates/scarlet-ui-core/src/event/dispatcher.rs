@@ -169,6 +169,13 @@ pub struct EventDispatcher {
     focus_ring: Option<ElementId>,
     ignored_choice: Option<crate::event::KeyCode>,
     marks: focus_marks::Marks,
+    /// How many elements claimed the focus at the last full look at it, and
+    /// the modal that was on top then. A key then need not look again while
+    /// nothing has changed since.
+    focus_settled: Option<(usize, Option<ElementId>)>,
+    /// Whether anything changed since that look that the pipeline has not
+    /// described again yet. The pipeline tells this before each event.
+    focus_may_be_stale: bool,
     tooltip: Option<Tooltip>,
     drags: drag::Drags,
     gestures: gestures::Gestures,
@@ -263,6 +270,8 @@ impl EventDispatcher {
             focus_ring: None,
             ignored_choice: None,
             marks: focus_marks::Marks::default(),
+            focus_settled: None,
+            focus_may_be_stale: true,
             tooltip: None,
             drags: drag::Drags::default(),
             gestures: gestures::Gestures::default(),
@@ -294,6 +303,20 @@ impl EventDispatcher {
         self.tooltip = None;
         self.drags = drag::Drags::default();
         self.gestures = gestures::Gestures::default();
+        self.forget_focus_settled();
+    }
+
+    /// Forget what the last full look at the focus found. The tree was changed
+    /// in a way the pipeline has not described again yet.
+    pub(crate) fn forget_focus_settled(&mut self) {
+        self.focus_settled = None;
+        self.focus_may_be_stale = true;
+    }
+
+    /// Whether the pipeline has unpresented changes that may have changed
+    /// what the last full look at the focus found.
+    pub(crate) fn note_focus_may_be_stale(&mut self, stale: bool) {
+        self.focus_may_be_stale = stale;
     }
 
     /// Whether this window has scrolling motion or held-button repeats to advance.
@@ -2005,8 +2028,8 @@ impl EventDispatcher {
         let keyboard_event = Event::Keyboard(*event);
         let mut handled = false;
 
-        for id in path.iter().take(path.len().saturating_sub(1)) {
-            if let Some(element) = element_tree.find_event_target(*id) {
+        for index in 0..path.len().saturating_sub(1) {
+            if let Some(element) = element_tree.element_mut_for_path(&path[..=index]) {
                 if element.handle_event(&keyboard_event, Phase::Capture) {
                     handled = true;
                     break;
@@ -2038,17 +2061,18 @@ impl EventDispatcher {
             return false;
         }
         if !handled && !leave_to_modal {
-            if let Some(target) = element_tree.find_event_target(target_id) {
+            if let Some(target) = element_tree.element_mut_for_path(&path) {
                 handled = target.handle_event(&keyboard_event, Phase::Target);
             }
         }
 
         if !handled {
-            for id in path.iter().rev().skip(1) {
+            for (index, id) in path.iter().rev().skip(1).enumerate() {
                 if Self::has_modal_shortcut(element_tree, *id, event) {
                     return false;
                 }
-                if let Some(element) = element_tree.find_event_target(*id) {
+                let origin_index = path.len().saturating_sub(2).saturating_sub(index);
+                if let Some(element) = element_tree.element_mut_for_path(&path[..=origin_index]) {
                     if element.handle_event(&keyboard_event, Phase::Bubble) {
                         handled = true;
                         break;
@@ -2304,11 +2328,11 @@ impl EventDispatcher {
         let Some(path) = path else {
             return false;
         };
-        let Some(target_id) = path.last().copied() else {
+        if path.is_empty() {
             return false;
-        };
+        }
         element_tree
-            .find_event_target(target_id)
+            .element_mut_for_path(&path)
             .is_some_and(|target| target.handle_event(event, Phase::Target))
     }
 
@@ -2716,8 +2740,13 @@ impl EventDispatcher {
     /// several are mounted together, the last declared request wins; this also
     /// lets an autofocus child take precedence over its focusable wrapper.
     pub(crate) fn reconcile_keyboard_focus(&mut self, element_tree: &mut ElementTree) {
+        if self.focus_is_settled(element_tree) {
+            self.sync_focus_ring(element_tree);
+            return;
+        }
         self.reconcile_focus_target(element_tree, usize::MAX, self.marks.total != 0);
         self.sync_focus_ring(element_tree);
+        self.snapshot_focus_settled(element_tree);
     }
 
     /// The same where it is known that at most `claims` elements want focus, and
@@ -2731,6 +2760,57 @@ impl EventDispatcher {
         self.marks.total = marks.total;
         self.reconcile_focus_target(element_tree, claims, marks.requests != 0);
         self.sync_focus_ring(element_tree);
+        self.snapshot_focus_settled(element_tree);
+    }
+
+    /// Whether a full look at the focus would find what is already focused.
+    /// That look is only skipped while nothing changed since it: the pipeline
+    /// reported no unpresented changes, the modal on top is the same, and the
+    /// focused element is still at the end of its path wanting the focus.
+    /// Anything else, such as the focused element being disabled, moved or
+    /// covered by a sheet, takes the full look again.
+    fn focus_is_settled(&self, element_tree: &ElementTree) -> bool {
+        if self.focus_may_be_stale {
+            return false;
+        }
+        let Some((claims, modal)) = self.focus_settled else {
+            return false;
+        };
+        let top = element_tree
+            .active_modal_path()
+            .and_then(|path| path.last().copied());
+        if top != modal {
+            return false;
+        }
+        match self.focused_id {
+            None => claims == 0 && self.focused_path.is_empty(),
+            Some(id) => claims == 1 && self.focused_element_on_path(element_tree, id).is_some(),
+        }
+    }
+
+    /// Remember what a full look at the focus found, for [`Self::focus_is_settled`].
+    /// Where the focus is on an ancestor that does not itself want it, or the
+    /// path to the focus was left behind, nothing is remembered.
+    fn snapshot_focus_settled(&mut self, element_tree: &ElementTree) {
+        let modal = self.modals.last().map(|(modal, _)| *modal);
+        let claims = match self.focused_id {
+            None if self.focused_path.is_empty() => Some(0),
+            Some(id) if self.focused_element_on_path(element_tree, id).is_some() => Some(1),
+            _ => None,
+        };
+        self.focus_settled = claims.map(|claims| (claims, modal));
+    }
+
+    /// The focused element, if it is still at the end of the path to it and
+    /// still wants the focus. Follows only that path.
+    fn focused_element_on_path<'a>(
+        &self,
+        element_tree: &'a ElementTree,
+        id: ElementId,
+    ) -> Option<&'a dyn Element> {
+        let (element, _) = element_tree.element_and_absolute_origin_for_path(&self.focused_path)?;
+        (element.id() == id && element.wants_keyboard_focus() && !element.is_leaving())
+            .then_some(element)
     }
 
     fn reconcile_focus_target(
@@ -2808,6 +2888,24 @@ impl EventDispatcher {
     }
 
     fn current_focus_path(&mut self, element_tree: &mut ElementTree) -> Option<Vec<ElementId>> {
+        // The path to the focused element is kept. Follow it, and look for the
+        // element only where that path no longer leads to it wanting focus.
+        if let Some(focused_id) = self.focused_id
+            && self
+                .focused_element_on_path(element_tree, focused_id)
+                .is_some()
+        {
+            return Some(self.focused_path.clone());
+        }
+        if self.focused_id.is_none() && self.focused_path.is_empty() && !self.focus_may_be_stale {
+            let modal = self.modals.last().map(|(modal, _)| *modal);
+            let top = element_tree
+                .active_modal_path()
+                .and_then(|path| path.last().copied());
+            if top == modal && self.focus_settled == Some((0, modal)) {
+                return None;
+            }
+        }
         self.focused_id
             .and_then(|focused_id| {
                 element_tree
