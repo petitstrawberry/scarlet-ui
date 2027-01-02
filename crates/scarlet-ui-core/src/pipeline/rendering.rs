@@ -4764,6 +4764,223 @@ mod tests {
     }
 
     #[test]
+    fn select_popup_partial_repaint_matches_fresh_repaint() {
+        fn find_select(element: &dyn Element, parent: Point) -> Option<(ElementId, Point)> {
+            let origin = Point::new(
+                parent.x + element.position().x,
+                parent.y + element.position().y,
+            );
+            if element
+                .render_object()
+                .is_some_and(|ro| ro.as_any().is::<crate::views::SelectRenderObject>())
+            {
+                return Some((element.id(), origin));
+            }
+            element
+                .children()
+                .iter()
+                .find_map(|child| find_select(child.as_ref(), origin))
+        }
+
+        fn diff_bounds(a: &[u32], b: &[u32]) -> (usize, Option<(usize, usize, usize, usize)>) {
+            let mut count = 0usize;
+            let mut bounds: Option<(usize, usize, usize, usize)> = None;
+            for (i, (x, y)) in a.iter().zip(b).enumerate() {
+                if x != y {
+                    count += 1;
+                    let px = i % 400;
+                    let py = i / 400;
+                    let entry = bounds.get_or_insert((px, py, px, py));
+                    entry.0 = entry.0.min(px);
+                    entry.1 = entry.1.min(py);
+                    entry.2 = entry.2.max(px);
+                    entry.3 = entry.3.max(py);
+                }
+            }
+            (count, bounds)
+        }
+
+        struct CommandBackend {
+            renderer: CpuPaintRenderer,
+            retained: bool,
+        }
+        impl PaintBackend for CommandBackend {
+            fn supports_retained_display_lists(&self) -> bool {
+                self.retained
+            }
+            fn resize(&mut self, size: Size, scale: u32) {
+                self.renderer.resize(size, scale);
+            }
+            fn render<'a>(
+                &'a mut self,
+                context: &PaintContext<'_>,
+                background: crate::Color,
+                damage: Option<&[Rect]>,
+                _: Option<&[DamageRect]>,
+            ) -> crate::Result<BackendFrame<'a>> {
+                self.renderer.set_background_color(background);
+                self.renderer.execute_with_damage(context, damage);
+                Ok(BackendFrame::Cpu {
+                    buffer: self.renderer.buffer(),
+                })
+            }
+        }
+        for zero_width in [false, true] {
+            for mode in 0..3 {
+                let selected = State::new(1);
+                let labels = alloc::vec![
+                    String::from("A considerably longer option label here"),
+                    String::from("Regular"),
+                    String::from("Comfortable"),
+                ];
+                let select = Select::new(labels, selected.clone())
+                    .style(crate::views::SelectStyle::Menu)
+                    .width(260.0);
+                let expanded = select.expanded().clone();
+                let mut pipeline = RenderingPipeline::new();
+                if mode >= 1 {
+                    pipeline.set_paint_backend(Box::new(CommandBackend {
+                        renderer: CpuPaintRenderer::new(
+                            Size::new(400.0, 240.0),
+                            1000,
+                            crate::Color::WHITE,
+                        ),
+                        retained: mode == 2,
+                    }));
+                }
+                pipeline.set_root(
+                    Window::new(
+                        "Select overflow probe",
+                        crate::views::HStack::new((
+                            crate::views::AnyView::new(if zero_width {
+                                crate::views::AnyView::new(
+                                    crate::views::VStack::new((select.clone().clip(),))
+                                        .frame_width(0.0),
+                                )
+                            } else {
+                                crate::views::AnyView::new(select.clone().clip().frame(260.0, 36.0))
+                            }),
+                            Rectangle::new()
+                                .fill(crate::Color::rgb(200, 30, 30))
+                                .frame(120.0, 100.0),
+                        ))
+                        .alignment(crate::Alignment::TopLeading),
+                    )
+                    .decorated(false)
+                    .size(Size::new(400.0, 240.0))
+                    .create_element(),
+                );
+                pipeline.layout_initial();
+                let _ = pipeline.render().unwrap().as_slice().to_vec();
+                let (id, origin) =
+                    find_select(pipeline.element_tree.root().unwrap(), Point::ZERO).unwrap();
+                let click = |pressed: bool, x: f32, y: f32| {
+                    Event::Mouse(if pressed {
+                        MouseEvent::ButtonPressed {
+                            button: MouseButton::Left,
+                            x,
+                            y,
+                            click_count: 1,
+                        }
+                    } else {
+                        MouseEvent::ButtonReleased {
+                            button: MouseButton::Left,
+                            x,
+                            y,
+                            click_count: 1,
+                        }
+                    })
+                };
+                if zero_width {
+                    expanded.set(true);
+                } else {
+                    pipeline.handle_event(&click(true, origin.x + 30.0, origin.y + 18.0));
+                    pipeline.handle_event(&click(false, origin.x + 30.0, origin.y + 18.0));
+                }
+                assert!(expanded.get(), "zero_width={zero_width}");
+                // Let the opening reveal finish, so frames are compared settled.
+                pipeline.advance_visual_animations(core::time::Duration::from_secs(1));
+                let mut last = pipeline
+                    .render()
+                    .map(|b| b.as_slice().to_vec())
+                    .unwrap_or_default();
+                if last.is_empty() {
+                    pipeline.request_redraw();
+                    last = pipeline
+                        .render()
+                        .map(|b| b.as_slice().to_vec())
+                        .unwrap_or_default();
+                }
+                assert_eq!(last.len(), 400 * 240, "zero_width={zero_width}");
+                let popup = {
+                    let element = pipeline.element_tree().find_element(id).unwrap();
+                    let object = element.render_object().unwrap();
+                    let select = object
+                        .as_any()
+                        .downcast_ref::<crate::views::SelectRenderObject>()
+                        .unwrap();
+                    let rect = select.popup_rect();
+                    Rect::new(
+                        Point::new(origin.x + rect.origin.x, origin.y + rect.origin.y),
+                        rect.size,
+                    )
+                };
+                let row_x = popup.origin.x + popup.size.width * 0.5;
+                let mut points = alloc::vec![
+                    (origin.x + 30.0, origin.y + 14.0),
+                    (row_x, popup.origin.y - 10.0),
+                ];
+                for row in 0..3 {
+                    points.push((row_x, popup.origin.y + 16.0 + row as f32 * 24.0));
+                }
+                for (x, y) in points {
+                    pipeline.handle_event(&Event::Mouse(MouseEvent::Moved { x, y }));
+                    pipeline.advance_visual_animations(core::time::Duration::from_secs(1));
+                    let partial = pipeline
+                        .render()
+                        .map(|b| b.as_slice().to_vec())
+                        .unwrap_or_else(|| last.clone());
+                    last = partial.clone();
+                    pipeline.request_redraw();
+                    let full = pipeline
+                        .render()
+                        .map(|b| b.as_slice().to_vec())
+                        .unwrap_or_else(|| partial.clone());
+                    let (count, bounds) = diff_bounds(&partial, &full);
+                    assert_eq!(
+                        count, 0,
+                        "zero_width={zero_width} mode={mode} point=({x},{y}) bounds={bounds:?}"
+                    );
+                    // Closing must remove exactly the pixels a fresh frame would.
+                    expanded.set(false);
+                    assert!(!expanded.get(), "zero_width={zero_width} point=({x},{y})");
+                    pipeline.advance_visual_animations(core::time::Duration::from_secs(1));
+                    let closed_partial = pipeline
+                        .render()
+                        .map(|b| b.as_slice().to_vec())
+                        .unwrap_or_else(|| partial.clone());
+                    last = closed_partial.clone();
+                    pipeline.request_redraw();
+                    let closed_full = pipeline
+                        .render()
+                        .map(|b| b.as_slice().to_vec())
+                        .unwrap_or_else(|| closed_partial.clone());
+                    let (count, bounds) = diff_bounds(&closed_partial, &closed_full);
+                    assert_eq!(
+                        count, 0,
+                        "close zero_width={zero_width} mode={mode} point=({x},{y}) bounds={bounds:?}"
+                    );
+                    expanded.set(true);
+                    pipeline.advance_visual_animations(core::time::Duration::from_secs(1));
+                    if let Some(b) = pipeline.render() {
+                        last = b.as_slice().to_vec();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn direct_touch_selects_navigation_sidebar_without_mouse_hover() {
         let callback_count = Rc::new(Cell::new(0));
         let count = callback_count.clone();
