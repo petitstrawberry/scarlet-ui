@@ -12,6 +12,9 @@ use scarlet_ui_core::backend::{BackendFrame, CpuPaintBackend, PaintBackend};
 use scarlet_ui_renderer_sgfx::SgfxPaintEncoder;
 use sgfx_core::ir::{TextureFormat, TextureId};
 use sgfx_backend_wgpu::{Context, Device, Resources};
+use scarlet_ui_core::element::{ComponentElement, Element};
+use scarlet_ui_core::state::Listenable;
+use std::any::Any;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -323,6 +326,104 @@ fn clip_shapes_leave_no_pixels_and_look_as_on_the_cpu() {
                 if let Err(wrong) = result {
                     wrongs.push(format!("{what} {scale} {analytic} frame {frame}: {wrong}"));
                 }
+            }
+        }
+    }
+    assert!(wrongs.is_empty(), "{wrongs:#?}");
+}
+
+/// A rounded clip that is turned and sits at a fractional place, repainted
+/// after sub-pixel moves, a turn and a color change.
+#[derive(Clone)]
+struct TurnedClip {
+    offset: State<f32>,
+    turn: State<f32>,
+    color: State<Color>,
+}
+
+impl View for TurnedClip {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(ComponentElement::new_with_builder(self.clone(), |view| {
+            Box::new(
+                Rectangle::new()
+                    .fill(view.color.get())
+                    .frame(120.0, 80.0)
+                    .clip_shape(RoundedRectangle::new(18.0))
+                    .rotation_effect(view.turn.get())
+                    .offset(view.offset.get(), 7.7),
+            )
+        }))
+    }
+
+    fn listenables(&self) -> Vec<&dyn Listenable> {
+        vec![&self.offset, &self.turn, &self.color]
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// A frame that paints only what changed of a turned fractional clip has the
+/// pixels of a whole one.
+#[test]
+fn turned_fractional_clips_match_when_repainted_partly() {
+    let Some(context) = context() else {
+        return;
+    };
+    let mut wrongs = Vec::new();
+    for scale in [1000, 1500, 2000] {
+        let make = |keeps: bool| {
+            let target = Rc::new(RefCell::new(Target::new(&context, scale)));
+            let backend = Backend {
+                target: target.clone(),
+                keeps,
+            };
+            let view = TurnedClip {
+                offset: State::new(10.3),
+                turn: State::new(20.0),
+                color: State::new(Color::RED),
+            };
+            let states = view.clone();
+            (
+                Host::with(AnyView::new(view), scale, Box::new(backend)),
+                target,
+                states,
+            )
+        };
+        let (mut partial, shown, by_partial) = make(true);
+        let (mut whole, expected, by_whole) = make(false);
+        let steps: Vec<&dyn Fn(&TurnedClip)> = vec![
+            &|_| {},
+            &|view: &TurnedClip| view.offset.set(10.7),
+            &|view: &TurnedClip| view.turn.set(23.0),
+            &|view: &TurnedClip| view.color.set(Color::BLUE),
+            &|view: &TurnedClip| view.offset.set(13.9),
+            &|view: &TurnedClip| view.turn.set(20.0),
+        ];
+        for (frame, step) in steps.iter().enumerate() {
+            step(&by_partial);
+            step(&by_whole);
+            partial.pipeline.render_for_present().unwrap();
+            whole.pipeline.request_redraw();
+            whole.pipeline.render_for_present().unwrap();
+            let (shown, expected) = (shown.borrow_mut().pixels(), expected.borrow_mut().pixels());
+            let width = (SIZE.width as u32 * scale).div_ceil(1000) as usize;
+            let (mut count, mut worst, mut first) = (0, 0u8, None);
+            for (at, (a, b)) in shown.iter().zip(&expected).enumerate() {
+                let diff = a.abs_diff(*b);
+                if diff > TOLERANCE {
+                    count += 1;
+                    worst = worst.max(diff);
+                    if first.is_none() {
+                        first = Some((at / 4 % width, at / 4 / width));
+                    }
+                }
+            }
+            if count > 0 {
+                wrongs.push(format!(
+                    "scale {scale} frame {frame}: {count} values, first at {first:?}, worst {worst}"
+                ));
             }
         }
     }

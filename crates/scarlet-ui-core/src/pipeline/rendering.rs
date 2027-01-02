@@ -5195,6 +5195,256 @@ mod tests {
         fresh.teardown();
     }
 
+    #[test]
+    fn turned_fractional_clip_repaint_matches_a_fresh_frame() {
+        use crate::color::Color;
+        fn check<V: View + Clone + 'static>(
+            label: &str,
+            make: impl Fn(Color) -> V + Clone + 'static,
+        ) {
+            let make_pipeline = |color: State<Color>| {
+                let root = crate::views::rebuilt::Rebuilt::new(color, make.clone());
+                let mut pipeline = RenderingPipeline::new();
+                pipeline.set_root(
+                    Window::new("probe", root)
+                        .decorated(false)
+                        .background_color(Color::WHITE)
+                        .size(Size::new(200.0, 200.0))
+                        .create_element(),
+                );
+                pipeline.layout_initial();
+                pipeline
+            };
+            let pixels = |pipeline: &mut RenderingPipeline| {
+                match pipeline.render_for_present().unwrap() {
+                    PresentedFrame::Cpu { buffer, .. } => {
+                        (buffer.logical_width() as usize, buffer.data().to_vec())
+                    }
+                    _ => panic!("expected a rendered CPU frame"),
+                }
+            };
+            let color = State::new(Color::RED);
+            let mut updated = make_pipeline(color.clone());
+            let _ = pixels(&mut updated);
+            color.set(Color::BLUE);
+            let (width, after) = pixels(&mut updated);
+            let mut fresh = make_pipeline(State::new(Color::BLUE));
+            let (_, full) = pixels(&mut fresh);
+            if after == full {
+                eprintln!("{label}: match");
+            } else {
+                let mut diffs = Vec::new();
+                for (i, (a, b)) in after.iter().zip(full.iter()).enumerate() {
+                    if a != b {
+                        let p = i / 4;
+                        diffs.push((p % width, p / width, i % 4, *a, *b));
+                    }
+                }
+                panic!(
+                    "{label}: MISMATCH {} bytes, first: {:?}",
+                    diffs.len(),
+                    &diffs[..diffs.len().min(12)]
+                );
+            }
+            updated.teardown();
+            fresh.teardown();
+        }
+
+        fn check_move<V: View + Clone + 'static>(
+            label: &str,
+            scale: u32,
+            make: impl Fn(f32) -> V + Clone + 'static,
+            from: f32,
+            to: f32,
+        ) {
+            let make_pipeline = |value: State<f32>| {
+                let root = crate::views::rebuilt::Rebuilt::new(value, make.clone());
+                let mut pipeline = RenderingPipeline::new();
+                pipeline.set_root(
+                    Window::new("probe", root)
+                        .decorated(false)
+                        .background_color(Color::WHITE)
+                        .size(Size::new(200.0, 200.0))
+                        .create_element(),
+                );
+                pipeline.set_scale_milli(scale);
+                pipeline.layout_initial();
+                pipeline
+            };
+            let pixels = |pipeline: &mut RenderingPipeline| {
+                match pipeline.render_for_present().unwrap() {
+                    PresentedFrame::Cpu { buffer, .. } => {
+                        (buffer.logical_width() as usize, buffer.data().to_vec())
+                    }
+                    _ => panic!("expected a rendered CPU frame"),
+                }
+            };
+            let value = State::new(from);
+            let mut updated = make_pipeline(value.clone());
+            let _ = pixels(&mut updated);
+            value.set(to);
+            let (width, after) = pixels(&mut updated);
+            let mut fresh = make_pipeline(State::new(to));
+            let (_, full) = pixels(&mut fresh);
+            if after == full {
+                eprintln!("{label}: match");
+            } else {
+                let mut diffs = Vec::new();
+                for (i, (a, b)) in after.iter().zip(full.iter()).enumerate() {
+                    if a != b {
+                        let p = i / 4;
+                        diffs.push((p % width, p / width, i % 4, *a, *b));
+                    }
+                }
+                panic!(
+                    "{label}: MISMATCH {} bytes, first: {:?}",
+                    diffs.len(),
+                    &diffs[..diffs.len().min(12)]
+                );
+            }
+            updated.teardown();
+            fresh.teardown();
+        }
+
+        use crate::shape::{Circle, RoundedRectangle};
+        use crate::view::ViewExt;
+        // Rotated rounded clip, fractional offset.
+        check("rotated-rounded-fractional", |c: Color| {
+            crate::views::Rectangle::new()
+                .fill(c)
+                .frame(100.0, 60.0)
+                .clip_shape(RoundedRectangle::new(18.0))
+                .rotation_effect(20.0)
+                .offset(10.3, 7.7)
+        });
+        // Fractional clip only.
+        check("fractional-rounded", |c: Color| {
+            crate::views::Rectangle::new()
+                .fill(c)
+                .frame(100.0, 60.0)
+                .clip_shape(RoundedRectangle::new(18.0))
+                .offset(10.3, 7.7)
+        });
+        // Integer clip only.
+        check("integer-rounded", |c: Color| {
+            crate::views::Rectangle::new()
+                .fill(c)
+                .frame(100.0, 60.0)
+                .clip_shape(RoundedRectangle::new(18.0))
+                .offset(10.0, 8.0)
+        });
+        // Rotated integer.
+        check("rotated-rounded-integer", |c: Color| {
+            crate::views::Rectangle::new()
+                .fill(c)
+                .frame(100.0, 60.0)
+                .clip_shape(RoundedRectangle::new(18.0))
+                .rotation_effect(20.0)
+                .offset(10.0, 8.0)
+        });
+        // Clip inside a rotated container, content bigger than the clip.
+        check("rotated-container-clip", |c: Color| {
+            crate::views::Rectangle::new()
+                .fill(c)
+                .frame(120.0, 80.0)
+                .clip_shape(Circle)
+                .frame(80.0, 50.0)
+                .rotation_effect(-15.0)
+                .offset(3.7, 9.2)
+        });
+        // Rotated smaller angles.
+        for degrees in [5.0f32, 45.0, 90.0] {
+            check("rotated-angle", move |c: Color| {
+                crate::views::Rectangle::new()
+                    .fill(c)
+                    .frame(100.0, 60.0)
+                    .clip_shape(RoundedRectangle::new(18.0))
+                    .rotation_effect(degrees)
+                    .offset(10.3, 7.7)
+            });
+        }
+        // With a repaint boundary inside the rotation.
+        check("rotated-repaint-boundary", |c: Color| {
+            crate::views::Rectangle::new()
+                .fill(c)
+                .frame(100.0, 60.0)
+                .clip_shape(RoundedRectangle::new(18.0))
+                .repaint_boundary()
+                .rotation_effect(20.0)
+                .offset(10.3, 7.7)
+        });
+        // Alpha content (blending at the clip edge).
+        check("rotated-rounded-alpha", |c: Color| {
+            let c = Color::rgba(c.r, c.g, c.b, 128);
+            crate::views::Rectangle::new()
+                .fill(c)
+                .frame(100.0, 60.0)
+                .clip_shape(RoundedRectangle::new(18.0))
+                .rotation_effect(20.0)
+                .offset(10.3, 7.7)
+        });
+        // Movement at a fractional scale.
+        for scale in [1250u32, 1500, 2000] {
+            check_move(
+                "move-subpixel-rotated",
+                scale,
+                |x: f32| {
+                    crate::views::Rectangle::new()
+                        .fill(Color::RED)
+                        .frame(100.0, 60.0)
+                        .clip_shape(RoundedRectangle::new(18.0))
+                        .rotation_effect(20.0)
+                        .offset(x, 7.7)
+                },
+                10.3,
+                10.7,
+            );
+            check_move(
+                "move-3px-rotated",
+                scale,
+                |x: f32| {
+                    crate::views::Rectangle::new()
+                        .fill(Color::RED)
+                        .frame(100.0, 60.0)
+                        .clip_shape(RoundedRectangle::new(18.0))
+                        .rotation_effect(20.0)
+                        .offset(x, 7.7)
+                },
+                10.3,
+                13.3,
+            );
+            check_move(
+                "rotate-rotated",
+                scale,
+                |x: f32| {
+                    crate::views::Rectangle::new()
+                        .fill(Color::RED)
+                        .frame(100.0, 60.0)
+                        .clip_shape(RoundedRectangle::new(18.0))
+                        .rotation_effect(x)
+                        .offset(10.3, 7.7)
+                },
+                20.0,
+                23.0,
+            );
+            check_move(
+                "move-subpixel-boundary",
+                scale,
+                |x: f32| {
+                    crate::views::Rectangle::new()
+                        .fill(Color::RED)
+                        .frame(100.0, 60.0)
+                        .clip_shape(RoundedRectangle::new(18.0))
+                        .repaint_boundary()
+                        .rotation_effect(20.0)
+                        .offset(x, 7.7)
+                },
+                10.3,
+                10.7,
+            );
+        }
+    }
+
     fn build_paint_only_patch(view: &PaintOnlyComponentHarness) -> Box<dyn View> {
         Box::new(PaintOnlyPatch {
             color: view.color.get(),
