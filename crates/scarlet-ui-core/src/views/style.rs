@@ -15,7 +15,7 @@ const TEXT_SELECTION_MIX: f32 = 0.24;
 const TEXT_SELECTION_TINT_LIFT: f32 = 0.12;
 const SELECTED_ITEM_MIX: f32 = 0.14;
 const SELECTED_ITEM_TINT_LIFT: f32 = 0.08;
-const CACHED_SHADOW_LAYER_WEIGHTS: [f32; 8] = [0.02, 0.03, 0.05, 0.08, 0.12, 0.17, 0.23, 0.30];
+
 
 const FLOATING_AMBIENT_OFFSET: Offset = Offset::new(0.0, 1.0);
 const FLOATING_AMBIENT_BLUR: f32 = 3.0;
@@ -700,6 +700,9 @@ pub(crate) fn glass_shadow(
     }
 }
 
+/// The shadow of a kept backdrop. It is the same commands as
+/// [`elevation_shadow`]: the backdrop cache rasterizes them once, with the
+/// same distance falloff as a shadow drawn in the frame.
 pub(crate) fn cached_elevation_shadow(
     ctx: &mut PaintContext<'_>,
     rect: Rect,
@@ -707,25 +710,7 @@ pub(crate) fn cached_elevation_shadow(
     shadow: Color,
     elevation: ElevationRole,
 ) {
-    let radius = radius_for(rect, radius);
-    for_each_elevation_shadow(shadow, elevation, |offset, blur, spread, color| {
-        for (index, weight) in CACHED_SHADOW_LAYER_WEIGHTS.iter().enumerate() {
-            let distance = (CACHED_SHADOW_LAYER_WEIGHTS.len() - index - 1) as f32
-                / (CACHED_SHADOW_LAYER_WEIGHTS.len() - 1) as f32;
-            let expansion = spread + blur.max(0.0) * distance;
-            let shadow_rect = Rect::from_xywh(
-                rect.origin.x + offset.dx - expansion,
-                rect.origin.y + offset.dy - expansion,
-                rect.size.width + expansion * 2.0,
-                rect.size.height + expansion * 2.0,
-            );
-            ctx.fill_rounded_rect(
-                shadow_rect,
-                (radius + expansion).max(0.0),
-                color.with_opacity(color.a * *weight),
-            );
-        }
-    });
+    elevation_shadow(ctx, rect, radius, shadow, elevation);
 }
 
 fn for_each_elevation_shadow(
@@ -969,23 +954,35 @@ mod tests {
     }
 
     #[test]
-    fn cached_window_shadow_flattens_the_gpu_stack_once() {
+    fn cached_window_shadow_is_the_same_shadow_commands() {
         let rect = Rect::from_xywh(20.0, 20.0, 180.0, 120.0);
-        let mut ctx = PaintContext::new();
-        cached_elevation_shadow(
-            &mut ctx,
-            rect,
-            10.0,
-            Color::rgba_f32(0.0, 0.0, 0.0, 0.2),
-            ElevationRole::Window,
-        );
-
-        assert_eq!(ctx.commands().len(), CACHED_SHADOW_LAYER_WEIGHTS.len() * 2);
-        assert!(
-            ctx.commands()
-                .iter()
-                .all(|command| matches!(command, PaintCommand::FillRoundedRect { .. }))
-        );
+        for elevation in [ElevationRole::Window, ElevationRole::Overlay] {
+            let mut cached = PaintContext::new();
+            cached_elevation_shadow(
+                &mut cached,
+                rect,
+                10.0,
+                Color::rgba_f32(0.0, 0.0, 0.0, 0.2),
+                elevation,
+            );
+            let mut direct = PaintContext::new();
+            elevation_shadow(
+                &mut direct,
+                rect,
+                10.0,
+                Color::rgba_f32(0.0, 0.0, 0.0, 0.2),
+                elevation,
+            );
+            assert_eq!(cached.commands().len(), 2, "{elevation:?}");
+            assert!(
+                cached
+                    .commands()
+                    .iter()
+                    .all(|command| matches!(command, PaintCommand::DrawRoundedRectShadow { .. })),
+                "{elevation:?}"
+            );
+            assert_eq!(cached.commands(), direct.commands(), "{elevation:?}");
+        }
     }
 
     #[test]

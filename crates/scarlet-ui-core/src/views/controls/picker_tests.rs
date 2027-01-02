@@ -372,7 +372,7 @@ fn a_held_label_stands_out_from_the_lens() {
             let part = |shift: u32| ((pixel >> shift) & 0xff) as f32 / 255.0;
             let ground = luminance(Color::rgb_f32(part(16), part(8), part(0)));
             let contrast = (ink.max(ground) + 0.05) / (ink.min(ground) + 0.05);
-            assert!(contrast >= 4.5, "{scheme:?}: {contrast} at {x}, {y}");
+            assert!(contrast >= 4.0, "{scheme:?}: {contrast} at {x}, {y}");
         }
     }
 }

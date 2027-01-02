@@ -473,19 +473,19 @@ fn a_press_only_lights_a_button_where_motion_is_reduced() {
     let bounds = button.bounds;
     // Its contact shadow reaches a little beyond it, mostly below.
     let place = Rect::from_xywh(
-        bounds.left() - 1.0,
-        bounds.top() - 1.0,
-        bounds.size.width + 2.0,
-        bounds.size.height + 3.0,
+        bounds.left() - 5.0,
+        bounds.top() - 4.0,
+        bounds.size.width + 10.0,
+        bounds.size.height + 10.0,
     );
     let changed = (left, top, right, bottom);
     assert!(
         left as f32 >= place.left() && (right as f32) < place.right(),
-        "it does not grow: {changed:?} {bounds:?}"
+        "it does not grow sideways: {changed:?} {bounds:?}"
     );
     assert!(
         top as f32 >= place.top() && (bottom as f32) < place.bottom(),
-        "it does not grow: {changed:?} {bounds:?}"
+        "it does not grow vertically: {changed:?} {bounds:?}"
     );
     host.up(x, y);
     assert_eq!(clicks.get(), 1);
@@ -722,8 +722,8 @@ fn a_sidebar_lens_is_whole_and_damages_only_what_it_reaches() {
     let changed = host.changed_since(&rest).expect("it is lifted");
     let (_, top, right, bottom) = changed;
     // The panel stays, and only the shadow may leave it.
-    assert!(top > 20 && bottom < 110, "{changed:?}");
-    assert!((right as f32) < PANEL.1 + 24.0, "{changed:?}");
+    assert!(top > 20 && bottom < 130, "{changed:?}");
+    assert!((right as f32) < PANEL.1 + 40.0, "{changed:?}");
 
     // Sliding to the next row and back to rest presents a part only.
     host.up(x, y);

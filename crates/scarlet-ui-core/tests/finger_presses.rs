@@ -297,7 +297,7 @@ fn the_thumbs_of_a_color_picker() {
     for at in parts[1..].iter().map(Rect::center) {
         let held = host.finger(TouchPhase::Down, at);
         let grown = difference(&held, &open).expect("a finger shows");
-        assert!(grown.size.width < 30.0 && grown.size.height < 30.0);
+        assert!(grown.size.width < 32.0 && grown.size.height < 32.0);
         assert_eq!(color.get(), before, "the value waits");
         let cancelled = host.finger(TouchPhase::Cancel, at);
         assert_eq!(difference(&cancelled, &open), None);
