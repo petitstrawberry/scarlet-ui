@@ -2195,7 +2195,38 @@ struct CpuShadowRaster {
 }
 const MAX_SHADOW_CACHE_PIXELS: usize = 8_000_000;
 const MAX_SHADOW_CACHE_ENTRIES: usize = 16;
-const CPU_SHADOW_WEIGHTS: [f32; 8] = [0.02, 0.03, 0.05, 0.08, 0.12, 0.17, 0.23, 0.30];
+/// Cumulative opacity of a shadow from its outer edge in, in eighths of the
+/// blur. Sampled by distance, so the falloff is one smooth blend instead of
+/// eight truncated ones.
+const CPU_SHADOW_PROFILE: [f32; 9] = [0.0, 0.02, 0.05, 0.10, 0.18, 0.30, 0.47, 0.70, 1.0];
+
+fn shadow_profile_at(ratio: f32) -> f32 {
+    let scaled = (ratio * 8.0).clamp(0.0, 8.0);
+    let base = scaled.floor() as usize;
+    let frac = scaled - base as f32;
+    let lo = CPU_SHADOW_PROFILE[base.min(8)];
+    let hi = CPU_SHADOW_PROFILE[(base + 1).min(8)];
+    lo + (hi - lo) * frac
+}
+
+/// The fraction of a shadow's opacity at a signed distance `distance`
+/// outside its rect (negative inside), for a blur of `blur`.
+fn shadow_alpha_fraction(distance: f32, blur: f32) -> f32 {
+    if blur <= 0.0 {
+        return if distance <= 0.0 { 1.0 } else { 0.0 };
+    }
+    1.0 - shadow_profile_at((distance / blur).clamp(0.0, 1.0))
+}
+
+/// Signed distance from `point` to a rounded rect: negative inside.
+fn rounded_rect_distance(point: Point, rect: Rect, radius: f32) -> f32 {
+    let center = rect.center();
+    let qx = (point.x - center.x).abs() - (rect.size.width / 2.0 - radius);
+    let qy = (point.y - center.y).abs() - (rect.size.height / 2.0 - radius);
+    let ax = qx.max(0.0);
+    let ay = qy.max(0.0);
+    (ax * ax + ay * ay).sqrt() + qx.max(qy).min(0.0) - radius
+}
 
 pub(crate) struct RasterScratch {
     scaled_points: Vec<Point>,
@@ -3166,24 +3197,28 @@ impl CpuPaintRenderer {
         if matches!(clips, EffectiveClipRects::Empty) {
             return;
         }
+        // One kept picture stands for all colors that round to the same.
+        let [r, g, b, a] = [color.r, color.g, color.b, color.a]
+            .map(|channel| libm::roundf(channel.clamp(0.0, 1.0) * 255.0) as u8);
+        let color = Color::rgba(r, g, b, a);
         if pixels > MAX_SHADOW_CACHE_PIXELS as u64 {
             // Keep pathological huge shadows bounded in memory; ordinary UI
-            // shadows use the cached path below.
-            for (index, weight) in CPU_SHADOW_WEIGHTS.iter().enumerate() {
-                let expansion = spread + blur * (7 - index) as f32 / 7.0;
+            // shadows use the cached mask below. Both compute the same
+            // per-pixel falloff in the same coordinates, so they agree.
+            if blur <= 0.0 {
+                let expansion = spread;
                 let shape = Rect::from_xywh(
                     rect.left() - expansion,
                     rect.top() - expansion,
                     rect.size.width + 2.0 * expansion,
                     rect.size.height + 2.0 * expansion,
                 );
-                let tint = color.with_opacity(color.a * *weight);
                 match clips {
                     EffectiveClipRects::Unclipped => self.paint_rounded_rect(
                         shape,
                         (radius + expansion).max(0.0),
                         None,
-                        tint,
+                        color,
                         None,
                     ),
                     EffectiveClipRects::Rects => {
@@ -3206,21 +3241,86 @@ impl CpuPaintRenderer {
                                 shape,
                                 (radius + expansion).max(0.0),
                                 None,
-                                tint,
+                                color,
                                 Some(clip),
                             );
                         }
                     }
                     EffectiveClipRects::Empty => {}
                 }
+                return;
+            }
+            let grown = Rect::from_xywh(
+                rect.left() - spread,
+                rect.top() - spread,
+                rect.size.width + 2.0 * spread,
+                rect.size.height + 2.0 * spread,
+            );
+            let grown_radius = (radius + spread).max(0.0);
+            let mut regions: Vec<(i32, i32, i32, i32, Option<Rect>)> = alloc::vec::Vec::new();
+            match clips {
+                EffectiveClipRects::Unclipped => {
+                    regions.push((x, y, x + width as i32, y + height as i32, None));
+                }
+                EffectiveClipRects::Rects => {
+                    for i in 0..self.scratch.clip_rects.len() {
+                        let logical = self.scratch.clip_rects[i];
+                        let bounds = self.scale_rect(logical);
+                        regions.push((
+                            libm::floorf(bounds.left()) as i32,
+                            libm::floorf(bounds.top()) as i32,
+                            libm::ceilf(bounds.right()) as i32,
+                            libm::ceilf(bounds.bottom()) as i32,
+                            Some(logical),
+                        ));
+                    }
+                }
+                EffectiveClipRects::Empty => {}
+            }
+            let target = match self.layer_stack.last_mut() {
+                Some(layer) => &mut layer.buffer,
+                None => &mut self.buffer,
+            };
+            let (buffer_width, buffer_height) = (target.width() as i32, target.height() as i32);
+            for (left, top, right, bottom, logical) in regions {
+                let left = left.max(real_scissor.0).max(0);
+                let top = top.max(real_scissor.1).max(0);
+                let right = right.min(real_scissor.2).min(buffer_width).max(left);
+                let bottom = bottom.min(real_scissor.3).min(buffer_height).max(top);
+                for py in top..bottom {
+                    for px in left..right {
+                        let center = Point::new(px as f32 + 0.5, py as f32 + 0.5);
+                        // Half-open at pixel centers, so neighbouring
+                        // partition clips never blend the same pixel twice.
+                        if let Some(logical) = logical
+                            && !logical.contains(Point::new(center.x / scale, center.y / scale))
+                        {
+                            continue;
+                        }
+                        let distance = rounded_rect_distance(center, grown, grown_radius);
+                        let alpha =
+                            libm::roundf(a as f32 * shadow_alpha_fraction(distance, blur));
+                        if alpha <= 0.0 {
+                            continue;
+                        }
+                        let src = u32::from_le_bytes([
+                            b,
+                            g,
+                            r,
+                            alpha.clamp(0.0, 255.0) as u8,
+                        ]);
+                        let dst = target.get_pixel(px as u32, py as u32).unwrap_or(0);
+                        target.set_pixel(
+                            px as u32,
+                            py as u32,
+                            Buffer::blend_pixels(dst, src, 1.0),
+                        );
+                    }
+                }
             }
             return;
         }
         let pixels = pixels as usize;
-        // One kept picture stands for all colors that round to the same.
-        let [r, g, b, a] = [color.r, color.g, color.b, color.a]
-            .map(|channel| libm::roundf(channel.clamp(0.0, 1.0) * 255.0) as u8);
-        let color = Color::rgba(r, g, b, a);
         let local = Rect::from_xywh(
             rect.left() - x as f32,
             rect.top() - y as f32,
@@ -3254,8 +3354,8 @@ impl CpuPaintRenderer {
                 self.shadow_cache.remove(0);
             }
             let mut buffer = Buffer::from_dimensions(width, height);
-            for (index, weight) in CPU_SHADOW_WEIGHTS.iter().enumerate() {
-                let expansion = spread + blur * (7 - index) as f32 / 7.0;
+            if blur <= 0.0 {
+                let expansion = spread;
                 let shape = Rect::from_xywh(
                     local.left() - expansion,
                     local.top() - expansion,
@@ -3267,11 +3367,38 @@ impl CpuPaintRenderer {
                     shape,
                     (radius + expansion).max(0.0),
                     None,
-                    color.with_opacity(color.a * *weight),
+                    color,
                     None,
                     None,
                     &mut self.scratch.coverage,
                 );
+            } else {
+                // One pass by distance from the edge, quantized once.
+                // Stacking fills instead would truncate at every layer
+                // and step visibly on a wide blur.
+                let grown = Rect::from_xywh(
+                    local.left() - spread,
+                    local.top() - spread,
+                    local.size.width + 2.0 * spread,
+                    local.size.height + 2.0 * spread,
+                );
+                let grown_radius = (radius + spread).max(0.0);
+                let row_width = width as usize;
+                for (index, pixel) in buffer.data_mut().chunks_exact_mut(4).enumerate() {
+                    // Buffer pixel (0, 0) sits at the bounds origin, which
+                    // is the origin of the local coordinates.
+                    let point = Point::new(
+                        (index % row_width) as f32 + 0.5,
+                        (index / row_width) as f32 + 0.5,
+                    );
+                    let distance = rounded_rect_distance(point, grown, grown_radius);
+                    let alpha =
+                        libm::roundf(a as f32 * shadow_alpha_fraction(distance, blur));
+                    pixel[0] = b;
+                    pixel[1] = g;
+                    pixel[2] = r;
+                    pixel[3] = alpha.clamp(0.0, 255.0) as u8;
+                }
             }
             self.shadow_cache.push(CpuShadowRaster { key, buffer });
             self.shadow_cache.len() - 1
@@ -6159,6 +6286,37 @@ mod tests {
         assert_eq!(
             renderer.buffer().get_pixel(39, 39).unwrap(),
             background.to_bgra()
+        );
+    }
+
+    #[test]
+    fn cpu_shadow_falloff_has_no_steps_at_a_wide_blur() {
+        let mut ctx = PaintContext::new();
+        ctx.draw_rounded_rect_shadow(
+            Rect::from_xywh(30.0, 30.0, 60.0, 40.0),
+            8.0,
+            Offset::new(0.0, 0.0),
+            24.0,
+            0.0,
+            Color::rgba(0, 0, 0, 200),
+        );
+        let mut renderer = CpuPaintRenderer::new(Size::new(140.0, 120.0), 1000, Color::WHITE);
+        renderer.execute(&ctx);
+        let darkness = |y: u32| 255 - (renderer.buffer().get_pixel(60, y).unwrap() & 255);
+        assert!(darkness(40) > 180, "inside reaches the shadow opacity");
+        assert_eq!(darkness(110), 0, "past the blur nothing is drawn");
+        let mut previous = u32::MAX;
+        let mut distinct = alloc::collections::BTreeSet::new();
+        for y in 70..=96 {
+            let dark = darkness(y);
+            assert!(dark <= previous, "falloff rises again at y={y}");
+            distinct.insert(dark);
+            previous = dark;
+        }
+        assert!(
+            distinct.len() >= 14,
+            "falloff has only {} distinct values over 27 pixels",
+            distinct.len()
         );
     }
 

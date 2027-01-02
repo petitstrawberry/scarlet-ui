@@ -555,18 +555,24 @@ impl RenderingPipeline {
             let mut backdrop_ctx = PaintContext::new();
             backdrop.paint_cached_shadow(&mut backdrop_ctx, Point::ZERO);
             let shadow_regions = backdrop.shadow_visible_regions();
-            let mut shadow_damage = Vec::new();
-            shadow_damage.extend(
-                shadow_regions
-                    .iter()
-                    .copied()
-                    .filter(|rect| !Self::paint_bounds_is_empty(*rect)),
-            );
+            // Clip by pixel centers instead of damage rects: at fractional
+            // scales neighbouring damage rects overlap and blend twice
+            // along the seams.
+            let mut clipped_ctx = PaintContext::new();
+            for region in shadow_regions
+                .iter()
+                .copied()
+                .filter(|rect| !Self::paint_bounds_is_empty(*rect))
+            {
+                clipped_ctx.push_clip(region);
+                clipped_ctx.append(&backdrop_ctx);
+                clipped_ctx.pop_clip();
+            }
             paint_renderer.execute_into_external_buffer(
                 &mut buffer,
                 crate::color::Color::TRANSPARENT,
-                &backdrop_ctx,
-                Some(&shadow_damage),
+                &clipped_ctx,
+                None,
             );
             *cache = Some(WindowBackdropCache {
                 backdrop,
@@ -6331,8 +6337,11 @@ mod tests {
         assert!(top_alpha > 0.0);
         assert!(left_alpha > 0.0);
         assert!(right_alpha > 0.0);
-        assert!(bottom_alpha > top_alpha);
+        // The key shadow falls below the window; the nearer the edge, the
+        // stronger it is there than at the top sampling points.
+        assert!(bottom_alpha > 0.0);
         assert!(bottom_alpha < 1.0);
+        assert!(top_alpha > bottom_alpha, "top {top_alpha} near its edge, bottom {bottom_alpha} far from its key shadow");
 
         pipeline.reset_paint_test_counters();
         color.set(crate::color::Color::rgb(40, 80, 220));
