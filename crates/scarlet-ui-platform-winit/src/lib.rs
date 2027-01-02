@@ -87,9 +87,6 @@ const DOUBLE_CLICK_THRESHOLD: Duration = Duration::from_millis(500);
 const DOUBLE_CLICK_DISTANCE: f32 = 5.0;
 const TRACKPAD_END_GRACE: Duration = Duration::from_millis(120);
 const TRACKPAD_MOVED_MIN_INTERVAL: Duration = Duration::from_millis(16);
-/// How soon the loop goes round once more before it waits for longer.
-#[cfg(target_os = "macos")]
-const LOOK_AGAIN: Duration = Duration::from_millis(16);
 
 pub struct WinitBackend {
     shared: Rc<WinitSharedState>,
@@ -1303,7 +1300,7 @@ struct WinitNativeHandler<'a> {
     tick: &'a mut dyn FnMut(&mut dyn PlatformBackend) -> Result<Option<Duration>>,
     error: Option<Error>,
     exited: bool,
-    /// When to go round once more, after which the loop may rest.
+    /// When to go round once more after a cycle that had something to do.
     look_again: Option<Instant>,
 }
 
@@ -1328,10 +1325,7 @@ impl WinitNativeHandler<'_> {
                 // the next round of the run loop, but does not begin one.
                 let now = Instant::now();
                 let has_news = self.pump.shared.has_news.take();
-                self.look_again = match self.look_again {
-                    Some(look) if look <= now && !has_news => None,
-                    _ => Some(now + LOOK_AGAIN),
-                };
+                self.look_again = wake::look_again(self.look_again, has_news, delay, now);
                 let due = self.pump.shared.due_at(now);
                 let due = [due, self.look_again].into_iter().flatten().min();
                 event_loop.set_control_flow(match wake::limit(delay, due, now) {
