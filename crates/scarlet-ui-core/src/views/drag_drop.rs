@@ -306,6 +306,8 @@ pub(crate) struct DragPreview {
     /// Tells one drag of a view from the next.
     pub serial: u32,
     pub source: ElementId,
+    /// A row of a list, lifted out of it.
+    pub is_row: bool,
     pub item: Rc<dyn DragItem>,
     pub environment: Values,
     pub size: Size,
@@ -327,11 +329,27 @@ impl DragPreview {
 
     pub(crate) fn presentation(&self) -> Presentation {
         let _scope = self.environment.enter();
+        let inner: Box<dyn View> = if self.is_row {
+            // A lifted row stands on a surface of its own, so what is below
+            // it does not show through, and its shadow lifts it.
+            Box::new(
+                super::Surface::new(
+                    super::AnyView::from(self.item.preview(self.size)),
+                    super::SurfaceRole::Structural,
+                )
+                .fill(crate::color::ColorPalette::current().surface())
+                .elevation(super::ElevationRole::Raised),
+            )
+        } else {
+            self.item.preview(self.size)
+        };
         let preview = Swollen {
-            inner: self.item.preview(self.size),
+            inner,
             swell: self.swell.clone(),
         };
-        let content: Box<dyn View> = if self.item.looks_like_source() {
+        let content: Box<dyn View> = if self.is_row {
+            Box::new(preview)
+        } else if self.item.looks_like_source() {
             Box::new(preview.opacity(PREVIEW_OPACITY))
         } else {
             Box::new(preview)
