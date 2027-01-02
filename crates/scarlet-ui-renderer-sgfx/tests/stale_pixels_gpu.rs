@@ -429,3 +429,99 @@ fn turned_fractional_clips_match_when_repainted_partly() {
     }
     assert!(wrongs.is_empty(), "{wrongs:#?}");
 }
+
+/// After grabbing and releasing a selection mark, scrolling at double scale
+/// repaints like a whole frame (within the tile tolerance).
+#[test]
+fn selection_mark_repainted_partly_at_double_scale() {
+    use scarlet_ui_core::event::{MouseButton, MouseEvent, ScrollSource, WheelPhase};
+    use std::time::Duration;
+    let Some(context) = context() else {
+        return;
+    };
+    fn view() -> AnyView {
+        let selected = State::new(2);
+        let cell = |w: f32, h: f32, value: i32, label: &str| {
+            Text::new(label.to_owned()).frame(w, h).selection_item(value)
+        };
+        let mark_row = HStack::new((
+            cell(40.0, 24.0, 1, "One"),
+            cell(60.0, 34.0, 2, "Two"),
+            cell(100.0, 44.0, 3, "Three"),
+        ))
+        .spacing(6.0)
+        .selection_mark(selected);
+        let mut parts: Vec<Box<dyn View>> = vec![Box::new(mark_row)];
+        for i in 0..10 {
+            parts.push(Box::new(Text::new(format!("Row {i}")).frame(200.0, 30.0)));
+        }
+        AnyView::new(ScrollView::new(VStack::new(parts).spacing(4.0)))
+    }
+    fn send(host: &mut Host, event: MouseEvent) {
+        host.pipeline.handle_event(&Event::Mouse(event));
+    }
+    fn step(host: &mut Host, index: usize) {
+        match index {
+            0 => {}
+            1 => {
+                send(host, MouseEvent::Moved { x: 76.0, y: 17.0 });
+                send(host, MouseEvent::ButtonPressed { button: MouseButton::Left, x: 76.0, y: 17.0, click_count: 1 });
+                send(host, MouseEvent::Moved { x: 150.0, y: 17.0 });
+                send(host, MouseEvent::ButtonReleased { button: MouseButton::Left, x: 150.0, y: 17.0, click_count: 1 });
+            }
+            2.. => {
+                let delta = [-7.5f32, -3.25, 2.5, -11.75][index - 2];
+                send(host, MouseEvent::Wheel { x: 110.0, y: 90.0, delta_x: 0.0, delta_y: 0.0, phase: WheelPhase::Started, source: ScrollSource::Trackpad });
+                send(host, MouseEvent::Wheel { x: 110.0, y: 90.0, delta_x: 0.0, delta_y: delta, phase: WheelPhase::Moved, source: ScrollSource::Trackpad });
+            }
+            _ => unreachable!(),
+        }
+        host.pipeline.advance_animations(Duration::from_millis(16));
+    }
+    let mut wrongs = Vec::new();
+    for scale in [2000u32] {
+        let make = |keeps: bool| {
+            let target = Rc::new(RefCell::new(Target::new(&context, scale)));
+            let backend = Backend {
+                target: target.clone(),
+                keeps,
+            };
+            (
+                Host::with(view(), scale, Box::new(backend)),
+                target,
+            )
+        };
+        let (mut partial, shown) = make(true);
+        let (mut whole, expected) = make(false);
+        let width = (SIZE.width as u32 * scale).div_ceil(1000) as usize;
+        for frame in 0..6 {
+            step(&mut partial, frame);
+            step(&mut whole, frame);
+            partial.pipeline.render_for_present().unwrap();
+            whole.pipeline.request_redraw();
+            whole.pipeline.render_for_present().unwrap();
+            let (shown, expected) = (shown.borrow_mut().pixels(), expected.borrow_mut().pixels());
+            let (mut count, mut worst, mut first) = (0, 0u8, None);
+            for (at, (a, b)) in shown.iter().zip(&expected).enumerate() {
+                let diff = a.abs_diff(*b);
+                // The mark's translucent body is composited through a tile
+                // texture in the kept backend, which rounds by one step on
+                // the first frame (197 values, worst 1, in CI). Guard the
+                // suite tolerance like the other tile tests above.
+                if diff > TOLERANCE {
+                    count += 1;
+                    worst = worst.max(diff);
+                    if first.is_none() {
+                        first = Some((at / 4 % width, at / 4 / width));
+                    }
+                }
+            }
+            if count > 0 {
+                wrongs.push(format!(
+                    "scale {scale} frame {frame}: {count} values, first at {first:?}, worst {worst}"
+                ));
+            }
+        }
+    }
+    assert!(wrongs.is_empty(), "{wrongs:#?}");
+}
