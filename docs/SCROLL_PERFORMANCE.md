@@ -110,6 +110,10 @@ protected before new rows are lowered. Atlas recycling falls back to an atomic
 flat frame rebuild. Unsupported clips, extensions, opacity combinations,
 position-dependent rasterization and oversized rows use the existing lowering
 path. Text/image rounding is preserved separately from shape translation.
+Retained meshes also replay recordings with images, icons and rectangular
+clips at fractional scales: image and icon places are kept as their distance
+past the pixel they begin at, and a rectangular clip keeps its exact edges,
+so both land on the same pixels as a fresh drawing at every scale.
 
 Immutable bitmap sources share their pixel buffers with the recordings. Mutable
 borrowed sources are snapshotted once when recorded. They must still invalidate
@@ -258,8 +262,10 @@ extension: backend eligibility and isolation checks still apply.
 
 SGFX retains the revision represented by each tile. On a new revision it repairs
 only intersecting dependency components; unchanged tiles and static effects
-outside those components keep their pixels. Cache keys include scale, exact
-scroll phase, origin-sensitive raster snapping and tile padding. Changing kernel
+outside those components keep their pixels. Cache keys include scale, the
+scroll phase to 1/128 of a pixel (the slack pixel snapping already allows, so
+an origin that lands a few ulps either side after moving by whole pixels is
+one phase), origin-sensitive raster snapping and tile padding. Changing kernel
 support therefore cannot reinterpret an old texture using a different tile grid.
 Snapshots have no predecessor chain and leave with their bounded LRU slots.
 Raster resolution, optical parameters and pool limits are unchanged.

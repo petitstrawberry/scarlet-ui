@@ -193,11 +193,21 @@ pub(crate) struct PixelBounds {
     pub(crate) height: u32,
 }
 
+/// Bounds of no clip at all, in physical pixels. They are far outside any
+/// frame, so intersecting them with a frame changes nothing.
+pub(crate) const NO_CLIP_BOUNDS: FloatRect =
+    FloatRect::new(-16_777_216.0, -16_777_216.0, 33_554_432.0, 33_554_432.0);
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GeometryRange {
     pub(crate) first_vertex: u32,
     pub(crate) vertex_count: u32,
     pub(crate) scissor: PixelBounds,
+    /// The rectangular clips over this geometry, in physical pixels of the
+    /// space it was recorded in, before they are rounded to whole pixels.
+    /// `NO_CLIP_BOUNDS` when there are none. Keeping the exact edges lets a
+    /// retained mesh be clipped exactly at any output scale and origin.
+    pub(crate) clip_bounds: FloatRect,
 }
 
 struct ClipShape {
@@ -2117,6 +2127,7 @@ impl Tessellator {
             first_vertex,
             vertex_count: 3,
             scissor,
+            clip_bounds: self.effective_clip_bounds(),
         })
     }
 
@@ -2601,6 +2612,12 @@ impl Tessellator {
             first_vertex: u32::try_from(start).map_err(|_| Error::FrameTooComplex)?,
             vertex_count: u32::try_from(vertices.len()).map_err(|_| Error::FrameTooComplex)?,
             scissor,
+            clip_bounds: FloatRect::new(
+                scissor.x as f32,
+                scissor.y as f32,
+                scissor.width as f32,
+                scissor.height as f32,
+            ),
         })
     }
 
@@ -2630,7 +2647,25 @@ impl Tessellator {
             first_vertex: u32::try_from(start).map_err(|_| Error::FrameTooComplex)?,
             vertex_count: u32::try_from(count).map_err(|_| Error::FrameTooComplex)?,
             scissor,
+            clip_bounds: self.effective_clip_bounds(),
         }))
+    }
+
+    /// The rectangular clips over new geometry, in physical pixels, before
+    /// they are rounded to whole pixels. The clips that the scissor sees.
+    pub(crate) fn effective_clip_bounds(&self) -> FloatRect {
+        let end = self
+            .scopes
+            .first()
+            .map_or(self.clip_stack.len(), |scope| scope.first_clip);
+        let mut bounds = NO_CLIP_BOUNDS;
+        for clip in &self.clip_stack[..end] {
+            match bounds.intersect(clip.bounds) {
+                Some(intersected) => bounds = intersected,
+                None => return FloatRect::new(0.0, 0.0, 0.0, 0.0),
+            }
+        }
+        bounds
     }
 
     /// Pixels of the frame that can be painted. Clips inside a transform are
