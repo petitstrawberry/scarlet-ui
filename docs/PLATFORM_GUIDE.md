@@ -141,7 +141,9 @@ tell the time in `due_at` if it waits for one. `has_pending_work` keeps the loop
 going round about every 16 ms, for what can only be found by asking: files that
 are dragged over a window, and a screen reader that is just connecting. On macOS
 open dialogs are asked in this way too, and the loop goes round once more before it
-rests. On X11 it looks a few times in the second after a frame. A host that calls
+rests. An application with no window waits on the waker of this backend instead,
+until a wake or a timer ends the wait. On X11 it looks a few times in the second
+after a frame. A host that calls
 `into_tick` with this backend has no waker, because it cannot wait for the events,
 and is asked back every 16 ms.
 

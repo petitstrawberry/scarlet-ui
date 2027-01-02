@@ -355,9 +355,9 @@ pub trait Application: ApplicationState + Clone + 'static {
     /// Receive a handle that ends the runner's wait from any thread.
     ///
     /// Called on the main thread when the runner starts waiting on a platform
-    /// window, and again if that window is replaced. An application that hands
-    /// its results to [`run_on_ui_thread`](crate::run_on_ui_thread) does not
-    /// need it.
+    /// window or, while it has no window, on the backend, and again if that
+    /// window is replaced. An application that hands its results to
+    /// [`run_on_ui_thread`](crate::run_on_ui_thread) does not need it.
     ///
     /// # Arguments
     ///
@@ -785,6 +785,17 @@ impl ApplicationRunner {
             }
         }
 
+        if slots.is_empty()
+            && !state.backend_waker_told
+            && let Some(waker) = backend.waker()
+        {
+            state.backend_waker_told = true;
+            app.on_waker_changed(ApplicationWaker::new(move || {
+                crate::activity::wake_application();
+                waker.wake();
+            }));
+        }
+
         poll_file_dialogs(slots);
         crate::schedule::run_due();
         handle_file_dialog_requests(slots);
@@ -906,6 +917,7 @@ impl ApplicationRunner {
         {
             state.parked = state
                 .waker_for(slots)
+                .or_else(|| backend.waker())
                 .and_then(|waker| crate::activity::park(waker, generation));
         }
         let delay = if state.parked.is_some() {
@@ -1040,6 +1052,8 @@ struct RunnerLoopState {
     waker_window: Option<WindowId>,
     /// The platform waker of `waker_window`.
     waker: Option<ApplicationWaker>,
+    /// The backend's waker was told to the application while it had no window.
+    backend_waker_told: bool,
     /// Activity generation when the last cycle ended.
     activity: usize,
     /// Registration for a wake during a long wait.
@@ -1056,6 +1070,7 @@ impl RunnerLoopState {
             spin_without_present: 0,
             waker_window: None,
             waker: None,
+            backend_waker_told: false,
             // Different from the current one, so the first cycle never parks.
             activity: crate::activity::generation().wrapping_sub(1),
             parked: None,
@@ -2779,6 +2794,7 @@ mod tests {
         menu_surface_id_offset: u32,
         queued_events: std::collections::VecDeque<Event>,
         no_waker: bool,
+        backend_waker: bool,
         pending_work: bool,
         accessibility: bool,
         accessibility_trees: Vec<crate::accessibility::AccessibilityTree>,
@@ -2826,6 +2842,16 @@ mod tests {
         ) -> Result<Box<dyn PlatformWindow>> {
             self.probe.borrow_mut().remembered.push(key.into());
             self.create_window(request)
+        }
+
+        fn waker(&self) -> Option<ApplicationWaker> {
+            if !self.probe.borrow().backend_waker {
+                return None;
+            }
+            let wakes = Arc::clone(&self.probe.borrow().wakes);
+            Some(ApplicationWaker::new(move || {
+                wakes.lock().unwrap().push(usize::MAX);
+            }))
         }
 
         fn run_event_loop(
@@ -3363,6 +3389,109 @@ mod tests {
         for _ in 0..10 {
             assert!(unwakeable.cycle() <= PRESENT_INTERVAL);
         }
+    }
+
+    #[derive(Clone, Default)]
+    struct HeadlessApp {
+        wakers: Rc<Cell<usize>>,
+    }
+
+    impl ApplicationState for HeadlessApp {
+        fn states(&self) -> Vec<&dyn Listenable> {
+            Vec::new()
+        }
+    }
+
+    impl Application for HeadlessApp {
+        fn scenes(&self) -> impl Scene {
+            ()
+        }
+
+        fn exit_when_all_windows_closed(&self) -> bool {
+            false
+        }
+
+        fn on_waker_changed(&mut self, _waker: ApplicationWaker) {
+            self.wakers.set(self.wakers.get() + 1);
+        }
+    }
+
+    fn headless_cycle(
+        runner: &mut ApplicationRunner,
+        app: &mut HeadlessApp,
+        slots: &mut Vec<WindowSlot<HeadlessApp>>,
+        state: &mut RunnerLoopState,
+    ) -> Duration {
+        ApplicationRunner::run_cycle(runner.backend.as_mut(), app, slots, state)
+            .unwrap()
+            .expect("the application keeps running")
+    }
+
+    #[test]
+    fn a_runner_without_a_window_waits_for_a_wake() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let run = |backend_waker: bool| {
+            let probe = Rc::new(RefCell::new(EnvironmentRunnerProbe {
+                backend_waker,
+                ..Default::default()
+            }));
+            let mut app = HeadlessApp::default();
+            let mut runner = ApplicationRunner::new(Box::new(EnvironmentTestBackend {
+                probe: probe.clone(),
+                next_window: 0,
+                negotiated_size: None,
+            }));
+            let declarations = collect_scene_declarations(&app).unwrap();
+            let slots = runner.create_slots(&mut app, declarations).unwrap();
+            assert!(slots.is_empty());
+            (probe, app, runner, slots, RunnerLoopState::new())
+        };
+
+        // With a waker of its own, the backend ends the wait instead of
+        // the runner going round every 16 ms without a window.
+        let (probe, mut app, mut runner, mut slots, mut state) = run(true);
+        for _ in 0..10 {
+            if headless_cycle(&mut runner, &mut app, &mut slots, &mut state) == PARKED_WAIT {
+                break;
+            }
+        }
+        assert_eq!(
+            headless_cycle(&mut runner, &mut app, &mut slots, &mut state),
+            PARKED_WAIT,
+            "it stays idle without a window"
+        );
+        assert!(state.parked.is_some());
+        assert_eq!(app.wakers.get(), 1, "its waker is told once");
+        assert_eq!(probe.borrow().wakes.lock().unwrap().len(), 0);
+        crate::activity::wake_application();
+        assert_eq!(
+            probe.borrow().wakes.lock().unwrap().as_slice(),
+            [usize::MAX],
+            "the wake ends the wait"
+        );
+        headless_cycle(&mut runner, &mut app, &mut slots, &mut state);
+        assert_eq!(
+            headless_cycle(&mut runner, &mut app, &mut slots, &mut state),
+            PARKED_WAIT,
+            "it parks again after the wake"
+        );
+        assert_eq!(
+            probe.borrow().wakes.lock().unwrap().len(),
+            1,
+            "no further wake is needed to stay idle"
+        );
+
+        // Without one, nothing could end a long wait, so it keeps ticking.
+        let (_probe, mut app, mut runner, mut slots, mut state) = run(false);
+        for _ in 0..10 {
+            assert_eq!(
+                headless_cycle(&mut runner, &mut app, &mut slots, &mut state),
+                IDLE_TICK,
+                "it goes round every 16 ms"
+            );
+        }
+        assert!(state.parked.is_none());
+        assert_eq!(app.wakers.get(), 0);
     }
 
     #[test]
