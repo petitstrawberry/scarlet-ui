@@ -71,6 +71,27 @@ pub(crate) fn next_look(presented: Instant, now: Instant) -> Option<Instant> {
     (age < PRESENTING).then(|| now + SOON.max(age / 2))
 }
 
+/// When the loop goes round once more, after a cycle that had something to do.
+///
+/// `look` is what the last cycle was told, `has_news` whether an event came since
+/// then, and `delay` how long this cycle can wait. The system can send the loop
+/// round for no reason at all. Such a cycle must not ask for another one, or the
+/// two keep each other going and the loop never rests.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn look_again(
+    look: Option<Instant>,
+    has_news: bool,
+    delay: Duration,
+    now: Instant,
+) -> Option<Instant> {
+    const SOON: Duration = Duration::from_millis(16);
+    if has_news || delay <= SOON {
+        Some(now + SOON)
+    } else {
+        look.filter(|look| *look > now)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +131,27 @@ mod tests {
         // A timer that is due in centuries.
         let ages = Duration::from_secs(u64::MAX / 2);
         assert_eq!(limit(ages, None, now), Some(LONGEST_WAIT));
+    }
+
+    #[test]
+    fn only_a_cycle_with_something_to_do_looks_again() {
+        let (now, rest) = (Instant::now(), Duration::from_secs(30));
+        let look = look_again(None, true, rest, now);
+        assert!(look.is_some_and(|look| look > now), "after an event");
+        assert!(look_again(None, false, Duration::ZERO, now).is_some());
+
+        // A cycle before that time does not put it off.
+        let early = now + Duration::from_millis(5);
+        assert_eq!(look_again(look, false, rest, early), look);
+
+        // Once it is over, rounds without a reason leave the loop at rest.
+        let late = now + Duration::from_millis(20);
+        let mut look = look_again(look, false, rest, late);
+        for round in 0..3 {
+            assert_eq!(look, None, "round {round}");
+            look = look_again(look, false, rest, late);
+        }
+        assert!(look_again(None, true, rest, late).is_some());
     }
 
     #[test]
