@@ -19,7 +19,7 @@ use crate::renderer::PaintContext;
 use crate::state::{Binding, InvalidationKind, Listenable, State};
 use crate::view::{View, ViewExt};
 use alloc::boxed::Box;
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::rc::Rc;
 use alloc::sync::Arc;
 use alloc::vec;
@@ -175,6 +175,9 @@ struct Options<K> {
     activate: Option<Rc<dyn Fn(&K)>>,
     row_height: Option<f32>,
     refresh: Option<Refresh>,
+    /// Stable numbers for item keys, assigned as keys are first seen. They
+    /// give rows an identity that survives deletions before them.
+    key_ids: State<BTreeMap<K, u64>>,
 }
 
 /// What a mounted tree remembers and its parts have in common.
@@ -207,6 +210,7 @@ impl<K: Clone> Clone for Options<K> {
             activate: self.activate.clone(),
             row_height: self.row_height,
             refresh: self.refresh.clone(),
+            key_ids: self.key_ids.clone(),
         }
     }
 }
@@ -260,6 +264,24 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> Shared<T, K> {
         self.source.append(items, &mut Vec::new(), &mut nodes);
         self.nodes.replace(Rc::new(nodes));
         self.arranged.set(self.arranged.get() + 1);
+    }
+
+    /// The number assigned to an item key when it was first seen.
+    fn stable_key(&self, key: &K) -> crate::view::ViewKey {
+        if let Some(id) = self.options.key_ids.with(|ids| ids.get(key).copied()) {
+            return crate::view::ViewKey::Value(id);
+        }
+        let mut assigned = 0;
+        self.options.key_ids.update(|ids| {
+            assigned = ids.len() as u64;
+            ids.entry(key.clone()).or_insert(assigned);
+        });
+        crate::view::ViewKey::Value(
+            self.options
+                .key_ids
+                .with(|ids| ids.get(key).copied())
+                .unwrap_or(assigned),
+        )
     }
 
     /// The items as the application wants them now. Whatever is not in an item
@@ -513,6 +535,7 @@ impl<T: Clone + 'static, K: Ord + Clone + Send + 'static> TreeView<T, K> {
             activate: None,
             row_height: None,
             refresh: None,
+            key_ids: State::new(BTreeMap::new()),
         };
         Self {
             items: items.into().into_state(),
@@ -753,6 +776,11 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Content<T, K> {
                         }
                     }
                 })
+                .item_key({
+                    let shared = shared.clone();
+                    let nodes = nodes.clone();
+                    move |row| shared.stable_key(&nodes.key(row))
+                })
                 .item_role(AccessibilityRole::TreeItem)
                 .selected_items({
                     let (shared, nodes) = (shared.clone(), nodes.clone());
@@ -957,7 +985,15 @@ impl<T: 'static, K: Ord + Clone + Send + 'static> View for Row<T, K> {
                     UpdateResult::NoChange
                 }
             },
-            |view| vec![(view.shared.source.row)(&view.node.entry.item)],
+            |view| {
+                vec![Box::new(
+                    crate::views::AnyView::from((view.shared.source.row)(&view.node.entry.item))
+                        .transition(crate::animation::Transition::asymmetric(
+                            crate::animation::Transition::identity(),
+                            crate::animation::Transition::opacity(),
+                        )),
+                )]
+            },
         ))
     }
 
@@ -981,6 +1017,10 @@ struct RowRenderObject<T: 'static, K> {
 }
 
 impl<T: 'static, K: Ord + Clone + Send + 'static> RenderObject for RowRenderObject<T, K> {
+    fn forwards_transitions(&self) -> bool {
+        true
+    }
+
     fn layout(&mut self, constraints: LayoutConstraints) -> Size {
         self.size = Size::new(constraints.max_width, constraints.max_height);
         self.size

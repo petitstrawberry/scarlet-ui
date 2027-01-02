@@ -399,3 +399,45 @@ fn a_selected_row_stands_out_from_what_it_is_on() {
         }
     }
 }
+
+#[test]
+fn a_deleted_tree_row_finishes_its_exit_transition() {
+    use crate::views::Text;
+    fn leaving(element: &dyn Element) -> bool {
+        element.is_leaving()
+            || element
+                .children()
+                .iter()
+                .any(|child| leaving(child.as_ref()))
+    }
+    fn root<'a>(host: &'a Host) -> &'a dyn Element {
+        host.pipeline.element_tree().root().unwrap()
+    }
+    let items = state(vec![1_u32, 2, 3, 4]);
+    let expanded = state(keys([]));
+    let tree = TreeView::new(
+        items.clone(),
+        |item| *item,
+        expanded,
+        |_| Vec::new(),
+        |item| Text::new(item.to_string()),
+    );
+    let mut host = Host::new(tree);
+    assert!(!leaving(root(&host)));
+    crate::with_animation(crate::animation::Animation::linear(core::time::Duration::from_millis(100)), || {
+        items.update(|items| {
+            items.remove(1);
+        });
+    });
+    host.frame();
+    assert!(leaving(root(&host)), "the row is leaving, not gone");
+    host.pipeline
+        .advance_animations(core::time::Duration::from_millis(50));
+    host.frame();
+    assert!(leaving(root(&host)), "still leaving halfway");
+    host.pipeline
+        .advance_animations(core::time::Duration::from_millis(100));
+    host.frame();
+    assert!(!leaving(root(&host)), "gone after its exit");
+    assert_eq!(names(&host), [(1, 1), (1, 3), (1, 4)]);
+}
