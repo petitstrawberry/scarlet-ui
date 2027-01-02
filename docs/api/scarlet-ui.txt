@@ -3808,6 +3808,7 @@ variant scarlet_ui::Error::WindowCreationFailed
 variant scarlet_ui::Error::WindowDecorationUnsupported
 variant scarlet_ui::Error::WindowOperationUnsupported
 variant scarlet_ui::Event::Custom
+variant scarlet_ui::Event::Exposed
 variant scarlet_ui::Event::Focus
 variant scarlet_ui::Event::FrameReady
 variant scarlet_ui::Event::FullscreenChanged

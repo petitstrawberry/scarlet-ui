@@ -361,6 +361,8 @@ struct WinitEventState {
     cursor_inside: bool,
     window_focused: bool,
     fullscreen: bool,
+    /// The system last told that the window is fully hidden.
+    suspended: bool,
     pointer_locked: bool,
     manual_move_active: bool,
     manual_move_origin_outer_x: i32,
@@ -504,6 +506,7 @@ impl WinitEventState {
             cursor_inside: false,
             window_focused: true,
             fullscreen: false,
+            suspended: false,
             pointer_locked: false,
             manual_move_active: false,
             manual_move_origin_outer_x: 0,
@@ -538,6 +541,21 @@ impl WinitEventState {
             gone: Rc::default(),
             inner_size: PhysicalSize::new(1, 1),
         }
+    }
+
+    /// The system reported the window fully hidden or uncovered.
+    fn set_suspended(&mut self, suspended: bool) {
+        if self.suspended != suspended {
+            self.suspended = suspended;
+            self.push(Event::WindowSuspendedChanged { suspended });
+        }
+    }
+
+    /// The system exposed the window and may have forgotten its contents
+    /// (on X11 without a compositor they are gone).
+    fn exposed(&mut self) {
+        self.suspended = false;
+        self.push(Event::Exposed);
     }
 
     /// The window was destroyed, by the application or from outside. Only that is
@@ -1728,6 +1746,10 @@ impl ApplicationHandler for WinitPumpHandler {
             WindowEvent::HoveredFile(path) => state.file_drops.hover(path),
             WindowEvent::DroppedFile(path) => state.file_drops.drop(path),
             WindowEvent::HoveredFileCancelled => state.file_drops.leave(),
+            WindowEvent::Occluded(suspended) => state.set_suspended(suspended),
+            // Say the window is presenting again so the frame is painted
+            // into the exposed surface.
+            WindowEvent::RedrawRequested => state.exposed(),
             _ => {}
         }
     }
@@ -2772,6 +2794,27 @@ mod destroyed_window_tests {
 mod tests {
     use super::*;
     use scarlet_ui_core::platform::{WindowFrame, WindowTitleBar};
+
+    #[test]
+    fn occlusion_is_reported_once_and_an_expose_always_reports_presenting_again() {
+        let mut state = WinitEventState::new(1.0);
+        state.set_suspended(false);
+        assert!(state.pop().is_none());
+        state.set_suspended(true);
+        state.set_suspended(true);
+        assert!(matches!(
+            state.pop(),
+            Some(Event::WindowSuspendedChanged { suspended: true })
+        ));
+        assert!(state.pop().is_none());
+        state.exposed();
+        assert!(matches!(state.pop(), Some(Event::Exposed)));
+        // An expose after no suspension still says to paint again, because
+        // the surface may have lost the old contents.
+        state.exposed();
+        assert!(matches!(state.pop(), Some(Event::Exposed)));
+        assert!(state.pop().is_none());
+    }
 
     #[test]
     fn modifier_only_changes_publish_command_control_and_release_for_pointer_actions() {
