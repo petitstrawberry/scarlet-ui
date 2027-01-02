@@ -173,6 +173,9 @@ pub struct EventDispatcher {
     drags: drag::Drags,
     gestures: gestures::Gestures,
     observers: observers::Observers,
+    /// A context menu that a long touch press asked for, with where and the
+    /// surroundings of the view that provides it.
+    pending_context_menu: Option<(crate::views::Menu, Point, crate::environment::Values)>,
 }
 
 struct TouchRoute {
@@ -264,7 +267,17 @@ impl EventDispatcher {
             drags: drag::Drags::default(),
             gestures: gestures::Gestures::default(),
             observers: observers::Observers::default(),
+            pending_context_menu: None,
         }
+    }
+
+    /// A context menu that a long touch press asked for since the last time
+    /// this was taken, with where to open it and the surroundings of the
+    /// view that provides it.
+    pub(crate) fn take_pending_context_menu(
+        &mut self,
+    ) -> Option<(crate::views::Menu, Point, crate::environment::Values)> {
+        self.pending_context_menu.take()
     }
 
     /// Set the root element ID
@@ -275,6 +288,7 @@ impl EventDispatcher {
         self.text_input_reveal_path.clear();
         self.pending_text_input_reveal = None;
         self.touch_routes.clear();
+        self.pending_context_menu = None;
         self.touch_arena = TouchArena::default();
         self.modals.clear();
         self.tooltip = None;
