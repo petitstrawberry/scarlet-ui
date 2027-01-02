@@ -225,7 +225,7 @@ impl TextView {
             inlay_hints: Vec::new(),
             placeholder_color: SystemColor::TextSecondary.into(),
             selection_color: None,
-            current_line_color: SystemColor::BackgroundSecondary.into(),
+            current_line_color: SystemColor::Text.with_opacity(0.08),
             border_color: SystemColor::Divider.into(),
             focused_border_color: SystemColor::Primary.into(),
             borderless: false,

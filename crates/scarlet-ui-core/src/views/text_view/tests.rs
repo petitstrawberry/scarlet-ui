@@ -412,6 +412,25 @@ fn text_view_default_selection_color_uses_palette_primary() {
 }
 
 #[test]
+fn text_view_default_current_line_color_is_visible_in_both_schemes() {
+    let view = TextView::new(
+        State::new(String::new()),
+        State::new(TextSelection::collapsed(0)),
+    );
+    // A translucent wash of the text color, so the band shows on the
+    // background of either scheme instead of lying almost on it.
+    assert_eq!(
+        view.current_line_color,
+        SystemColor::Text.with_opacity(0.08)
+    );
+    let light = view.current_line_color.resolve(&ColorPalette::light());
+    let dark = view.current_line_color.resolve(&ColorPalette::dark());
+    assert!(light.a > 0.0 && light.a < 1.0);
+    assert!(dark.a > 0.0 && dark.a < 1.0);
+    assert_ne!(light, dark);
+}
+
+#[test]
 fn text_view_layout_basic_empty_document_is_valid() {
     let document = TextDocument::new();
     let layout = TextViewLayout::compute(

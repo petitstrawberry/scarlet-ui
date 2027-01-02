@@ -463,3 +463,10 @@ Text::new(name)
     .content_alignment(Alignment::Leading)
     .background(SystemColor::Surface)
 ```
+
+## The current line of a `TextView`
+
+The band behind the caret line is now a translucent wash of the text color
+instead of the secondary background. In the light palette the old color lay
+almost on the background, so the band was hard to see and merged with the
+border. Set `current_line_color` to keep a color of your own.
