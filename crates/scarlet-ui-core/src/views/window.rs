@@ -2309,7 +2309,15 @@ impl WindowBackdrop {
             .min(body.size.height * 0.5);
         let right = body.right();
         let bottom = body.bottom();
+        // One logical pixel past the blur's reach on each side: a layer's
+        // edge coverage reaches one pixel beyond the nominal falloff.
         let outsets = style::elevation_outsets(self.shadow_elevation);
+        let outsets = EdgeInsets::new(
+            outsets.left + 1.0,
+            outsets.top + 1.0,
+            outsets.right + 1.0,
+            outsets.bottom + 1.0,
+        );
         let outer_left = (outer_body.left() - outsets.left).min(0.0);
         let outer_top = (outer_body.top() - outsets.top).min(0.0);
         let outer_right = (outer_body.right() + outsets.right).max(self.size.width);
@@ -2333,11 +2341,13 @@ impl WindowBackdrop {
     }
 
     pub(crate) fn shadow_fits_cache_bounds(self) -> bool {
+        // The regions reach one logical pixel past the elevation outsets;
+        // the cache surface is that much larger than the window itself.
         self.shadow_visible_regions().iter().all(|rect| {
-            rect.left() >= 0.0
-                && rect.top() >= 0.0
-                && rect.right() <= self.size.width
-                && rect.bottom() <= self.size.height
+            rect.left() >= -1.0
+                && rect.top() >= -1.0
+                && rect.right() <= self.size.width + 1.0
+                && rect.bottom() <= self.size.height + 1.0
         })
     }
 

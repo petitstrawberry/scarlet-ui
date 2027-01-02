@@ -1644,7 +1644,7 @@ impl<'a> PaintContext<'a> {
                     spread_radius,
                     ..
                 } => {
-                    let expansion = *spread_radius + blur_radius.max(0.0);
+                    let expansion = *spread_radius + blur_radius.max(0.0) + 1.0;
                     include(Rect::from_xywh(
                         rect.left() + offset.dx - expansion,
                         rect.top() + offset.dy - expansion,
@@ -2103,7 +2103,7 @@ fn command_paint_bounds(
             spread_radius,
             ..
         } => {
-            let expansion = spread_radius + blur_radius.max(0.0);
+            let expansion = spread_radius + blur_radius.max(0.0) + 1.0;
             Rect::from_xywh(
                 rect.left() + offset.dx - expansion,
                 rect.top() + offset.dy - expansion,
@@ -2195,27 +2195,29 @@ struct CpuShadowRaster {
 }
 const MAX_SHADOW_CACHE_PIXELS: usize = 8_000_000;
 const MAX_SHADOW_CACHE_ENTRIES: usize = 16;
-/// Cumulative opacity of a shadow from its outer edge in, in eighths of the
-/// blur. Sampled by distance, so the falloff is one smooth blend instead of
-/// eight truncated ones.
-const CPU_SHADOW_PROFILE: [f32; 9] = [0.0, 0.02, 0.05, 0.10, 0.18, 0.30, 0.47, 0.70, 1.0];
-
-fn shadow_profile_at(ratio: f32) -> f32 {
-    let scaled = (ratio * 8.0).clamp(0.0, 8.0);
-    let base = scaled.floor() as usize;
-    let frac = scaled - base as f32;
-    let lo = CPU_SHADOW_PROFILE[base.min(8)];
-    let hi = CPU_SHADOW_PROFILE[(base + 1).min(8)];
-    lo + (hi - lo) * frac
-}
+/// Per-layer shares of a shadow's opacity, from its outer edge in, as made
+/// by the GPU geometry. Composited in floating point at each pixel, then
+/// quantized once, so the falloff keeps the layered shadow's opacity.
+const CPU_SHADOW_LAYER_SHARES: [f32; 8] = [0.02, 0.03, 0.05, 0.08, 0.12, 0.17, 0.23, 0.30];
 
 /// The fraction of a shadow's opacity at a signed distance `distance`
-/// outside its rect (negative inside), for a blur of `blur`.
+/// outside its rect (negative inside), for a blur of `blur`. Layers are
+/// composited in floating point first, so stacking them keeps the opacity
+/// the layered shadow had.
 fn shadow_alpha_fraction(distance: f32, blur: f32) -> f32 {
     if blur <= 0.0 {
         return if distance <= 0.0 { 1.0 } else { 0.0 };
     }
-    1.0 - shadow_profile_at((distance / blur).clamp(0.0, 1.0))
+    let mut remaining = 1.0f32;
+    for (index, share) in CPU_SHADOW_LAYER_SHARES.iter().enumerate() {
+        // Layer 7 is the rect itself; layer 0 reaches one blur beyond it.
+        // Each layer's coverage ramps across the gap to the next layer's
+        // edge, so the compounded falloff has no plateaus.
+        let reach = blur * (1.0 - index as f32 / 7.0);
+        let coverage = ((reach - distance) / (blur / 7.0) + 0.5).clamp(0.0, 1.0);
+        remaining *= 1.0 - share * coverage;
+    }
+    1.0 - remaining
 }
 
 /// Signed distance from `point` to a rounded rect: negative inside.
@@ -3144,7 +3146,9 @@ impl CpuPaintRenderer {
         if color.a <= 0.0 || rect.size.width <= 0.0 || rect.size.height <= 0.0 {
             return;
         }
-        let expansion = spread + blur;
+        // One pixel past the blur: the outermost layer's edge coverage
+        // reaches a pixel there, and the bounds must include it.
+        let expansion = spread + blur + 1.0;
         let bounds = [
             rect.left() - expansion,
             rect.top() - expansion,
@@ -5739,7 +5743,7 @@ mod tests {
         );
         assert_eq!(
             ctx.raster_bounds(Size::new(100.0, 100.0), 1000),
-            Rect::from_xywh(16.0, 17.0, 42.0, 32.0)
+            Rect::from_xywh(15.0, 16.0, 44.0, 34.0)
         );
     }
 
@@ -6303,7 +6307,7 @@ mod tests {
         let mut renderer = CpuPaintRenderer::new(Size::new(140.0, 120.0), 1000, Color::WHITE);
         renderer.execute(&ctx);
         let darkness = |y: u32| 255 - (renderer.buffer().get_pixel(60, y).unwrap() & 255);
-        assert!(darkness(40) > 180, "inside reaches the shadow opacity");
+        assert!(darkness(40) > 115, "inside reaches the layered shadow opacity");
         assert_eq!(darkness(110), 0, "past the blur nothing is drawn");
         let mut previous = u32::MAX;
         let mut distinct = alloc::collections::BTreeSet::new();
