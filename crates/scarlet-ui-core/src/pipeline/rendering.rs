@@ -4945,7 +4945,7 @@ mod tests {
                     let full = pipeline
                         .render()
                         .map(|b| b.as_slice().to_vec())
-                        .unwrap_or_else(|| partial.clone());
+                        .expect("a requested redraw presents");
                     let (count, bounds) = diff_bounds(&partial, &full);
                     assert_eq!(
                         count, 0,
@@ -4964,7 +4964,7 @@ mod tests {
                     let closed_full = pipeline
                         .render()
                         .map(|b| b.as_slice().to_vec())
-                        .unwrap_or_else(|| closed_partial.clone());
+                        .expect("a requested redraw presents");
                     let (count, bounds) = diff_bounds(&closed_partial, &closed_full);
                     assert_eq!(
                         count, 0,

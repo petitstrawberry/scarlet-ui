@@ -350,12 +350,18 @@ impl Collector {
                 }
             }
             let children = &element.children()[element.modal_start()..];
+            let mut item_index = 0usize;
             for index in 0..children.len() {
                 let child = &children[if front_first {
                     children.len() - 1 - index
                 } else {
                     index
                 }];
+                // Leaving rows are not items (they would take the index of
+                // the row that replaced them).
+                if child.is_leaving() {
+                    continue;
+                }
                 let first = out.len();
                 let Some(items) = &items else {
                     self.collect(child.as_ref(), inside, out);
@@ -378,7 +384,8 @@ impl Collector {
                 let first = first.max(out.len());
                 self.collect(child.as_ref(), inside, out);
                 // A row is one item however many nodes it draws.
-                let row = items.first + index;
+                let row = items.first + item_index;
+                item_index += 1;
                 let mut properties = AccessibilityProperties::new(items.role);
                 properties.actions = items.actions;
                 properties.position = Some((row, items.count));

@@ -431,6 +431,8 @@ fn a_deleted_tree_row_finishes_its_exit_transition() {
     });
     host.frame();
     assert!(leaving(root(&host)), "the row is leaving, not gone");
+    // Reading accessibility mid-exit must not panic or invent items.
+    assert_eq!(names(&host), [(1, 1), (1, 3), (1, 4)]);
     host.pipeline
         .advance_animations(core::time::Duration::from_millis(50));
     host.frame();
@@ -440,4 +442,69 @@ fn a_deleted_tree_row_finishes_its_exit_transition() {
     host.frame();
     assert!(!leaving(root(&host)), "gone after its exit");
     assert_eq!(names(&host), [(1, 1), (1, 3), (1, 4)]);
+}
+
+#[test]
+fn a_rebuilt_tree_keeps_its_scroll_position() {
+    use crate::event::{Event, MouseEvent, ScrollSource, WheelPhase};
+    use crate::state::Listenable;
+    use crate::views::Text;
+    #[derive(Clone)]
+    struct Parent {
+        tick: State<u32>,
+        build: Rc<dyn Fn() -> Box<dyn View>>,
+    }
+    impl View for Parent {
+        fn create_element(&self) -> Box<dyn Element> {
+            Box::new(crate::element::ComponentElement::new_with_builder(
+                self.clone(),
+                |view: &Parent| (view.build)(),
+            ))
+        }
+        fn listenables(&self) -> Vec<&dyn Listenable> {
+            vec![&self.tick]
+        }
+        fn as_any(&self) -> &dyn core::any::Any {
+            self
+        }
+    }
+    fn placed(host: &Host) -> Vec<(String, f32)> {
+        let tree = host.pipeline.accessibility_tree();
+        let name = |row: &AccessibilityNode| {
+            let content = tree.node(row.children[0]).unwrap();
+            content.properties.label.clone()
+        };
+        (rows(host).iter())
+            .map(|row| (name(row), row.bounds.top()))
+            .collect()
+    }
+    let items = state((1..=500_u32).collect::<Vec<_>>());
+    let tick = state(0_u32);
+    let it = items.clone();
+    let mut host = Host::new(Parent {
+        tick: tick.clone(),
+        build: Rc::new(move || {
+            Box::new(TreeView::new(
+                it.clone(),
+                |item| *item,
+                state(keys([])),
+                |_| Vec::new(),
+                |item| Text::new(item.to_string()),
+            ))
+        }),
+    });
+    host.pipeline.handle_event(&Event::Mouse(MouseEvent::Wheel {
+        x: 150.0,
+        y: 150.0,
+        delta_x: 0.0,
+        delta_y: -3000.0,
+        phase: WheelPhase::Moved,
+        source: ScrollSource::Trackpad,
+    }));
+    host.frame();
+    let before = placed(&host);
+    assert!(!before.is_empty() && before[0].0 != "1", "scrolled: {before:?}");
+    tick.set(1);
+    host.frame();
+    assert_eq!(placed(&host), before, "a rebuild must not move the tree");
 }

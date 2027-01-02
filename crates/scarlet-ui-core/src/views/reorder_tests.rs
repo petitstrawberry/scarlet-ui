@@ -257,6 +257,78 @@ fn a_deleted_row_finishes_its_exit_transition() {
 }
 
 #[test]
+fn rows_scrolled_away_and_back_are_all_still_there() {
+    use crate::animation::{Animation, Transition};
+    let items = State::new((0..300).collect::<Vec<usize>>());
+    let view = ListView::new(items.clone(), State::new(None), 40.0, |_, item, _| {
+        Text::new(format!("Item {item}"))
+            .transition(Transition::opacity().animation(Animation::linear(Duration::from_millis(200))))
+    })
+    .item_key(|item: &usize| (*item).into());
+    let mut host = Host::new(view);
+    let rest = host.screen.clone();
+    let wheel = |host: &mut Host, by: f32| {
+        host.send(MouseEvent::Wheel {
+            x: 50.0,
+            y: 100.0,
+            delta_x: 0.0,
+            delta_y: -by,
+            source: ScrollSource::Trackpad,
+            phase: WheelPhase::Moved,
+        });
+    };
+    wheel(&mut host, 2000.0);
+    wheel(&mut host, -2000.0);
+    host.tick(1000);
+    host.tick(1000);
+    // The scrollbar thumb may still show after scrolling; the rows may not differ.
+    let changed = rest
+        .iter()
+        .zip(&host.screen)
+        .enumerate()
+        .filter(|(at, (a, b))| a != b && at % WIDTH < 280)
+        .map(|(at, _)| at)
+        .take(10)
+        .collect::<Vec<_>>();
+    assert!(changed.is_empty(), "rows are not as before, first at {changed:?}");
+}
+
+#[test]
+fn a_row_deleted_above_the_viewport_changes_nothing_visible() {
+    use crate::animation::{Animation, Transition};
+    let items = State::new((0..100).collect::<Vec<usize>>());
+    let view = ListView::new(items.clone(), State::new(None), 40.0, |_, item, _| {
+        Text::new(format!("Item {item}")).transition(Transition::opacity())
+    })
+    .item_key(|item: &usize| (*item).into());
+    let mut host = Host::new(view);
+    host.send(MouseEvent::Wheel {
+        x: 50.0,
+        y: 100.0,
+        delta_x: 0.0,
+        delta_y: -400.0,
+        source: ScrollSource::Trackpad,
+        phase: WheelPhase::Moved,
+    });
+    let before = host.screen.clone();
+    crate::with_animation(Animation::linear(Duration::from_millis(100)), || {
+        items.update(|items| {
+            items.remove(9);
+        });
+    });
+    host.frame();
+    // The scrollbar thumb moves because the content got shorter; the rows
+    // themselves must not change (no fading row over the first visible one).
+    let changed = before
+        .iter()
+        .zip(&host.screen)
+        .enumerate()
+        .filter(|(at, (a, b))| a != b && at % WIDTH < 280)
+        .count();
+    assert_eq!(changed, 0, "what is visible did not change");
+}
+
+#[test]
 fn a_lifted_row_preview_is_opaque_and_casts_a_shadow() {
     fn find_swollen(element: &dyn Element) -> Option<&dyn Element> {
         if element

@@ -602,7 +602,10 @@ impl LazyVStackElement {
         for ((key, old_index), child) in
             old_keys.into_iter().zip(old_indices.iter().copied()).zip(real)
         {
-            old_by_key.insert(key, (old_index, child));
+            // Duplicate keys break the contract, but never drop an element silently.
+            if let Some((_, mut displaced)) = old_by_key.insert(key, (old_index, child)) {
+                displaced.unmount();
+            }
         }
         self.children_needing_layout.clear();
         let mut new_children = Vec::with_capacity(range.len());
@@ -623,7 +626,7 @@ impl LazyVStackElement {
                 revived = true;
             }
             match child {
-                Some(old_child) => {
+                Some(mut old_child) => {
                     // The same row at a new place must repaint there and where it was.
                     if moved == Some(true)
                         && let Some(ctx) = self.mount_context
@@ -651,6 +654,9 @@ impl LazyVStackElement {
                             new_children.push(child);
                         }
                     } else {
+                        if revived {
+                            old_child.cancel_removal();
+                        }
                         new_children.push(old_child);
                     }
                 }
@@ -667,12 +673,37 @@ impl LazyVStackElement {
             }
             new_indices.push(index);
         }
-        for (key, (_, mut child)) in old_by_key {
+        // Only a key that is gone from the model is a deletion. A row that
+        // merely scrolled out of the materialized range is just unmounted,
+        // and if it comes back while leaving it is revived above.
+        let mut model_keys: Option<alloc::collections::BTreeSet<crate::view::ViewKey>> = None;
+        for (key, (_, child)) in old_by_key {
             changed = true;
-            if child.begin_removal() {
-                leaving_old.push((key, child));
-            } else {
+            let deleted = update_existing && {
+                let keys = model_keys.get_or_insert_with(|| {
+                    (0..self.view.item_count).map(|index| key_for(index)).collect()
+                });
+                !keys.contains(&key)
+            };
+            if !deleted {
+                let mut child = child;
                 child.unmount();
+                continue;
+            }
+            // A row deleted outside the viewport has nothing to fade: after
+            // anchoring it would only flash over the row below it.
+            let outside = self.viewport_hint.is_some_and(|visible| {
+                let top = child.position().y;
+                let bottom = top + child.bounds().size.height;
+                bottom <= visible.origin.y || top >= visible.origin.y + visible.size.height
+            });
+            if outside {
+                let mut child = child;
+                child.unmount();
+                continue;
+            }
+            if let Some(child) = crate::element::remove_child(child, self.mount_context, true) {
+                leaving_old.push((key, child));
             }
         }
         let mut keys = Vec::with_capacity(leaving_old.len());
@@ -715,8 +746,16 @@ impl LazyVStackElement {
         {
             return self.materialize_keyed(range, with_header, update_existing);
         }
-        let old_children = core::mem::take(&mut self.children);
+        let mut old_children = core::mem::take(&mut self.children);
         let old_indices = core::mem::take(&mut self.child_indices);
+        // Leaving rows from keyed matching sit after the real children.
+        // This path does not keep them, so unmount them instead of dropping.
+        if old_children.len() > old_indices.len() {
+            for mut child in old_children.drain(old_indices.len()..) {
+                child.unmount();
+            }
+            self.leaving_keys.clear();
+        }
         let mut old = old_indices.into_iter().zip(old_children).peekable();
         self.children_needing_layout.clear();
         let mut new_children = Vec::with_capacity(range.len());
@@ -772,7 +811,7 @@ impl LazyVStackElement {
         self.children = new_children;
         self.child_indices = new_indices;
         self.child_keys.clear();
-        if let Some(key) = self.view.item_key.as_ref().filter(|_| self.view.fits) {
+        if let Some(key) = self.view.item_key.as_ref() {
             (self.child_keys).extend(self.child_indices.iter().map(|index| key(*index)));
         }
         self.children_need_update = false;

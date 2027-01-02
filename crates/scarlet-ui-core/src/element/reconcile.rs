@@ -129,7 +129,7 @@ fn retire(element: &mut dyn Element, context: MountContext) {
 
 /// Take a view out of the model. Returns the Element while its exit transition
 /// still has to be presented; otherwise it is unmounted here.
-fn remove_child(
+pub(crate) fn remove_child(
     mut child: Box<dyn Element>,
     mount_context: Option<MountContext>,
     keep_leaving: bool,

@@ -2633,9 +2633,20 @@ impl<V: View + Clone, R: RenderObject> Element for RenderElement<V, R> {
             self.sync_visual_animation();
             return done;
         }
-        if !self
+        // A transition around a control is transparent to assistive
+        // technology, so its child's actions are the wrapper's actions.
+        let forwarded = self
             .render_object
-            .perform_accessibility_action(part, action)
+            .as_any()
+            .is::<crate::views::modifiers::TransitionRenderObject>()
+            && self
+                .children
+                .first_mut()
+                .is_some_and(|child| child.perform_accessibility_action(part, action));
+        if !forwarded
+            && !self
+                .render_object
+                .perform_accessibility_action(part, action)
         {
             return false;
         }
