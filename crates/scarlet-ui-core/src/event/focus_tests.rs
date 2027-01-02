@@ -1434,3 +1434,157 @@ mod custom_objects {
         pad.expect(&[]);
     }
 }
+
+#[test]
+fn one_focus_value_on_two_controls_keeps_one_focus() {
+    // A value is meant for one control at a time, but two marks with it
+    // must not leave two controls focused or the value unsettled.
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Field {
+        Name,
+    }
+    let focus = crate::state::FocusState::<Field>::new();
+    let first = state(String::new());
+    let second = state(String::new());
+    let mut pipeline = pipeline(VStack::new((
+        TextField::new(first.clone()).focused(focus.on(Field::Name)),
+        TextField::new(second.clone()).focused(focus.on(Field::Name)),
+    )));
+    pipeline.render_for_present().unwrap();
+    let candidates = pipeline.element_tree().keyboard_focus_candidates();
+    assert_eq!(candidates.len(), 2);
+
+    tab(&mut pipeline, false);
+    pipeline.render_for_present().unwrap();
+    assert_eq!(focused_count(pipeline.element_tree().root().unwrap()), 1);
+    assert_eq!(focus.get(), Some(Field::Name));
+    let after_first_tab = focused(&pipeline).unwrap();
+
+    tab(&mut pipeline, false);
+    pipeline.render_for_present().unwrap();
+    assert_eq!(focused_count(pipeline.element_tree().root().unwrap()), 1);
+    assert_eq!(focus.get(), Some(Field::Name));
+    assert_ne!(
+        focused(&pipeline),
+        Some(after_first_tab),
+        "Tab moves on to the other control"
+    );
+    assert!(candidates.contains(&after_first_tab));
+    assert!(candidates.contains(&focused(&pipeline).unwrap()));
+
+    focus.set(None);
+    pipeline.render_for_present().unwrap();
+    assert_eq!(focused(&pipeline), None);
+    assert_eq!(focused_count(pipeline.element_tree().root().unwrap()), 0);
+
+    // Asked for by value, the last of the controls marked with it is focused.
+    focus.set(Field::Name);
+    pipeline.render_for_present().unwrap();
+    assert_eq!(focused(&pipeline), candidates.last().copied());
+    pipeline.handle_event(&Event::Keyboard(KeyEvent::Char { c: 'a' }));
+    assert_eq!(first.get(), "");
+    assert_eq!(second.get(), "a");
+    for _ in 0..3 {
+        pipeline.render_for_present().unwrap();
+    }
+    assert_eq!(
+        focused(&pipeline),
+        candidates.last().copied(),
+        "it stays settled"
+    );
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SwitchMark {
+    Password,
+}
+
+/// A button that replaces the page and asks for the focus of the next one.
+#[derive(Clone)]
+struct PageSwitcher {
+    page: State<i32>,
+    focus: crate::state::FocusState<SwitchMark>,
+    text: State<String>,
+}
+
+impl View for PageSwitcher {
+    fn create_element(&self) -> Box<dyn Element> {
+        Box::new(crate::element::ComponentElement::new_with_builder(
+            self.clone(),
+            |view| {
+                if view.page.get() == 0 {
+                    let page = view.page.clone();
+                    let focus = view.focus.clone();
+                    Box::new(Button::new("Next").on_click(move || {
+                        page.set(1);
+                        focus.set(SwitchMark::Password);
+                    }))
+                } else {
+                    Box::new(
+                        TextField::new(view.text.clone())
+                            .focused(view.focus.on(SwitchMark::Password)),
+                    )
+                }
+            },
+        ))
+    }
+
+    fn listenables(&self) -> Vec<&dyn crate::state::Listenable> {
+        vec![&self.page]
+    }
+
+    fn as_any(&self) -> &dyn core::any::Any {
+        self
+    }
+}
+
+#[test]
+fn a_focus_asked_for_while_a_press_changes_the_page_lands() {
+    for by_keyboard in [true, false] {
+        let focus = crate::state::FocusState::<SwitchMark>::new();
+        let page = state(0);
+        let text = state(String::new());
+        let mut pipeline = RenderingPipeline::new();
+        pipeline.set_root(
+            Window::new(
+                "Keyboard focus",
+                PageSwitcher {
+                    page: page.clone(),
+                    focus: focus.clone(),
+                    text: text.clone(),
+                },
+            )
+            .decorated(false)
+            .size(Size::new(500.0, 400.0))
+            .create_element(),
+        );
+        pipeline.layout_initial();
+        pipeline.render_for_present().unwrap();
+        if by_keyboard {
+            tab(&mut pipeline, false);
+            pipeline.handle_event(&Event::Keyboard(KeyEvent::Pressed {
+                keycode: KeyCode::Space,
+                modifiers: KeyModifiers::empty(),
+            }));
+            pipeline.handle_event(&Event::Keyboard(KeyEvent::Released {
+                keycode: KeyCode::Space,
+                modifiers: KeyModifiers::empty(),
+            }));
+        } else {
+            let target = pipeline.element_tree().keyboard_focus_candidates()[0];
+            let center = pipeline
+                .element_tree()
+                .find_element(target)
+                .unwrap()
+                .bounds()
+                .center();
+            custom_objects::press(&mut pipeline, center.x as i32, center.y as i32);
+        }
+        pipeline.render_for_present().unwrap();
+        assert_eq!(page.get(), 1, "the press changed the page");
+        assert_eq!(focus.get(), Some(SwitchMark::Password));
+        assert_eq!(focused_count(pipeline.element_tree().root().unwrap()), 1);
+        pipeline.handle_event(&Event::Keyboard(KeyEvent::Char { c: 'x' }));
+        assert_eq!(text.get(), "x", "the new page's control has the focus");
+    }
+}
