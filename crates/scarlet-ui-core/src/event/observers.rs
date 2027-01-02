@@ -131,6 +131,8 @@ fn watching<T>(
     let mut element = tree.root();
     let mut around = Space::WINDOW;
     for (depth, id) in path.iter().enumerate() {
+        #[cfg(test)]
+        crate::element::tree::note_tree_visit(1);
         let Some(current) = element.filter(|element| element.id() == *id) else {
             break;
         };
@@ -146,12 +148,9 @@ fn watching<T>(
             });
         }
         around = space.children_of(current);
-        element = path.get(depth + 1).and_then(|next| {
-            let mut children = current.children().iter();
-            children
-                .find(|child| child.id() == *next)
-                .map(|child| child.as_ref())
-        });
+        element = path
+            .get(depth + 1)
+            .and_then(|next| tree.child_on_path(current, depth, *next));
     }
 }
 

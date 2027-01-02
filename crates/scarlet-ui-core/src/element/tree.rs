@@ -73,6 +73,27 @@ impl Candidates {
 /// Global counter for generating unique Element IDs
 static ELEMENT_ID_COUNTER: AtomicU32 = AtomicU32::new(0);
 
+#[cfg(test)]
+std::thread_local! {
+    /// Elements looked at by the tree walks that search for one element.
+    static TREE_VISITS: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn note_tree_visit(count: usize) {
+    let _ = TREE_VISITS.try_with(|visits| visits.set(visits.get() + count));
+}
+
+#[cfg(test)]
+pub(crate) fn reset_tree_visits() {
+    let _ = TREE_VISITS.try_with(|visits| visits.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn take_tree_visits() -> usize {
+    TREE_VISITS.try_with(|visits| visits.take()).unwrap_or(0)
+}
+
 /// Generate a new unique Element ID
 pub fn generate_element_id() -> u32 {
     ELEMENT_ID_COUNTER.fetch_add(1, Ordering::SeqCst)
@@ -438,9 +459,13 @@ impl ElementTree {
         if let Some(child) = found.get(depth).and_then(|index| children.get(*index))
             && child.id() == next
         {
+            #[cfg(test)]
+            note_tree_visit(1);
             return Some(child.as_ref());
         }
         let index = children.iter().position(|child| child.id() == next)?;
+        #[cfg(test)]
+        note_tree_visit(index + 1);
         found.truncate(depth);
         found.push(index);
         Some(children[index].as_ref())
@@ -537,6 +562,8 @@ impl ElementTree {
     /// The same where it is known that there are at most `limit`.
     pub(crate) fn first_keyboard_focus_claims(&self, limit: usize) -> Vec<ElementId> {
         fn collect(element: &dyn Element, limit: usize, claims: &mut Vec<ElementId>) {
+            #[cfg(test)]
+            note_tree_visit(1);
             if claims.len() >= limit {
                 return;
             }
@@ -600,6 +627,8 @@ impl ElementTree {
         before: &mut Vec<(ElementId, Vec<ElementId>)>,
         found: &mut Candidates,
     ) {
+        #[cfg(test)]
+        note_tree_visit(1);
         while let Some(index) = before.iter().position(|it| it.0 == element.id()) {
             found.add(&before.remove(index).1);
         }
@@ -756,6 +785,8 @@ impl ElementTree {
     /// stays, as the next is often in there again.
     fn locate(root: &dyn Element, target: ElementId, path: &mut Vec<usize>) -> Option<usize> {
         fn is_below(element: &dyn Element, target: ElementId, path: &mut Vec<usize>) -> bool {
+            #[cfg(test)]
+            note_tree_visit(1);
             element.id() == target
                 || (element.children().iter().enumerate()).any(|(index, child)| {
                     path.push(index);
@@ -774,6 +805,8 @@ impl ElementTree {
             path: &mut Vec<usize>,
             depth: usize,
         ) -> Option<usize> {
+            #[cfg(test)]
+            note_tree_visit(1);
             if element.id() == target {
                 return Some(depth);
             }
@@ -882,6 +915,8 @@ impl ElementTree {
     }
 
     fn find_keyboard_focus_recursive(element: &dyn Element, path: &mut Vec<ElementId>) -> bool {
+        #[cfg(test)]
+        note_tree_visit(1);
         if element.is_leaving() {
             return false;
         }
