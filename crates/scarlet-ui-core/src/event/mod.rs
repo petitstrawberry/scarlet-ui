@@ -78,6 +78,10 @@ pub enum Event {
         suspended: bool,
     },
 
+    /// The platform surface was exposed and may have lost its old contents.
+    /// The next frame repaints the whole window.
+    Exposed,
+
     /// Window pointer-lock state changed on the platform.
     PointerLockChanged { locked: bool },
 

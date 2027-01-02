@@ -1594,6 +1594,11 @@ fn handle_window_event<A: Application>(
                 app.on_window_suspended_changed(&slot.context, suspended);
             }
         }
+        Event::Exposed => {
+            slot.pipeline.handle_event(&Event::Exposed);
+            sync_text_input(slot.window.as_mut(), &mut slot.pipeline);
+            slot.pipeline.request_redraw();
+        }
         Event::PointerLockChanged { locked } => {
             let _ = slot
                 .pipeline
@@ -3729,6 +3734,20 @@ mod tests {
         idle.app.label.set("waiting".into());
         idle.settle();
         assert!(idle.slots[0].pipeline.has_dirty());
+    }
+
+    #[test]
+    fn presenting_again_after_an_expose_repaints_even_without_a_suspension() {
+        let _environment_guard = install_test_input_environment(InputEnvironment::desktop());
+        let mut idle = IdleFixture::new();
+        idle.settle();
+        let presents = idle.probe.borrow().presents[0].len();
+
+        // The surface may have lost its contents while it was exposed, so
+        // an expose repaints even though nothing was suspended.
+        idle.queue(Event::Exposed);
+        idle.cycle();
+        assert_eq!(idle.probe.borrow().presents[0].len(), presents + 1);
     }
 
     #[test]

@@ -512,7 +512,9 @@ impl EventDispatcher {
             Event::TabletPresentationChanged { .. } | Event::InputPanelOcclusionChanged { .. } => {
                 false
             }
-            Event::FrameReady { .. } | Event::WindowSuspendedChanged { .. } => false,
+            Event::FrameReady { .. } | Event::WindowSuspendedChanged { .. } | Event::Exposed => {
+                false
+            }
             Event::InputEnvironmentChanged(_) => false,
             Event::PointerLockChanged { locked } => {
                 self.update_pointer_lock_target(element_tree, *locked);

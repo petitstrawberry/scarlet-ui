@@ -3894,6 +3894,9 @@ impl RenderingPipeline {
     fn route_event(&mut self, _event: &crate::event::Event) -> bool {
         crate::graphics::set_current_scale_milli(self.scale_milli);
         self.invalidate_text_clipboard_for_event(_event);
+        if matches!(_event, crate::event::Event::Exposed) {
+            self.request_redraw();
+        }
         let key_repeats = self.track_held_key(_event);
         if self.context_menu_swallow_release
             && matches!(
