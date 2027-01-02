@@ -640,6 +640,46 @@ fn what_covers_the_view_ends_the_hover() {
 }
 
 #[test]
+fn a_long_touch_press_opens_the_context_menu() {
+    let clicks = Rc::new(Cell::new(0));
+    let clicked = clicks.clone();
+    let host = &mut Host::new(
+        block(200.0, 200.0)
+            .on_click(move || clicked.set(clicked.get() + 1))
+            .context_menu(Menu::new(vec![MenuItemContent::new("Cut")])),
+    );
+    // A long left press of the mouse does not open it, and the click stays.
+    host.down(MouseButton::Left, 50.0, 50.0);
+    host.pipeline
+        .advance_animations(std::time::Duration::from_millis(600));
+    assert!(!host.pipeline.context_menu_is_open());
+    host.up(50.0, 50.0);
+    host.rest();
+    assert_eq!(clicks.get(), 1, "the click still lands");
+    assert!(!host.pipeline.context_menu_is_open());
+
+    // A long touch press does.
+    host.touch(TouchPhase::Down, 60.0, 60.0);
+    assert!(!host.pipeline.context_menu_is_open());
+    host.pipeline
+        .advance_animations(std::time::Duration::from_millis(600));
+    assert!(host.pipeline.context_menu_is_open());
+    host.touch(TouchPhase::Up, 60.0, 60.0);
+    host.rest();
+    assert!(
+        host.pipeline.context_menu_is_open(),
+        "the menu stays for the choice"
+    );
+    assert_eq!(clicks.get(), 1, "the long press is not a click");
+
+    host.send(Event::Keyboard(KeyEvent::Pressed {
+        keycode: KeyCode::Escape,
+        modifiers: NONE,
+    }));
+    assert!(!host.pipeline.context_menu_is_open());
+}
+
+#[test]
 fn an_open_select_takes_the_pointer_from_what_is_below() {
     let log = Log::new();
     let options = (0..6).map(|index| format!("Option {index}")).collect();

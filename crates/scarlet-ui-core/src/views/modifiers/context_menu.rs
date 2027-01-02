@@ -1,5 +1,6 @@
 //! A layout-transparent context menu provider.
 use crate::element::{Element, LayoutConstraints, RenderElement, RenderObject, UpdateResult};
+use crate::event::{GestureSpec, LongPressGesture};
 use crate::geometry::Size;
 use crate::view::View;
 use crate::views::Menu;
@@ -23,6 +24,7 @@ impl<V: View + Clone> View for ContextMenu<V> {
             self.clone(),
             |view| ContextMenuRenderObject {
                 menu: view.menu.clone(),
+                spec: GestureSpec::LongPress(LongPressGesture::new()),
                 size: Size::ZERO,
             },
             |object, view| {
@@ -44,6 +46,7 @@ impl<V: View + Clone> View for ContextMenu<V> {
 }
 pub(crate) struct ContextMenuRenderObject {
     menu: Menu,
+    spec: GestureSpec,
     size: Size,
 }
 impl RenderObject for ContextMenuRenderObject {
@@ -57,6 +60,15 @@ impl RenderObject for ContextMenuRenderObject {
 
     fn context_menu(&self) -> Option<Menu> {
         Some(self.menu.clone())
+    }
+
+    /// A long touch press asks for the menu, as a right-click does.
+    fn gestures(&self) -> &[GestureSpec] {
+        if self.menu.items().is_empty() {
+            &[]
+        } else {
+            core::slice::from_ref(&self.spec)
+        }
     }
     fn layout(&mut self, _: LayoutConstraints) -> Size {
         self.size

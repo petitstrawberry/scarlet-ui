@@ -3999,6 +3999,10 @@ impl RenderingPipeline {
         let handled = self
             .event_dispatcher
             .dispatch(&mut self.element_tree, _event);
+        if let Some((menu, at, environment)) = self.event_dispatcher.take_pending_context_menu() {
+            self.open_context_menu_in(menu, at, environment);
+            return true;
+        }
         self.reveal_tab_stop();
         let handled = handled || (!key_repeats && self.use_shortcut(_event));
         self.sync_drag_preview();
@@ -4138,6 +4142,9 @@ impl RenderingPipeline {
         let advanced = self
             .event_dispatcher
             .advance_animations(&mut self.element_tree, elapsed);
+        if let Some((menu, at, environment)) = self.event_dispatcher.take_pending_context_menu() {
+            self.open_context_menu_in(menu, at, environment);
+        }
         self.sync_drag_preview();
         advanced
     }

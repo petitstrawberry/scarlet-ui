@@ -623,6 +623,25 @@ impl EventDispatcher {
                 .retain(|armed| armed.finger() != finger || !armed.is_long_press());
             return false;
         }
+        // The menu of a context menu view is for a finger and for the right
+        // button. A long left press of the mouse must not lose its click or
+        // a drag that starts later, the way a long press handler would.
+        let is_context_menu = element_tree
+            .find_element(armed.target)
+            .and_then(|element| element.render_object())
+            .is_some_and(|object| {
+                object
+                    .as_any()
+                    .is::<crate::views::modifiers::ContextMenuRenderObject>()
+            });
+        if is_context_menu && armed.pointer() == PointerKind::Mouse {
+            self.gestures.armed.retain(|outer| {
+                outer.finger() != finger
+                    || outer.target != armed.target
+                    || !outer.is_long_press()
+            });
+            return false;
+        }
         self.disarm_view(armed.target);
         self.disarm_gestures(finger);
         self.disarm_drag(finger);
@@ -637,6 +656,17 @@ impl EventDispatcher {
         };
         if let Some(element) = element_tree.find_event_target(armed.target) {
             element.handle_gesture(&GestureInput::LongPress(event));
+            if armed.pointer() == PointerKind::Touch
+                && let Some(menu) = element
+                    .render_object()
+                    .and_then(|object| object.context_menu())
+            {
+                self.pending_context_menu = Some((
+                    menu,
+                    armed.at,
+                    element.environment().cloned().unwrap_or_default(),
+                ));
+            }
         }
         true
     }
